@@ -221,7 +221,7 @@ export function SideColumn({
 
   return (
     <aside className="side" data-folded={folded}>
-      <div className="tabs" role="tablist">
+      <div className="tabs seg" role="tablist">
         {(Object.keys(TAB_NAMES) as Tab[]).map((name) => (
           <button
             key={name}
@@ -236,7 +236,7 @@ export function SideColumn({
           </button>
         ))}
       </div>
-      <button className="fold" aria-expanded={!folded} onClick={() => setFolded(!folded)}>
+      <button className="fold icon" aria-expanded={!folded} onClick={() => setFolded(!folded)}>
         {folded ? "展开" : "收起"}
       </button>
       <div className="side-model">
@@ -259,6 +259,7 @@ export function SideColumn({
             key={seat.holding}
             itemId={seat.itemId}
             model={answeringChoice.chosen}
+            watched={tab === "digest"}
             citing={citing}
           />
         ) : (

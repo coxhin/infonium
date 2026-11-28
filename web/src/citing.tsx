@@ -422,6 +422,29 @@ export function LostCitations({
   return null;
 }
 
+// The class under which the numbers of what was just written appear (citing.css).
+const APPEARING = "appearing";
+
+// Whether the numbers of a digest or an answer appear. They do once, when it is written while
+// its place is on show; not when what was written before is drawn, nor when it is shown again,
+// as it is each time its tab is chosen. The class is held from the drawing that shows what was
+// written until the numbers' appearing has ended, or until their place is hidden, which cuts
+// the appearing short.
+export type Appearing = {
+  className: string | undefined;
+  begin: () => void;
+  end: () => void;
+};
+
+export function useAppearing(): Appearing {
+  const [appearing, setAppearing] = useState(false);
+  return {
+    className: appearing ? APPEARING : undefined,
+    begin: () => setAppearing(true),
+    end: () => setAppearing(false),
+  };
+}
+
 function passageKey(anchor: Anchor): string {
   return `${anchor.document_id}:${anchor.block_number}:${anchor.start}-${anchor.end}`;
 }
