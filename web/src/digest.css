@@ -84,6 +84,12 @@
 .digest .unwritten .description {
   font-size: var(--fs-s);
   color: var(--ink-3);
+  transition: color var(--t1);
+}
+
+/* On the wash under the pointer the description is darker, to keep its contrast. */
+.digest-offers button:hover .description {
+  color: var(--ink-2);
 }
 
 .digest .unwritten .description {

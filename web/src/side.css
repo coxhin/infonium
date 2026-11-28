@@ -16,6 +16,18 @@
   overflow-wrap: anywhere;
 }
 
+/* What cannot be pressed keeps a contrast of 3 to 1 in the column. The shared looks fade a
+   quiet button, a sign and a part of a choice to 0.6 of their opacity, and the button that
+   carries out a form to 0.45, which leaves 2.2 to 2.9 to 1 on the column's grounds; here they
+   fade less. */
+.side :is(button.quiet, button.danger, button.icon, .seg > button):is(:disabled, [aria-disabled="true"]) {
+  opacity: 0.8;
+}
+
+.side button.primary:is(:disabled, [aria-disabled="true"]) {
+  opacity: 0.6;
+}
+
 /* The choice of tab, centred in the bar, with the bar's rule under it and nothing else. */
 .side .tabs {
   align-self: flex-start;

@@ -76,9 +76,15 @@
   color: var(--ink-3);
   font-size: var(--fs-s);
   font-variant-numeric: tabular-nums;
+  transition: color var(--t1);
 }
 
-.notes .stranded small {
+/* On a wash the words under a name are darker, to keep their contrast. */
+.notes li:is(:hover, :focus-within, [data-here="true"]) small {
+  color: var(--ink-2);
+}
+
+.notes .stranded li small {
   color: var(--failure);
 }
 
