@@ -43,7 +43,7 @@ export function useSetting(): Setting {
 
 export function SettingSwitch({ setting }: { setting: Setting }) {
   return (
-    <div className="setting-switch" role="group" aria-label="显示的语言">
+    <div className="setting-switch seg" role="group" aria-label="显示的语言">
       {SETTINGS.map((choice) => (
         <button
           key={choice}

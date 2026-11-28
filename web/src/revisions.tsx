@@ -225,7 +225,7 @@ export function RevisionHead({
         <span className="read-again-choices">
           <button
             ref={confirm}
-            className="confirm"
+            className="confirm primary"
             onClick={() => {
               setAsking(false);
               onReadAgain();
@@ -233,7 +233,9 @@ export function RevisionHead({
           >
             开始重新读取
           </button>
-          <button onClick={cancel}>取消</button>
+          <button className="quiet" onClick={cancel}>
+            取消
+          </button>
         </span>
       </div>
       {rereading.state === "refused" && (
