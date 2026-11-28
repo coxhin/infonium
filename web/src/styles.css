@@ -1,86 +1,13 @@
-:root {
-  color-scheme: light dark;
-  --paper: light-dark(#fbfaf7, #17181a);
-  --panel: light-dark(#f3f1ec, #1e2023);
-  --ink: light-dark(#1f2328, #e6e4df);
-  --muted: light-dark(#6b7078, #9a9ea6);
-  --line: light-dark(#e2dfd8, #2e3136);
-  --accent: light-dark(#a8481f, #e8a27c);
-  --on-accent: light-dark(#ffffff, #17181a);
-  --found: light-dark(#ffe08a, #6e5a14);
-  --failure: light-dark(#b3261e, #f2a59f);
-  /* The reader's highlights, one colour in every view: a green, apart from the yellow of a
-     passage pointed at and from the blue a browser gives a selection. In order: a highlight's
-     own words; what is marked whole for a highlight that covers part of it, as a translated
-     segment is; words two highlights share; the highlight open in the notebook; and the line
-     under a highlight that has a comment. */
-  --marked: light-dark(#cdeccb, #1f4a2a);
-  --marked-quietly: light-dark(#e3f4e1, #1a3a22);
-  --marked-twice: light-dark(#a6dba2, #2a6338);
-  --opened: light-dark(#86cf80, #2f6f3d);
-  --marked-line: light-dark(#2f7d32, #8fd694);
-  /* Marks on the pages of a PDF, which are light whatever the theme: one colour for both,
-     multiplied into the paper, so that on white they come to the light colours of --marked,
-     --opened, --marked-twice and --marked-line. */
-  --page-mark: rgb(155 217 151 / 0.5);
-  --page-mark-opened: rgb(104 195 96 / 0.8);
-  --page-mark-twice: rgb(107 195 100 / 0.6);
-  --page-mark-edge: rgb(47 125 50);
-  --page-area-mark: rgb(155 217 151 / 0.25);
-  --page-selection: rgb(80 140 255 / 0.36);
-  font-family:
-    system-ui,
-    -apple-system,
-    "PingFang SC",
-    "Noto Sans CJK SC",
-    "Microsoft YaHei",
-    sans-serif;
-  font-size: 16px;
-}
-
-* {
-  box-sizing: border-box;
-}
-
-body {
-  margin: 0;
-  background: var(--paper);
-  color: var(--ink);
-}
-
-a {
-  color: var(--accent);
-}
-
-button,
-input {
-  font: inherit;
-  color: inherit;
-}
-
-button {
-  cursor: pointer;
-  border: 1px solid var(--line);
-  border-radius: 0.4rem;
-  background: var(--paper);
-  padding: 0.3rem 0.7rem;
-}
-
-button:disabled {
-  cursor: default;
-  color: var(--muted);
-}
-
 /* The sidebar, folded to a rail or unfolded to a column of its own; the list column; the reader;
    and the column beside the reader. */
 .app {
   display: grid;
-  grid-template-columns: 3rem 17rem minmax(0, 1fr) 24rem;
+  grid-template-columns: var(--w-rail) var(--w-list) minmax(0, 1fr) var(--w-panel);
   height: 100vh;
 }
 
 .app:has(> .sidebar) {
-  grid-template-columns: 13rem 17rem minmax(0, 1fr) 24rem;
+  grid-template-columns: var(--w-side) var(--w-list) minmax(0, 1fr) var(--w-panel);
 }
 
 .app > * {
