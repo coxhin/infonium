@@ -62,6 +62,12 @@
   --opened: light-dark(#86cf80, #2f6f3d);
   --marked-line: light-dark(#2f7d32, #8fd694);
 
+  /* An original is light whatever the theme: the paper of a PDF's page and the ground of a web
+     page kept as it was. In the dark theme it is turned down to --page-dim of its brightness,
+     as a lamp is in a dark room. */
+  --page: #ffffff;
+  --page-dim: 0.88;
+
   /* Marks on the pages of a PDF, which are light whatever the theme: one colour for both,
      multiplied into the paper, so that on white they come to the light colours of --marked,
      --opened, --marked-twice and --marked-line. */
@@ -96,6 +102,8 @@
   --fs-xs: 0.6875rem; /* 11px */
   --fs-title: 0.84375rem; /* 13.5px */
   --lh-ui: 1.45;
+  /* The name of the app, beside its mark. */
+  --fs-brand: 1.0625rem; /* 17px */
   /* The text being read, and its headings. */
   --fs-read: 0.96875rem; /* 15.5px */
   --lh-read: 1.72;
@@ -139,13 +147,15 @@
   /* The motions there are, each an `animation` ready to be given to what appears: a text or a
      pane's content arriving; a menu or a popover opening downwards; a bar opening upwards; a
      small mark appearing, as a new citation's number does; what fades in, as a scrim does; and
-     a pane sliding in from the left edge. */
-  --arrive: rise var(--t3) var(--ease) both;
-  --pop: pop-down var(--t2) var(--spring) both;
-  --pop-up: pop-up var(--t2) var(--spring) both;
-  --appear: appear var(--t3) var(--spring) both;
-  --fade: fade-in var(--t2) both;
-  --slide-in: slide-in var(--t3) var(--ease) both;
+     a pane sliding in from the left edge. Each is over when it ends: none fills forwards, since
+     an animation that stays in effect keeps its element a layer of its own for good, and what
+     is fixed to the window inside such an element is placed by the element instead. */
+  --arrive: rise var(--t3) var(--ease) backwards;
+  --pop: pop-down var(--t2) var(--spring) backwards;
+  --pop-up: pop-up var(--t2) var(--spring) backwards;
+  --appear: appear var(--t3) var(--spring) backwards;
+  --fade: fade-in var(--t2) backwards;
+  --slide-in: slide-in var(--t3) var(--ease) backwards;
   /* How far a control gives when pressed, and a row, which is wide and gives less. */
   --press: 0.94;
   --press-row: 0.985;
