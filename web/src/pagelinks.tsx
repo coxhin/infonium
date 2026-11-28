@@ -373,10 +373,21 @@ export function GoingBack({ going }: { going: GoingBackState }) {
   return (
     <div className="going-back">
       <div role="group" aria-label="跳转前的位置">
-        <button type="button" onClick={going.back} title="回到点链接之前看的位置">
+        <button
+          type="button"
+          className="quiet"
+          onClick={going.back}
+          title="回到点链接之前看的位置"
+        >
           ↩ 回到第 {last.page + 1} 页
         </button>
-        <button type="button" onClick={going.dismiss} aria-label="不用回去" title="不用回去">
+        <button
+          type="button"
+          className="icon"
+          onClick={going.dismiss}
+          aria-label="不用回去"
+          title="不用回去"
+        >
           ×
         </button>
       </div>

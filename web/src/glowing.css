@@ -1,10 +1,2 @@
-/* The colour a passage pointed at glows in, at its strongest: a soft honey yellow, apart from
-   the green of the reader's highlights and the blue of a selection, light on a light page and
-   deep on a dark one. glowing.ts draws the glow in highlights of this colour from whole to
-   none. The glow lets what it lies over through, so that where lines are set closer than their
-   letters are tall, as a translation on a PDF's page may be, the glow of one line does not hide
-   the letters of the line above it; the words keep their own colour. */
-
-:root {
-  --glow: light-dark(rgb(255 200 60 / 0.42), rgb(240 180 60 / 0.34));
-}
+/* A passage pointed at glows in --glow, which tokens.css names among the reader's colours.
+   glowing.ts draws the glow in highlights of that colour from whole to none. */
