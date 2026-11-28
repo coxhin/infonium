@@ -180,7 +180,8 @@
      by aria-selected, aria-pressed or aria-checked, or labels around a checked field. The
      parts are equal in width, so that the thumb's place is the chosen part's number: how many
      parts there are (--of) and which is chosen (--at) are read from the markup below, for up
-     to six parts. */
+     to six parts. A :has may not stand inside a :has, so the checked field of a label is
+     reached as a descendant within the one :has. */
   .seg {
     --of: 1;
     --at: 0;
@@ -253,7 +254,7 @@
     transform: none;
   }
 
-  .seg:not(:has(> :is([aria-selected="true"], [aria-pressed="true"], [aria-checked="true"], :has(:checked))))::before {
+  .seg:not(:has(> :is([aria-selected="true"], [aria-pressed="true"], [aria-checked="true"]), > label :checked))::before {
     opacity: 0;
   }
 
@@ -277,23 +278,38 @@
     --of: 6;
   }
 
-  .seg:has(> :nth-of-type(2):is([aria-selected="true"], [aria-pressed="true"], [aria-checked="true"], :has(:checked))) {
+  .seg:has(
+      > :nth-of-type(2):is([aria-selected="true"], [aria-pressed="true"], [aria-checked="true"]),
+      > label:nth-of-type(2) :checked
+    ) {
     --at: 1;
   }
 
-  .seg:has(> :nth-of-type(3):is([aria-selected="true"], [aria-pressed="true"], [aria-checked="true"], :has(:checked))) {
+  .seg:has(
+      > :nth-of-type(3):is([aria-selected="true"], [aria-pressed="true"], [aria-checked="true"]),
+      > label:nth-of-type(3) :checked
+    ) {
     --at: 2;
   }
 
-  .seg:has(> :nth-of-type(4):is([aria-selected="true"], [aria-pressed="true"], [aria-checked="true"], :has(:checked))) {
+  .seg:has(
+      > :nth-of-type(4):is([aria-selected="true"], [aria-pressed="true"], [aria-checked="true"]),
+      > label:nth-of-type(4) :checked
+    ) {
     --at: 3;
   }
 
-  .seg:has(> :nth-of-type(5):is([aria-selected="true"], [aria-pressed="true"], [aria-checked="true"], :has(:checked))) {
+  .seg:has(
+      > :nth-of-type(5):is([aria-selected="true"], [aria-pressed="true"], [aria-checked="true"]),
+      > label:nth-of-type(5) :checked
+    ) {
     --at: 4;
   }
 
-  .seg:has(> :nth-of-type(6):is([aria-selected="true"], [aria-pressed="true"], [aria-checked="true"], :has(:checked))) {
+  .seg:has(
+      > :nth-of-type(6):is([aria-selected="true"], [aria-pressed="true"], [aria-checked="true"]),
+      > label:nth-of-type(6) :checked
+    ) {
     --at: 5;
   }
 
