@@ -54,7 +54,7 @@ export function FolderMenu({
         >
           {waiting ? "正在解散…" : "解散"}
         </button>
-        <button data-autofocus onClick={() => onLeave(true)}>
+        <button className="quiet" data-autofocus onClick={() => onLeave(true)}>
           保留
         </button>
       </div>

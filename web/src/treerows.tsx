@@ -57,7 +57,7 @@ function RowMenuButton({
   return (
     <button
       type="button"
-      className="row-menu"
+      className="row-menu icon"
       tabIndex={active ? 0 : -1}
       aria-label={label}
       aria-haspopup="menu"
@@ -316,6 +316,7 @@ export const FolderRow = memo(function FolderRow({
         )
       }
     >
+      {/* One sign, which the stylesheet turns to point down while the folder is unfolded. */}
       <span
         className="twisty"
         aria-hidden="true"
@@ -324,7 +325,7 @@ export const FolderRow = memo(function FolderRow({
           actions.fold(folder.id, !folded);
         }}
       >
-        {folded ? "▸" : "▾"}
+        ▸
       </span>
       {renaming ? (
         <FolderNameField

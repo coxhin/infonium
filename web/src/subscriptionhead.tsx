@@ -109,7 +109,7 @@ function Unsubscribe({
         >
           {press.state === "asking" ? "正在取消…" : "取消订阅"}
         </button>
-        <button autoFocus onClick={cancel}>
+        <button className="quiet" autoFocus onClick={cancel}>
           保留
         </button>
       </span>

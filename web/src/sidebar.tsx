@@ -175,7 +175,7 @@ function SidebarBody({
       onDragLeave={drop.onDragLeave}
       onDrop={drop.onDrop}
     >
-      <fieldset className="media-choice">
+      <fieldset className="media-choice seg">
         <legend className="heard">类型</legend>
         {MEDIA_CHOICES.map((choice) => (
           <label key={choice} title={MEDIA_NAMES[choice]}>
@@ -187,7 +187,7 @@ function SidebarBody({
               onChange={() => browsing.chooseMedia(choice)}
             />
             <MediaIcon media={choice} />
-            <span>{MEDIA_NAMES[choice]}</span>
+            <span className="heard">{MEDIA_NAMES[choice]}</span>
           </label>
         ))}
       </fieldset>
@@ -223,10 +223,12 @@ function SidebarBody({
           <FolderNameField asked={{ kind: "new" }} onSend={browsing.placer.make} onDone={named} />
         )}
         <div className="foot-row">
-          <button ref={makeButton} onClick={startNaming}>
+          <button ref={makeButton} className="quiet" onClick={startNaming}>
             ＋ 分类
           </button>
-          <button onClick={subscribe}>＋ 订阅</button>
+          <button className="quiet" onClick={subscribe}>
+            ＋ 订阅
+          </button>
         </div>
         <div className="foot-row">
           <select
@@ -241,7 +243,7 @@ function SidebarBody({
             ))}
           </select>
           <button
-            className="sidebar-fold"
+            className="sidebar-fold icon"
             aria-label={folding.label}
             title={`${folding.label}（${SHORTCUT_NAME}）`}
             onClick={folding.press}
@@ -298,7 +300,7 @@ function Rail({
     <div className="rail">
       <button
         ref={opener}
-        className="rail-open"
+        className="rail-open icon"
         aria-label={told}
         aria-expanded={layout.overlaid}
         title={told}
@@ -325,7 +327,7 @@ function Rail({
         )}
       </button>
       <button
-        className="rail-unfold"
+        className="rail-unfold icon"
         aria-label="展开侧栏"
         title={`展开侧栏（${SHORTCUT_NAME}）`}
         onClick={layout.unfold}

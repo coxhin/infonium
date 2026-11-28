@@ -112,7 +112,11 @@ export function FolderNameField<Answer>({
           }
         }}
       />
-      {asked.kind === "new" && <button aria-disabled={busy}>{busy ? "新建中…" : "新建"}</button>}
+      {asked.kind === "new" && (
+        <button className="primary" aria-disabled={busy}>
+          {busy ? "新建中…" : "新建"}
+        </button>
+      )}
       {press.state === "refused" && (
         <p className="status failed" role="alert">
           {asked.kind === "new" ? "没有新建分类" : "没有改名"}：{press.reason}

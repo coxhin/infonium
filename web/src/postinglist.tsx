@@ -170,7 +170,7 @@ export function PostingList({
       </ul>
       {left > 0 && (
         <button
-          className="older"
+          className="older quiet"
           aria-disabled={older.state === "reading"}
           onClick={() => older.state !== "reading" && onOlder()}
         >
