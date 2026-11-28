@@ -184,7 +184,7 @@ function KeepingNote({
 
 function Back({ ref }: { ref?: Ref<HTMLButtonElement> }) {
   return (
-    <button ref={ref} className="back" aria-label="回到笔记列表" onClick={() => openNote(undefined)}>
+    <button ref={ref} className="back quiet" aria-label="回到笔记列表" onClick={() => openNote(undefined)}>
       ←<span className="back-words"> 笔记列表</span>
     </button>
   );
@@ -507,7 +507,7 @@ function Writing({ noteId, seat, citing, onOpen, ready }: Shown & { ready: Ready
                 }
               }}
             />
-            <button>确定</button>
+            <button className="primary">确定</button>
             {here.address !== undefined && (
               <button type="button" onClick={unlink}>
                 去掉链接
@@ -515,6 +515,7 @@ function Writing({ noteId, seat, citing, onOpen, ready }: Shown & { ready: Ready
             )}
             <button
               type="button"
+              className="quiet"
               onClick={() => {
                 setLinking(undefined);
                 editor.commands.focus();
