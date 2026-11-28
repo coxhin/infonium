@@ -8,7 +8,13 @@ import {
   type RefObject,
 } from "react";
 import type { Anchor, Anchors, Turn } from "./client";
-import { Citations, citationNumbers, LostCitations, type Citing } from "./citing";
+import {
+  Citations,
+  citationNumbers,
+  LostCitations,
+  useAppearing,
+  type Citing,
+} from "./citing";
 import {
   canAsk,
   scopeKey,
@@ -225,9 +231,14 @@ function Thread({
   });
 
   // An answer that has just arrived and is taller than the thread is shown from its question,
-  // so that it is read from its start; the thread then stays there.
+  // so that it is read from its start; the thread then stays there. One that arrives while the
+  // thread is on show has its numbers appear.
   const heard = useRef(chat.heard);
+  const appearing = useAppearing();
   useLayoutEffect(() => {
+    if (chat.heard !== heard.current && shown) {
+      appearing.begin();
+    }
     const element = scroller.current;
     const arrived = element?.querySelector("article:last-of-type");
     if (
@@ -244,6 +255,12 @@ function Thread({
     }
     heard.current = chat.heard;
   }, [chat.heard]);
+  // Numbers hidden while they appear do not appear again when they are shown again.
+  useEffect(() => {
+    if (!shown) {
+      appearing.end();
+    }
+  }, [shown]);
 
   return (
     // The thread takes the focus so that it can be scrolled from the keyboard.
@@ -268,8 +285,12 @@ function Thread({
         conversation.value.turns.length === 0 &&
         pending === undefined && <p className="status">{INVITATIONS[kind]}</p>}
       {conversation.state === "ready" &&
-        conversation.value.turns.map((turn, turnIndex) => (
-          <article key={turnIndex}>
+        conversation.value.turns.map((turn, turnIndex, turns) => (
+          <article
+            key={turnIndex}
+            className={turnIndex === turns.length - 1 ? appearing.className : undefined}
+            onAnimationEnd={appearing.end}
+          >
             <Question>{turn.question}</Question>
             {children(turn)}
           </article>
@@ -341,7 +362,7 @@ function Forget({
           <button className="danger" onClick={confirm}>
             清空
           </button>
-          <button autoFocus onClick={cancel}>
+          <button className="quiet" autoFocus onClick={cancel}>
             取消
           </button>
         </span>
@@ -489,7 +510,7 @@ export function ChatPanel({
 
   return (
     <div className="chat">
-      <div className="scopes" role="group" aria-label="对话的范围">
+      <div className="scopes seg" role="group" aria-label="对话的范围">
         {(Object.keys(SCOPE_NAMES) as ScopeKind[]).map((name) => (
           <button
             key={name}
