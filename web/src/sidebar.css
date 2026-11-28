@@ -16,9 +16,12 @@
 }
 
 /* As a column, the sidebar is laid out at the width it has unfolded, and cut at the column's
-   edge while the column widens to it, so that nothing in it wraps or moves on the way. */
+   edge while the column widens to it, so that nothing in it wraps or moves on the way. It is cut
+   rather than hidden: a column that hides what overflows it can be scrolled, and the press that
+   takes the keyboard as it unfolds would scroll it sideways to show itself. */
 .app > .sidebar {
   grid-template-columns: calc(var(--w-side) - 1px);
+  overflow: clip;
 }
 
 /* Its edges cut what stands at them, so a ring is drawn inside what holds the keyboard. */
@@ -26,12 +29,13 @@
   outline-offset: -2px;
 }
 
-.sidebar .status {
-  margin: 0.5rem 0.75rem;
+/* Why a list of the sidebar could not be read, above the tree. */
+.sidebar-scroll > .status {
+  margin: 0.5rem 0.25rem;
   font-size: var(--fs-s);
 }
 
-.sidebar .status button {
+.sidebar-scroll > .status button {
   margin-left: 0.375rem;
 }
 
@@ -67,6 +71,7 @@
 .sidebar .sidebar-said {
   grid-row: 2;
   margin: 0.5rem 0.75rem 0;
+  font-size: var(--fs-s);
 }
 
 .sidebar-scroll {
@@ -334,7 +339,7 @@ li:focus-within > .row-menu,
 .app > .sidebar-place {
   display: flex;
   flex-direction: column;
-  overflow: hidden;
+  overflow: clip;
   background: linear-gradient(var(--line), var(--line)) 0 calc(var(--bar-h) - 1px) / 100% 1px
     no-repeat var(--surface-2);
   border-right: 1px solid var(--line);
