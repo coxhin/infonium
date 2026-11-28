@@ -1,0 +1,30 @@
+/* The app's mark and name: a tile of the colour that acts with lines written on it, and the name
+   in a serif, the one place the interface sets one. */
+.brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5625rem;
+  min-width: 0;
+}
+
+.brand-mark {
+  flex: none;
+  width: 1.25rem;
+  height: 1.25rem;
+}
+
+.brand-mark rect {
+  fill: var(--accent);
+}
+
+.brand-mark path {
+  fill: none;
+  stroke: var(--on-accent);
+  stroke-width: 1.6;
+  stroke-linecap: round;
+}
+
+.brand-name {
+  font: 600 var(--fs-brand) / 1 var(--font-brand);
+  letter-spacing: 0.01em;
+}
