@@ -136,6 +136,18 @@
     opacity: 0.45;
   }
 
+  /* A line that says how things stand: that something is being fetched, that there is nothing
+     here yet, or, as .failed, why something could not be done. */
+  .status {
+    margin: 1rem 0;
+    color: var(--ink-2);
+  }
+
+  .status.failed {
+    color: var(--failure);
+    overflow-wrap: anywhere;
+  }
+
   /* A field: where words are typed or one of a list is picked. */
   input:where(:not([type]), [type="text"], [type="url"], [type="search"]),
   textarea,

@@ -15,21 +15,6 @@
   overflow-y: auto;
 }
 
-.status {
-  color: var(--muted);
-  margin: 1rem 0;
-}
-
-.status.failed {
-  color: var(--failure);
-  overflow-wrap: anywhere;
-}
-
-main > .status {
-  text-align: center;
-  margin-top: 30vh;
-}
-
 /* Library */
 
 .library {
@@ -111,6 +96,11 @@ main > .status {
 }
 
 /* Reader */
+
+main > .status {
+  text-align: center;
+  margin-top: 30vh;
+}
 
 .reader {
   max-width: 46rem;
