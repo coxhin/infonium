@@ -140,11 +140,6 @@
   }
 }
 
-button.quiet {
-  font-size: 0.8rem;
-  padding: 0.1rem 0.5rem;
-}
-
 .chat .forget {
   display: flex;
   justify-content: flex-end;
