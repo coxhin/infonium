@@ -311,8 +311,9 @@ li:focus-within > .row-menu,
   gap: 0.25rem;
 }
 
+/* A quiet press hugs its words, at the left, so that its wash under the pointer is no wider than
+   what it washes. */
 .foot-row button {
-  flex: 1;
   white-space: nowrap;
 }
 
