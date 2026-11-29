@@ -12,7 +12,7 @@ import {
   type StyleOffer,
   type WritingEnd,
 } from "./client";
-import { useAppearing, type Appearing } from "./appearing";
+import { useEntrance, type Entrance } from "./entrance";
 import {
   Citations,
   citationNumbers,
@@ -97,7 +97,7 @@ function DigestBody({
   itemId: string;
   digest: Digest;
   citing: Citing;
-  appearing: Appearing;
+  appearing: Entrance;
 }) {
   const numberOf = useMemo(
     () => citationNumbers(digest.sections.flatMap((section) => section.statements)),
@@ -258,7 +258,7 @@ function StylePane({
   onWrite: (asked: ChosenStyle) => void;
   onDraft: (draft: string | undefined) => void;
 }) {
-  const appearing = useAppearing(NUMBERS_APPEARING);
+  const appearing = useEntrance(NUMBERS_APPEARING);
   const drawnDigest = useRef(digest);
   useLayoutEffect(() => {
     if (digest !== drawnDigest.current && digest !== undefined) {

@@ -34,7 +34,7 @@
   transition-duration: var(--t1);
 }
 
-/* A number written while it is on show appears; see NUMBERS_APPEARING and useAppearing. */
+/* A number written while it is on show appears; see NUMBERS_APPEARING and useEntrance. */
 .appearing .citation {
   animation: var(--appear);
 }
