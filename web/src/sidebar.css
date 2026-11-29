@@ -40,10 +40,11 @@
 }
 
 /* The media, a choice of four in the head's bar that the arrow keys move through: each part its
-   sign alone, its name heard and on hover. */
+   sign alone, its name heard and on hover. Its track, as tall as a choice's, stands in the
+   middle of the bar above the bar's rule. */
 .media-choice {
   grid-row: 1;
-  margin: calc((var(--bar-h) - 1px - var(--ctl-h)) / 2) 0.5rem;
+  margin: calc((var(--bar-h) - 1px - var(--seg-h)) / 2) 0.5rem;
 }
 
 .media-choice label {
