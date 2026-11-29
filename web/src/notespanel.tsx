@@ -93,7 +93,7 @@ function NoteRow({ entry, here }: { entry: NoteEntry; here: boolean }) {
         </small>
       </button>
       <button
-        className="remove"
+        className="remove quiet"
         aria-label={confirming ? `确认删除笔记“${name}”` : `删除笔记“${name}”`}
         disabled={removing.state === "underway"}
         onClick={remove}
@@ -182,7 +182,9 @@ class EditorBoundary extends Component<{ children: ReactNode }, { reason: string
       this.props.children
     ) : (
       <div className="notes">
-        <button onClick={() => openNote(undefined)}>← 笔记列表</button>
+        <button className="quiet" onClick={() => openNote(undefined)}>
+          ← 笔记列表
+        </button>
         <p className="status failed">编辑器出错：{this.state.reason}</p>
       </div>
     );

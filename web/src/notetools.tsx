@@ -198,6 +198,7 @@ export function NoteTools({
       {CONTROLS.map((control, index) => (
         <button
           key={control.name}
+          className="icon"
           aria-label={control.name}
           title={controlTitle(control)}
           aria-keyshortcuts={keyNames(control.keys)}
@@ -212,6 +213,7 @@ export function NoteTools({
         </button>
       ))}
       <button
+        className="icon"
         aria-label={LINK_TOOL}
         title={`链接（按 ${MOD}+K，或输入 [文字](网址)）`}
         aria-keyshortcuts={keyNames(`${MOD}+K`)}

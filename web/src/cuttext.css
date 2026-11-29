@@ -9,11 +9,27 @@
   display: block;
 }
 
+/* The control that shows the whole text or cuts it again: words under the text, underlined
+   under the pointer. */
 .cut-toggle {
   display: block;
+  min-height: 0;
   padding: 0;
   border: 0;
   background: none;
-  font-size: 0.75rem;
-  color: var(--accent);
+  color: var(--ink-2);
+  font-size: var(--fs-xs);
+  line-height: 1.6;
+  text-decoration: underline;
+  text-decoration-color: transparent;
+  text-underline-offset: 3px;
+  transition:
+    color var(--t1),
+    text-decoration-color var(--t1),
+    transform var(--t2) var(--spring);
+}
+
+.cut-toggle:hover {
+  color: var(--ink);
+  text-decoration-color: currentColor;
 }
