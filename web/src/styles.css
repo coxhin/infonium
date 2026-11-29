@@ -38,6 +38,18 @@
   min-width: 0;
 }
 
+/* Under a finger the form's button leaves more room at the sides of its words, a wider target,
+   and stands nearer the field, which so keeps its width. */
+@media (pointer: coarse) {
+  .library form {
+    gap: 0.25rem;
+  }
+
+  .library form > button {
+    padding-inline: 0.9375rem; /* 15px */
+  }
+}
+
 /* The label that uploads a file: words that act, the field inside it out of sight. Its box,
    which shows under the pointer, hugs the words, so that the words stand where the field above
    them starts. */

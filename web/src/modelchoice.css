@@ -12,3 +12,10 @@
 .model-choice select {
   color: var(--ink);
 }
+
+/* Under a finger the field leaves more room at the sides of its words, a wider target. */
+@media (pointer: coarse) {
+  .model-choice select {
+    padding-inline: 0.75rem;
+  }
+}

@@ -160,6 +160,19 @@
   margin: 0.25rem 0.25rem 0 0;
 }
 
+/* Under a finger an item is a taller target, with more room above and below its words. Its ⋯,
+   larger there, stays in the middle of the title's first line, and stands nearer the row's
+   edge, where it takes less of the row from the title. */
+@media (pointer: coarse) {
+  .library ul.items li > a {
+    padding-block: 0.8125rem; /* 13px */
+  }
+
+  .library ul.items .row-menu {
+    margin-right: 0.125rem;
+  }
+}
+
 .library ul.items li.more {
   display: block;
   margin: 0.5rem 0;

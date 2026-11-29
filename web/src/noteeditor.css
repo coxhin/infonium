@@ -70,9 +70,10 @@ div.keeping button {
   font-size: var(--fs-s);
 }
 
-/* The controls of the text, each a sign in a small square; the kinds of text the cursor is in
-   are chosen, and told by the wash of what is. */
+/* The controls of the text, each a sign in a small square, --tool high and at least as wide; the
+   kinds of text the cursor is in are chosen, and told by the wash of what is. */
 .note-tools {
+  --tool: 1.5rem; /* 24px */
   display: flex;
   flex-wrap: wrap;
   gap: 0.125rem;
@@ -82,9 +83,9 @@ div.keeping button {
 .note-tools button {
   flex: none;
   width: auto;
-  min-width: 1.5rem;
-  height: 1.5rem;
-  min-height: 1.5rem;
+  min-width: var(--tool);
+  height: var(--tool);
+  min-height: var(--tool);
   padding: 0 0.3125rem;
   font-size: var(--fs-s);
   white-space: nowrap;
@@ -93,6 +94,17 @@ div.keeping button {
 .note-tools button[aria-pressed="true"] {
   background: var(--active);
   color: var(--ink);
+}
+
+/* Under a finger the controls are larger squares, with more room at the sides of their signs. */
+@media (pointer: coarse) {
+  .note-tools {
+    --tool: 2rem; /* 32px */
+  }
+
+  .note-tools button {
+    padding-inline: 0.5625rem; /* 9px */
+  }
 }
 
 .note-linking {
@@ -143,6 +155,13 @@ div.keeping button {
 .note-title:focus-visible {
   border-color: var(--accent);
   background: var(--surface);
+}
+
+/* Under a finger the title has more room above and below its words, a taller target. */
+@media (pointer: coarse) {
+  .note-title {
+    padding-block: 0.4375rem; /* 7px */
+  }
 }
 
 .note-body {
@@ -348,6 +367,13 @@ div.keeping button {
 
 .note-here button {
   font-size: var(--fs-s);
+}
+
+/* Under a finger its presses leave more room at the sides of their words. */
+@media (pointer: coarse) {
+  .note-here button {
+    padding-inline: 0.75rem;
+  }
 }
 
 .note-here a {

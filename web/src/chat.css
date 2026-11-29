@@ -254,6 +254,15 @@
   opacity: 0.3;
 }
 
+/* Under a finger the button that sends is as tall as a part of a choice is there, as a finger is
+   wide, and leaves more room at the sides of its words. */
+@media (pointer: coarse) {
+  .composer .send > button {
+    min-height: calc(var(--seg-h) - 4px);
+    padding-inline: 1rem;
+  }
+}
+
 /* In the drawer of the one-column layout the conversation has little height, so the box takes
    less of it. */
 @media (max-width: 64rem) {
