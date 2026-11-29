@@ -278,7 +278,8 @@ main > .status:not(.failed) {
   border-radius: var(--r-ctl);
 }
 
-/* A picture in a dark room is turned down as an original is. */
+/* A picture in a dark room is turned down as an original is, by a filter on the picture alone:
+   a picture may let the ground of the text through, which a veil laid over it would darken. */
 @media (prefers-color-scheme: dark) {
   .reader img {
     filter: brightness(var(--page-dim));
@@ -345,10 +346,32 @@ main > .status:not(.failed) {
   isolation: isolate;
 }
 
-/* In a dark room the paper, and all that is drawn on it, is turned down a little, as a lamp is. */
+/* In a dark room the paper, and all that is drawn on it, is turned down a little, as a lamp is:
+   a veil of the dark the pages lie on is laid over the page, at 1 - --page-dim of its strength,
+   and every press goes through it. Over the opaque paper it gives the picture a filter of
+   brightness(--page-dim) gives, to within three levels in 255, and costs no more to draw as the
+   pages scroll than the paper alone; a filter on the page has it drawn again at every frame of
+   a scroll, which without a graphics processor made many frames slow. The veil stands over
+   every layer drawn on the page, which stand at 0 to 3. */
 @media (prefers-color-scheme: dark) {
-  .page {
+  .page::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: 4;
+    background: color-mix(in srgb, var(--pagebed) calc((1 - var(--page-dim)) * 100%), transparent);
+    pointer-events: none;
+  }
+
+  /* A cut flow of a translation, open or holding the keyboard, may be shown whole past the foot
+     of its page (pagetranslation.css), where the veil does not reach: while one is, its page is
+     turned down by the filter instead, which reaches all that the page draws. */
+  .page:has(.flow[data-cut]:is([data-open], :focus-visible, :has(:focus-visible))) {
     filter: brightness(var(--page-dim));
+  }
+
+  .page:has(.flow[data-cut]:is([data-open], :focus-visible, :has(:focus-visible)))::after {
+    content: none;
   }
 }
 
