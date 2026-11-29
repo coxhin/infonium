@@ -101,8 +101,8 @@
   outline-offset: -2px;
 }
 
-/* A row gives when it is pressed, but not when the press is on its ⋯ or its field, which give
-   or take it themselves. */
+/* A row gives when it is pressed, but not when the press is on its ⋯, its twisty or its field,
+   which give or take it themselves. */
 .sidebar-tree .row {
   display: flex;
   align-items: center;
@@ -131,7 +131,7 @@
   color: var(--ink);
 }
 
-.sidebar-tree .row:active:not(:has(:is(button, input):active)) {
+.sidebar-tree .row:active:not(:has(:is(button, input, .twisty):active)) {
   transform: scale(var(--press-row));
   transition-duration: var(--t1);
 }
@@ -157,8 +157,8 @@
 }
 
 /* A folder's twisty points at its name, and turns to point down at the subscriptions under it
-   as they show. It folds the folder rather than choosing it, so it answers the pointer on its
-   own. */
+   as they show. It folds the folder rather than choosing it, so it answers the pointer and gives
+   when pressed on its own, at whichever way it points. */
 .sidebar-tree .twisty {
   flex: none;
   width: 1rem;
@@ -174,8 +174,17 @@
   color: var(--ink);
 }
 
+.sidebar-tree .twisty:active {
+  transform: scale(var(--press));
+  transition-duration: var(--t1);
+}
+
 .sidebar-tree li[aria-expanded="true"] > .row .twisty {
   transform: rotate(90deg);
+}
+
+.sidebar-tree li[aria-expanded="true"] > .row .twisty:active {
+  transform: rotate(90deg) scale(var(--press));
 }
 
 .sidebar-tree small {
