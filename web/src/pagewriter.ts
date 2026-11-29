@@ -1,7 +1,7 @@
 import { cellTexts, cutAtMarks, STYLE_ELEMENTS } from "./blocktext";
 import type { Block, Mark, PageBlocks, TranslatedBlock } from "./client";
 import { FrameWords } from "./framewords";
-import { FADE_EASING, Glow, GLOW_LASTS, GLOW_WHOLE, levelRules } from "./glowing";
+import { FADE_EASING, Glow, GLOW_LASTS, GLOW_WHOLE, glowColour, levelRules } from "./glowing";
 import type { Setting } from "./setting";
 
 // What infonium adds to the page goes in an element of a name of its own: the service takes
@@ -66,15 +66,21 @@ function toneOf(view: Window, element: Element): Tone {
 
 // The page's own stylesheet cannot name the reader's variables, so the colours are written
 // into its rules as they are, each glowing as far as its strength, as the reader's own glow.
+// One the reader's root does not give, as when its variable was renamed, would leave every
+// rule without a colour, and the page would never glow and never say why: it fails at once.
 function pointedGlowRules(pointed: string): string {
   const readerRoot = getComputedStyle(document.documentElement);
   return (Object.keys(POINTED_GLOWS) as Tone[])
     .map((tone) => {
-      const colour = readerRoot.getPropertyValue(POINTED_GLOWS[tone]).trim();
-      return levelRules(`${pointed}-${tone}`, (strength) => {
-        const share = `${(strength * PERCENT).toFixed(1)}%`;
-        return `background-color: color-mix(in srgb, ${colour} ${share}, transparent) !important;`;
-      });
+      const variable = POINTED_GLOWS[tone];
+      const colour = readerRoot.getPropertyValue(variable).trim();
+      if (!CSS.supports("color", colour)) {
+        throw new Error(`The reader's root names the colour a kept page glows in as ${variable}.`);
+      }
+      return levelRules(
+        `${pointed}-${tone}`,
+        (strength) => `background-color: ${glowColour(colour, strength)} !important;`,
+      );
     })
     .join("\n");
 }
