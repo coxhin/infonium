@@ -8,10 +8,7 @@
   grid-template-columns: minmax(0, 1fr);
   grid-template-rows: auto auto minmax(0, 1fr) auto;
   overflow: hidden;
-  /* The rule under the head's bar is drawn on the ground, from edge to edge, at the height where
-     every pane's first rule stands. */
-  background: linear-gradient(var(--line), var(--line)) 0 calc(var(--bar-h) - 1px) / 100% 1px
-    no-repeat var(--surface-2);
+  background: var(--sidebar-ground);
   border-right: 1px solid var(--line);
 }
 
@@ -40,10 +37,13 @@
 }
 
 /* The media, a choice of four in the head's bar that the arrow keys move through: each part its
-   sign alone, its name heard and on hover. */
+   sign alone, its name heard and on hover. Its track, as tall as a choice's, stands in the
+   middle of the bar above the bar's rule, and the room under it takes in the rule, so that the
+   tree scrolls from under the rule and not across it. */
 .media-choice {
   grid-row: 1;
-  margin: calc((var(--bar-h) - 1px - var(--ctl-h)) / 2) 0.5rem;
+  margin: calc((var(--bar-h) - 1px - var(--seg-h)) / 2) 0.5rem
+    calc((var(--bar-h) + 1px - var(--seg-h)) / 2);
 }
 
 .media-choice label {
@@ -100,8 +100,8 @@
   outline-offset: -2px;
 }
 
-/* A row gives when it is pressed, but not when the press is on its ⋯ or its field, which give
-   or take it themselves. */
+/* A row gives when it is pressed, but not when the press is on its ⋯, its twisty or its field,
+   which give or take it themselves. */
 .sidebar-tree .row {
   display: flex;
   align-items: center;
@@ -130,7 +130,7 @@
   color: var(--ink);
 }
 
-.sidebar-tree .row:active:not(:has(:is(button, input):active)) {
+.sidebar-tree .row:active:not(:has(:is(button, input, .twisty):active)) {
   transform: scale(var(--press-row));
   transition-duration: var(--t1);
 }
@@ -156,8 +156,8 @@
 }
 
 /* A folder's twisty points at its name, and turns to point down at the subscriptions under it
-   as they show. It folds the folder rather than choosing it, so it answers the pointer on its
-   own. */
+   as they show. It folds the folder rather than choosing it, so it answers the pointer and gives
+   when pressed on its own, at whichever way it points. */
 .sidebar-tree .twisty {
   flex: none;
   width: 1rem;
@@ -173,8 +173,17 @@
   color: var(--ink);
 }
 
+.sidebar-tree .twisty:active {
+  transform: scale(var(--press));
+  transition-duration: var(--t1);
+}
+
 .sidebar-tree li[aria-expanded="true"] > .row .twisty {
   transform: rotate(90deg);
+}
+
+.sidebar-tree li[aria-expanded="true"] > .row .twisty:active {
+  transform: rotate(90deg) scale(var(--press));
 }
 
 .sidebar-tree small {
@@ -310,8 +319,9 @@ li:focus-within > .row-menu,
   gap: 0.25rem;
 }
 
+/* A quiet press hugs its words, at the left, so that its wash under the pointer is no wider than
+   what it washes. */
 .foot-row button {
-  flex: 1;
   white-space: nowrap;
 }
 
@@ -354,8 +364,7 @@ li:focus-within > .row-menu,
   display: flex;
   flex-direction: column;
   overflow: clip;
-  background: linear-gradient(var(--line), var(--line)) 0 calc(var(--bar-h) - 1px) / 100% 1px
-    no-repeat var(--surface-2);
+  background: var(--sidebar-ground);
   border-right: 1px solid var(--line);
 }
 
@@ -377,6 +386,9 @@ li:focus-within > .row-menu,
   background: var(--line);
 }
 
+/* The room over the sign sets the sign's middle at the middle of the bar above its rule: half of
+   what the bar leaves around the sign, less the press's margin and its border, which stand
+   above that room. */
 .rail .rail-open {
   flex: 1;
   display: flex;
@@ -388,7 +400,7 @@ li:focus-within > .row-menu,
   height: auto;
   align-self: stretch;
   margin: 0.25rem 0.25rem 0.5rem;
-  padding: calc((var(--bar-h) - 1px - 1rem) / 2 - 0.25rem) 0 0.75rem;
+  padding: calc((var(--bar-h) - 1px - 1rem) / 2 - 0.25rem - 1px) 0 0.75rem;
 }
 
 .rail-mark {

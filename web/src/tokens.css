@@ -170,6 +170,12 @@
   /* What only one part of the interface needs is named under its own heading below. */
 
   /* The sidebar, the list column and menus. */
+  /* The ground of the sidebar, as a column, as a rail and over the page: the ground of the panes
+     beside the reader, with the rule under the head's bar drawn on it from edge to edge, at the
+     height where every pane's first rule stands. */
+  --sidebar-ground:
+    linear-gradient(var(--line), var(--line)) 0 calc(var(--bar-h) - 1px) / 100% 1px no-repeat
+    var(--surface-2);
 
   /* The reader. */
 
