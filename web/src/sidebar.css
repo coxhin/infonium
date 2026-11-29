@@ -38,10 +38,12 @@
 
 /* The media, a choice of four in the head's bar that the arrow keys move through: each part its
    sign alone, its name heard and on hover. Its track, as tall as a choice's, stands in the
-   middle of the bar above the bar's rule. */
+   middle of the bar above the bar's rule, and the room under it takes in the rule, so that the
+   tree scrolls from under the rule and not across it. */
 .media-choice {
   grid-row: 1;
-  margin: calc((var(--bar-h) - 1px - var(--seg-h)) / 2) 0.5rem;
+  margin: calc((var(--bar-h) - 1px - var(--seg-h)) / 2) 0.5rem
+    calc((var(--bar-h) + 1px - var(--seg-h)) / 2);
 }
 
 .media-choice label {
