@@ -2,12 +2,22 @@ import re
 from pathlib import Path
 
 import pytest
+from PIL import ImageColor
 
 # The interface's design is a set of variables in web/src/tokens.css: every colour, face and
 # size of type, corner and timing is named there once. These judgments read the text of the
 # other stylesheets and hold that none of them carries such a value of its own, so that a
 # stylesheet written later cannot quietly bring back a colour or a size the design does not
-# have. They read text only: no browser, no build.
+# have. They read text only, no browser and no build, and find:
+# - a colour written as a hexadecimal, by a colour function, or by any of CSS's names for one
+#   (its 148 named colours and its system colours), in any property but those whose values
+#   name other things, as a face or a keyframe does;
+# - a face of type, in font-family or in the font shorthand, that is not a variable;
+# - a size of type, in font-size or in the font shorthand, that is not a variable or a part of
+#   the type around it;
+# - a corner that is not a variable, or a whole or round one;
+# - a timing in a transition or an animation that is not a variable;
+# - a name the stylesheets used before the design's variables.
 STYLESHEET_FOLDER = Path(__file__).parent.parent / "web" / "src"
 TOKENS = "tokens.css"
 STYLESHEETS = sorted(path for path in STYLESHEET_FOLDER.glob("*.css") if path.name != TOKENS)
@@ -17,12 +27,39 @@ STYLESHEETS = sorted(path for path in STYLESHEET_FOLDER.glob("*.css") if path.na
 OLD_NAMES = ("--paper", "--panel", "--muted")
 COLOUR_FUNCTION = re.compile(r"\b(rgba?|hsla?|hwb|lab|lch|oklab|oklch|color|light-dark)\(")
 HEX_COLOUR = re.compile(r"#[0-9a-fA-F]{3,8}\b")
+# CSS's named colours, which are those Pillow knows by name, and its system colours.
+SYSTEM_COLOURS = (
+    "AccentColor",
+    "AccentColorText",
+    "ActiveText",
+    "ButtonBorder",
+    "ButtonFace",
+    "ButtonText",
+    "Canvas",
+    "CanvasText",
+    "Field",
+    "FieldText",
+    "GrayText",
+    "Highlight",
+    "HighlightText",
+    "LinkText",
+    "Mark",
+    "MarkText",
+    "SelectedItem",
+    "SelectedItemText",
+    "VisitedText",
+)
 NAMED_COLOUR = re.compile(
-    r"(?<![-\w])(white|black|gray|grey|red|green|blue|yellow|orange|silver)(?![-\w(])"
+    r"(?<![-\w])(" + "|".join(sorted([*ImageColor.colormap, *SYSTEM_COLOURS])) + r")(?![-\w(])",
+    re.IGNORECASE,
 )
-TAKES_A_COLOUR = re.compile(
-    r"(^|-)(color|background|border|outline|shadow|fill|stroke|decoration|caret)"
+# Properties whose values name a face, a keyframe, an area of a grid or something else that
+# may share a word with a colour.
+NAMES_OTHER_THINGS = re.compile(
+    r"^(font|font-family|content|quotes|animation|animation-name|transition-property|"
+    r"will-change|counter-reset|counter-increment|grid-.*|view-transition-name)$"
 )
+QUOTED_OR_ADDRESS = re.compile(r"\"[^\"]*\"|'[^']*'|url\([^)]*\)")
 SIZE_OF_TYPE = re.compile(
     r"^(var\(--fs-[a-z0-9-]+\)|inherit|[0-9.]+(em|%)"
     r"|calc\(var\(--fs-[a-z0-9-]+\) [*/] [^()]+(\([^()]*\))?\))$"
@@ -31,14 +68,16 @@ CORNER = re.compile(
     r"^(var\(--r-[a-z0-9-]+\)|calc\(var\(--r-[a-z0-9-]+\) [-+] [0-9.]+px\)|0|50%|999px|inherit)$"
 )
 TIME = re.compile(r"(?<![-\w.])(?!0m?s\b)[0-9.]+m?s\b")
-DECLARATION = re.compile(r"([a-z-]+)\s*:\s*([^;{}]+);")
+# A declaration ends at its semicolon, or at the end of its rule where the last one has none.
+DECLARATION = re.compile(r"(--[\w-]+|[a-z-]+)\s*:\s*([^;{}]+?)\s*(?:;|(?=\}))")
 COMMENT = re.compile(r"/\*.*?\*/", re.DOTALL)
 
 # What is left as it is: a stylesheet, a property or None for all of them, and a part of the
 # value or None for any. Each with its reason.
 LEFT: tuple[tuple[str, str | None, str | None], ...] = (
-    # The glow of a passage pointed at keeps timings of its own, tuned by eye.
-    ("pageglow.css", None, None),
+    # A box of the glow on a PDF's page has the rounded ends of a highlighter's stroke, which
+    # the clip that uncovers it repeats.
+    ("pageglow.css", "border-radius", "3px"),
     # The sizes of a translated page's words are worked out from the page they stand on.
     ("pagetranslation.css", "font-size", "var(--body)"),
     ("pagetranslation.css", "font-size", "var(--size)"),
@@ -49,7 +88,7 @@ LEFT: tuple[tuple[str, str | None, str | None], ...] = (
 )
 
 
-def left(stylesheet: str, prop: str, value: str) -> bool:
+def is_left_as_it_is(stylesheet: str, prop: str, value: str) -> bool:
     return any(
         stylesheet == name
         and (left_prop is None or left_prop == prop)
@@ -84,7 +123,7 @@ def findings(stylesheet: str, text: str) -> list[str]:
     for declaration in DECLARATION.finditer(text):
         prop = declaration.group(1)
         value = " ".join(declaration.group(2).split())
-        if left(stylesheet, prop, value):
+        if is_left_as_it_is(stylesheet, prop, value):
             continue
         line = text.count("\n", 0, declaration.start(1)) + 1
         faults: list[str] = [
@@ -92,12 +131,16 @@ def findings(stylesheet: str, text: str) -> list[str]:
         ]
         if COLOUR_FUNCTION.search(value) or HEX_COLOUR.search(value):
             faults.append("a colour of its own")
-        elif TAKES_A_COLOUR.search(prop) and NAMED_COLOUR.search(value):
+        elif not NAMES_OTHER_THINGS.match(prop) and NAMED_COLOUR.search(
+            QUOTED_OR_ADDRESS.sub("", value)
+        ):
             faults.append("a colour by name")
         if prop == "font-size" and not SIZE_OF_TYPE.match(value):
             faults.append("a size of type of its own")
         if prop == "font" and value != "inherit" and "var(--fs-" not in value:
             faults.append("a size of type of its own")
+        if prop == "font" and value != "inherit" and "var(--font-" not in value:
+            faults.append("a face of its own")
         if prop == "font-family" and value != "inherit" and not value.startswith("var(--font-"):
             faults.append("a face of its own")
         if prop.endswith("-radius") and not all(CORNER.match(part) for part in parts(value)):
@@ -119,6 +162,12 @@ def test_the_stylesheets_are_found() -> None:
     assert (STYLESHEET_FOLDER / TOKENS).exists()
 
 
+def test_every_name_css_gives_a_colour_is_known() -> None:
+    # CSS names 148 colours; a list that lost some would let them through.
+    assert len(ImageColor.colormap) == 148
+    assert "rebeccapurple" in ImageColor.colormap
+
+
 @pytest.mark.parametrize(
     ("declaration", "fault"),
     [
@@ -129,11 +178,17 @@ def test_the_stylesheets_are_found() -> None:
         ("background: color-mix(in srgb, var(--ink) 10%, #ffffff);", "a colour of its own"),
         ("color: white;", "a colour by name"),
         ("border: 1px solid black;", "a colour by name"),
+        ("color: navy;", "a colour by name"),
+        ("background: WhiteSmoke;", "a colour by name"),
+        ("border-color: darkgray;", "a colour by name"),
+        ("color: Canvas;", "a colour by name"),
+        ("column-rule: 1px solid red;", "a colour by name"),
+        ("--edge: tomato;", "a colour by name"),
         ("color: var(--muted);", "the old name --muted"),
         ("background: var(--paper);", "the old name --paper"),
         ("font-size: 0.85rem;", "a size of type of its own"),
         ("font-size: 13px;", "a size of type of its own"),
-        ("font: 600 12px/1 var(--font-mono);", "a size of type of its own"),
+        ("font: 600 var(--fs-s) / 1 Georgia, serif;", "a face of its own"),
         ("font-family: Georgia, serif;", "a face of its own"),
         ("border-radius: 0.4rem;", "a corner of its own"),
         ("border-radius: var(--r-ctl) 0 0 4px;", "a corner of its own"),
@@ -147,6 +202,19 @@ def test_a_value_of_its_own_is_found(declaration: str, fault: str) -> None:
     found = findings("part.css", f".part {{\n  {declaration}\n}}\n")
     assert [finding.split(": ")[1] for finding in found] == [fault]
     assert found[0].startswith("part.css:2: ")
+
+
+def test_a_size_and_a_face_of_their_own_in_the_font_shorthand_are_both_found() -> None:
+    found = findings("part.css", ".part {\n  font: 600 12px/1 Georgia, serif;\n}\n")
+    assert [finding.split(": ")[1] for finding in found] == [
+        "a size of type of its own",
+        "a face of its own",
+    ]
+
+
+def test_the_last_declaration_of_a_rule_is_read_without_its_semicolon() -> None:
+    found = findings("part.css", ".part {\n  margin: 0;\n  color: #000\n}\n")
+    assert found == ["part.css:3: a colour of its own: color: #000"]
 
 
 @pytest.mark.parametrize(
@@ -173,6 +241,10 @@ def test_a_value_of_its_own_is_found(declaration: str, fault: str) -> None:
         "border-radius: 0;",
         "transition: color var(--t1), transform var(--t2) var(--spring);",
         "animation: var(--arrive);",
+        "animation-name: snow;",
+        "grid-template-areas: 'mark text';",
+        'content: "red";',
+        "background: url(red.png) no-repeat;",
         "transition-delay: 0s;",
         "grid-template-columns: repeat(3, 1fr);",
         "white-space: nowrap;",
@@ -188,8 +260,20 @@ def test_a_value_in_a_comment_is_let_be_and_lines_are_counted_past_it() -> None:
     assert findings("part.css", text) == ["part.css:4: a colour of its own: color: #000"]
 
 
+def test_a_selector_is_not_read_as_a_declaration() -> None:
+    text = (
+        ".part:hover {\n  color: var(--ink);\n}\n"
+        "@media (pointer: coarse) {\n  .part {\n    padding: 0;\n  }\n}\n"
+    )
+    assert findings("part.css", text) == []
+
+
 def test_what_is_left_as_it_is_is_left_only_where_it_is_named() -> None:
     blink = ".writing::after {\n  animation: blink 1s steps(2) infinite;\n}\n"
     assert findings("chat.css", blink) == []
     assert findings("digest.css", blink) != []
     assert findings("chat.css", ".composer {\n  transition: color 1s;\n}\n") != []
+    glow = ".page-glow > div {\n  border-radius: 3px;\n  transition: opacity 1s;\n}\n"
+    assert [finding.split(": ")[1] for finding in findings("pageglow.css", glow)] == [
+        "a timing of its own"
+    ]

@@ -565,7 +565,7 @@ make protocol    # regenerate protocol/openapi.json and web/src/protocol.d.ts
 
 The HTTP protocol is defined by the models in `src/infonium`. `protocol/openapi.json` and `web/src/protocol.d.ts` are generated from them and never edited by hand.
 
-The stylesheets of `web/src` hold no colour, face or size of type, corner or timing of their own, only the design's variables; `tests/test_web_look.py` reads them and says where one does, with the few values it leaves as they are and why.
+The stylesheets of `web/src` hold no colour, face or size of type, corner or timing of their own, only the design's variables. `tests/test_web_look.py` reads their text and says where one does: a colour written as a hexadecimal, by a colour function or by any of CSS's names for one, a face or a size of type that is not a variable, a corner, or a timing of a transition or an animation. It leaves a few values as they are, each with its reason, and runs in `make check` as well as in `make test`.
 
 `make test` runs the tests in `tests` without the network, a browser, MinerU, FFmpeg, a speech recogniser, an embedding engine or a model: stand-ins answer for the model and the embedding engine, and a test that opens a network socket or looks up a name fails. It takes about eight minutes. Three tests of where a passage stands after a second reading are marked as failing at times, each with the limit it stands for. A test that needs one of these programs carries its name as a marker and runs when the marker is named; it is skipped when the program is not found the way infonium finds it:
 
