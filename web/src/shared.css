@@ -58,6 +58,7 @@
       background-color var(--t1),
       border-color var(--t1),
       color var(--t1),
+      text-decoration-color var(--t1),
       opacity var(--t1),
       transform var(--t2) var(--spring);
   }
@@ -78,7 +79,9 @@
 
   /* The kinds of button. Quiet: one of several beside a text, which shows its box only under
      the pointer. Primary: the one that carries out what a form asks, one to a form. Danger:
-     one that removes something. Icon: a sign alone, in a square. */
+     one that removes something. Icon: a sign alone, in a square. Words: what can be done with
+     a thing, said in words at its foot or beside it, with no box at all, underlined under the
+     pointer as a link is but in the colour of what stands beside a text. */
   button.quiet {
     border-color: transparent;
     background: none;
@@ -126,6 +129,23 @@
     color: var(--ink);
   }
 
+  button.words {
+    min-height: 0;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--ink-2);
+    font-size: inherit;
+    text-decoration: underline;
+    text-decoration-color: transparent;
+    text-underline-offset: 3px;
+  }
+
+  button.words:hover:where(:not(:disabled, [aria-disabled="true"])) {
+    color: var(--ink);
+    text-decoration-color: currentColor;
+  }
+
   /* A quiet or icon button that has opened a menu, a list or a question looks as it does under
      the pointer while that is open, so that what opened is seen to be its own. */
   button:is(.quiet, .icon)[aria-expanded="true"] {
@@ -138,7 +158,7 @@
      colour is important because a part's own colour for a button, outside this layer, would
      otherwise win and make one that cannot be pressed look as if it could. A primary one
      keeps its ink and fades only as far as keeps its words 3 to 1 on that. */
-  button:is(.quiet, .danger, .icon):is(:disabled, [aria-disabled="true"]) {
+  button:is(.quiet, .danger, .icon, .words):is(:disabled, [aria-disabled="true"]) {
     color: var(--ink-off) !important;
   }
 
