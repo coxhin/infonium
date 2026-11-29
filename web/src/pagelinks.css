@@ -23,7 +23,6 @@
   border-radius: var(--r-mark);
   outline: 1px solid transparent;
   background: transparent;
-  cursor: pointer;
   pointer-events: auto;
   transition:
     background-color var(--t1),

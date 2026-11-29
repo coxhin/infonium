@@ -187,7 +187,7 @@
 
 .postings .posting {
   min-width: 0;
-  padding: 0.4375rem 0.5rem;
+  padding: 0.4375rem var(--row-overhang);
   line-height: 1.4;
 }
 

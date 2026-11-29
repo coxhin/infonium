@@ -27,10 +27,6 @@
   line-height: 1;
 }
 
-.notedown-press[aria-disabled="true"] {
-  cursor: default;
-}
-
 .notedown-press.icon:hover:not([aria-disabled="true"]) {
   background: var(--raised);
   color: var(--accent-ink);

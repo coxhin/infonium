@@ -101,7 +101,7 @@
 
 .library li a {
   display: block;
-  padding: 0.4375rem 0.5rem;
+  padding: 0.4375rem var(--row-overhang);
   border-radius: var(--r-row);
   color: inherit;
   text-decoration: none;
