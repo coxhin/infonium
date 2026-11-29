@@ -20,12 +20,6 @@
   width: 1.5rem;
 }
 
-/* A sign at the end of the zoom's range cannot be pressed. It says so by its lighter colour
-   alone: faded as well, it would fall short of the contrast a mark needs on the track. */
-.zoom-control button.icon:disabled {
-  opacity: 1;
-}
-
 /* The figure says the zoom, and returns it to the natural size when pressed. */
 .zoom-control .zoom-value {
   min-width: 2.875rem;

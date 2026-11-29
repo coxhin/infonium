@@ -73,7 +73,7 @@
 
   button:is(:disabled, [aria-disabled="true"]) {
     cursor: default;
-    color: var(--ink-3);
+    color: var(--ink-off);
   }
 
   /* The kinds of button. Quiet: one of several beside a text, which shows its box only under
@@ -126,14 +126,25 @@
     color: var(--ink);
   }
 
+  /* A quiet or icon button that has opened a menu, a list or a question looks as it does under
+     the pointer while that is open, so that what opened is seen to be its own. */
+  button:is(.quiet, .icon)[aria-expanded="true"] {
+    background: var(--hover);
+    color: var(--ink);
+  }
+
+  /* One that cannot be pressed, or whose answer is awaited, says so by its words in --ink-off,
+     unfaded, which keeps them 3 to 1 on their ground; a fade would take them under it. The
+     colour is important because a part's own colour for a button, outside this layer, would
+     otherwise win and make one that cannot be pressed look as if it could. A primary one
+     keeps its ink and fades only as far as keeps its words 3 to 1 on that. */
   button:is(.quiet, .danger, .icon):is(:disabled, [aria-disabled="true"]) {
-    color: var(--ink-3);
-    opacity: 0.6;
+    color: var(--ink-off) !important;
   }
 
   button.primary:is(:disabled, [aria-disabled="true"]) {
     color: var(--surface);
-    opacity: 0.45;
+    opacity: 0.55;
   }
 
   /* A line that says how things stand: that something is being fetched, that there is nothing
@@ -248,8 +259,7 @@
   }
 
   .seg > :is(button:disabled, [aria-disabled="true"]) {
-    color: var(--ink-3);
-    opacity: 0.6;
+    color: var(--ink-off) !important;
     cursor: default;
     transform: none;
   }

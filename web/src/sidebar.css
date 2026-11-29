@@ -254,13 +254,6 @@ li:focus-within > .row-menu,
   opacity: 1;
 }
 
-/* While its menu is open, the ⋯ stays washed as under the pointer, so that the menu is seen to
-   be its own. */
-.row-menu[aria-expanded="true"] {
-  background: var(--hover);
-  color: var(--ink);
-}
-
 @media (hover: none) {
   .row-menu {
     opacity: 1;

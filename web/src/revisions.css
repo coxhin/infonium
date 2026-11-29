@@ -9,18 +9,6 @@
   margin-left: auto;
 }
 
-/* A control whose list or question is open looks as it does under the pointer. */
-.revision-controls button.quiet[aria-expanded="true"] {
-  background: var(--hover);
-  color: var(--ink);
-}
-
-/* A quiet control that cannot be pressed, as 重新读取 is while a reading is under way, says so
-   in words that can still be read. */
-.revision-controls button.quiet:disabled {
-  opacity: 1;
-}
-
 .revision-picker {
   position: relative;
 }

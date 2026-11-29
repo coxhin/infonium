@@ -16,12 +16,6 @@
   flex: none;
 }
 
-/* While the name is being sent, the press is faded no further than keeps its words 3 to 1 on
-   their ground. */
-.folder-name button.primary[aria-disabled="true"] {
-  opacity: var(--awaited-primary);
-}
-
 .folder-name .status {
   flex-basis: 100%;
   margin: 0;

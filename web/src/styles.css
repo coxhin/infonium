@@ -64,7 +64,7 @@
 }
 
 .library .upload[aria-disabled="true"] {
-  color: var(--ink-3);
+  color: var(--ink-off);
   cursor: default;
 }
 
