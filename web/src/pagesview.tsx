@@ -97,15 +97,15 @@ export function PagesView({
   useEffect(() => {
     watched.current = onShow;
   }, [onShow]);
-  const onPages = shown ? translation.blocks : NO_BLOCKS;
-  const drawnBefore = useRef(onPages);
+  const overThePages = shown ? translation.blocks : NO_BLOCKS;
+  const drawnBefore = useRef(overThePages);
   useLayoutEffect(() => {
-    drawnBefore.current = onPages;
+    drawnBefore.current = overThePages;
   });
   const arriving = useCallback(
     (blockNumber: number) =>
-      watched.current && onPages.get(blockNumber) !== drawnBefore.current.get(blockNumber),
-    [onPages],
+      watched.current && overThePages.get(blockNumber) !== drawnBefore.current.get(blockNumber),
+    [overThePages],
   );
   // The links of the pages read so far, by page, and by the block whose words each lies over:
   // a translation set over the pages carries those it can.
