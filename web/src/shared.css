@@ -38,9 +38,11 @@
     color: inherit;
   }
 
-  /* What holds the keyboard wears a ring; a field shows it by its border instead. */
+  /* What holds the keyboard wears a ring; a field shows it by its border instead. The ring is
+     the accent, or --ring where an element sets it for what lies inside it: a page of a PDF is
+     light whatever the theme, and the dark theme's accent would stand at 2.6 to 1 on it. */
   :focus-visible {
-    outline: 2px solid var(--accent);
+    outline: 2px solid var(--ring, var(--accent));
     outline-offset: 2px;
   }
 
