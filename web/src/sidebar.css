@@ -378,6 +378,9 @@ li:focus-within > .row-menu,
   background: var(--line);
 }
 
+/* The room over the sign sets the sign's middle at the middle of the bar above its rule: half of
+   what the bar leaves around the sign, less the press's margin and its border, which stand
+   above that room. */
 .rail .rail-open {
   flex: 1;
   display: flex;
@@ -389,7 +392,7 @@ li:focus-within > .row-menu,
   height: auto;
   align-self: stretch;
   margin: 0.25rem 0.25rem 0.5rem;
-  padding: calc((var(--bar-h) - 1px - 1rem) / 2 - 0.25rem) 0 0.75rem;
+  padding: calc((var(--bar-h) - 1px - 1rem) / 2 - 0.25rem - 1px) 0 0.75rem;
 }
 
 .rail-mark {
