@@ -210,12 +210,14 @@
 }
 
 /* In a paragraph the mark takes its room after the citations, in the line, rather than in a
-   gutter beside the paragraph; that room parts one statement from the next. */
+   gutter beside the paragraph; that room parts one statement from the next. It is centred on
+   the line's letters, which keeps it inside the paragraph's leading, so that a line that holds
+   it stands as far under the one above as any other. */
 .digest .running .notedown[data-shape="mark"] .notedown-press {
   position: static;
   width: 1.2rem;
   margin-left: 0.1rem;
-  vertical-align: -0.25em;
+  vertical-align: middle;
 }
 
 .digest strong {
