@@ -47,11 +47,8 @@
   overflow-wrap: anywhere;
   white-space: normal;
   padding: 0 0.05em;
-}
-
-/* A block's translation that comes in fades in over the paper laid for it, which hides the
-   source's lines at once. Only its opacity changes, so nothing it was fitted by moves. */
-.page-translation .area {
+  /* A block's translation that comes in fades in over the paper laid for it, which hides the
+     source's lines at once. Only its opacity changes, so nothing it was fitted by moves. */
   animation: var(--fade);
 }
 
@@ -210,14 +207,6 @@
 .page-pair > .page {
   flex: 1 1 0;
   min-width: 0;
-}
-
-.page-pair > .page .page-label {
-  position: absolute;
-  top: -1.3rem;
-  left: 0;
-  font-size: var(--fs-s);
-  color: var(--ink-3);
 }
 
 /* The line above the pages is set as the reader's other notes are. */
