@@ -70,9 +70,10 @@ div.keeping button {
   font-size: var(--fs-s);
 }
 
-/* The controls of the text, each a sign in a small square; the kinds of text the cursor is in
-   are chosen, and told by the wash of what is. */
+/* The controls of the text, each a sign in a small square, --tool high and at least as wide; the
+   kinds of text the cursor is in are chosen, and told by the wash of what is. */
 .note-tools {
+  --tool: 1.5rem; /* 24px */
   display: flex;
   flex-wrap: wrap;
   gap: 0.125rem;
@@ -82,9 +83,9 @@ div.keeping button {
 .note-tools button {
   flex: none;
   width: auto;
-  min-width: 1.5rem;
-  height: 1.5rem;
-  min-height: 1.5rem;
+  min-width: var(--tool);
+  height: var(--tool);
+  min-height: var(--tool);
   padding: 0 0.3125rem;
   font-size: var(--fs-s);
   white-space: nowrap;
@@ -93,6 +94,17 @@ div.keeping button {
 .note-tools button[aria-pressed="true"] {
   background: var(--active);
   color: var(--ink);
+}
+
+/* Under a finger the controls are larger squares, with more room at the sides of their signs. */
+@media (pointer: coarse) {
+  .note-tools {
+    --tool: 2rem; /* 32px */
+  }
+
+  .note-tools button {
+    padding-inline: 0.5625rem; /* 9px */
+  }
 }
 
 .note-linking {
@@ -145,6 +157,13 @@ div.keeping button {
   background: var(--surface);
 }
 
+/* Under a finger the title has more room above and below its words, a taller target. */
+@media (pointer: coarse) {
+  .note-title {
+    padding-block: 0.4375rem; /* 7px */
+  }
+}
+
 .note-body {
   flex: 1;
   display: flex;
@@ -153,7 +172,8 @@ div.keeping button {
 
 /* The text, set as a digest is, its kinds of text in the manner of the reader's. While it
    holds the keyboard it shows a field's border and wash, inside it, since it is as wide as the
-   column. */
+   column; both are there at rest, transparent, so that only their colour changes, as a field's
+   does. */
 .note-text {
   flex: 1;
   min-height: 10rem;
@@ -163,6 +183,9 @@ div.keeping button {
   line-height: var(--lh-digest);
   overflow-wrap: break-word;
   white-space: pre-wrap;
+  box-shadow:
+    inset 0 0 0 1px transparent,
+    inset 0 0 0 4px transparent;
   transition: box-shadow var(--t1);
 }
 
@@ -350,6 +373,13 @@ div.keeping button {
   font-size: var(--fs-s);
 }
 
+/* Under a finger its presses leave more room at the sides of their words. */
+@media (pointer: coarse) {
+  .note-here button {
+    padding-inline: 0.75rem;
+  }
+}
+
 .note-here a {
   flex: none;
   text-decoration: underline;
@@ -370,21 +400,31 @@ div.keeping button {
   transition-duration: var(--t1);
 }
 
-/* In the drawer the controls stay on one line in the bar, which scrolls sideways, so that the
-   text keeps what room the drawer has; the line leaves room round the controls for the ring of
-   the one that holds the keyboard. */
+/* In the drawer the controls stand in the bar's row, between the way back and what is said of
+   the keeping, so that the text keeps what room the drawer has. Where they do not fit on one
+   line they wrap to more inside the window, and the row grows with them; the way back and the
+   keeping stay at its first line, in the middle of the bar's height, as the first line of
+   controls is. */
 @media (max-width: 64rem) {
   .note-editor > header {
     grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-rows: auto;
+    align-items: start;
   }
 
   .note-editor > header > .note-tools {
     grid-column: 2;
     grid-row: 1;
-    flex-wrap: nowrap;
-    overflow-x: auto;
     margin: 0;
-    padding: 0.25rem;
+    padding-block: calc((var(--bar-h) - 1px - var(--tool)) / 2);
+  }
+
+  .note-editor > header > .back {
+    margin-top: calc((var(--bar-h) - 1px - var(--ctl-h)) / 2);
+  }
+
+  .note-editor > header > p.keeping:not(.failed) {
+    line-height: calc(var(--bar-h) - 1px);
   }
 
   .note-editor .back-words {

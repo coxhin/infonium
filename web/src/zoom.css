@@ -28,3 +28,19 @@
   font-size: var(--fs-s);
   font-variant-numeric: tabular-nums;
 }
+
+/* Under a finger the track is as high as a control, its signs are squares of the height it
+   holds, and the figure between them is wider: three targets a finger finds. */
+@media (pointer: coarse) {
+  .zoom-control button {
+    height: calc(var(--ctl-h) - 4px);
+  }
+
+  .zoom-control button.icon {
+    width: calc(var(--ctl-h) - 4px);
+  }
+
+  .zoom-control .zoom-value {
+    min-width: 3.625rem; /* 58px */
+  }
+}

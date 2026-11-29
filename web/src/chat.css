@@ -182,13 +182,15 @@
 }
 
 /* The box that asks: one ruled box around the field and its foot, which takes the colour that
-   acts, with its wash, while what is in it holds the keyboard. */
+   acts, with its wash, while what is in it holds the keyboard. The wash is a ring of one size,
+   transparent until then, so that only its colour changes, as a field's does. */
 .composer {
   flex: none;
   margin: 0 0.75rem 0.75rem;
   border: 1px solid var(--line-2);
   border-radius: calc(var(--r-ctl) + 4px);
   background: var(--surface);
+  box-shadow: 0 0 0 3px transparent;
   transition:
     border-color var(--t1),
     box-shadow var(--t1);
@@ -205,7 +207,7 @@
   font-size: var(--fs-s);
 }
 
-/* The field has no border of its own: the box is its border, and shows when it holds the
+/* The field has no border or ring of its own: the box is its border, and shows when it holds the
    keyboard. */
 .composer textarea {
   display: block;
@@ -217,11 +219,8 @@
   border: 0;
   border-radius: 0;
   background: none;
-  line-height: 1.5;
-}
-
-.composer textarea:focus-visible {
   box-shadow: none;
+  line-height: 1.5;
 }
 
 .composer .send {
@@ -252,6 +251,15 @@
 .composer .send > button:disabled {
   color: var(--on-accent);
   opacity: 0.3;
+}
+
+/* Under a finger the button that sends is as tall as a part of a choice is there, as a finger is
+   wide, and leaves more room at the sides of its words. */
+@media (pointer: coarse) {
+  .composer .send > button {
+    min-height: calc(var(--seg-h) - 4px);
+    padding-inline: 1rem;
+  }
 }
 
 /* In the drawer of the one-column layout the conversation has little height, so the box takes

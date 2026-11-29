@@ -23,10 +23,15 @@
 }
 
 /* Under a finger a choice's track is nearly as high as the bar, so a row keeps above and below
-   it only what is left of the bar's height, and the bar stays as high as the other panes'. */
+   it only what is left of the bar's height, and the bar stays as high as the other panes'. The
+   parts of the choices leave more room at the sides of their words, wider targets. */
 @media (pointer: coarse) {
   .reading-bar {
     padding-block: calc((var(--bar-h) - 1px - var(--seg-h)) / 2);
+  }
+
+  .reading-bar .seg > :is(button, label) {
+    padding-inline: 0.8125rem; /* 13px */
   }
 }
 
@@ -53,6 +58,13 @@ main > .view {
 
 .translation-note.failed {
   color: var(--failure);
+}
+
+/* Under a finger the presses of the line leave more room at the sides of their words. */
+@media (pointer: coarse) {
+  .translation-note button {
+    padding-inline: 0.75rem;
+  }
 }
 
 /* How far a translation has come: a thin track, round at its ends, that fills with the colour

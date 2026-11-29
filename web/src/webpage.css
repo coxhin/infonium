@@ -1,7 +1,8 @@
 /* The page a web article was read from, in a frame. The page keeps the colours it was made in
    on any theme of the app: it is drawn light, on white where it sets no background, as a
    browser draws a page that says nothing of dark schemes, and a border sets it apart from the
-   app around it. In a dark room it is turned down a little, as a PDF's pages are. */
+   app around it. In a dark room it is turned down a little, as a PDF's pages are, but by a
+   filter on the frame: a frame can hold no veil of its own, as a PDF's page does (styles.css). */
 
 .webpage-frame {
   display: block;

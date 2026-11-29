@@ -108,6 +108,13 @@
   margin-bottom: 0.5rem;
 }
 
+/* Under a finger the presses leave more room at the sides of their words, wider targets. */
+@media (pointer: coarse) {
+  .subscription-head .subscription-controls button {
+    padding-inline: 0.8125rem; /* 13px */
+  }
+}
+
 .subscription-head .follows {
   color: var(--ink-2);
 }
@@ -189,6 +196,13 @@
   min-width: 0;
   padding: 0.4375rem var(--row-overhang);
   line-height: 1.4;
+}
+
+/* Under a finger a posting is a taller target, as an item of the list is. */
+@media (pointer: coarse) {
+  .postings .posting {
+    padding-block: 0.8125rem; /* 13px */
+  }
 }
 
 .postings li > div.posting {
