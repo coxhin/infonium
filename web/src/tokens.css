@@ -256,11 +256,3 @@
     transform: translateX(-100%);
   }
 }
-
-/* Names from before the design's variables. A stylesheet stops using them as it is brought over
-   to the variables above, and this block goes when none uses them. */
-:root {
-  --paper: var(--surface);
-  --panel: var(--surface-2);
-  --muted: var(--ink-2);
-}
