@@ -78,10 +78,10 @@
 
   /* An original is light whatever the theme: the paper of a PDF's page and the ground of a web
      page kept as it was. In the dark theme it is turned down to --page-dim of its brightness,
-     as a lamp is in a dark room, and so is a picture in the text. A PDF's page is turned down by
-     a veil laid over it, which costs no more to draw as the pages scroll than the paper alone,
-     where a filter cost many slow frames (styles.css); a kept page and a picture are turned down
-     by a filter of their own. */
+     as a lamp is in a dark room, and so is a picture in the text. A PDF's page and a kept page are
+     turned down by a veil laid over them, which costs about what the page alone costs to draw as
+     it scrolls, where a filter made the frames slow (styles.css, webpage.css); a picture in the
+     text by a filter of its own, as a veil over it would darken the ground it lets through. */
   --page: #ffffff;
   --page-dim: 0.88;
 
