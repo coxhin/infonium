@@ -183,7 +183,8 @@
     overflow-wrap: anywhere;
   }
 
-  /* A field: where words are typed or one of a list is picked. */
+  /* A field: where words are typed or one of a list is picked. Its wash while it holds the
+     keyboard is a ring of one size, transparent until then, so that only its colour changes. */
   input:where(:not([type]), [type="text"], [type="url"], [type="search"]),
   textarea,
   select {
@@ -192,6 +193,7 @@
     border: 1px solid var(--line-2);
     border-radius: var(--r-ctl);
     background: var(--surface);
+    box-shadow: 0 0 0 3px transparent;
     transition:
       border-color var(--t1),
       box-shadow var(--t1);

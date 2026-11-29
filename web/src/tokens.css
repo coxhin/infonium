@@ -224,11 +224,12 @@
   /* The column beside the reader. */
 }
 
-/* Under a finger, the parts of a choice are as tall as a finger is wide, 40 px in a track of
-   44; the bars at the head of the panes grow to 48 px to hold such a track above their rule,
-   and stay one height across the panes. */
+/* Under a finger, a control is 36 px high and the parts of a choice are as tall as a finger
+   is wide, 40 px in a track of 44; the bars at the head of the panes grow to 48 px to hold such
+   a track above their rule, and stay one height across the panes. */
 @media (pointer: coarse) {
   :root {
+    --ctl-h: 2.25rem; /* 36px */
     --bar-h: 3rem; /* 48px */
     --seg-h: 2.75rem; /* 44px */
   }
