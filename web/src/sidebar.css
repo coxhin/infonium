@@ -8,7 +8,7 @@
   grid-template-columns: minmax(0, 1fr);
   grid-template-rows: auto auto minmax(0, 1fr) auto;
   overflow: hidden;
-  background: var(--sidebar-ground);
+  background: var(--ruled-ground);
   border-right: 1px solid var(--line);
 }
 
@@ -320,8 +320,8 @@ li:focus-within > .row-menu,
 }
 
 /* A quiet press hugs its words, at the left, so that its wash under the pointer is no wider than
-   what it washes. Under a finger the two share the row, as wide a target as they were before
-   the design. */
+   what it washes. Under a finger the two share the row, each half of it wide, a target a
+   finger finds. */
 .foot-row button {
   white-space: nowrap;
 }
@@ -371,7 +371,7 @@ li:focus-within > .row-menu,
   display: flex;
   flex-direction: column;
   overflow: clip;
-  background: var(--sidebar-ground);
+  background: var(--ruled-ground);
   border-right: 1px solid var(--line);
 }
 
