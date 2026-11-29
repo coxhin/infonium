@@ -116,3 +116,9 @@
     inset 0 0 0 100vmax var(--hover),
     var(--shadow-float);
 }
+
+/* Its own list of transitions outweighs the shared one, so its way down is made short here, as
+   every button's is. */
+.transcript .follow:active {
+  transition-duration: var(--t1);
+}
