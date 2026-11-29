@@ -162,7 +162,7 @@
      colour is important because a part's own colour for a button, outside this layer, would
      otherwise win and make one that cannot be pressed look as if it could. A primary one
      keeps its ink and fades only as far as keeps its words 3 to 1 on that. */
-  button:is(.quiet, .danger, .icon, .words):is(:disabled, [aria-disabled="true"]) {
+  button:is(.quiet, .danger, .icon, .words, .chip):is(:disabled, [aria-disabled="true"]) {
     color: var(--ink-off) !important;
   }
 
@@ -272,7 +272,9 @@
     color: var(--ink);
   }
 
-  .seg > label:active {
+  /* A part goes down as quickly as any button does: its own transition above would otherwise
+     outweigh the shared press, which stands earlier at the same weight. */
+  .seg > :is(button, label):active {
     transform: scale(var(--press));
     transition-duration: var(--t1);
   }

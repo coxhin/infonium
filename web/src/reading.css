@@ -22,6 +22,14 @@
   border-bottom: 1px solid var(--line);
 }
 
+/* Under a finger a choice's track is nearly as high as the bar, so a row keeps above and below
+   it only what is left of the bar's height, and the bar stays as high as the other panes'. */
+@media (pointer: coarse) {
+  .reading-bar {
+    padding-block: calc((var(--bar-h) - 1px - var(--seg-h)) / 2);
+  }
+}
+
 /* A view, once its text or pages are drawn, comes in when the item is opened and when it is
    switched to, and not again while it stays on show: a translation that comes in, a setting or
    a zoom changes nothing of it. It fades, and does not rise: what a view shows is measured as
