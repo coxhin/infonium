@@ -109,12 +109,17 @@
 
 /* A flow a press acts on answers the pointer with a faint ring just past its paper, in the
    colour of its ring for the keyboard. The ring is an outline, which takes no room, so nothing
-   the translation was fitted by moves. */
-.page-translation .flow[role="button"] {
-  cursor: pointer;
+   the translation was fitted by moves. Every flow wears it unseen, as a flow comes to take a
+   press when a setting changes: one that put it on only then would start from the colour of
+   its words and fade from a ring round it. */
+.page-translation .flow {
   outline: 1px solid transparent;
   outline-offset: var(--edge);
   transition: outline-color var(--t1);
+}
+
+.page-translation .flow[role="button"] {
+  cursor: pointer;
 }
 
 .page-translation .flow[role="button"]:hover:not(:focus-visible) {
