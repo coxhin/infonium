@@ -1,5 +1,4 @@
 import { FORMULA_ATTRIBUTE } from "./formula";
-import "./glowing.css";
 
 // How a passage pointed at is shown where it stands: a glow is drawn over it in the order it is
 // read, as a highlighter is drawn along a line, stays for a moment and fades away, so that the
@@ -302,7 +301,8 @@ export class Glow {
   }
 }
 
-// The reader's own glow, drawn in its window over the colour glowing.css gives.
+// The reader's own glow, drawn in its window in --glow, which tokens.css names among the
+// reader's colours.
 const GLOW_PREFIX = "anchor";
 const readerGlow = new Glow({ registry: CSS.highlights, Highlight });
 const rules = new CSSStyleSheet();

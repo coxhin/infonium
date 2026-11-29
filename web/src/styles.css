@@ -317,8 +317,11 @@ main > .status:not(.failed) {
   overflow-y: hidden;
 }
 
-/* A page is paper, light whatever the theme, set apart from the ground by a line around it. */
+/* A page is paper, light whatever the theme, set apart from the ground by a line around it.
+   What holds the keyboard on it is ringed in the light theme's accent, which stands out on
+   paper in either theme (--ring, shared.css). */
 .page {
+  --ring: var(--page-accent);
   position: relative;
   width: 100%;
   max-width: calc(62rem * var(--zoom, 1));
@@ -328,6 +331,13 @@ main > .status:not(.failed) {
      a citation's outline stay under the reader's head, a drawer, a menu and the actions on a
      selection, which lie over the page as it scrolls. */
   isolation: isolate;
+}
+
+/* In a dark room the paper, and all that is drawn on it, is turned down a little, as a lamp is. */
+@media (prefers-color-scheme: dark) {
+  .page {
+    filter: brightness(var(--page-dim));
+  }
 }
 
 .page canvas {

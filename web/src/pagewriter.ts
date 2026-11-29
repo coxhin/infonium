@@ -38,12 +38,13 @@ const HEXADECIMAL = 16;
 // A passage pointed at glows in the page as it does in the reader's own views (glowing.ts),
 // over the reader's highlights where they overlap. Its words keep the page's colour, and the
 // glow takes the colour of the reader's own in its light theme on a page whose words are dark,
-// and in its dark theme on one whose words are light (glowing.css). A colour the page gives
-// its words other than in RGB is taken for a dark one.
+// and in its dark theme on one whose words are light, whatever the reader's theme: tokens.css
+// names the two, and they are read from the reader's root when the page's glow is written. A
+// colour the page gives its words other than in RGB is taken for a dark one.
 type Tone = "light" | "dark";
-const POINTED_GLOWS: Record<Tone, { channels: string; alpha: number }> = {
-  light: { channels: "255 200 60", alpha: 0.42 },
-  dark: { channels: "240 180 60", alpha: 0.34 },
+const POINTED_GLOWS: Record<Tone, string> = {
+  light: "--glow-light",
+  dark: "--glow-dark",
 };
 const RGB = /^rgba?\((\d+(?:\.\d+)?),\s*(\d+(?:\.\d+)?),\s*(\d+(?:\.\d+)?)/;
 // How much red, green and blue each weigh in the lightness of a colour, and the lightness,
@@ -63,13 +64,16 @@ function toneOf(view: Window, element: Element): Tone {
   return lightness / CHANNEL_MOST > LIGHT_WORDS ? "dark" : "light";
 }
 
+// The page's own stylesheet cannot name the reader's variables, so the colours are written
+// into its rules as they are, each glowing as far as its strength, as the reader's own glow.
 function pointedGlowRules(pointed: string): string {
+  const readerRoot = getComputedStyle(document.documentElement);
   return (Object.keys(POINTED_GLOWS) as Tone[])
     .map((tone) => {
-      const { channels, alpha } = POINTED_GLOWS[tone];
+      const colour = readerRoot.getPropertyValue(POINTED_GLOWS[tone]).trim();
       return levelRules(`${pointed}-${tone}`, (strength) => {
-        const shown = (alpha * strength).toFixed(3);
-        return `background-color: rgb(${channels} / ${shown}) !important;`;
+        const share = `${(strength * PERCENT).toFixed(1)}%`;
+        return `background-color: color-mix(in srgb, ${colour} ${share}, transparent) !important;`;
       });
     })
     .join("\n");

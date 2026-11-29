@@ -47,11 +47,8 @@
   overflow-wrap: anywhere;
   white-space: normal;
   padding: 0 0.05em;
-}
-
-/* A block's translation that comes in fades in over the paper laid for it, which hides the
-   source's lines at once. Only its opacity changes, so nothing it was fitted by moves. */
-.page-translation .area {
+  /* A block's translation that comes in fades in over the paper laid for it, which hides the
+     source's lines at once. Only its opacity changes, so nothing it was fitted by moves. */
   animation: var(--fade);
 }
 
@@ -69,13 +66,6 @@
   color: inherit;
   text-decoration: underline;
   text-decoration-thickness: 0.06em;
-}
-
-/* A link of the translation holds the keyboard in a ring of the light theme's accent, as a
-   flow does: the page is light whatever the theme, and the dark theme's accent hardly stands
-   out on its paper. */
-.page-translation .area a:focus-visible {
-  outline-color: var(--page-accent);
 }
 
 .page-translation .area code {
@@ -109,16 +99,21 @@
 
 /* A flow a press acts on answers the pointer with a faint ring just past its paper, in the
    colour of its ring for the keyboard. The ring is an outline, which takes no room, so nothing
-   the translation was fitted by moves. */
-.page-translation .flow[role="button"] {
-  cursor: pointer;
+   the translation was fitted by moves. Every flow wears it unseen, as a flow comes to take a
+   press when a setting changes: one that put it on only then would start from the colour of
+   its words and fade from a ring round it. */
+.page-translation .flow {
   outline: 1px solid transparent;
   outline-offset: var(--edge);
   transition: outline-color var(--t1);
 }
 
+.page-translation .flow[role="button"] {
+  cursor: pointer;
+}
+
 .page-translation .flow[role="button"]:hover:not(:focus-visible) {
-  outline-color: color-mix(in srgb, var(--page-accent) 55%, transparent);
+  outline-color: color-mix(in srgb, var(--ring) 55%, transparent);
 }
 
 /* Pressed or focused, a cut flow is shown whole: it grows below its room, over the page, at a
@@ -132,7 +127,7 @@
   height: auto !important;
   overflow: visible;
   box-shadow: var(--shadow-pop);
-  outline: 2px solid var(--page-accent);
+  outline: 2px solid var(--ring);
 }
 
 .page-translation:not(.revealing, [data-setting])
@@ -174,8 +169,10 @@
   visibility: hidden;
 }
 
+/* A flow's own outline outweighs the shared ring, so a flow draws its ring for the keyboard
+   itself, in the page's colour for rings (--ring), close to its paper. */
 .page-translation .flow:focus-visible {
-  outline: 2px solid var(--page-accent);
+  outline: 2px solid var(--ring);
   outline-offset: 1px;
 }
 
@@ -205,14 +202,6 @@
 .page-pair > .page {
   flex: 1 1 0;
   min-width: 0;
-}
-
-.page-pair > .page .page-label {
-  position: absolute;
-  top: -1.3rem;
-  left: 0;
-  font-size: var(--fs-s);
-  color: var(--ink-3);
 }
 
 /* The line above the pages is set as the reader's other notes are. */

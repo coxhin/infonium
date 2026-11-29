@@ -6,9 +6,10 @@
   position: relative;
 }
 
-/* A block's translation that comes in, while the reader watches or as a setting shows it,
-   fades in where it stands. Only its opacity changes, so nothing around it moves. */
-.translated {
+/* A block's translation that comes in while the reader watches, as it arrives or as a setting
+   shows it, fades in where it stands; one that comes with its view comes in with the view's
+   fade (translated.tsx tells which). Only its opacity changes, so nothing around it moves. */
+.translated.arriving {
   animation: var(--fade);
 }
 

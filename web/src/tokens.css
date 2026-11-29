@@ -184,8 +184,12 @@
      deep on a dark one. glowing.ts draws the glow in highlights of this colour from whole to
      none. The glow lets what it lies over through, so that where lines are set closer than their
      letters are tall, as a translation on a PDF's page may be, the glow of one line does not hide
-     the letters of the line above it; the words keep their own colour. */
-  --glow: light-dark(rgb(255 200 60 / 0.42), rgb(240 180 60 / 0.34));
+     the letters of the line above it; the words keep their own colour. The two are named apart
+     too: a web page kept as it was glows in the one that suits its own words, whatever the
+     theme (pagewriter.ts). */
+  --glow-light: rgb(255 200 60 / 0.42);
+  --glow-dark: rgb(240 180 60 / 0.34);
+  --glow: light-dark(var(--glow-light), var(--glow-dark));
   /* The same glow on a PDF's page, which is light whatever the theme: multiplied into the paper,
      it comes to the colour of the words' glow on white, and print under it stays dark. */
   --page-glow: rgb(255 214 120 / 0.68);
@@ -193,9 +197,9 @@
      colour for both themes, as the page is light in both. */
   --page-link: rgb(40 110 230 / 0.14);
   --page-link-edge: rgb(40 110 230 / 0.55);
-  /* What acts on a translation set over a PDF's page, as the mark of a flow cut short and the
-     ring of one that holds the keyboard: the light theme's --accent, since the page is light
-     whatever the theme. */
+  /* What acts on a PDF's page, as the mark of a flow of its translation cut short and the
+     ring of what holds the keyboard there, which a page names as its --ring: the light
+     theme's --accent, since the page is light whatever the theme. */
   --page-accent: #0b7285;
   /* Words that say a page could not be drawn, set on its paper: the light theme's --failure. */
   --page-failure: #b3261e;

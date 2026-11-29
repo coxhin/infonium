@@ -22,7 +22,6 @@
 }
 
 .selection-actions button {
-  min-height: 1.75rem;
   padding: 0 0.5625rem;
   border: 0;
   border-radius: calc(var(--r-pop) - 2px);
