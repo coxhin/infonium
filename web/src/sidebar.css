@@ -156,14 +156,21 @@
 }
 
 /* A folder's twisty points at its name, and turns to point down at the subscriptions under it
-   as they show. */
+   as they show. It folds the folder rather than choosing it, so it answers the pointer on its
+   own. */
 .sidebar-tree .twisty {
   flex: none;
   width: 1rem;
   text-align: center;
   color: var(--ink-3);
   font-size: var(--fs-xs);
-  transition: transform var(--t2) var(--spring);
+  transition:
+    color var(--t1),
+    transform var(--t2) var(--spring);
+}
+
+.sidebar-tree .twisty:hover {
+  color: var(--ink);
 }
 
 .sidebar-tree li[aria-expanded="true"] > .row .twisty {
@@ -245,6 +252,13 @@ li:focus-within > .row-menu,
 .row-menu[aria-expanded="true"],
 .row-menu:focus-visible {
   opacity: 1;
+}
+
+/* While its menu is open, the ⋯ stays washed as under the pointer, so that the menu is seen to
+   be its own. */
+.row-menu[aria-expanded="true"] {
+  background: var(--hover);
+  color: var(--ink);
 }
 
 @media (hover: none) {
