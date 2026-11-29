@@ -348,12 +348,16 @@
   }
 
   /* A reader who asked for less motion: every change of state is at once. What appears with
-     an animation is stilled in tokens.css. */
+     an animation is stilled in tokens.css. Nothing changes by a transition, not even a short
+     one: a property that changes by a transition still holds its old value at the instant it
+     is set, and what measures the page right after it sets something reads that old value (a
+     translated page sets the size of its words and measures them at once). Nothing in the
+     interface waits for a transition to end. */
   @media (prefers-reduced-motion: reduce) {
     *,
     *::before,
     *::after {
-      transition-duration: 0.01ms !important;
+      transition-property: none !important;
     }
   }
 }
