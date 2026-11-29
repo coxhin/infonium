@@ -1,6 +1,15 @@
-import { useEffect, useRef, type CSSProperties, type MouseEvent } from "react";
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  type CSSProperties,
+  type MouseEvent,
+} from "react";
 import { percent, type AreaText, type Box } from "./areas";
 import { MarkedText } from "./blocks";
+import { useEntrance, type Motion } from "./entrance";
 import { leadingRatioOf, type Setting } from "./fitting";
 import { acrossWidth, cqw } from "./flowlengths";
 import { edgesOf, type Flow } from "./flows";
@@ -12,6 +21,16 @@ import { useSelectedBlock, type MarkState, type SelectionDrawing } from "./pagem
 
 // How long a press waits, in milliseconds, to be told from the first of a double press.
 const DOUBLE_PRESS = 250;
+
+// Whether a block's translation comes onto the pages in the drawing its areas are first drawn
+// in: as it arrives while the pages are watched, or as a setting shows it then (pagesview.tsx
+// tells). Its areas then fade in over the paper laid for them, which hides the source's lines at
+// once. Areas drawn as their page comes near, or as their view comes back, come in with their
+// page, as the page's own print does.
+export const Arriving = createContext<(blockNumber: number) => boolean>(() => false);
+
+// The motion under which they fade in (pagetranslation.css): the keyframes of --fade.
+const AREA_ARRIVING: Motion = { className: "arriving", keyframes: "fade-in" };
 
 // One area of a flow: it begins at its own left side and runs to the flow's right, after the
 // gap its room leaves above it and the shares of spare room the gap takes. Its text is set at
@@ -43,6 +62,13 @@ function TranslatedArea({
   drawing: SelectionDrawing;
 }) {
   const selected = useSelectedBlock(drawing, text.blockNumber);
+  const arrives = useContext(Arriving);
+  const arriving = useEntrance(AREA_ARRIVING);
+  useLayoutEffect(() => {
+    if (arrives(text.blockNumber)) {
+      arriving.begin();
+    }
+  }, []);
   const { area, piece } = text;
   const size = area.vertical ? area.typeset.size : area.typeset.size * shape;
   const ratio = leadingRatioOf(text, spacing);
@@ -58,7 +84,13 @@ function TranslatedArea({
   } as CSSProperties;
   return (
     <div
-      className={["area", marked !== undefined ? "marked" : "", selected ? "selected" : ""]
+      ref={arriving.carrier}
+      className={[
+        "area",
+        marked !== undefined ? "marked" : "",
+        selected ? "selected" : "",
+        arriving.className,
+      ]
         .filter(Boolean)
         .join(" ")}
       data-mark={marked}

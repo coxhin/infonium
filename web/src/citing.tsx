@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import type { Motion } from "./appearing";
+import type { Motion } from "./entrance";
 import {
   anchorsOf,
   readRevisions,
@@ -368,7 +368,7 @@ export function CitingNote({ citing }: { citing: Citing }) {
       <div className="lost status failed" role="alert">
         {citing.lost}
         {opening !== undefined && (
-          <button className="opening words" onClick={opening.open}>
+          <button className="opening bare" onClick={opening.open}>
             {opening.label}
           </button>
         )}

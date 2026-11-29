@@ -34,7 +34,7 @@
   transition-duration: var(--t1);
 }
 
-/* A number written while it is on show appears; see NUMBERS_APPEARING and useAppearing. */
+/* A number written while it is on show appears; see NUMBERS_APPEARING and useEntrance. */
 .appearing .citation {
   animation: var(--appear);
 }
@@ -91,7 +91,7 @@
 }
 
 /* The way to show a lost passage in the revision it is of, beside the reason: words in the
-   line (the kind `words`). */
+   line (the kind `bare`). */
 .lost .opening {
   margin-left: 0.5rem;
 }

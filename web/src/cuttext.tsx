@@ -60,7 +60,7 @@ export function useCut(text: string): Cut {
   }, [text]);
   useEffect(() => () => watched.current?.stop(), []);
   const toggle = (cut || whole) && (
-    <button className="cut-toggle words" aria-expanded={whole} onClick={() => setWhole(!whole)}>
+    <button className="cut-toggle bare" aria-expanded={whole} onClick={() => setWhole(!whole)}>
       {whole ? "收起" : "展开全部"}
     </button>
   );

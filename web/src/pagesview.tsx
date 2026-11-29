@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { layoutOf, placedOf, translatedText, writtenUnspaced, type AreaText } from "./areas";
 import { useArrivalPosition } from "./arrival";
 import { sourceLink, type PagePlace, type TranslatedBlock } from "./client";
@@ -12,11 +12,13 @@ import { pagePlaces, placesOf } from "./places";
 import { pageTextsOf } from "./pagetexts";
 import { translatedStretch } from "./sentences";
 import { SEGMENT_GAP } from "./translated";
+import { Arriving } from "./translatedflow";
 import { linkedAreas, sourceLinksOn, type SourceLink } from "./translatedlinks";
 import type { Pointed, ViewContext } from "./views";
 
 const NO_PAGES: PagePlace[] = [];
 const NO_LINKS: ReadonlyMap<number, PageLink[]> = new Map();
+const NO_BLOCKS: ReadonlyMap<number, TranslatedBlock> = new Map();
 
 // Where each block's translation is set is worked out once for each translation of it.
 const placedKept = new WeakMap<TranslatedBlock, AreaText[]>();
@@ -85,6 +87,26 @@ export function PagesView({
     };
   }, [text, marking, itemDocument.id]);
   const shown = setting !== "source";
+  // Whether a block's translation comes onto the pages in the drawing an area is first drawn in:
+  // one that was not over them when this view was drawn before, or was another, while they are
+  // watched, which they are once they stand on show, having arrived, as the text is
+  // (reader.tsx). An area asks as it is first drawn, before this view's own effects of that
+  // drawing run; one first drawn later, as its page comes near or the view comes back, finds its
+  // block's translation there already.
+  const watched = useRef(false);
+  useEffect(() => {
+    watched.current = onShow;
+  }, [onShow]);
+  const overThePages = shown ? translation.blocks : NO_BLOCKS;
+  const drawnBefore = useRef(overThePages);
+  useLayoutEffect(() => {
+    drawnBefore.current = overThePages;
+  });
+  const arriving = useCallback(
+    (blockNumber: number) =>
+      watched.current && overThePages.get(blockNumber) !== drawnBefore.current.get(blockNumber),
+    [overThePages],
+  );
   // The links of the pages read so far, by page, and by the block whose words each lies over:
   // a translation set over the pages carries those it can.
   const [pageLinks, setPageLinks] = useState(NO_LINKS);
@@ -176,18 +198,20 @@ export function PagesView({
       {shown && hasTables && (
         <p className="pages-note">页面上的表格仍是原文；表格的译文在「文本」里。</p>
       )}
-      <PageViewer
-        source={sourceLink(entry.id)}
-        pointed={boxes}
-        glow={glow}
-        inView={onShow}
-        overlays={overlays}
-        pairing={setting === "both"}
-        marks={marks}
-        opening={opening}
-        onTurned={undefined}
-        onLinks={shown ? linksRead : undefined}
-      />
+      <Arriving value={arriving}>
+        <PageViewer
+          source={sourceLink(entry.id)}
+          pointed={boxes}
+          glow={glow}
+          inView={onShow}
+          overlays={overlays}
+          pairing={setting === "both"}
+          marks={marks}
+          opening={opening}
+          onTurned={undefined}
+          onLinks={shown ? linksRead : undefined}
+        />
+      </Arriving>
     </>
   );
 }

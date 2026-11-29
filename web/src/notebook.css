@@ -205,7 +205,7 @@
 }
 
 /* What can be done with an entry, at its foot or beside where it stands, is said in words (the
-   kind `words`), on the line of the foot. */
+   kind `bare`), on the line of the foot. */
 .highlight :is(.lost-here, .entry-foot) button {
   line-height: 1.3rem;
 }
@@ -217,11 +217,11 @@
 /* The removal, once it asks to be confirmed, is words that remove, which the shared looks do
    not have: it says so in the colour of what fails, and under the pointer shows its underline
    and not the wash of a button that removes. */
-.highlight .entry-foot button.words.danger {
+.highlight .entry-foot button.bare.danger {
   color: var(--failure);
 }
 
-.highlight .entry-foot button.words.danger:hover {
+.highlight .entry-foot button.bare.danger:hover {
   background: none;
 }
 

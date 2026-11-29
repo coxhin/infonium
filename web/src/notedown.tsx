@@ -119,7 +119,7 @@ export type NoteDownShape = "words" | "mark";
 
 // The kind of button the control is (shared.css): a small box, which holds its words or its
 // mark; or, among other actions said in words, as at the foot of a highlight, its words alone.
-export type NoteDownKind = "icon" | "words";
+export type NoteDownKind = "icon" | "bare";
 
 // The class of a statement that keeps a gutter for its control's mark.
 export const NOTE_GUTTER = "note-gutter";
@@ -217,7 +217,7 @@ export function NoteDown({
       {noting.state === "noted" && (
         <span className="notedown-said">
           已记到《{noting.noted.title}》{leftOutNote(noting.leftOut)}
-          <button className="notedown-show words" onClick={() => showNote(noting.noted.noteId)}>
+          <button className="notedown-show bare" onClick={() => showNote(noting.noted.noteId)}>
             查看
           </button>
         </span>

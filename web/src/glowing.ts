@@ -57,6 +57,14 @@ export function levelRules(prefix: string, declarations: (strength: number) => s
   }).join("\n");
 }
 
+const PERCENT = 100;
+
+// The colour of a glow at a strength: the colour it has at its strongest, let through as far
+// as it is weaker. The reader's own glow and a kept page's (pagewriter.ts) are drawn in it.
+export function glowColour(colour: string, strength: number): string {
+  return `color-mix(in srgb, ${colour} ${(strength * PERCENT).toFixed(1)}%, transparent)`;
+}
+
 // The glow lies above the reader's highlights (textmarks.ts, framehighlights.ts), so that it
 // stays the stronger where the two lie over each other.
 const GLOW_PRIORITY = 10;
@@ -307,10 +315,10 @@ const GLOW_PREFIX = "anchor";
 const readerGlow = new Glow({ registry: CSS.highlights, Highlight });
 const rules = new CSSStyleSheet();
 rules.replaceSync(
-  levelRules(GLOW_PREFIX, (strength) => {
-    const share = `${(strength * 100).toFixed(1)}%`;
-    return `background-color: color-mix(in srgb, var(--glow) ${share}, transparent); color: inherit;`;
-  }),
+  levelRules(
+    GLOW_PREFIX,
+    (strength) => `background-color: ${glowColour("var(--glow)", strength)}; color: inherit;`,
+  ),
 );
 document.adoptedStyleSheets = [...document.adoptedStyleSheets, rules];
 
