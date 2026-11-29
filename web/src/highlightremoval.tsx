@@ -67,7 +67,7 @@ export function RemoveControl({
       {removing === "idle" && (
         <button
           ref={removeButton}
-          className="quiet"
+          className="words"
           aria-label="移除这条高亮"
           onClick={() => {
             refuse(highlight.id, undefined);
@@ -85,10 +85,10 @@ export function RemoveControl({
           onKeyDown={(event) => event.key === "Escape" && cancel()}
         >
           移除这条高亮{highlight.comment === "" ? "" : "和它的批注"}？
-          <button className="danger" onClick={() => void confirm()}>
+          <button className="words danger" onClick={() => void confirm()}>
             移除
           </button>
-          <button autoFocus onClick={cancel}>
+          <button className="words" autoFocus onClick={cancel}>
             取消
           </button>
         </span>

@@ -6,10 +6,20 @@
   height: 100%;
 }
 
+/* The choice of parts is smaller than a control, as in the mock-up: its words at the size of
+   what stands beside the text, its parts 22 px high. Under a finger they are as tall as every
+   choice's parts. */
 .notebook .parts {
   flex: none;
   align-self: flex-start;
   margin: 0.75rem var(--pad) 0.5rem;
+  font-size: var(--fs-s);
+}
+
+@media not (pointer: coarse) {
+  .notebook .parts > button {
+    min-height: 1.375rem; /* 22px */
+  }
 }
 
 .notebook-part {
@@ -71,7 +81,7 @@
   border-color: var(--opened);
 }
 
-.highlight .words {
+.highlight .marked-words {
   display: block;
   width: 100%;
   min-height: 0;
@@ -86,20 +96,20 @@
   text-align: start;
 }
 
-.highlight[data-opened="true"] .words {
+.highlight[data-opened="true"] .marked-words {
   background: var(--opened);
 }
 
-.highlight button.words:hover {
+.highlight button.marked-words:hover {
   background: var(--marked-twice);
 }
 
-.highlight button.words[aria-pressed="true"] {
+.highlight button.marked-words[aria-pressed="true"] {
   background: var(--found);
 }
 
 /* The words are as wide as the entry, and give as a row does. */
-.highlight button.words:active {
+.highlight button.marked-words:active {
   transform: scale(var(--press-row));
 }
 
@@ -109,7 +119,7 @@
 
 /* Words the document on show has lost are shown as they were marked, faded: the source does
    not draw them. */
-.highlight[data-standing="lost"] .words {
+.highlight[data-standing="lost"] .marked-words {
   border-left: 2px solid var(--line-2);
   border-radius: 0;
   background: none;
@@ -194,41 +204,25 @@
   color: var(--ink-3);
 }
 
-/* What can be done with an entry, at its foot or beside where it stands, is said in words,
-   which are underlined under the pointer. */
+/* What can be done with an entry, at its foot or beside where it stands, is said in words (the
+   kind `words`), on the line of the foot. */
 .highlight :is(.lost-here, .entry-foot) button {
-  width: auto;
-  height: auto;
-  min-height: 0;
-  padding: 0;
-  border: 0;
-  background: none;
-  color: var(--ink-2);
-  font-size: inherit;
   line-height: 1.3rem;
-  text-decoration: underline;
-  text-decoration-color: transparent;
-  text-underline-offset: 3px;
-  transition:
-    color var(--t1),
-    text-decoration-color var(--t1),
-    opacity var(--t1),
-    transform var(--t2) var(--spring);
-}
-
-.highlight :is(.lost-here, .entry-foot) button:hover:not(:disabled, [aria-disabled="true"]) {
-  color: var(--ink);
-  text-decoration-color: currentColor;
 }
 
 .highlight .lost-here button {
   margin-left: 0.3125rem;
 }
 
-/* The removal, once it asks to be confirmed, says so in the colour of what fails. */
-.highlight .entry-foot button.danger,
-.highlight .entry-foot button.danger:hover:not(:disabled) {
+/* The removal, once it asks to be confirmed, is words that remove, which the shared looks do
+   not have: it says so in the colour of what fails, and under the pointer shows its underline
+   and not the wash of a button that removes. */
+.highlight .entry-foot button.words.danger {
   color: var(--failure);
+}
+
+.highlight .entry-foot button.words.danger:hover {
+  background: none;
 }
 
 .highlight .entry-actions {

@@ -4,7 +4,9 @@
 
 /* The row of every style, the one on show chosen; a style that has a digest kept is marked
    with a dot after its name, and one being written with an ellipsis. The marks are in the
-   colour of what is new and keep their contrast on the wash of the chosen style. */
+   colour of what is new and keep their contrast on the wash of the chosen style. A screen
+   reader reads each mark in its chip's name, as " ●" or " …"; the first `content` of each is
+   for a browser that cannot give a mark words, and draws the mark alone. */
 .digest-styles {
   display: flex;
   flex-wrap: wrap;
@@ -18,6 +20,7 @@
 
 .digest-styles button[data-kept="true"]::after {
   content: "";
+  content: "" / " ●";
   display: inline-block;
   width: 0.3125rem;
   height: 0.3125rem;
@@ -29,6 +32,7 @@
 
 .digest-styles button[data-writing="true"]::after {
   content: "…";
+  content: "…" / " …";
   width: auto;
   height: auto;
   margin-left: 0.125rem;
@@ -206,12 +210,14 @@
 }
 
 /* In a paragraph the mark takes its room after the citations, in the line, rather than in a
-   gutter beside the paragraph; that room parts one statement from the next. */
+   gutter beside the paragraph; that room parts one statement from the next. It is centred on
+   the line's letters, which keeps it inside the paragraph's leading, so that a line that holds
+   it stands as far under the one above as any other. */
 .digest .running .notedown[data-shape="mark"] .notedown-press {
   position: static;
   width: 1.2rem;
   margin-left: 0.1rem;
-  vertical-align: -0.25em;
+  vertical-align: middle;
 }
 
 .digest strong {

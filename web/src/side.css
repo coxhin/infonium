@@ -6,6 +6,9 @@
    of its own besides the choice, so its rule is drawn on the column's ground, one pixel high
    at the bar's foot, where the rules of the other panes run. */
 .app > .side {
+  /* How far the track of the tabs stands from the top of the bar: as far as from the bar's
+     rule under it. */
+  --tabs-inset: calc((var(--bar-h) - 1px - var(--seg-h)) / 2);
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -19,9 +22,8 @@
 /* The choice of tab, centred in the bar, with the bar's rule under it and nothing else. */
 .side .tabs {
   align-self: flex-start;
-  height: var(--ctl-h);
-  margin: calc((var(--bar-h) - 1px - var(--ctl-h)) / 2) var(--pad);
-  margin-bottom: calc((var(--bar-h) - 1px - var(--ctl-h)) / 2 + 1px);
+  height: var(--seg-h);
+  margin: var(--tabs-inset) var(--pad) calc(var(--tabs-inset) + 1px);
 }
 
 /* The choice of the model the column's work is asked of: quiet words under the bar. Its
@@ -101,7 +103,8 @@
   }
 
   /* The fold has the look of a sign alone, though it says its two words: it is as wide as
-     they are, and stands in the bar beside the tabs. */
+     they are, and stands in the bar beside the tabs. It is a control's height, which under a
+     finger is less than the tabs' track, and is centred in the bar by that height. */
   .side .fold {
     display: inline-grid;
     position: absolute;

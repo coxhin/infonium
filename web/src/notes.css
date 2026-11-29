@@ -68,6 +68,7 @@
 
 .notes .name.untitled {
   color: var(--ink-3);
+  transition: color var(--t1);
 }
 
 .notes small {
@@ -79,8 +80,11 @@
   transition: color var(--t1);
 }
 
-/* On a wash the words under a name are darker, to keep their contrast. */
-.notes li:is(:hover, :focus-within, [data-here="true"]) small {
+/* On a wash the words under a name, and the name of an untitled note, are darker, to keep their
+   contrast. Each has a selector of its own: one :is() of the two would weigh as much as its
+   heavier part, and outweigh the colour of a stranded note's words below. */
+.notes li:is(:hover, :focus-within, [data-here="true"]) small,
+.notes li:is(:hover, :focus-within, [data-here="true"]) .name.untitled {
   color: var(--ink-2);
 }
 
