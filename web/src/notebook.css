@@ -216,7 +216,10 @@
     transform var(--t2) var(--spring);
 }
 
+/* Under the pointer they show their underline and no ground, the press that notes an entry down
+   as well, whose own look is a small box on what lies over the text. */
 .highlight :is(.lost-here, .entry-foot) button:hover:not(:disabled, [aria-disabled="true"]) {
+  background: none;
   color: var(--ink);
   text-decoration-color: currentColor;
 }
