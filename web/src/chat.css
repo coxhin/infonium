@@ -41,9 +41,10 @@
   margin-bottom: 1.25rem;
 }
 
-/* A question being answered arrives as it is asked, with the answer that begins under it; a
-   question answered is drawn anew in the same place, and does not move. */
-.thread article:has(> .draft) {
+/* A question asked while the thread is on show arrives, with the answer that begins under it
+   (see ARRIVING in chat.tsx); a question answered is drawn anew in the same place, and does not
+   move. */
+.thread article.arriving {
   animation: var(--arrive);
 }
 

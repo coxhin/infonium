@@ -44,6 +44,8 @@ const PLACEHOLDERS: Record<ScopeKind, string> = {
 // How near the end, in pixels, the reader must be for the conversation to follow what is
 // newest.
 const FOLLOWING_SLACK = 24;
+// The class under which a question asked while its thread is on show arrives (chat.css).
+const ARRIVING = "arriving";
 
 // Where a cited passage is: in the document on show, which the reader shows, or in another
 // item, which is then opened at it.
@@ -216,11 +218,19 @@ function Thread({
     }
   }
 
-  // A question just sent is followed whatever the reader was looking at.
+  // A question just sent is followed whatever the reader was looking at. One sent while the
+  // thread is on show arrives, with the answer that begins under it; one that is drawn again,
+  // as the thread is shown or opened again, is there already.
+  const asked = useRef(pending?.question);
+  const arriving = useAppearing(ARRIVING);
   useLayoutEffect(() => {
     if (pending !== undefined && pending.statements.length === 0) {
       moveTo({ ...place.current, following: true });
     }
+    if (pending !== undefined && pending.question !== asked.current && shown) {
+      arriving.begin();
+    }
+    asked.current = pending?.question;
   }, [pending?.question]);
 
   useLayoutEffect(() => {
@@ -255,10 +265,11 @@ function Thread({
     }
     heard.current = chat.heard;
   }, [chat.heard]);
-  // Numbers hidden while they appear do not appear again when they are shown again.
+  // What is hidden while it comes in does not come in again when it is shown again.
   useEffect(() => {
     if (!shown) {
       appearing.end();
+      arriving.end();
     }
   }, [shown]);
 
@@ -296,7 +307,7 @@ function Thread({
           </article>
         ))}
       {pending !== undefined && (
-        <article>
+        <article className={arriving.className} onAnimationEnd={arriving.end}>
           <Question>{pending.question}</Question>
           <Draft pending={pending} />
         </article>
