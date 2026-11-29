@@ -71,6 +71,13 @@
   text-decoration-thickness: 0.06em;
 }
 
+/* A link of the translation holds the keyboard in a ring of the light theme's accent, as a
+   flow does: the page is light whatever the theme, and the dark theme's accent hardly stands
+   out on its paper. */
+.page-translation .area a:focus-visible {
+  outline-color: var(--page-accent);
+}
+
 .page-translation .area code {
   font-size: 0.9em;
 }
