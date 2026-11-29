@@ -69,8 +69,10 @@
   --marked-line: light-dark(#2f7d32, #8fd694);
 
   /* An original is light whatever the theme: the paper of a PDF's page and the ground of a web
-     page kept as it was. In the dark theme it is turned down to --page-dim of its brightness,
-     as a lamp is in a dark room. */
+     page kept as it was. In the dark theme a kept page and a picture in the text are turned
+     down to --page-dim of their brightness, as a lamp is in a dark room. A PDF's pages are
+     not: the filter over them added frames of more than 50 ms while ten pages were scrolled,
+     measured where Chrome composited without a GPU. */
   --page: #ffffff;
   --page-dim: 0.88;
 
