@@ -6,10 +6,20 @@
   height: 100%;
 }
 
+/* The choice of parts is smaller than a control, as in the mock-up: its words at the size of
+   what stands beside the text, its parts 22 px high. Under a finger they are as tall as every
+   choice's parts. */
 .notebook .parts {
   flex: none;
   align-self: flex-start;
   margin: 0.75rem var(--pad) 0.5rem;
+  font-size: var(--fs-s);
+}
+
+@media not (pointer: coarse) {
+  .notebook .parts > button {
+    min-height: 1.375rem; /* 22px */
+  }
 }
 
 .notebook-part {
