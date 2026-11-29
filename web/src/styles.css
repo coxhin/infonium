@@ -103,6 +103,7 @@
   margin-top: 0.0625rem;
   color: var(--ink-3);
   font-size: var(--fs-s);
+  transition: color var(--t1);
 }
 
 /* Reader */

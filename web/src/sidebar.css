@@ -175,6 +175,13 @@
   color: var(--ink-3);
   font-size: var(--fs-xs);
   font-weight: 400;
+  transition: color var(--t1);
+}
+
+/* On a washed row the word beside a name is a step stronger, as the faintest words would fall
+   short of their contrast there; it turns as the wash comes. */
+.sidebar-tree :is(.row:hover, li[aria-selected="true"] > .row) small {
+  color: var(--ink-2);
 }
 
 .sidebar-tree small.failed {

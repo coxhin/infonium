@@ -116,6 +116,12 @@
   background: var(--active);
 }
 
+/* On a washed row the line under the title is a step stronger, as the faintest words would fall
+   short of their contrast there. */
+.library ul.items li:is(:hover, :has(> a[aria-current="true"])) small {
+  color: var(--ink-2);
+}
+
 .library ul.items li:has(> a:active) {
   transform: scale(var(--press-row));
   transition-duration: var(--t1);

@@ -109,6 +109,12 @@
   gap: 0.375rem;
 }
 
+/* A yes whose answer is awaited says so by its words in --ink-3 alone, unfaded, so that they
+   keep 3 to 1 on their ground. */
+.question button.danger[aria-disabled="true"] {
+  opacity: 1;
+}
+
 /* Under a finger, the items of a menu are as tall as a finger is wide. */
 @media (pointer: coarse) {
   .popup [role^="menuitem"] {
