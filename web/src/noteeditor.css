@@ -118,22 +118,31 @@ div.keeping button {
   font-size: var(--fs-s);
 }
 
-/* The title is words on the column's ground, ruled under the pointer, and a field's border and
-   wash while it holds the keyboard. */
+/* The title is words on the column's ground, which show a field's border under the pointer and
+   are a field while they hold the keyboard. The border is always there, unseen at rest, and the
+   margin gives back its room and the padding's, so that the words stand where the text below
+   begins and never move. */
 .note-title {
-  margin: 0.75rem var(--pad) 0;
-  padding: 0.125rem 0;
-  border: 0;
-  border-bottom: 1px solid transparent;
-  border-radius: 0;
+  margin: 0.75rem calc(var(--pad) - 0.5rem - 1px) 0;
+  padding: 0.125rem 0.5rem;
+  border: 1px solid transparent;
   background: none;
   color: var(--ink);
   font-size: var(--fs-h3);
   font-weight: 650;
+  transition:
+    background-color var(--t1),
+    border-color var(--t1),
+    box-shadow var(--t1);
 }
 
 .note-title:hover {
-  border-bottom-color: var(--line-2);
+  border-color: var(--line-2);
+}
+
+.note-title:focus-visible {
+  border-color: var(--accent);
+  background: var(--surface);
 }
 
 .note-body {
