@@ -14,7 +14,7 @@
 }
 
 .new-dot {
-  margin-right: 0.35em;
+  margin-right: 0.375rem; /* 6px */
   color: var(--accent);
   font-family: var(--font-ui);
   font-size: 0.6em;
