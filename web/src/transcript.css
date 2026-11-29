@@ -49,6 +49,12 @@
   color: var(--ink-3);
 }
 
+/* On the wash of the line being played or under the pointer, --ink-3 falls short of the
+   contrast words need, so the line's time is drawn in --ink-2 there. */
+.line:is([aria-current="true"], :has(.words:hover)) .moment {
+  color: var(--ink-2);
+}
+
 .line .moment:hover:not(:disabled) {
   color: var(--accent-ink);
 }

@@ -128,6 +128,12 @@
   color: var(--ink-3);
 }
 
+/* On the wash of the entry under the pointer or on show, --ink-3 falls short of the contrast
+   words need, so the entry's time and mark are drawn in --ink-2 there. */
+.revision-list a:is(:hover, :focus-visible, [aria-current="page"]) :is(time, .holding-mark) {
+  color: var(--ink-2);
+}
+
 /* A line under the bar: the confirmation of a new reading, what came of one, or why one could
    not start. */
 .reading-line {
