@@ -88,7 +88,7 @@ function Words({
     <>
       {highlight.standing.kind === "found" ? (
         <button
-          className="words"
+          className="marked-words"
           dir="auto"
           aria-label={startOf(words)}
           aria-pressed={pressed}
@@ -97,7 +97,7 @@ function Words({
           {text}
         </button>
       ) : (
-        <blockquote className="words" dir="auto">
+        <blockquote className="marked-words" dir="auto">
           {text}
         </blockquote>
       )}

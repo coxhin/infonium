@@ -81,7 +81,7 @@
   border-color: var(--opened);
 }
 
-.highlight .words {
+.highlight .marked-words {
   display: block;
   width: 100%;
   min-height: 0;
@@ -96,20 +96,20 @@
   text-align: start;
 }
 
-.highlight[data-opened="true"] .words {
+.highlight[data-opened="true"] .marked-words {
   background: var(--opened);
 }
 
-.highlight button.words:hover {
+.highlight button.marked-words:hover {
   background: var(--marked-twice);
 }
 
-.highlight button.words[aria-pressed="true"] {
+.highlight button.marked-words[aria-pressed="true"] {
   background: var(--found);
 }
 
 /* The words are as wide as the entry, and give as a row does. */
-.highlight button.words:active {
+.highlight button.marked-words:active {
   transform: scale(var(--press-row));
 }
 
@@ -119,7 +119,7 @@
 
 /* Words the document on show has lost are shown as they were marked, faded: the source does
    not draw them. */
-.highlight[data-standing="lost"] .words {
+.highlight[data-standing="lost"] .marked-words {
   border-left: 2px solid var(--line-2);
   border-radius: 0;
   background: none;
