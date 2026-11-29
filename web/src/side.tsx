@@ -259,7 +259,6 @@ export function SideColumn({
             key={seat.holding}
             itemId={seat.itemId}
             model={answeringChoice.chosen}
-            watched={tab === "digest"}
             citing={citing}
           />
         ) : (

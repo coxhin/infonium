@@ -8,8 +8,14 @@ import {
   type RefObject,
 } from "react";
 import type { Anchor, Anchors, Turn } from "./client";
-import { useAppearing } from "./appearing";
-import { Citations, citationNumbers, LostCitations, type Citing } from "./citing";
+import { useAppearing, type Motion } from "./appearing";
+import {
+  Citations,
+  citationNumbers,
+  LostCitations,
+  NUMBERS_APPEARING,
+  type Citing,
+} from "./citing";
 import {
   canAsk,
   scopeKey,
@@ -39,8 +45,9 @@ const PLACEHOLDERS: Record<ScopeKind, string> = {
 // How near the end, in pixels, the reader must be for the conversation to follow what is
 // newest.
 const FOLLOWING_SLACK = 24;
-// The class under which a question asked while its thread is on show arrives (chat.css).
-const ARRIVING = "arriving";
+// The motion under which a question asked while its thread is on show arrives (chat.css): the
+// keyframes of --arrive.
+const QUESTION_ARRIVING: Motion = { className: "arriving", keyframes: "rise" };
 
 // Where a cited passage is: in the document on show, which the reader shows, or in another
 // item, which is then opened at it.
@@ -217,12 +224,12 @@ function Thread({
   // thread is on show arrives, with the answer that begins under it; one that is drawn again,
   // as the thread is shown or opened again, is there already.
   const asked = useRef(pending?.question);
-  const arriving = useAppearing(ARRIVING);
+  const arriving = useAppearing(QUESTION_ARRIVING);
   useLayoutEffect(() => {
     if (pending !== undefined && pending.statements.length === 0) {
       moveTo({ ...place.current, following: true });
     }
-    if (pending !== undefined && pending.question !== asked.current && shown) {
+    if (pending !== undefined && pending.question !== asked.current) {
       arriving.begin();
     }
     asked.current = pending?.question;
@@ -239,9 +246,9 @@ function Thread({
   // so that it is read from its start; the thread then stays there. One that arrives while the
   // thread is on show has its numbers appear.
   const heard = useRef(chat.heard);
-  const appearing = useAppearing();
+  const appearing = useAppearing(NUMBERS_APPEARING);
   useLayoutEffect(() => {
-    if (chat.heard !== heard.current && shown) {
+    if (chat.heard !== heard.current) {
       appearing.begin();
     }
     const element = scroller.current;
@@ -260,13 +267,6 @@ function Thread({
     }
     heard.current = chat.heard;
   }, [chat.heard]);
-  // What is hidden while it comes in does not come in again when it is shown again.
-  useEffect(() => {
-    if (!shown) {
-      appearing.end();
-      arriving.end();
-    }
-  }, [shown]);
 
   return (
     // The thread takes the focus so that it can be scrolled from the keyboard.
@@ -291,18 +291,21 @@ function Thread({
         conversation.value.turns.length === 0 &&
         pending === undefined && <p className="status">{INVITATIONS[kind]}</p>}
       {conversation.state === "ready" &&
-        conversation.value.turns.map((turn, turnIndex, turns) => (
-          <article
-            key={turnIndex}
-            className={turnIndex === turns.length - 1 ? appearing.className : undefined}
-            onAnimationEnd={appearing.end}
-          >
-            <Question>{turn.question}</Question>
-            {children(turn)}
-          </article>
-        ))}
+        conversation.value.turns.map((turn, turnIndex, turns) => {
+          const last = turnIndex === turns.length - 1;
+          return (
+            <article
+              key={turnIndex}
+              ref={last ? appearing.carrier : undefined}
+              className={last ? appearing.className : undefined}
+            >
+              <Question>{turn.question}</Question>
+              {children(turn)}
+            </article>
+          );
+        })}
       {pending !== undefined && (
-        <article className={arriving.className} onAnimationEnd={arriving.end}>
+        <article ref={arriving.carrier} className={arriving.className}>
           <Question>{pending.question}</Question>
           <Draft pending={pending} />
         </article>

@@ -17,6 +17,7 @@ import {
   Citations,
   citationNumbers,
   LostCitations,
+  NUMBERS_APPEARING,
   type CitationNumbers,
   type Citing,
 } from "./citing";
@@ -105,11 +106,7 @@ function DigestBody({
   return (
     <>
       {digest.sections.map((section, sectionIndex) => (
-        <section
-          key={sectionIndex}
-          className={appearing.className}
-          onAnimationEnd={appearing.end}
-        >
+        <section key={sectionIndex} ref={appearing.carrier} className={appearing.className}>
           {section.title !== "" && <h2>{section.title}</h2>}
           {section.form === "paragraph" ? (
             <p className="running">
@@ -248,7 +245,6 @@ function StylePane({
   digest,
   writing,
   draft,
-  watched,
   citing,
   onWrite,
   onDraft,
@@ -258,25 +254,18 @@ function StylePane({
   digest: Digest | undefined;
   writing: DigestWriting | undefined;
   draft: string | undefined;
-  watched: boolean;
   citing: Citing;
   onWrite: (asked: ChosenStyle) => void;
   onDraft: (draft: string | undefined) => void;
 }) {
-  const appearing = useAppearing();
+  const appearing = useAppearing(NUMBERS_APPEARING);
   const drawnDigest = useRef(digest);
   useLayoutEffect(() => {
-    if (digest !== drawnDigest.current && digest !== undefined && watched) {
+    if (digest !== drawnDigest.current && digest !== undefined) {
       appearing.begin();
     }
     drawnDigest.current = digest;
   }, [digest]);
-  // Numbers hidden while they appear do not appear again when they are shown again.
-  useEffect(() => {
-    if (!watched) {
-      appearing.end();
-    }
-  }, [watched]);
   const style = offer.id;
   const busy = writing?.state === "writing";
   const failedInstructions =
@@ -349,7 +338,6 @@ function StylePane({
 function Digests({
   itemId,
   model,
-  watched,
   citing,
   styles,
   keptAtFirst,
@@ -357,7 +345,6 @@ function Digests({
 }: {
   itemId: string;
   model: string | undefined;
-  watched: boolean;
   citing: Citing;
   styles: StyleOffer[];
   keptAtFirst: Digest[];
@@ -471,7 +458,6 @@ function Digests({
         digest={kept.get(offer.id)}
         writing={writings.get(offer.id)}
         draft={draft}
-        watched={watched}
         citing={citing}
         onWrite={write}
         onDraft={setDraft}
@@ -487,13 +473,10 @@ function Digests({
 export function DigestPanel({
   itemId,
   model,
-  watched,
   citing,
 }: {
   itemId: string;
   model: string | undefined;
-  // Whether the digest's tab is on show, so that a digest that lands is watched.
-  watched: boolean;
   citing: Citing;
 }) {
   // The item's writings, under way or failed, are taken before the digests kept are read: one
@@ -515,7 +498,6 @@ export function DigestPanel({
         <Digests
           itemId={itemId}
           model={model}
-          watched={watched}
           citing={citing}
           styles={loaded.value.styles}
           keptAtFirst={loaded.value.kept}

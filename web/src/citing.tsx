@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import type { Motion } from "./appearing";
 import {
   anchorsOf,
   readRevisions,
@@ -446,6 +447,10 @@ export function citationNumbers(statements: Statement[]): CitationNumbers {
   statements.forEach((statement) => statement.anchors.forEach(numberOf));
   return numberOf;
 }
+
+// The motion under which the numbers of what was just written appear (citing.css): the
+// keyframes of --appear.
+export const NUMBERS_APPEARING: Motion = { className: "appearing", keyframes: "appear" };
 
 // A statement's citations as numbered chips, each titled with its quote. A chip whose passage
 // is being looked for in the document the item holds now is drawn as waiting, never as on

@@ -42,8 +42,8 @@
 }
 
 /* A question asked while the thread is on show arrives, with the answer that begins under it
-   (see ARRIVING in chat.tsx); a question answered is drawn anew in the same place, and does not
-   move. */
+   (see QUESTION_ARRIVING in chat.tsx); a question answered is drawn anew in the same place, and
+   does not move. */
 .thread article.arriving {
   animation: var(--arrive);
 }
