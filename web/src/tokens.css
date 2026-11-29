@@ -211,8 +211,6 @@
   /* The column beside the reader. */
 }
 
-/* A reader who asked for less motion gets none: nothing rises, opens with a spring or gives. The
-   transitions are cut short in shared.css. */
 /* Under a finger, the parts of a choice are as tall as a finger is wide, 40 px in a track of
    44, as the media's were before the design; the bars at the head of the panes grow to hold
    such a track above their rule, and stay one height across the panes. */
@@ -223,6 +221,8 @@
   }
 }
 
+/* A reader who asked for less motion gets none: nothing rises, opens with a spring or gives.
+   Transitions are off in shared.css. */
 @media (prefers-reduced-motion: reduce) {
   :root {
     --arrive: none;
