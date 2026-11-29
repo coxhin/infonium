@@ -93,17 +93,17 @@
   margin: 0;
 }
 
-.question {
+.popup.question {
   padding: 0.625rem 0.75rem;
   max-width: min(18rem, calc(100vw - 1rem));
 }
 
-.question p {
+.popup.question p {
   margin: 0 0 0.625rem;
   overflow-wrap: anywhere;
 }
 
-.question .choices {
+.popup.question .choices {
   display: flex;
   flex-wrap: wrap;
   gap: 0.375rem;
