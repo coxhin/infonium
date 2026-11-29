@@ -38,7 +38,6 @@ COMMENT = re.compile(r"/\*.*?\*/", re.DOTALL)
 # value or None for any. Each with its reason.
 LEFT: tuple[tuple[str, str | None, str | None], ...] = (
     # The glow of a passage pointed at keeps timings of its own, tuned by eye.
-    ("glowing.css", None, None),
     ("pageglow.css", None, None),
     # The sizes of a translated page's words are worked out from the page they stand on.
     ("pagetranslation.css", "font-size", "var(--body)"),
