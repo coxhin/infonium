@@ -48,7 +48,9 @@ main > .view {
 }
 
 /* How far a translation has come: a thin track, round at its ends, that fills with the colour
-   of work under way, drawn alike by every browser. */
+   of work under way, drawn alike by every browser. The track is the element's own ground, as
+   Firefox draws it; Chrome and Safari lay a bar of their own over that ground, which is left
+   clear, or the track would be washed twice. */
 .translation-note progress {
   width: 8rem;
   height: 3px;
@@ -56,13 +58,11 @@ main > .view {
   border-radius: 999px;
   overflow: hidden;
   background: var(--hover);
-  color: var(--accent);
   appearance: none;
 }
 
 .translation-note progress::-webkit-progress-bar {
-  border-radius: 999px;
-  background: var(--hover);
+  background: transparent;
 }
 
 .translation-note progress::-webkit-progress-value {
