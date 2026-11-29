@@ -172,7 +172,8 @@ div.keeping button {
 
 /* The text, set as a digest is, its kinds of text in the manner of the reader's. While it
    holds the keyboard it shows a field's border and wash, inside it, since it is as wide as the
-   column. */
+   column; both are there at rest, transparent, so that only their colour changes, as a field's
+   does. */
 .note-text {
   flex: 1;
   min-height: 10rem;
@@ -182,6 +183,9 @@ div.keeping button {
   line-height: var(--lh-digest);
   overflow-wrap: break-word;
   white-space: pre-wrap;
+  box-shadow:
+    inset 0 0 0 1px transparent,
+    inset 0 0 0 4px transparent;
   transition: box-shadow var(--t1);
 }
 
