@@ -107,8 +107,18 @@
   color: var(--page-accent);
 }
 
+/* A flow a press acts on answers the pointer with a faint ring just past its paper, in the
+   colour of its ring for the keyboard. The ring is an outline, which takes no room, so nothing
+   the translation was fitted by moves. */
 .page-translation .flow[role="button"] {
   cursor: pointer;
+  outline: 1px solid transparent;
+  outline-offset: var(--edge);
+  transition: outline-color var(--t1);
+}
+
+.page-translation .flow[role="button"]:hover:not(:focus-visible) {
+  outline-color: color-mix(in srgb, var(--page-accent) 55%, transparent);
 }
 
 /* Pressed or focused, a cut flow is shown whole: it grows below its room, over the page, at a
