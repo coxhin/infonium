@@ -323,6 +323,13 @@ main > .status:not(.failed) {
   isolation: isolate;
 }
 
+/* In a dark room the paper, and all that is drawn on it, is turned down a little, as a lamp is. */
+@media (prefers-color-scheme: dark) {
+  .page {
+    filter: brightness(var(--page-dim));
+  }
+}
+
 .page canvas {
   display: block;
   width: 100%;
