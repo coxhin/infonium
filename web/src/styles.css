@@ -363,14 +363,23 @@ main > .status:not(.failed) {
     pointer-events: none;
   }
 
-  /* A cut flow of a translation, open or holding the keyboard, may be shown whole past the foot
-     of its page (pagetranslation.css), where the veil does not reach: while one is, its page is
-     turned down by the filter instead, which reaches all that the page draws. */
-  .page:has(.flow[data-cut]:is([data-open], :focus-visible, :has(:focus-visible))) {
+  /* A cut flow of a translation, open, holding the keyboard or holding it in a link of its own,
+     may be shown whole past the foot of its page (pagetranslation.css), where the veil does not
+     reach: while one is, its page is turned down by the filter instead, which reaches all that
+     the page draws. The three are written apart, as a :has() inside a :has() is dropped. */
+  .page:has(
+      .flow[data-cut][data-open],
+      .flow[data-cut]:focus-visible,
+      .flow[data-cut] :focus-visible
+    ) {
     filter: brightness(var(--page-dim));
   }
 
-  .page:has(.flow[data-cut]:is([data-open], :focus-visible, :has(:focus-visible)))::after {
+  .page:has(
+      .flow[data-cut][data-open],
+      .flow[data-cut]:focus-visible,
+      .flow[data-cut] :focus-visible
+    )::after {
     content: none;
   }
 }
