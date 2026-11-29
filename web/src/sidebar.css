@@ -186,8 +186,8 @@
 }
 
 /* On a washed row the word beside a name is a step stronger, as the faintest words would fall
-   short of their contrast there; it turns as the wash comes. */
-.sidebar-tree :is(.row:hover, li[aria-selected="true"] > .row) small {
+   short of their contrast there; it turns as the wash comes. A failure keeps its colour. */
+.sidebar-tree :is(.row:hover, li[aria-selected="true"] > .row) small:not(.failed) {
   color: var(--ink-2);
 }
 
