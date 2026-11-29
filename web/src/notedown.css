@@ -14,7 +14,7 @@
 
 /* A sign or its words in a small box that lies over the text it belongs to, ruled round, and
    takes the colour that acts under the pointer. Among other actions said in words the control
-   is words alone, of the kind `words`, and has none of this. */
+   is its words alone, of the kind `bare`, and has none of this. */
 .notedown-press.icon {
   width: auto;
   height: 1.25rem;
@@ -50,8 +50,8 @@
   color: var(--failure);
 }
 
-/* The way to the note it was put into: words in the words it says (the kind `words`), in the
-   colour of a link, as it leads to the note. */
+/* The way to the note it was put into: the words it says (the kind `bare`), in the colour of a
+   link, as it leads to the note. */
 .notedown-show {
   margin-left: 0.3125rem;
   color: var(--accent-ink);

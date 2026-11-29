@@ -119,7 +119,7 @@ function StandingNote({ highlight, actions }: { highlight: Highlight; actions: E
   return (
     <p className="lost-here">
       当前版本里找不到这段，它标在第 {highlight.revision} 版。
-      <button className="words" onClick={() => actions.openRevision(highlight)}>
+      <button className="bare" onClick={() => actions.openRevision(highlight)}>
         打开第 {highlight.revision} 版
       </button>
     </p>
@@ -254,7 +254,7 @@ export const HighlightEntry = memo(function HighlightEntry({
       />
       <div className="entry-foot">
         {!editing && (
-          <button ref={editButton} className="edit-comment words" onClick={() => setEditing(true)}>
+          <button ref={editButton} className="edit-comment bare" onClick={() => setEditing(true)}>
             {highlight.comment === "" ? "写批注" : "改批注"}
           </button>
         )}
@@ -265,7 +265,7 @@ export const HighlightEntry = memo(function HighlightEntry({
               async () => (await commentNow.current?.()) ?? highlight.comment,
             )}
             label="记到笔记：这条高亮"
-            kind="words"
+            kind="bare"
           />
           <RemoveControl highlight={highlight} onRemoved={actions.removed} />
         </span>
