@@ -1,4 +1,13 @@
-import { Fragment, memo, useState } from "react";
+import {
+  createContext,
+  Fragment,
+  memo,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+  type RefObject,
+} from "react";
 import { BlockForm, MarkedText, SourceBlock } from "./blocks";
 import type { Anchor, Block, Segment, TranslatedBlock } from "./client";
 import type { Setting } from "./setting";
@@ -17,6 +26,42 @@ export const SEGMENT_GAP = " ";
 // into the page, so that a selection that runs past it copies nothing of it.
 const AGAIN_MARK = "↻";
 export const MARK_ATTRIBUTE = "data-mark";
+const TRANSLATED_CLASS = "translated";
+const BESIDE_CLASS = "beside";
+const ARRIVING_CLASS = "arriving";
+
+// Whether the reader is watching the text a block's translation comes into: the view stands on
+// show, having arrived (reader.tsx keeps it). A translation that comes in while it is watched,
+// as a setting shows it or as it arrives, fades in where it stands; one that comes with its
+// view, as the view opens or comes back, comes in with the view's own fade, and would come in
+// after the text if it faded as well.
+export const Watched = createContext<RefObject<boolean>>({ current: false });
+
+// What ends a fade: its end, or its view going away, which cuts it short.
+const FADE_ENDINGS = ["animationend", "animationcancel"];
+
+// Whether a block's translation is arriving: from when it comes in while it is watched until
+// its fade has ended or been cut short. A view that comes back draws its blocks anew, and a
+// fade still set on one would run again then.
+function useArriving(): { arriving: boolean; holder: RefObject<HTMLDivElement | null> } {
+  const watched = useContext(Watched);
+  const [arriving, setArriving] = useState(() => watched.current);
+  const holder = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const element = holder.current;
+    if (!arriving || element === null) {
+      return;
+    }
+    const arrived = (event: Event) => {
+      if (event.target === element) {
+        setArriving(false);
+      }
+    };
+    FADE_ENDINGS.forEach((ending) => element.addEventListener(ending, arrived));
+    return () => FADE_ENDINGS.forEach((ending) => element.removeEventListener(ending, arrived));
+  }, [arriving]);
+  return { arriving, holder };
+}
 
 // A range of a block's text, in code points.
 export type TextRange = { start: number; end: number };
@@ -90,6 +135,7 @@ function TranslationOf({
   pointed: Anchor | undefined;
   onAgain: (blockNumber: number) => void;
 }) {
+  const { arriving, holder } = useArriving();
   const isPointed = (segment: Segment) => pointed !== undefined && overlaps(segment, pointed);
   const content = translated.segments.map((segment, index) => (
     <Fragment key={index}>
@@ -102,7 +148,10 @@ function TranslationOf({
   const tablePointed = block.kind === "table" && translated.segments.some(isPointed);
   return (
     <div
-      className={beside ? "translated beside" : "translated"}
+      ref={holder}
+      className={[TRANSLATED_CLASS, beside && BESIDE_CLASS, arriving && ARRIVING_CLASS]
+        .filter(Boolean)
+        .join(" ")}
       {...{ [TRANSLATION_ATTRIBUTE]: number }}
     >
       <BlockForm

@@ -19,6 +19,7 @@ import {
   SEGMENT_CLASS,
   SEGMENT_GAP,
   TRANSLATION_ATTRIBUTE,
+  Watched,
 } from "./translated";
 import type { TranslationState } from "./translation";
 import { useWheelZoom, useZoom } from "./zoom";
@@ -102,6 +103,13 @@ export function Reader({
     [itemDocument.id, blocks, translations, setting, asLines, leftOut],
   );
   const article = useRef<HTMLElement>(null);
+  // Whether the reader is watching this view, as a block's translation that comes in asks: not
+  // while the view opens or comes back, as the effect runs only once that is drawn, nor while
+  // it is away.
+  const watched = useRef(false);
+  useEffect(() => {
+    watched.current = onShow;
+  }, [onShow]);
   useSelectionHandedOver(article, show, marking, onShow);
   const pressed = useTextMarks(article, show, marking);
   // The text is zoomed as a whole, by the control in the reader's head, or by a pinch or the
@@ -157,20 +165,22 @@ export function Reader({
           />
         </>
       ) : (
-        blocks.map((block, number) => (
-          <Row
-            key={number}
-            block={block}
-            documentId={itemDocument.id}
-            number={number}
-            setting={setting}
-            translated={translations?.get(number)}
-            again={translation.again.get(number)}
-            pointed={pointedHere.get(number)}
-            onAgain={translation.translateAgain}
-            missing={leftOut.has(number)}
-          />
-        ))
+        <Watched value={watched}>
+          {blocks.map((block, number) => (
+            <Row
+              key={number}
+              block={block}
+              documentId={itemDocument.id}
+              number={number}
+              setting={setting}
+              translated={translations?.get(number)}
+              again={translation.again.get(number)}
+              pointed={pointedHere.get(number)}
+              onAgain={translation.translateAgain}
+              missing={leftOut.has(number)}
+            />
+          ))}
+        </Watched>
       )}
     </article>
   );
