@@ -320,9 +320,16 @@ li:focus-within > .row-menu,
 }
 
 /* A quiet press hugs its words, at the left, so that its wash under the pointer is no wider than
-   what it washes. */
+   what it washes. Under a finger the two share the row, as wide a target as they were before
+   the design. */
 .foot-row button {
   white-space: nowrap;
+}
+
+@media (pointer: coarse) {
+  .foot-row button {
+    flex: 1;
+  }
 }
 
 .foot-row select {
