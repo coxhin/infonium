@@ -363,6 +363,22 @@ main > .status:not(.failed) {
   overflow-wrap: anywhere;
 }
 
+/* With less motion asked for, shared.css cuts every transition short rather than off, and so
+   gives every property of every element a transition, the property's initial value being all.
+   A property that changes by a transition, however short, still holds its old value at the
+   instant it changes, and the reader measures what it lays out at that instant: a translated
+   page's fitting sets the size of its words and measures them at once, and set the words of a
+   page otherwise than with motion. In the text and on the pages nothing changes by a
+   transition then; it would end at once all the same. */
+@media (prefers-reduced-motion: reduce) {
+  :is(.reader, .pages),
+  :is(.reader, .pages) *,
+  :is(.reader, .pages) ::before,
+  :is(.reader, .pages) ::after {
+    transition-property: none !important;
+  }
+}
+
 @media (max-width: 64rem) {
   /* The one column is a flow of blocks, never wider than the screen: the widest table or
      listing scrolls inside itself. Out of a grid, the column beside the reader can be held at
