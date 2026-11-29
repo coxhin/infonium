@@ -81,6 +81,14 @@
   outline-offset: 2px;
 }
 
+/* Under a finger, which shows no box under it, the label reaches across the column, so that it
+   is as wide a target as the field above it. */
+@media (pointer: coarse) {
+  .library .upload {
+    width: auto;
+  }
+}
+
 /* A list of items or postings. Its rows reach half a row's room past the words around them, so
    that the words in a row stand in line with those. */
 .library ul {
