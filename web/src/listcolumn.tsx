@@ -1,5 +1,6 @@
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { Browsing } from "./browsing";
+import { Brand } from "./brand";
 import { requestReason, type ItemEntry, type Subscription } from "./client";
 import { Interruption } from "./interruption";
 import { ItemList, type ImportInto } from "./itemlist";
@@ -183,7 +184,7 @@ export function ListColumn({
         {layout.width === "narrow" && (
           <button
             ref={opener}
-            className="sidebar-opener"
+            className="sidebar-opener icon"
             aria-label="打开侧栏"
             aria-expanded={layout.overlaid}
             title="打开侧栏"
@@ -194,7 +195,9 @@ export function ListColumn({
             </svg>
           </button>
         )}
-        <h1>infonium</h1>
+        <h1>
+          <Brand />
+        </h1>
       </div>
       <div className="list-head">
         <h2 ref={heading} tabIndex={-1} dir="auto" title={name}>

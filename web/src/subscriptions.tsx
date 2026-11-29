@@ -65,7 +65,9 @@ export function SubscribeForm({
           value={address}
           onChange={(event) => setAddress(event.target.value)}
         />
-        <button aria-disabled={asking}>{asking ? "订阅中…" : "订阅"}</button>
+        <button className="primary" aria-disabled={asking}>
+          {asking ? "订阅中…" : "订阅"}
+        </button>
       </div>
       <p id={hintId} className="hint">
         订阅源（RSS、Atom、JSON Feed）、播客、YouTube 频道、网站的页面，或 rsshub:// 路由

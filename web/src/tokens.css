@@ -163,6 +163,10 @@
   /* What only one part of the interface needs is named under its own heading below. */
 
   /* The sidebar, the list column and menus. */
+  /* How much of a primary press shows while its answer is awaited: as much as keeps its words 3
+     to 1 on their ground in both themes, which the fade of a disabled primary press in
+     shared.css falls short of in the light one. */
+  --awaited-primary: 0.55;
 
   /* The reader. */
 

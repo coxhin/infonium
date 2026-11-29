@@ -6,46 +6,51 @@
   min-width: 12rem;
   max-width: min(20rem, calc(100vw - 1rem));
   overflow-y: auto;
-  padding: 0.3rem;
-  background: var(--paper);
+  padding: 0.3125rem;
+  background: var(--raised);
   color: var(--ink);
   border: 1px solid var(--line);
-  border-radius: 0.5rem;
-  box-shadow: 0 0.3rem 1rem rgb(0 0 0 / 0.18);
-  font-size: 0.9rem;
-  line-height: 1.4;
+  border-radius: var(--r-pop);
+  box-shadow: var(--shadow-pop);
+}
+
+/* It opens from the corner nearest what opened it, downwards or upwards as it was placed
+   (menu.tsx), and only once placed, so that it is measured at its own size. */
+.popup[data-opens="down"] {
+  animation: var(--pop);
+}
+
+.popup[data-opens="up"] {
+  animation: var(--pop-up);
 }
 
 .popup:focus {
   outline: none;
 }
 
-.popup :focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: -2px;
-}
-
+/* An entry is washed under the pointer and where the keyboard is: the wash says which holds the
+   keyboard, so it wears no ring. It gives as a row does. */
 .popup [role^="menuitem"] {
   display: flex;
   align-items: center;
   gap: 0.5rem;
   width: 100%;
-  padding: 0.35rem 0.6rem;
+  min-height: 1.75rem;
+  padding: 0.25rem 0.5625rem;
   border: 0;
-  border-radius: 0.3rem;
+  border-radius: calc(var(--r-pop) - 4px);
   background: none;
   text-align: left;
   overflow-wrap: anywhere;
 }
 
-.popup [role^="menuitem"]:hover,
-.popup [role^="menuitem"]:focus-visible {
-  background: var(--panel);
+.popup [role^="menuitem"]:not([aria-disabled="true"]):is(:hover, :focus-visible) {
+  background: var(--hover);
+  outline: 0;
 }
 
-.popup [role^="menuitem"][aria-disabled="true"] {
-  color: var(--muted);
-  cursor: default;
+.popup [role^="menuitem"]:active:not([aria-disabled="true"]) {
+  transform: scale(var(--press-row));
 }
 
 /* The folder an entry is in already, marked among the folders it can be moved to; every item
@@ -59,62 +64,55 @@
 
 .popup [role="menuitemradio"][aria-checked="true"]::before {
   content: "✓";
-  color: var(--accent);
+  color: var(--accent-ink);
 }
 
 .popup .menu-heading {
-  margin: 0.2rem 0.6rem 0.2rem;
-  font-size: 0.75rem;
-  color: var(--muted);
+  margin: 0;
+  padding: 0.375rem 0.5625rem 0.25rem;
+  color: var(--ink-3);
+  font-size: var(--fs-xs);
+  letter-spacing: 0.04em;
 }
 
 .popup [role="separator"] {
-  margin: 0.3rem 0.2rem;
+  margin: 0.3125rem 0.25rem;
   border-top: 1px solid var(--line);
 }
 
 .popup .status {
-  margin: 0.3rem 0.6rem;
-  font-size: 0.85rem;
+  margin: 0.25rem 0.5625rem;
+  font-size: var(--fs-s);
 }
 
 .popup .folder-name {
-  padding: 0.2rem 0.3rem;
+  padding: 0.25rem;
 }
 
 .popup .folder-name .status {
-  margin: 0.1rem 0 0;
-}
-
-.popup button {
-  font-size: 0.85rem;
+  margin: 0;
 }
 
 .question {
-  padding: 0.6rem 0.7rem;
+  padding: 0.625rem 0.75rem;
   max-width: min(18rem, calc(100vw - 1rem));
 }
 
 .question p {
-  margin: 0 0 0.6rem;
+  margin: 0 0 0.625rem;
   overflow-wrap: anywhere;
 }
 
 .question .choices {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.4rem;
+  gap: 0.375rem;
 }
 
-.question .danger {
-  color: var(--failure);
-  border-color: var(--failure);
-}
-
-/* A press whose answer is awaited keeps the keyboard, and asks nothing more. */
-.popup button[aria-disabled="true"] {
-  color: var(--muted);
-  cursor: default;
+/* A yes whose answer is awaited says so by its words in --ink-3 alone, unfaded, so that they
+   keep 3 to 1 on their ground. */
+.question button.danger[aria-disabled="true"] {
+  opacity: 1;
 }
 
 /* Under a finger, the items of a menu are as tall as a finger is wide. */
