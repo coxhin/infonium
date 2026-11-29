@@ -117,6 +117,10 @@ function pressText(noting: Noting, rest: number): string {
 // gutter beside a statement, which always keeps its room, so that showing it moves no line.
 export type NoteDownShape = "words" | "mark";
 
+// The kind of button the control is (shared.css): a small box, which holds its words or its
+// mark; or, among other actions said in words, as at the foot of a highlight, its words alone.
+export type NoteDownKind = "icon" | "words";
+
 // The class of a statement that keeps a gutter for its control's mark.
 export const NOTE_GUTTER = "note-gutter";
 
@@ -148,10 +152,12 @@ export function NoteDown({
   taking,
   label,
   shape = "words",
+  kind = "icon",
 }: {
   taking: Taking;
   label: string;
   shape?: NoteDownShape;
+  kind?: NoteDownKind;
 }) {
   const [noting, setNoting] = useState<Noting>({ state: "idle" });
   const pressButton = useRef<HTMLButtonElement>(null);
@@ -195,7 +201,7 @@ export function NoteDown({
     <span className="notedown" data-state={noting.state} data-shape={shape}>
       <button
         ref={pressButton}
-        className="notedown-press icon"
+        className={`notedown-press ${kind}`}
         aria-label={taken === 0 ? label : undefined}
         title={pressTitle(shape, leftOut)}
         aria-disabled={noting.state === "writing"}
@@ -211,7 +217,7 @@ export function NoteDown({
       {noting.state === "noted" && (
         <span className="notedown-said">
           已记到《{noting.noted.title}》{leftOutNote(noting.leftOut)}
-          <button className="notedown-show" onClick={() => showNote(noting.noted.noteId)}>
+          <button className="notedown-show words" onClick={() => showNote(noting.noted.noteId)}>
             查看
           </button>
         </span>

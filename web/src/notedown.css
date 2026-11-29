@@ -13,8 +13,9 @@
 }
 
 /* A sign or its words in a small box that lies over the text it belongs to, ruled round, and
-   takes the colour that acts under the pointer. */
-.notedown-press {
+   takes the colour that acts under the pointer. Among other actions said in words the control
+   is words alone, of the kind `words`, and has none of this. */
+.notedown-press.icon {
   width: auto;
   height: 1.25rem;
   min-height: 0;
@@ -30,7 +31,7 @@
   cursor: default;
 }
 
-.notedown-press:hover:not([aria-disabled="true"]) {
+.notedown-press.icon:hover:not([aria-disabled="true"]) {
   background: var(--raised);
   color: var(--accent-ink);
 }
@@ -53,26 +54,11 @@
   color: var(--failure);
 }
 
-/* The way to the note it was put into: a link in the words it says. */
+/* The way to the note it was put into: words in the words it says (the kind `words`), in the
+   colour of a link, as it leads to the note. */
 .notedown-show {
-  min-height: 0;
   margin-left: 0.3125rem;
-  padding: 0;
-  border: 0;
-  background: none;
   color: var(--accent-ink);
-  font-size: inherit;
-  text-decoration: underline;
-  text-decoration-color: transparent;
-  text-underline-offset: 3px;
-  transition:
-    color var(--t1),
-    text-decoration-color var(--t1),
-    transform var(--t2) var(--spring);
-}
-
-.notedown-show:hover {
-  text-decoration-color: currentColor;
 }
 
 /* A statement keeps a gutter at its right, the width of the mark that stands for its control,

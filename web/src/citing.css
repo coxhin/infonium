@@ -91,27 +91,9 @@
 }
 
 /* The way to show a lost passage in the revision it is of, beside the reason: words in the
-   line, which are underlined under the pointer. */
+   line (the kind `words`). */
 .lost .opening {
-  min-height: 0;
   margin-left: 0.5rem;
-  padding: 0;
-  border: 0;
-  background: none;
-  color: var(--ink-2);
-  font-size: inherit;
-  text-decoration: underline;
-  text-decoration-color: transparent;
-  text-underline-offset: 3px;
-  transition:
-    color var(--t1),
-    text-decoration-color var(--t1),
-    transform var(--t2) var(--spring);
-}
-
-.lost .opening:hover {
-  color: var(--ink);
-  text-decoration-color: currentColor;
 }
 
 /* A quiet line that says nothing takes no room, and stays where a screen reader listens. */
