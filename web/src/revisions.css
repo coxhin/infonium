@@ -9,6 +9,13 @@
   margin-left: auto;
 }
 
+/* A control whose list or question is open looks as it does under the pointer. The shared
+   looks do so only for a button that says it opens a popup; these two say what they unfold. */
+.revision-controls button.quiet[aria-expanded="true"] {
+  background: var(--hover);
+  color: var(--ink);
+}
+
 .revision-picker {
   position: relative;
 }

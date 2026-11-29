@@ -123,8 +123,8 @@
   --lh-digest: 1.68;
 
   /* Shape: the corner of a control, of a row, of what opens over the page, of a mark laid on
-     words; the height of a control, of a row in a list of names, and of the bar at the head of
-     a pane; and the room a pane leaves at its sides. */
+     words; the height of a control, of a row in a list of names, of the bar at the head of a
+     pane and of the track of a choice; and the room a pane leaves at its sides. */
   --r-ctl: 0.375rem; /* 6px */
   --r-row: 0.375rem; /* 6px */
   --r-pop: 0.5625rem; /* 9px */
@@ -132,6 +132,7 @@
   --ctl-h: 1.75rem; /* 28px */
   --row-h: 1.875rem; /* 30px */
   --bar-h: 2.75rem; /* 44px */
+  --seg-h: var(--ctl-h);
   --pad: 1rem; /* 16px */
 
   /* The panes: the sidebar folded to a rail and unfolded, the list column, the column beside
@@ -208,6 +209,16 @@
 
 /* A reader who asked for less motion gets none: nothing rises, opens with a spring or gives. The
    transitions are cut short in shared.css. */
+/* Under a finger, the parts of a choice are as tall as a finger is wide, 40 px in a track of
+   44, as the media's were before the design; the bars at the head of the panes grow to hold
+   such a track above their rule, and stay one height across the panes. */
+@media (pointer: coarse) {
+  :root {
+    --bar-h: 3rem; /* 48px */
+    --seg-h: 2.75rem; /* 44px */
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   :root {
     --arrive: none;
