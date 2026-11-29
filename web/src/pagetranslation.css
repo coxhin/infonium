@@ -47,8 +47,14 @@
   overflow-wrap: anywhere;
   white-space: normal;
   padding: 0 0.05em;
-  /* A block's translation that comes in fades in over the paper laid for it, which hides the
-     source's lines at once. Only its opacity changes, so nothing it was fitted by moves. */
+}
+
+/* A block's translation that comes onto a page while the reader watches, as it arrives or as a
+   setting shows it, fades in over the paper laid for it, which hides the source's lines at
+   once; one drawn as its page comes near or as its view comes back comes in with its page
+   (translatedflow.tsx tells which). Only its opacity changes, so nothing it was fitted by
+   moves. */
+.page-translation .area.arriving {
   animation: var(--fade);
 }
 
