@@ -8,13 +8,8 @@ import {
   type RefObject,
 } from "react";
 import type { Anchor, Anchors, Turn } from "./client";
-import {
-  Citations,
-  citationNumbers,
-  LostCitations,
-  useAppearing,
-  type Citing,
-} from "./citing";
+import { useAppearing } from "./appearing";
+import { Citations, citationNumbers, LostCitations, type Citing } from "./citing";
 import {
   canAsk,
   scopeKey,

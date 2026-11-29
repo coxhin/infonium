@@ -12,12 +12,11 @@ import {
   type StyleOffer,
   type WritingEnd,
 } from "./client";
+import { useAppearing, type Appearing } from "./appearing";
 import {
   Citations,
   citationNumbers,
   LostCitations,
-  useAppearing,
-  type Appearing,
   type CitationNumbers,
   type Citing,
 } from "./citing";
