@@ -68,13 +68,6 @@
   text-decoration-thickness: 0.06em;
 }
 
-/* A link of the translation holds the keyboard in a ring of the light theme's accent, as a
-   flow does: the page is light whatever the theme, and the dark theme's accent hardly stands
-   out on its paper. */
-.page-translation .area a:focus-visible {
-  outline-color: var(--page-accent);
-}
-
 .page-translation .area code {
   font-size: 0.9em;
 }
@@ -120,7 +113,7 @@
 }
 
 .page-translation .flow[role="button"]:hover:not(:focus-visible) {
-  outline-color: color-mix(in srgb, var(--page-accent) 55%, transparent);
+  outline-color: color-mix(in srgb, var(--ring) 55%, transparent);
 }
 
 /* Pressed or focused, a cut flow is shown whole: it grows below its room, over the page, at a
@@ -134,7 +127,7 @@
   height: auto !important;
   overflow: visible;
   box-shadow: var(--shadow-pop);
-  outline: 2px solid var(--page-accent);
+  outline: 2px solid var(--ring);
 }
 
 .page-translation:not(.revealing, [data-setting])
@@ -176,8 +169,10 @@
   visibility: hidden;
 }
 
+/* A flow's own outline outweighs the shared ring, so a flow draws its ring for the keyboard
+   itself, in the page's colour for rings (--ring), close to its paper. */
 .page-translation .flow:focus-visible {
-  outline: 2px solid var(--page-accent);
+  outline: 2px solid var(--ring);
   outline-offset: 1px;
 }
 

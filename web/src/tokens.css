@@ -187,9 +187,9 @@
      colour for both themes, as the page is light in both. */
   --page-link: rgb(40 110 230 / 0.14);
   --page-link-edge: rgb(40 110 230 / 0.55);
-  /* What acts on a translation set over a PDF's page, as the mark of a flow cut short and the
-     ring of one that holds the keyboard: the light theme's --accent, since the page is light
-     whatever the theme. */
+  /* What acts on a PDF's page, as the mark of a flow of its translation cut short and the
+     ring of what holds the keyboard there, which a page names as its --ring: the light
+     theme's --accent, since the page is light whatever the theme. */
   --page-accent: #0b7285;
   /* Words that say a page could not be drawn, set on its paper: the light theme's --failure. */
   --page-failure: #b3261e;
