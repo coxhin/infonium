@@ -108,46 +108,77 @@
 
 /* Reader */
 
+/* What the reader says where there is no text to show: an empty pane, or why an item cannot be
+   shown. */
 main > .status {
   text-align: center;
   margin-top: 30vh;
 }
 
+main > .status:not(.failed) {
+  color: var(--ink-3);
+}
+
+/* The text being read, as wide as a line reads well, with room at its sides. */
 .reader {
-  max-width: 46rem;
+  max-width: calc(var(--measure) + 4rem);
   margin: 0 auto;
   padding: 2.5rem 2rem 8rem;
-  font-size: 1.05rem;
-  line-height: 1.75;
+  font-size: var(--fs-read);
+  line-height: var(--lh-read);
   overflow-wrap: break-word;
 }
 
+/* The line that names the source, and its link to it. */
 .reader > header :is(a, span) {
-  font-size: 0.85rem;
-  color: var(--muted);
+  font-size: var(--fs-s);
+  color: var(--ink-3);
   text-decoration: none;
+}
+
+.reader > header a {
+  display: inline-block;
+  color: var(--ink-2);
+  transition:
+    color var(--t1),
+    transform var(--t2) var(--spring);
+}
+
+.reader > header a:hover {
+  color: var(--ink);
+}
+
+.reader > header a:active {
+  transform: scale(var(--press));
+  transition-duration: var(--t1);
 }
 
 .reader :is(h1, h2, h3, h4, h5, h6) {
   line-height: 1.3;
   margin: 2em 0 0.6em;
+  font-weight: 650;
+  letter-spacing: -0.012em;
+  text-wrap: balance;
 }
 
 .reader h1 {
-  font-size: 1.9rem;
   margin-top: 0.4em;
+  font-size: var(--fs-h1);
+  font-weight: 680;
+  line-height: 1.25;
+  letter-spacing: -0.018em;
 }
 
 .reader h2 {
-  font-size: 1.5rem;
+  font-size: var(--fs-h2);
 }
 
 .reader h3 {
-  font-size: 1.25rem;
+  font-size: var(--fs-h3);
 }
 
 .reader :is(h4, h5, h6) {
-  font-size: 1.05rem;
+  font-size: var(--fs-read);
 }
 
 .reader :is(h1, h2, h3, h4, h5, h6, p, blockquote, .list-item, figcaption) {
@@ -158,11 +189,24 @@ main > .status {
   margin: 0 0 1.1em;
 }
 
+/* A link in the text is told by its colour, and underlined under the pointer and while it
+   holds the keyboard. */
+.reader a {
+  color: var(--accent-ink);
+  text-decoration: underline 1px transparent;
+  text-underline-offset: 3px;
+  transition: text-decoration-color var(--t1);
+}
+
+.reader a:is(:hover, :focus-visible) {
+  text-decoration-color: currentColor;
+}
+
 .reader blockquote {
   margin: 0 0 1.1em;
   padding-left: 1rem;
-  border-left: 3px solid var(--line);
-  color: var(--muted);
+  border-left: 2px solid var(--line-2);
+  color: var(--ink-2);
 }
 
 .reader .list-item {
@@ -175,24 +219,29 @@ main > .status {
   content: attr(data-marker);
   position: absolute;
   left: 0.2rem;
-  color: var(--muted);
+  color: var(--ink-3);
+  font-variant-numeric: tabular-nums;
 }
 
-.reader :is(code, pre) {
-  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
-  font-size: 0.88em;
-  background: var(--panel);
-  border-radius: 0.3rem;
-}
-
+/* Code within a line, and a block of code. */
 .reader code {
-  padding: 0.1em 0.3em;
+  padding: 0.1em 0.35em;
+  border-radius: calc(var(--r-ctl) - 2px);
+  background: var(--hover);
+  font-family: var(--font-mono);
+  font-size: 0.86em;
 }
 
 .reader pre {
   margin: 0 0 1.1em;
-  padding: 0.9rem 1rem;
+  padding: 0.875rem 1rem;
   overflow-x: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--r-ctl);
+  background: var(--surface-2);
+  font-family: var(--font-mono);
+  font-size: 0.82em;
+  line-height: 1.6;
   white-space: pre-wrap;
 }
 
@@ -204,14 +253,22 @@ main > .status {
   display: block;
   max-width: 100%;
   height: auto;
-  border-radius: 0.3rem;
+  border-radius: var(--r-ctl);
+}
+
+/* A picture in a dark room is turned down as an original is. */
+@media (prefers-color-scheme: dark) {
+  .reader img {
+    filter: brightness(var(--page-dim));
+  }
 }
 
 .reader figcaption {
   margin-top: 0.4rem;
-  font-size: 0.85rem;
+  font-family: var(--font-ui);
+  font-size: var(--fs-s);
   line-height: 1.5;
-  color: var(--muted);
+  color: var(--ink-3);
 }
 
 .reader .table-scroll {
@@ -221,7 +278,7 @@ main > .status {
 
 .reader table {
   border-collapse: collapse;
-  font-size: 0.92rem;
+  font-size: 0.92em;
   line-height: 1.5;
 }
 
@@ -233,21 +290,6 @@ main > .status {
 
 /* Source: the pages of a paged file, or the player of a recording */
 
-.views {
-  display: flex;
-  gap: 0.4rem;
-}
-
-.views button {
-  font-size: 0.85rem;
-}
-
-.views button[aria-selected="true"] {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: var(--on-accent);
-}
-
 /* The pages are as wide as the column holds, up to a bound, times their zoom (--zoom). Pages
    zoomed wider than the column (data-sideways) scroll sideways inside it, from their left edge;
    the column alone scrolls them down. */
@@ -256,8 +298,8 @@ main > .status {
   flex-direction: column;
   align-items: safe center;
   gap: 1rem;
-  padding: 1rem;
-  background: var(--panel);
+  padding: var(--pad);
+  background: var(--pagebed);
 }
 
 .pages[data-sideways] {
@@ -265,12 +307,13 @@ main > .status {
   overflow-y: hidden;
 }
 
+/* A page is paper, light whatever the theme, set apart from the ground by a line around it. */
 .page {
   position: relative;
   width: 100%;
   max-width: calc(62rem * var(--zoom, 1));
-  background: #ffffff;
-  box-shadow: 0 0 0 1px var(--line);
+  background: var(--page);
+  box-shadow: 0 0 0 1px var(--line-2);
   /* What is drawn on a page is layered within the page alone: its highlights, a selection and
      a citation's outline stay under the reader's head, a drawer, a menu and the actions on a
      selection, which lie over the page as it scrolls. */
@@ -296,8 +339,14 @@ main > .status {
   text-align: center;
 }
 
+.page .status.failed {
+  color: var(--page-failure);
+}
+
+/* The player of a recording, under the bar, ruled off from the text as the bar is. */
 .player {
-  padding: 0 1rem 0.5rem;
+  padding: 0 var(--pad) 0.5rem;
+  border-bottom: 1px solid var(--line);
 }
 
 .player audio {
@@ -307,21 +356,38 @@ main > .status {
 
 .player .status {
   margin: 0.4rem 0 0;
-  font-size: 0.85rem;
+  font-size: var(--fs-s);
 }
 
+/* The line above the text while the item is read again, set as the reader's other notes are. */
 .rereading {
   margin: 0;
-  padding: 0.5rem 1rem;
-  font-size: 0.85rem;
-  color: var(--muted);
-  background: var(--panel);
+  padding: 0.5rem var(--pad);
+  font-size: var(--fs-s);
+  color: var(--ink-2);
+  background: var(--surface-2);
   border-bottom: 1px solid var(--line);
 }
 
 .rereading.failed {
   color: var(--failure);
   overflow-wrap: anywhere;
+}
+
+/* With less motion asked for, shared.css cuts every transition short rather than off, and so
+   gives every property of every element a transition, the property's initial value being all.
+   A property that changes by a transition, however short, still holds its old value at the
+   instant it changes, and the reader measures what it lays out at that instant: a translated
+   page's fitting sets the size of its words and measures them at once, and set the words of a
+   page otherwise than with motion. In the text and on the pages nothing changes by a
+   transition then; it would end at once all the same. */
+@media (prefers-reduced-motion: reduce) {
+  :is(.reader, .pages),
+  :is(.reader, .pages) *,
+  :is(.reader, .pages) ::before,
+  :is(.reader, .pages) ::after {
+    transition-property: none !important;
+  }
 }
 
 @media (max-width: 64rem) {

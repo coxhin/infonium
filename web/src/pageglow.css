@@ -27,7 +27,7 @@
   margin: -2px -1px;
   padding: 2px 1px;
   border-radius: 3px;
-  background: rgb(255 214 120 / 0.68);
+  background: var(--page-glow);
   mix-blend-mode: multiply;
   clip-path: inset(0 100% 0 0 round 3px);
   animation: page-glow-drawn var(--drawn-for) linear var(--drawn-from) forwards;

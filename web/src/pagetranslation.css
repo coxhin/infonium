@@ -15,7 +15,8 @@
 
 /* The source's letters reach a little past the boxes of their lines; the paper is laid a
    little past the flow to cover them, without taking room from the text, but not over its top
-   or its foot where something is drawn closer than that (--edge-top, --edge-foot). */
+   or its foot where something is drawn closer than that (--edge-top, --edge-foot). Its colour
+   (--paper) is the page's own, which translatedflow.tsx sets on each flow. */
 .page-translation :is(.flow, .paper) {
   --edge: max(2px, 0.2em);
   box-shadow: 0 0 0 var(--edge) var(--paper, transparent);
@@ -41,12 +42,17 @@
 
 .page-translation .area {
   font-size: calc(var(--size) * var(--step));
-  font-family:
-    "Noto Serif CJK SC", "Source Han Serif SC", "Songti SC", "Noto Sans CJK SC", serif;
+  font-family: var(--font-page-translation);
   text-align: justify;
   overflow-wrap: anywhere;
   white-space: normal;
   padding: 0 0.05em;
+}
+
+/* A block's translation that comes in fades in over the paper laid for it, which hides the
+   source's lines at once. Only its opacity changes, so nothing it was fitted by moves. */
+.page-translation .area {
+  animation: var(--fade);
 }
 
 .page-translation .area[data-ragged],
@@ -63,6 +69,13 @@
   color: inherit;
   text-decoration: underline;
   text-decoration-thickness: 0.06em;
+}
+
+/* A link of the translation holds the keyboard in a ring of the light theme's accent, as a
+   flow does: the page is light whatever the theme, and the dark theme's accent hardly stands
+   out on its paper. */
+.page-translation .area a:focus-visible {
+  outline-color: var(--page-accent);
 }
 
 .page-translation .area code {
@@ -88,14 +101,24 @@
   right: 0;
   bottom: 0;
   padding: 0 0.15em;
-  font-size: max(0.7em, 9px);
+  font-size: var(--fs-cut-mark);
   line-height: 1.2;
   background: inherit;
-  color: #a8481f;
+  color: var(--page-accent);
 }
 
+/* A flow a press acts on answers the pointer with a faint ring just past its paper, in the
+   colour of its ring for the keyboard. The ring is an outline, which takes no room, so nothing
+   the translation was fitted by moves. */
 .page-translation .flow[role="button"] {
   cursor: pointer;
+  outline: 1px solid transparent;
+  outline-offset: var(--edge);
+  transition: outline-color var(--t1);
+}
+
+.page-translation .flow[role="button"]:hover:not(:focus-visible) {
+  outline-color: color-mix(in srgb, var(--page-accent) 55%, transparent);
 }
 
 /* Pressed or focused, a cut flow is shown whole: it grows below its room, over the page, at a
@@ -108,8 +131,8 @@
   z-index: 2;
   height: auto !important;
   overflow: visible;
-  box-shadow: 0 2px 10px rgb(0 0 0 / 0.35);
-  outline: 2px solid #a8481f;
+  box-shadow: var(--shadow-pop);
+  outline: 2px solid var(--page-accent);
 }
 
 .page-translation:not(.revealing, [data-setting])
@@ -152,7 +175,7 @@
 }
 
 .page-translation .flow:focus-visible {
-  outline: 2px solid #a8481f;
+  outline: 2px solid var(--page-accent);
   outline-offset: 1px;
 }
 
@@ -188,15 +211,16 @@
   position: absolute;
   top: -1.3rem;
   left: 0;
-  font-size: 0.75rem;
-  color: var(--muted);
+  font-size: var(--fs-s);
+  color: var(--ink-3);
 }
 
+/* The line above the pages is set as the reader's other notes are. */
 .pages-note {
   margin: 0;
-  padding: 0.5rem 1rem;
-  font-size: 0.85rem;
-  color: var(--muted);
-  background: var(--panel);
+  padding: 0.5rem var(--pad);
+  font-size: var(--fs-s);
+  color: var(--ink-2);
+  background: var(--surface-2);
   border-bottom: 1px solid var(--line);
 }

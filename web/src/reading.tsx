@@ -151,7 +151,7 @@ export function ReadItem({
         <div className="reading-head">
           <div className="reading-bar">
             {views.length > 1 && (
-              <div className="views" role="tablist">
+              <div className="views seg" role="tablist">
                 {views.map((view) => (
                   <button
                     key={view.name}
@@ -186,7 +186,7 @@ export function ReadItem({
         {views
           .filter((view) => made.has(view.name))
           .map((view) => (
-            <div key={view.name} hidden={view !== shown}>
+            <div key={view.name} className="view" hidden={view !== shown}>
               <view.Draw {...context} onShow={view === shown} />
             </div>
           ))}

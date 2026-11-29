@@ -200,7 +200,9 @@ function StoppedNote({
         用 {progress.model} 的翻译停在了半路：{progress.total} 段中已译 {progress.translated}{" "}
         段，其余 {left} 段先显示原文。在「文本」里，没译的段落旁有 ↻，可以单独翻译它。
       </span>
-      <button onClick={onGoOn}>{changed ? `改用 ${model} 继续翻译` : "继续翻译"}</button>
+      <button className="quiet" onClick={onGoOn}>
+        {changed ? `改用 ${model} 继续翻译` : "继续翻译"}
+      </button>
       <span className="stopped-reason">原因：{progress.reason}</span>
     </p>
   );
@@ -225,7 +227,9 @@ export function TranslationNote({ translation }: { translation: TranslationState
     return (
       <p className="translation-note failed">
         译文取不到：{loaded.reason}
-        <button onClick={translation.readAgain}>再试一次</button>
+        <button className="quiet" onClick={translation.readAgain}>
+          再试一次
+        </button>
       </p>
     );
   }
@@ -238,7 +242,9 @@ export function TranslationNote({ translation }: { translation: TranslationState
       return (
         <p className="translation-note">
           还没有译文。
-          <button onClick={translation.goOn}>翻译</button>
+          <button className="quiet" onClick={translation.goOn}>
+            翻译
+          </button>
           {interrupted}
         </p>
       );
@@ -307,6 +313,7 @@ function AnewControl({ translation, kept }: { translation: TranslationState; kep
         {kept} 段译文，要等新的译文从头译出。
       </span>
       <button
+        className="primary"
         onClick={() => {
           setAsking(false);
           translation.anew();

@@ -170,6 +170,35 @@
 
   /* The reader. */
 
+  /* The colour a passage pointed at glows in, at its strongest: a soft honey yellow, apart from
+     the green of the reader's highlights and the blue of a selection, light on a light page and
+     deep on a dark one. glowing.ts draws the glow in highlights of this colour from whole to
+     none. The glow lets what it lies over through, so that where lines are set closer than their
+     letters are tall, as a translation on a PDF's page may be, the glow of one line does not hide
+     the letters of the line above it; the words keep their own colour. */
+  --glow: light-dark(rgb(255 200 60 / 0.42), rgb(240 180 60 / 0.34));
+  /* The same glow on a PDF's page, which is light whatever the theme: multiplied into the paper,
+     it comes to the colour of the words' glow on white, and print under it stays dark. */
+  --page-glow: rgb(255 214 120 / 0.68);
+  /* A link of a PDF's page under the pointer or holding the keyboard: a wash and its edge, one
+     colour for both themes, as the page is light in both. */
+  --page-link: rgb(40 110 230 / 0.14);
+  --page-link-edge: rgb(40 110 230 / 0.55);
+  /* What acts on a translation set over a PDF's page, as the mark of a flow cut short and the
+     ring of one that holds the keyboard: the light theme's --accent, since the page is light
+     whatever the theme. */
+  --page-accent: #0b7285;
+  /* Words that say a page could not be drawn, set on its paper: the light theme's --failure. */
+  --page-failure: #b3261e;
+  /* A failure said on the actions on a selection, whose bar is the theme's opposite: the other
+     theme's --failure. */
+  --tip-failure: light-dark(#f2a59f, #b3261e);
+  /* The face a translation set over a PDF's page is printed in, which its fitting measured. */
+  --font-page-translation:
+    "Noto Serif CJK SC", "Source Han Serif SC", "Songti SC", "Noto Sans CJK SC", serif;
+  /* The mark at the foot of a flow cut short: a part of its flow's size, never too small to see. */
+  --fs-cut-mark: max(0.7em, 9px);
+
   /* The column beside the reader. */
 }
 

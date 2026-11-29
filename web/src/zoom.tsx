@@ -118,6 +118,7 @@ export function ZoomControl({ kind }: { kind: ZoomKind }) {
     <div className="zoom-control" role="group" aria-label={`${label}大小`}>
       <button
         type="button"
+        className="icon"
         onClick={() => chooseZoom(kind, stepped(zoom, false))}
         disabled={zoom <= LEAST}
         aria-label={`缩小${label}`}
@@ -127,7 +128,7 @@ export function ZoomControl({ kind }: { kind: ZoomKind }) {
       </button>
       <button
         type="button"
-        className="zoom-value"
+        className="zoom-value quiet"
         onClick={() => chooseZoom(kind, NATURAL)}
         title={`${label}恢复原大`}
         aria-label={`${label}现在是 ${Math.round(zoom * PERCENT)}%，按下恢复原大`}
@@ -136,6 +137,7 @@ export function ZoomControl({ kind }: { kind: ZoomKind }) {
       </button>
       <button
         type="button"
+        className="icon"
         onClick={() => chooseZoom(kind, stepped(zoom, true))}
         disabled={zoom >= MOST}
         aria-label={`放大${label}`}
