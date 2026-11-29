@@ -8,10 +8,7 @@
   grid-template-columns: minmax(0, 1fr);
   grid-template-rows: auto auto minmax(0, 1fr) auto;
   overflow: hidden;
-  /* The rule under the head's bar is drawn on the ground, from edge to edge, at the height where
-     every pane's first rule stands. */
-  background: linear-gradient(var(--line), var(--line)) 0 calc(var(--bar-h) - 1px) / 100% 1px
-    no-repeat var(--surface-2);
+  background: var(--sidebar-ground);
   border-right: 1px solid var(--line);
 }
 
@@ -365,8 +362,7 @@ li:focus-within > .row-menu,
   display: flex;
   flex-direction: column;
   overflow: clip;
-  background: linear-gradient(var(--line), var(--line)) 0 calc(var(--bar-h) - 1px) / 100% 1px
-    no-repeat var(--surface-2);
+  background: var(--sidebar-ground);
   border-right: 1px solid var(--line);
 }
 

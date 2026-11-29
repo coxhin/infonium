@@ -21,6 +21,8 @@
 /* Library */
 
 .library {
+  /* How far a row of its lists reaches past the words around the list, at each side. */
+  --row-overhang: 0.5rem;
   background: var(--surface-2);
   border-right: 1px solid var(--line);
 }
@@ -89,11 +91,11 @@
   }
 }
 
-/* A list of items or postings. Its rows reach half a row's room past the words around them, so
-   that the words in a row stand in line with those. */
+/* A list of items or postings. Its rows reach past the words around them by the room a row
+   leaves at its sides, so that the words in a row stand in line with those. */
 .library ul {
   list-style: none;
-  margin: 0.75rem -0.5rem 0;
+  margin: 0.75rem calc(-1 * var(--row-overhang)) 0;
   padding: 0;
 }
 

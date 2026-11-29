@@ -223,12 +223,11 @@
 }
 
 /* The press that brings older postings, as wide as the list: it reaches as far past the words
-   around it as the list's rows do (.library ul in styles.css), so that its wash and theirs stand
-   in line. */
+   around it as the list's rows do, so that its wash and theirs stand in line. */
 .subscription-pane .older {
   display: block;
-  width: calc(100% + 1rem);
-  margin: 0.5rem -0.5rem 0;
+  width: calc(100% + 2 * var(--row-overhang));
+  margin: 0.5rem calc(-1 * var(--row-overhang)) 0;
 }
 
 .library .status button {
