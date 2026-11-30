@@ -82,6 +82,11 @@ function contains(rectangle: DOMRect, x: number, y: number): boolean {
   );
 }
 
+// Nothing is done here: a press is heard by the page's document (frameselection.ts). Safari on a
+// phone makes a press of a tap only where an element under the body listens for one, or is made to
+// be pressed, as a link is; so the elements that hold highlights listen too.
+function listening(): void {}
+
 // A highlight as drawn: where in the page, in which element, and where its passage begins in
 // the document, by which the one that begins last is told among several under a press.
 type Drawn = { id: string; holder: Element; range: Range; begins: Anchor };
@@ -171,6 +176,15 @@ export class FrameHighlights {
         .map(({ look, selectors }) => `${selectors.join(", ")} { ${declarationsOf(look)} }`)
         .join("\n"),
     );
+    const holding = new Set(drawn.map(({ holder }) => holder));
+    for (const { holder } of this.drawn) {
+      if (!holding.has(holder)) {
+        holder.removeEventListener("click", listening);
+      }
+    }
+    for (const holder of holding) {
+      holder.addEventListener("click", listening);
+    }
     this.drawn = drawn;
   }
 
