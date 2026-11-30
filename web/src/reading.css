@@ -11,7 +11,7 @@
 
 /* The bar is as high as every pane's first bar, its rule included, so that the rules under them
    meet in one line across the window. What does not fit on one row wraps to more, each as far
-   from the next as from the bar's edges. */
+   from the next as from the bar's edges, but for a wide window under a finger. */
 .reading-bar {
   display: flex;
   flex-wrap: wrap;
@@ -32,6 +32,14 @@
 
   .reading-bar .seg > :is(button, label) {
     padding-inline: 0.8125rem; /* 13px */
+  }
+}
+
+/* In one column no other pane's bar stands beside it, and it wraps. */
+@media (max-width: 64rem) and (pointer: coarse) {
+  .reading-bar {
+    row-gap: 0.25rem;
+    padding-block: 0.25rem;
   }
 }
 
