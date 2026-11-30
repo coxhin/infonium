@@ -130,6 +130,9 @@
   /* What infonium wrote beside the text: a digest, an answer, a note. */
   --fs-digest: 0.84375rem; /* 13.5px */
   --lh-digest: 1.68;
+  /* What is typed: in a field, the size of the interface's words; in a note, a digest's. */
+  --fs-typed: var(--fs-ui);
+  --fs-note: var(--fs-digest);
 
   /* Shape: the corner of a control, of a row, of what opens over the page, of a mark laid on
      words; the height of a control, of a row in a list of names, of the bar at the head of a
@@ -229,12 +232,16 @@
 
 /* Under a finger, a control is 36 px high and the parts of a choice are as tall as a finger
    is wide, 40 px in a track of 44; the bars at the head of the panes grow to 48 px to hold such
-   a track above their rule, and stay one height across the panes. */
+   a track above their rule, and stay one height across the panes. What is typed is 16 px: when
+   a field of smaller type takes the keyboard, Safari on a phone brings the page nearer until
+   its words are that size, and leaves it there. */
 @media (pointer: coarse) {
   :root {
     --ctl-h: 2.25rem; /* 36px */
     --bar-h: 3rem; /* 48px */
     --seg-h: 2.75rem; /* 44px */
+    --fs-typed: 1rem; /* 16px */
+    --fs-note: 1rem; /* 16px */
   }
 }
 

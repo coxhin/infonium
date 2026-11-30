@@ -179,7 +179,7 @@ div.keeping button {
   min-height: 10rem;
   padding: 0.5rem var(--pad) 2rem;
   border-radius: var(--r-ctl);
-  font-size: var(--fs-digest);
+  font-size: var(--fs-note);
   line-height: var(--lh-digest);
   overflow-wrap: break-word;
   white-space: pre-wrap;
