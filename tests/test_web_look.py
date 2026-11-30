@@ -382,23 +382,23 @@ def declared_in(*stylesheets: Path) -> set[str]:
     }
 
 
-def test_every_variable_a_stylesheet_uses_is_given() -> None:
-    scripts = [
-        path
-        for pattern in ("*.ts", "*.tsx")
-        for path in STYLESHEET_FOLDER.glob(pattern)
-        if path.name != READS_BY_NAME
-    ]
+def test_every_variable_used_is_given() -> None:
     sheets = [*STYLESHEETS, STYLESHEET_FOLDER / TOKENS]
+    scripts = [path for pattern in ("*.ts", "*.tsx") for path in STYLESHEET_FOLDER.glob(pattern)]
     given = declared_in(*sheets) | {
-        name for path in scripts for name in SET_BY_SCRIPT.findall(path.read_text())
+        name
+        for path in scripts
+        if path.name != READS_BY_NAME
+        for name in SET_BY_SCRIPT.findall(path.read_text())
     }
+    # A script may name a variable in a rule it writes, as the glow's does.
     used = {
         (path.name, name)
-        for path in sheets
+        for path in [*sheets, *scripts]
         for name in USED.findall(COMMENT.sub("", path.read_text()))
     }
-    assert {(sheet, name) for sheet, name in used if name not in given} == set()
+    assert ("glowing.ts", "--glow") in used
+    assert {(source, name) for source, name in used if name not in given} == set()
 
 
 def test_every_variable_a_script_reads_by_name_is_the_designs() -> None:
