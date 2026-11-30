@@ -4130,13 +4130,13 @@
             }
           },
           {
-            "description": "Whether the page is served so that Safari, too, lets the page that frames it listen to what happens in it: its sandbox then allows scripts, of which its policy lets none of the page's own run",
+            "description": "Whether the page is served so that Safari, too, lets the page that frames it listen to what happens in it: its sandbox then allows scripts, of which its policy lets none of the page's own run. Asked for by anything but a frame of infonium's own, it is served as it is without",
             "in": "query",
             "name": "heard",
             "required": false,
             "schema": {
               "default": false,
-              "description": "Whether the page is served so that Safari, too, lets the page that frames it listen to what happens in it: its sandbox then allows scripts, of which its policy lets none of the page's own run",
+              "description": "Whether the page is served so that Safari, too, lets the page that frames it listen to what happens in it: its sandbox then allows scripts, of which its policy lets none of the page's own run. Asked for by anything but a frame of infonium's own, it is served as it is without",
               "title": "Heard",
               "type": "boolean"
             }

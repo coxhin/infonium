@@ -152,28 +152,35 @@ PICTURE_HEADERS = {**SOURCE_HEADERS, "Cache-Control": "private, max-age=31536000
 # whoever opens its address, a frame or a tab: these headers are the first line of defence,
 # and what framedpage removes from the page the second. The page keeps infonium's origin so
 # that the reader's code can reach into it, but no script, plugin or frame runs in it, no
-# form is sent from it, and a click on a link does not ping an address.
+# form is sent from it, and a click on a link does not ping an address. No other site shows it
+# in a frame.
+OWN_FRAMES_ALONE = "frame-ancestors 'self'"
 PAGE_HEADERS = {
-    CONTENT_POLICY: f"sandbox allow-same-origin; {PAGE_POLICY}",
+    CONTENT_POLICY: f"sandbox allow-same-origin; {OWN_FRAMES_ALONE}; {PAGE_POLICY}",
     "Referrer-Policy": "no-referrer",
     "X-Content-Type-Options": "nosniff",
 }
 # Safari runs no listener on a document that may run no scripts, not even one the reader put
-# there, and so hears no press in the page. Where the reader finds that, it asks for the page
-# under these headers: the page's sandbox lets scripts run, and the policy beside it still lets
-# none of the page's own. What a sandbox without scripts keeps from happening besides, a page
-# that loads another in its place, is left to the second line of defence and to the app's own
-# policy, which lets its frames show nothing but infonium's pages (web/index.html).
+# there, and so hears no press in the page. Where the reader finds that, its frame asks for the
+# page under these headers: the page's sandbox lets scripts run, and the policy beside it still
+# lets none of the page's own. Such a frame alone is given them, whoever else asks for them
+# (asked_by_own_frame). What a sandbox without scripts keeps from happening besides is left to
+# the second line of defence: that the page loads another in its place, takes the focus or
+# plays a sound by itself. The app's own policy lets its frames show no other site's page
+# (web/index.html).
 HEARD_PAGE_HEADERS = {
     **PAGE_HEADERS,
-    CONTENT_POLICY: f"sandbox allow-same-origin allow-scripts; {PAGE_POLICY}",
+    CONTENT_POLICY: f"sandbox allow-same-origin allow-scripts; {OWN_FRAMES_ALONE}; {PAGE_POLICY}",
 }
 # How many pages built for documents are kept, those asked for last; a page of a megabyte
 # takes a fifth of a second to build.
 PAGES_KEPT = 8
 SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
 FETCH_SITE = "sec-fetch-site"
-OWN_SITES = frozenset({"same-origin", "none"})
+SAME_ORIGIN = "same-origin"
+OWN_SITES = frozenset({SAME_ORIGIN, "none"})
+FETCH_DESTINATION = "sec-fetch-dest"
+FRAME = "iframe"
 ORIGIN = "origin"
 HOST = "host"
 OTHER_SITE = "only infonium's own page may change the library"
@@ -186,7 +193,7 @@ NOT_OFFERED = "no model is offered by the name {model}; the models are {models}"
 HEARD_PAGE = (
     "Whether the page is served so that Safari, too, lets the page that frames it listen to what"
     " happens in it: its sandbox then allows scripts, of which its policy lets none of the page's"
-    " own run"
+    " own run. Asked for by anything but a frame of infonium's own, it is served as it is without"
 )
 CHOSEN_MODEL = (
     "The model to ask, one of those GET /api/models offers; without one, the default of the"
@@ -1109,6 +1116,14 @@ def framed_item_page(item_id: str, owner: str) -> FramedPage:
     return kept_pages().page(owner, document, origin, store.snapshot(document.snapshot))
 
 
+def asked_by_own_frame(request: Request) -> bool:
+    # A browser says for what it asks for a page, and for which site's; one that says neither, as
+    # over plain HTTP to another machine, may be showing it in infonium's own frame.
+    destination = request.headers.get(FETCH_DESTINATION, FRAME)
+    site = request.headers.get(FETCH_SITE, SAME_ORIGIN)
+    return destination == FRAME and site in OWN_SITES
+
+
 @app.get(
     "/api/items/{item_id}/page",
     responses=NOT_IN_LIBRARY | SERVED_PAGE,
@@ -1117,11 +1132,13 @@ def framed_item_page(item_id: str, owner: str) -> FramedPage:
 def item_page(
     item_id: str,
     owner: Owner,
+    request: Request,
     heard: Annotated[bool, Query(description=HEARD_PAGE)] = False,
 ) -> Response:
     page = framed_item_page(item_id, owner)
-    content, headers = (page.heard_html, HEARD_PAGE_HEADERS) if heard else (page.html, PAGE_HEADERS)
-    return Response(content=content, media_type=HTML_MEDIA_TYPE, headers=headers)
+    if heard and asked_by_own_frame(request):
+        return Response(page.heard_html, media_type=HTML_MEDIA_TYPE, headers=HEARD_PAGE_HEADERS)
+    return Response(page.html, media_type=HTML_MEDIA_TYPE, headers=PAGE_HEADERS)
 
 
 @app.get("/api/items/{item_id}/page/blocks", responses=NOT_IN_LIBRARY)

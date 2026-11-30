@@ -1519,6 +1519,7 @@ def csp_directives(policy: str) -> dict[str, list[str]]:
 
 OWN_ORIGIN = "allow-same-origin"
 SCRIPTS = "allow-scripts"
+FRAMED_BY = "frame-ancestors"
 
 
 @pytest.mark.parametrize(
@@ -1550,6 +1551,7 @@ def test_the_page_is_served_inert_and_quiet_whoever_opens_its_address(
     assert forbidden("frame-src", "child-src"), "the page's policy lets frames load"
     assert policy.get("form-action") == ["'none'"], "the page's policy lets forms be sent"
     assert forbidden("connect-src"), "the page's policy lets a link's ping be sent"
+    assert policy.get(FRAMED_BY) == ["'self'"], "another site may show the page in a frame"
     assert answer.headers.get("referrer-policy") == "no-referrer", "the page sends a referrer"
     assert answer.headers.get("x-content-type-options") == "nosniff", "the page may be sniffed"
 
@@ -1562,6 +1564,46 @@ def policies_of(page_html: str) -> list[dict[str, str]]:
         and (named := dict(attributes)).get("http-equiv", "").strip().lower()
         == "content-security-policy"
     ]
+
+
+# What a browser says of who asks for a page, and whether infonium's own frame may be that. A
+# browser that says nothing, as over plain HTTP to another machine, may be it.
+ASKED_BY: tuple[tuple[dict[str, str], bool], ...] = (
+    ({}, True),
+    ({"Sec-Fetch-Dest": "iframe", "Sec-Fetch-Site": "same-origin"}, True),
+    ({"Sec-Fetch-Dest": "iframe", "Sec-Fetch-Site": "none"}, True),
+    ({"Sec-Fetch-Dest": "iframe", "Sec-Fetch-Site": "cross-site"}, False),
+    ({"Sec-Fetch-Dest": "iframe", "Sec-Fetch-Site": "same-site"}, False),
+    ({"Sec-Fetch-Dest": "document", "Sec-Fetch-Site": "cross-site"}, False),
+    ({"Sec-Fetch-Dest": "document", "Sec-Fetch-Site": "same-origin"}, False),
+    ({"Sec-Fetch-Dest": "document", "Sec-Fetch-Site": "none"}, False),
+    ({"Sec-Fetch-Dest": "object", "Sec-Fetch-Site": "same-origin"}, False),
+    ({"Sec-Fetch-Dest": "document"}, False),
+    ({"Sec-Fetch-Site": "cross-site"}, False),
+)
+
+
+@pytest.mark.parametrize(("asked", "own"), ASKED_BY)
+def test_a_page_is_served_as_heard_to_infoniums_own_frame_alone(
+    app: App, asked: dict[str, str], own: bool
+) -> None:
+    page = article_page("<p>The tides.</p><noscript><p>Turn on scripts.</p></noscript>")
+    item_id = app.read_page(next(names), page.encode())
+    path, heard_path = (path.format(item_id=item_id) for path in (PAGE_PATH, HEARD_PATH))
+    unheard, heard = app.client.get(path), app.client.get(heard_path)
+    assert unheard.headers["content-security-policy"] != heard.headers["content-security-policy"]
+    answer = app.client.get(heard_path, headers=asked)
+    expected = heard if own else unheard
+    assert (answer.text, answer.headers["content-security-policy"]) == (
+        expected.text,
+        expected.headers["content-security-policy"],
+    ), f"asked for by {asked}, the page is served under {answer.headers}"
+    # A browser that holds one form of the page is not told that it holds the other.
+    other = unheard if own else heard
+    again = app.client.get(heard_path, headers={**asked, "If-None-Match": other.headers["etag"]})
+    assert (again.status_code, again.text) == (200, expected.text), (
+        f"asked for by {asked}, a browser that holds the other form of the page keeps it"
+    )
 
 
 # What every served page begins with, whatever its own markup is.
@@ -1602,10 +1644,9 @@ def test_the_page_begins_with_its_item_its_policy_and_its_address(
         opening = OPENING.match(answer.text)
         assert opening is not None, f"the page begins with {answer.text[:200]!r}"
         assert opening["item"] == item_id, f"the page names the item {opening['item']}"
-        # All of the policy it is served with but the sandbox, which a browser takes from
-        # headers alone.
+        # All of the policy it is served with but what a browser takes from headers alone.
         served_with = csp_directives(answer.headers["content-security-policy"])
-        del served_with["sandbox"]
+        del served_with["sandbox"], served_with[FRAMED_BY]
         carried = csp_directives(unescape(opening["policy"]))
         assert carried == served_with, f"the page carries {carried}, served with {served_with}"
         rest = answer.text[opening.end() :]
