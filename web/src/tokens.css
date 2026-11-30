@@ -9,10 +9,8 @@
   /* Colour. Each is a pair, the light theme's and the dark theme's. The light theme is greys a
      touch warm with the blue-green of azurite; the dark theme is a navy night with indigo. */
 
-  /* Grounds, from the back to the front: what lies behind the panes and behind the pages of a
-     PDF; the pane that holds the text being read; the panes beside it; what lies over the page,
-     as a menu does. */
-  --canvas: light-dark(#f3f4f1, #080b13);
+  /* Grounds: the pane that holds the text being read; the panes beside it; what lies over the
+     page, as a menu does; and what lies behind the pages of a PDF. */
   --surface: light-dark(#ffffff, #0e121c);
   --surface-2: light-dark(#f9f9f7, #0a0d16);
   --raised: light-dark(#ffffff, #161b28);
