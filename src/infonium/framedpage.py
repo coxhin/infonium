@@ -35,10 +35,18 @@ from infonium.htmlpage import (
 )
 from infonium.library import Link, Origin, Subscribed, Upload
 
+# What the browser is told of a page, by the headers it is served with and by the page itself:
+# no script, plugin or frame runs in it, no form is sent from it, and nothing in it fetches or
+# pings an address.
+PAGE_POLICY = (
+    "script-src 'none'; object-src 'none'; frame-src 'none'; form-action 'none'; connect-src 'none'"
+)
+CONTENT_POLICY = "Content-Security-Policy"
+
 # What a page holds that would run, send or load another page where it is shown. The headers
-# the page is served with forbid all of this to the browser; taking it out of the page itself
-# is the second line of defence, which holds wherever the page is shown without those
-# headers. A script is removed with what it holds. An object or an applet is replaced by its
+# the page is served with forbid this to the browser; taking it out of the page itself is the
+# second line of defence, which holds wherever the page is shown without those headers. A
+# script is removed with what it holds. An object or an applet is replaced by its
 # fallback content, which a browser shows where it cannot show the object; so is an embed,
 # which holds nothing in a browser, but which the parser takes for an element that holds
 # what follows it. A frame keeps its box but not its page. An animation of a picture is
@@ -301,8 +309,8 @@ def heading_address(origin: Origin) -> str:
 
 
 def with_head(page: html.HtmlElement, base: str) -> None:
-    # The page sends no referrer, as its headers say too, and its addresses lead to its site.
-    # Both are set before anything in the page loads.
+    # The page is under its policy and sends no referrer, as its headers say too, and its
+    # addresses lead to its site. All three are set before anything in the page loads.
     head = page.find(HEAD)
     if head is None:
         head = html.Element(HEAD)
@@ -315,6 +323,10 @@ def with_head(page: html.HtmlElement, base: str) -> None:
     referrer.set(META_NAME, REFERRER)
     referrer.set(META_CONTENT, NO_REFERRER)
     head.insert(0, referrer)
+    policy = html.Element(META)
+    policy.set(META_INSTRUCTION, CONTENT_POLICY)
+    policy.set(META_CONTENT, PAGE_POLICY)
+    head.insert(0, policy)
 
 
 def framed_page(content: bytes, item_id: str, origin: Origin, blocks: list[Block]) -> FramedPage:

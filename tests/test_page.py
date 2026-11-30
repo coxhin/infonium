@@ -1407,6 +1407,34 @@ def test_the_page_is_served_inert_and_quiet_whoever_opens_its_address(app: App) 
     assert answer.headers.get("x-content-type-options") == "nosniff", "the page may be sniffed"
 
 
+def policies_of(page_html: str) -> list[dict[str, str]]:
+    return [
+        named
+        for tag, attributes in tag_views(page_html)
+        if tag == "meta"
+        and (named := dict(attributes)).get("http-equiv", "").strip().lower()
+        == "content-security-policy"
+    ]
+
+
+@EXAMPLES
+@given(page=made_up_pages())
+def test_the_page_carries_the_policy_it_is_served_with_before_all_else(app: App, page: str) -> None:
+    # All of it but the sandbox, which a browser takes from headers alone.
+    loose = "<meta http-equiv='Content-Security-Policy' content=\"script-src 'unsafe-inline'\">"
+    item_id = app.read_page(next(names), page.replace("<head>", f"<head>{loose}", 1).encode())
+    answer = app.client.get(PAGE_PATH.format(item_id=item_id))
+    served_with = csp_directives(answer.headers["content-security-policy"])
+    del served_with["sandbox"]
+    # The page as the tree and as the tokens have it: the policy once in each.
+    carried = [csp_directives(named["content"]) for named in policies_of(answer.text)]
+    assert carried == [served_with] * 2, f"the page carries {carried}, served with {served_with}"
+    head = html.document_fromstring(answer.text).find("head")
+    assert head is not None and policies_of(html.tostring(head[0], encoding="unicode")), (
+        "something stands in the page's head before its policy"
+    )
+
+
 def snapshot_of(app: App, item_id: str) -> str:
     with app.store.library(LOCAL_OWNER) as library:
         return library.holding(item_id).document.snapshot

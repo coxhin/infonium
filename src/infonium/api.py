@@ -61,7 +61,7 @@ from infonium.folder import (
     Placed,
     Placing,
 )
-from infonium.framedpage import FramedPage, KeptPages
+from infonium.framedpage import CONTENT_POLICY, PAGE_POLICY, FramedPage, KeptPages
 from infonium.highlight import Comment, HighlightDraft, Highlights, ShownHighlight
 from infonium.intake import Engines, Intake, NothingToReadAgain
 from infonium.item_conversation import (
@@ -154,10 +154,7 @@ PICTURE_HEADERS = {**SOURCE_HEADERS, "Cache-Control": "private, max-age=31536000
 # that the reader's code can reach into it, but no script, plugin or frame runs in it, no
 # form is sent from it, and a click on a link does not ping an address.
 PAGE_HEADERS = {
-    "Content-Security-Policy": (
-        "sandbox allow-same-origin; script-src 'none'; object-src 'none'; frame-src 'none';"
-        " form-action 'none'; connect-src 'none'"
-    ),
+    CONTENT_POLICY: f"sandbox allow-same-origin; {PAGE_POLICY}",
     "Referrer-Policy": "no-referrer",
     "X-Content-Type-Options": "nosniff",
 }
