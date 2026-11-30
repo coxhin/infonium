@@ -10,11 +10,13 @@ from PIL import ImageColor
 # stylesheet written later cannot quietly bring back a colour or a size the design does not
 # have. They read text only, no browser and no build, and find:
 # - a colour written as a hexadecimal, by a colour function, or by any of CSS's names for one
-#   (its 148 named colours and its system colours), in any property but those whose values
-#   name other things, as a face or a keyframe does;
-# - a face of type, in font-family or in the font shorthand, that is not a variable;
-# - a size of type, in font-size or in the font shorthand, that is not a variable or a part of
-#   the type around it;
+#   (its 148 named colours and its system colours, the old ones but Background too, which is
+#   also a property), in any property but those whose values name other things, as a face or a
+#   keyframe does;
+# - a face of type, in font-family or in the font shorthand, that is not one variable and
+#   nothing else;
+# - a size of type, in font-size or in the font shorthand, that is not a variable or, in
+#   font-size, a part of the type around it;
 # - a corner that is not a variable, or a whole or round one;
 # - a timing in a transition or an animation that is not a variable;
 # - a name the stylesheets used before the design's variables.
@@ -25,7 +27,10 @@ STYLESHEETS = sorted(path for path in STYLESHEET_FOLDER.glob("*.css") if path.na
 # Names the stylesheets used before the design's variables. tokens.css no longer defines
 # them, so a rule that names one would take nothing.
 OLD_NAMES = ("--paper", "--panel", "--muted")
-COLOUR_FUNCTION = re.compile(r"\b(rgba?|hsla?|hwb|lab|lch|oklab|oklch|color|light-dark)\(")
+COLOUR_FUNCTION = re.compile(
+    r"\b(rgba?|hsla?|hwb|lab|lch|oklab|oklch|color|device-cmyk|alpha|contrast-color|light-dark)\(",
+    re.IGNORECASE,
+)
 HEX_COLOUR = re.compile(r"#[0-9a-fA-F]{3,8}\b")
 # CSS's named colours, which are those Pillow knows by name, and its system colours.
 SYSTEM_COLOURS = (
@@ -48,6 +53,29 @@ SYSTEM_COLOURS = (
     "SelectedItem",
     "SelectedItemText",
     "VisitedText",
+    # The old ones, which browsers still take.
+    "ActiveBorder",
+    "ActiveCaption",
+    "AppWorkspace",
+    "ButtonHighlight",
+    "ButtonShadow",
+    "CaptionText",
+    "InactiveBorder",
+    "InactiveCaption",
+    "InactiveCaptionText",
+    "InfoBackground",
+    "InfoText",
+    "Menu",
+    "MenuText",
+    "Scrollbar",
+    "ThreeDDarkShadow",
+    "ThreeDFace",
+    "ThreeDHighlight",
+    "ThreeDLightShadow",
+    "ThreeDShadow",
+    "Window",
+    "WindowFrame",
+    "WindowText",
 )
 NAMED_COLOUR = re.compile(
     r"(?<![-\w])(" + "|".join(sorted([*ImageColor.colormap, *SYSTEM_COLOURS])) + r")(?![-\w(])",
@@ -67,7 +95,13 @@ SIZE_OF_TYPE = re.compile(
 CORNER = re.compile(
     r"^(var\(--r-[a-z0-9-]+\)|calc\(var\(--r-[a-z0-9-]+\) [-+] [0-9.]+px\)|0|50%|999px|inherit)$"
 )
-TIME = re.compile(r"(?<![-\w.])(?!0m?s\b)[0-9.]+m?s\b")
+FACE = re.compile(r"^(var\(--font-[a-z0-9-]+\)|inherit)$")
+# The font shorthand: its words and its weight, then the size, with the leading after a slash,
+# then the face.
+SIZE_IN_FONT = re.compile(r"^(([a-z-]+|[0-9]+) )*var\(--fs-[a-z0-9-]+\)( ?/ ?\S+)? .+$")
+FACE_IN_FONT = re.compile(r"^[^,]* var\(--font-[a-z0-9-]+\)$")
+OLD_NAME = re.compile(r"var\(\s*(" + "|".join(OLD_NAMES) + r")(?![\w-])")
+TIME = re.compile(r"(?<![-\w.])-?(?!0m?s\b)[0-9.]+m?s\b", re.IGNORECASE)
 # A declaration ends at its semicolon, or at the end of its rule where the last one has none.
 DECLARATION = re.compile(r"(--[\w-]+|[a-z-]+)\s*:\s*([^;{}]+?)\s*(?:;|(?=\}))")
 COMMENT = re.compile(r"/\*.*?\*/", re.DOTALL)
@@ -81,6 +115,9 @@ LEFT: tuple[tuple[str, str | None, str | None], ...] = (
     # The sizes of a translated page's words are worked out from the page they stand on.
     ("pagetranslation.css", "font-size", "var(--body)"),
     ("pagetranslation.css", "font-size", "var(--size)"),
+    # The paper of a flow of a translated page is read off the page and named on the flow's own
+    # element, by a name the stylesheets once used for the ground of the text.
+    ("pagetranslation.css", None, "var(--paper, transparent)"),
     # The cursor of a reply being written blinks once a second.
     ("chat.css", "animation", "blink 1s steps(2) infinite"),
     # The root's size is what a rem is measured by.
@@ -126,9 +163,7 @@ def findings(stylesheet: str, text: str) -> list[str]:
         if is_left_as_it_is(stylesheet, prop, value):
             continue
         line = text.count("\n", 0, declaration.start(1)) + 1
-        faults: list[str] = [
-            f"the old name {name}" for name in OLD_NAMES if f"var({name})" in value
-        ]
+        faults: list[str] = [f"the old name {name}" for name in OLD_NAME.findall(value)]
         if COLOUR_FUNCTION.search(value) or HEX_COLOUR.search(value):
             faults.append("a colour of its own")
         elif not NAMES_OTHER_THINGS.match(prop) and NAMED_COLOUR.search(
@@ -137,11 +172,11 @@ def findings(stylesheet: str, text: str) -> list[str]:
             faults.append("a colour by name")
         if prop == "font-size" and not SIZE_OF_TYPE.match(value):
             faults.append("a size of type of its own")
-        if prop == "font" and value != "inherit" and "var(--fs-" not in value:
+        if prop == "font" and value != "inherit" and not SIZE_IN_FONT.match(value):
             faults.append("a size of type of its own")
-        if prop == "font" and value != "inherit" and "var(--font-" not in value:
+        if prop == "font" and value != "inherit" and not FACE_IN_FONT.match(value):
             faults.append("a face of its own")
-        if prop == "font-family" and value != "inherit" and not value.startswith("var(--font-"):
+        if prop == "font-family" and not FACE.match(value):
             faults.append("a face of its own")
         if prop.endswith("-radius") and not all(CORNER.match(part) for part in parts(value)):
             faults.append("a corner of its own")
@@ -184,18 +219,30 @@ def test_every_name_css_gives_a_colour_is_known() -> None:
         ("color: Canvas;", "a colour by name"),
         ("column-rule: 1px solid red;", "a colour by name"),
         ("--edge: tomato;", "a colour by name"),
+        ("color: RGB(0 0 0);", "a colour of its own"),
+        ("color: device-cmyk(0 0 0 1);", "a colour of its own"),
+        ("color: alpha(from var(--ink) / 0.5);", "a colour of its own"),
+        ("color: WindowText;", "a colour by name"),
+        ("background: ThreeDFace;", "a colour by name"),
         ("color: var(--muted);", "the old name --muted"),
+        ("color: var( --muted );", "the old name --muted"),
+        ("color: var(--muted, var(--ink-2));", "the old name --muted"),
         ("background: var(--paper);", "the old name --paper"),
         ("font-size: 0.85rem;", "a size of type of its own"),
         ("font-size: 13px;", "a size of type of its own"),
         ("font: 600 var(--fs-s) / 1 Georgia, serif;", "a face of its own"),
+        ("font: 600 var(--fs-s) / 1 Georgia, var(--font-mono);", "a face of its own"),
+        ("font: 600 12px/var(--fs-s) var(--font-mono);", "a size of type of its own"),
         ("font-family: Georgia, serif;", "a face of its own"),
+        ("font-family: var(--font-ui), Georgia;", "a face of its own"),
         ("border-radius: 0.4rem;", "a corner of its own"),
         ("border-radius: var(--r-ctl) 0 0 4px;", "a corner of its own"),
         ("border-top-left-radius: 6px;", "a corner of its own"),
         ("transition: color 0.2s;", "a timing of its own"),
         ("animation: rise 300ms ease both;", "a timing of its own"),
         ("transition-duration: 150ms;", "a timing of its own"),
+        ("transition: color 140MS;", "a timing of its own"),
+        ("animation-delay: -1s;", "a timing of its own"),
     ],
 )
 def test_a_value_of_its_own_is_found(declaration: str, fault: str) -> None:
@@ -232,6 +279,10 @@ def test_the_last_declaration_of_a_rule_is_read_without_its_semicolon() -> None:
         "font-size: calc(var(--fs-read) * 1.1);",
         "font: 600 var(--fs-xs) / 1.4 var(--font-mono);",
         "font: inherit;",
+        "font: italic 500 var(--fs-s)/1 var(--font-ui);",
+        "font: var(--fs-s) var(--font-mono);",
+        "font-family: inherit;",
+        "color: var(--muted-line);",
         "font-family: var(--font-mono);",
         "border-radius: var(--r-ctl);",
         "border-radius: calc(var(--r-pop) - 4px);",
