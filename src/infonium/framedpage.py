@@ -56,15 +56,17 @@ SCRIPT = "script"
 STYLE_ELEMENT = "style"
 FOREIGN_CONTENT = ("svg", "math")
 ANIMATIONS = frozenset({"animate", "animatecolor", "animatemotion", "animatetransform", "set"})
-# A page is shown as a browser without scripts shows it, also where it may run scripts though
-# none of its own runs, as Safari is given it (api.HEARD_PAGE_HEADERS). Such a browser shows
-# what a noscript holds, the page's stylesheets and the pictures of its article among it, where
-# one with scripts shows nothing of it and reads it as text, not as elements; and it shows what
-# stands in a canvas in place of what a script would draw. Each such element is given a name of
-# infonium's own, under which every browser shows what it holds, laid out alike; in the page's
-# head, where no element of that name can stand, only what it holds is kept. A video has
-# controls there whether or not the page asks for them, and a picture is loaded at once, also
-# one the page has loaded only as the reader comes near it.
+# Safari is given a page as one that may run scripts, though none of its own does
+# (api.HEARD_PAGE_HEADERS), and would show it as a browser with scripts does: of a noscript, which
+# holds stylesheets and the pictures of an article among other things, nothing, since it reads
+# what stands in it as text; of a canvas a blank drawing in place of what it holds; a video
+# without controls where the page gives it none; and a picture only as the reader comes near it
+# where the page has it loaded late. The page that is heard is changed so that Safari shows it as
+# it does without scripts. A noscript and a canvas are given a name of infonium's own, under which
+# every browser shows what they hold, though no rule of the page's that names them. In the page's
+# head, where no element of that name can stand, a noscript is replaced by what it holds, where
+# that is nothing but what stands in a head: what the parser takes for a head may be all of a page
+# that names none. No other browser is given this page.
 DRAWN_BY_SCRIPT = "canvas"
 SCRIPTLESS_ELEMENT = f"{OWN_ELEMENT_PREFIX}scriptless"
 VIDEO = "video"
@@ -123,6 +125,7 @@ ADDRESS_LISTS = frozenset({"srcset", "imagesrcset", "ping", "archive"})
 ADDRESS_LIST_PARTS = re.compile(r"[\s,;=]+")
 SCRIPT_IN_CSS = re.compile(r"url\(\s*['\"]?[\x00-\x20]*javascript:", re.IGNORECASE)
 META = "meta"
+HEAD_CONTENT = frozenset({"link", META, STYLE_ELEMENT})
 META_INSTRUCTION = "http-equiv"
 META_NAME = "name"
 META_CONTENT = "content"
@@ -160,7 +163,10 @@ OWN_BASE = etree.XPath("//base[@href]/@href")
 
 
 class FramedPage(BaseModel):
+    # The page as every browser that hears it without scripts is given it, the page as it is
+    # heard by the others, and the blocks that have their elements in both.
     html: str
+    heard_html: str
     placed: list[BlockNumber]
 
 
@@ -196,12 +202,22 @@ def is_visit_counter(picture: html.HtmlElement) -> bool:
     return no_larger_than_a_pixel or bool(IS_HIDDEN(picture))
 
 
+def holds_head_content(element: html.HtmlElement) -> bool:
+    # Whether an element of the page's head holds nothing but what stands in a head.
+    words = (element.text or "") + "".join(child.tail or "" for child in element)
+    return (
+        next(element.iterancestors(HEAD), None) is not None
+        and not words.strip()
+        and all(child.tag in HEAD_CONTENT for child in element.iterchildren(etree.Element))
+    )
+
+
 def shown_as_without_scripts(page: html.HtmlElement) -> None:
     for element in list(page.iter(SCRIPTLESS, DRAWN_BY_SCRIPT)):
-        if next(element.iterancestors(HEAD), None) is None:
-            element.tag = SCRIPTLESS_ELEMENT
-        else:
+        if element.tag == SCRIPTLESS and holds_head_content(element):
             element.drop_tag()
+        else:
+            element.tag = SCRIPTLESS_ELEMENT
     for video in page.iter(VIDEO):
         video.set(CONTROLS, "")
     for element in page.iter(etree.Element):
@@ -344,11 +360,16 @@ def framed_page(content: bytes, item_id: str, origin: Origin, blocks: list[Block
     drop_visit_counters(page)
     drop_dialogs(page)
     placed = placed_blocks(page, unread_parts(page, heading_address(origin)), blocks)
-    shown_as_without_scripts(page)
     with_head(page, base)
     page.set(PAGE_ATTRIBUTE, item_id)
-    serialized = html.tostring(page, encoding="unicode")
-    return FramedPage(html=f"{doctype}\n{serialized}" if doctype else serialized, placed=placed)
+
+    def served() -> str:
+        serialized = html.tostring(page, encoding="unicode")
+        return f"{doctype}\n{serialized}" if doctype else serialized
+
+    unheard_html = served()
+    shown_as_without_scripts(page)
+    return FramedPage(html=unheard_html, heard_html=served(), placed=placed)
 
 
 class KeptPages:

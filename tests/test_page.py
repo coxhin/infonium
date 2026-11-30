@@ -6,7 +6,7 @@ from contextlib import contextmanager, suppress
 from html import escape, unescape
 from html.parser import HTMLParser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from itertools import count
+from itertools import chain, count
 from pathlib import Path
 from threading import Thread
 from typing import ClassVar
@@ -49,10 +49,7 @@ VOCABULARY = (
 FORGED_WORDS = ("quorvex", "zindlap", "mertusk", "plovane", "brastic", "olquin")
 # What holds code for the browser and what the page shows struck out: neither is a block's
 # text, as the extractor reads it.
-SCRIPTLESS_ELEMENT = "infonium-scriptless"
-UNREAD = frozenset(
-    {"script", "style", "noscript", SCRIPTLESS_ELEMENT, "template", "del", "s", "strike"}
-)
+UNREAD = frozenset({"script", "style", "noscript", "template", "del", "s", "strike"})
 LINE_BREAK_TAG = "br"
 LINE_BREAK = "\n"
 INLINE_TAGS = frozenset(
@@ -64,6 +61,7 @@ INLINE_TAGS = frozenset(
 )  # fmt: skip
 TABLE_CELL_TAGS = ("td", "th", "caption")
 FIXTURES = Path(__file__).resolve().parent / "fixtures"
+WEB = Path(__file__).resolve().parents[1] / "web"
 HEADING_TAGS = frozenset({f"h{level}" for level in range(1, 7)})
 # What a reader would lose if the content of a placed element were replaced: pictures,
 # controls, formulas, image maps and stylesheets.
@@ -100,10 +98,11 @@ STYLE_LABEL = re.compile(r"style-\d+-(?:head|body|inline)")
 
 
 class ServedPage(BaseModel):
-    # What the service answers for an item's page: the page itself, and where its blocks
-    # stand in it.
+    # What the service answers for an item's page: the page itself, the page as it is heard,
+    # and where its blocks stand in both.
     item_id: str
     markup: str
+    heard: str
     page_attribute: str
     block_attribute: str
     cell_attribute: str
@@ -114,19 +113,26 @@ class ServedPage(BaseModel):
         return html.document_fromstring(self.markup)
 
     @property
+    def forms(self) -> tuple[str, str]:
+        # What every reader's browser may be given of the page.
+        return (self.markup, self.heard)
+
+    @property
     def address(self) -> str:
         return f"http://{SERVED_HOST}{PAGE_PATH.format(item_id=self.item_id)}"
 
 
 def served(app: App, item_id: str) -> ServedPage:
-    page = app.client.get(PAGE_PATH.format(item_id=item_id))
+    page, heard = (app.client.get(path.format(item_id=item_id)) for path in (PAGE_PATH, HEARD_PATH))
     assert page.status_code == 200, f"the page of a web page item was not served: {page.text}"
+    assert heard.status_code == 200, f"the page was not served as one that is heard: {heard.text}"
     where = app.client.get(BLOCKS_PATH.format(item_id=item_id))
     assert where.status_code == 200, f"the blocks of a served page were not given: {where.text}"
     document = app.client.get(f"/api/items/{item_id}/document").json()
     return ServedPage(
         item_id=item_id,
         markup=page.text,
+        heard=heard.text,
         blocks=BLOCKS.validate_python(document["blocks"]),
         **where.json(),
     )
@@ -674,7 +680,7 @@ def test_a_marked_element_holds_nothing_a_reader_would_lose(app: App, page: str)
         )
         noscripts = [
             same_text(inner.text_content())
-            for inner in element.iter("noscript", SCRIPTLESS_ELEMENT)
+            for inner in element.iter("noscript")
             if same_text(inner.text_content())
         ]
         assert not noscripts, f"the marked {element.tag!r} element holds words for no script"
@@ -740,9 +746,9 @@ def what_could_run(page_html: str) -> list[str]:
 @given(page=made_up_pages())
 def test_nothing_in_the_served_page_can_run_or_load_another_page(app: App, page: str) -> None:
     assert what_could_run(page), "a made-up page holds nothing that could run"
-    served_page = read_made_up(app, page)
-    found = what_could_run(served_page.markup)
-    assert not found, f"the served page still holds what could run: {found}"
+    for markup in read_made_up(app, page).forms:
+        found = what_could_run(markup)
+        assert not found, f"the served page still holds what could run: {found}"
 
 
 @pytest.mark.parametrize(
@@ -754,9 +760,9 @@ def test_nothing_in_the_served_page_can_run_or_load_another_page(app: App, page:
 )
 def test_no_script_address_is_left_among_the_addresses_of_a_picture(app: App, picture: str) -> None:
     page = article_page(f"<p>A picture.</p>{picture}")
-    served_page = served(app, app.read_page(next(names), page.encode()))
-    found = what_could_run(served_page.markup)
-    assert not found, f"the served page still holds what could run: {found}"
+    for markup in served(app, app.read_page(next(names), page.encode())).forms:
+        found = what_could_run(markup)
+        assert not found, f"the served page still holds what could run: {found}"
 
 
 def untrue_marks(page: ServedPage, element: html.HtmlElement) -> list[str]:
@@ -815,7 +821,7 @@ def test_nothing_the_page_wrote_in_infoniums_names_is_left(app: App, page: str) 
     # what the page wrote, a mark of another block, is not what is served.
     served_page = read_made_up(app, page)
     own = (served_page.block_attribute, served_page.cell_attribute)
-    for tag, attributes in tag_views(served_page.markup):
+    for tag, attributes in chain.from_iterable(map(tag_views, served_page.forms)):
         named = dict(attributes)
         # The root element names the item the page is of, in infonium's own words.
         names_item = tag == "html" and named.get(served_page.page_attribute) == served_page.item_id
@@ -838,8 +844,7 @@ def test_nothing_the_page_wrote_in_infoniums_names_is_left(app: App, page: str) 
             assert not untrue, (
                 f"a mark the page wrote itself on a {element.tag!r} element is left: {untrue}"
             )
-        marks = element.get(served_page.block_attribute) is not None
-        assert not named_ours or marks or element.tag == SCRIPTLESS_ELEMENT, (
+        assert not named_ours or element.get(served_page.block_attribute) is not None, (
             f"an {element.tag!r} element is not a block's mark: {dict(element.attrib)}"
         )
 
@@ -849,20 +854,21 @@ def test_nothing_the_page_wrote_in_infoniums_names_is_left(app: App, page: str) 
 @example(page=EVERY_FORGERY)
 def test_the_served_page_names_its_item_on_its_root_and_nowhere_else(app: App, page: str) -> None:
     served_page = read_made_up(app, page)
-    root = served_page.root()
-    assert root.get(served_page.page_attribute) == served_page.item_id, (
-        f"the served page's root names {root.get(served_page.page_attribute)!r}, not its item"
-    )
-    namers = [
-        (tag, dict(attributes).get(served_page.page_attribute))
-        for tag, attributes in tag_views(served_page.markup)
-        if served_page.page_attribute in dict(attributes)
-    ]
-    # The page as the tree and as the tokens have it: the root once in each.
-    assert namers == [("html", served_page.item_id)] * 2, (
-        f"elements other than the root, or with another value, carry {served_page.page_attribute}:"
-        f" {namers}"
-    )
+    for markup in served_page.forms:
+        root = html.document_fromstring(markup)
+        assert root.get(served_page.page_attribute) == served_page.item_id, (
+            f"the served page's root names {root.get(served_page.page_attribute)!r}, not its item"
+        )
+        namers = [
+            (tag, dict(attributes).get(served_page.page_attribute))
+            for tag, attributes in tag_views(markup)
+            if served_page.page_attribute in dict(attributes)
+        ]
+        # The page as the tree and as the tokens have it: the root once in each.
+        assert namers == [("html", served_page.item_id)] * 2, (
+            "elements other than the root, or with another value, carry "
+            f"{served_page.page_attribute}: {namers}"
+        )
 
 
 def opens_a_new_context(target: str | None) -> bool:
@@ -902,9 +908,9 @@ def test_nothing_in_the_served_page_loads_a_page_in_the_frame_when_activated(
     app: App, page: str
 ) -> None:
     assert what_navigates_the_frame(page), "a made-up page holds nothing that opens in its frame"
-    served_page = read_made_up(app, page)
-    found = what_navigates_the_frame(served_page.markup)
-    assert not found, f"the served page still loads a page in the frame: {found}"
+    for markup in read_made_up(app, page).forms:
+        found = what_navigates_the_frame(markup)
+        assert not found, f"the served page still loads a page in the frame: {found}"
 
 
 def every_navigating_kind(target: str) -> str:
@@ -928,9 +934,9 @@ def test_every_kind_of_thing_that_navigates_opens_a_new_context_whatever_its_tar
 ) -> None:
     for target in ("", " target='_self'", " target='_top'", f" target='{FRAME_NAME}'"):
         page = every_navigating_kind(target)
-        served_page = served(app, app.read_page(next(names), page.encode()))
-        found = what_navigates_the_frame(served_page.markup)
-        assert not found, f"with the target {target!r}, the served page loads in the frame: {found}"
+        for markup in served(app, app.read_page(next(names), page.encode())).forms:
+            found = what_navigates_the_frame(markup)
+            assert not found, f"with the target {target!r}, the page loads in the frame: {found}"
 
 
 def link_address(element: html.HtmlElement) -> str | None:
@@ -1207,80 +1213,124 @@ def decoded_as_the_extractor_decodes_it(app: App, charset: str, words: str) -> N
 NOSCRIPT_PICTURE = "https://pictures.test/noscript.jpg"
 
 
-# What a page holds for a browser without scripts, each with what is seen of it there: words, a
-# picture, what would end a noscript where scripts may run, and what stands for a drawing.
-SCRIPTLESS_PARTS = (
+# What a browser shows in two ways, as it may run scripts or not, each with what is seen of it
+# where it may not: words, hidden words, a picture, what would end a noscript where scripts may
+# run, what stands for a drawing, videos without controls, and pictures loaded late.
+SCRIPTLESS_ELEMENT = "infonium-scriptless"
+SHOWN_TWO_WAYS = (
     ("<noscript><p>Turn on scripts to see the map.</p></noscript>", "Turn on scripts"),
     (f"<p><noscript><img src='{NOSCRIPT_PICTURE}'></noscript></p>", NOSCRIPT_PICTURE),
     ("<noscript><b title='</noscript><img src=x onerror=x()>'>Bold</b></noscript>", "Bold"),
     ("<canvas width='300' height='99'>A chart of the tides.</canvas>", "chart of the tides"),
-    ("<div><NOSCRIPT class='chart'>The tides</NOSCRIPT></div>", "The tides"),
+    ("<div><NOSCRIPT class='chart' hidden>The tides</NOSCRIPT></div>", "The tides"),
+    ("<p><video src='a.mp4'></video><video controls src='b.mp4'></video></p>", "b.mp4"),
+    ("<p><VIDEO class='tide'></VIDEO></p>", "tide"),
+    ("<p><img src='c.png' loading='lazy' sizes='auto, 9px' alt=''></p>", "c.png"),
+    ("<p><img src='d.png' LOADING=LAZY alt='d'><iframe loading='lazy'></iframe></p>", "d.png"),
 )
-SCRIPTLESS_HEADS = (
-    "<noscript><link rel='stylesheet' href='noscript.css'></noscript>",
-    "<noscript><style>.lazy { display: none }</style></noscript>",
+# What the page's head holds for a browser without scripts: stylesheets, and a visit's counter,
+# which is left out.
+SCRIPTLESS_SHEETS = (
+    "<link rel='stylesheet' href='noscript.css'>",
+    "<style>.lazy { display: none }</style>",
+    "<!-- the site's --><link rel='stylesheet' href='commented.css'> ",
 )
+VISIT_COUNTER = "<noscript><img src='https://sink.test/visit' width='1' height='1'></noscript>"
+
+
+def shown_two_ways(root: html.HtmlElement) -> Counter[tuple[str, str]]:
+    # The elements of a page that a browser shows in two ways, with what tells how.
+    told = ("class", "controls", "height", "hidden", "loading", "src", "style", "width")
+    return Counter(
+        (str(element.tag), str([(name, element.get(name)) for name in told]))
+        for element in root.iter()
+        if element.tag in ("noscript", "canvas", "video") or "loading" in element.attrib
+    )
 
 
 @EXAMPLES
 @given(
     page=made_up_pages(),
-    parts=st.lists(st.sampled_from(SCRIPTLESS_PARTS), min_size=1, max_size=3, unique=True),
-    heads=st.lists(st.sampled_from(SCRIPTLESS_HEADS), max_size=2, unique=True),
+    parts=st.lists(st.sampled_from(SHOWN_TWO_WAYS), min_size=1, max_size=4, unique=True),
+    sheets=st.lists(st.sampled_from(SCRIPTLESS_SHEETS), max_size=2, unique=True),
 )
-def test_what_a_page_holds_for_no_script_is_shown_where_scripts_may_run(
-    app: App, page: str, parts: list[tuple[str, str]], heads: list[str]
+def test_only_a_page_that_is_heard_is_changed_for_where_scripts_may_run(
+    app: App, page: str, parts: list[tuple[str, str]], sheets: list[str]
 ) -> None:
-    # Where scripts may run, a browser shows nothing a noscript holds, which it reads as text
-    # up to the next of its end tags, and a canvas as the drawing that a script makes.
-    markup = "".join(part for part, _ in parts)
-    page = page.replace("</article>", f"{markup}</article>", 1)
-    page = page.replace("<head>", f"<head>{''.join(heads)}", 1)
+    # A browser that hears a page without scripts is given it as the page has it. Where scripts
+    # may run, a browser shows nothing a noscript holds, which it reads as text up to the next
+    # of its end tags, a canvas as the drawing a script makes, a video with controls only where
+    # the page asks for them, and a picture loaded late only once the reader comes near it.
+    page = page.replace("</article>", f"{''.join(part for part, _ in parts)}</article>", 1)
+    heads = "".join(f"<noscript>{sheet}</noscript>" for sheet in sheets)
+    page = page.replace("<head>", f"<head>{heads}{VISIT_COUNTER}", 1)
     served_page = read_made_up(app, page)
-    for tag, attributes in tag_views(served_page.markup):
+    assert shown_two_ways(served_page.root()) == shown_two_ways(html.document_fromstring(page)), (
+        "a page that is not heard is changed where scripts may not run"
+    )
+    heard = html.document_fromstring(served_page.heard)
+    told_of: list[tuple[str, dict[str, str]]] = []
+    for element in served_page.root().iter():
+        if not isinstance(element.tag, str):
+            continue
+        named = {name: value for name, value in element.items() if name != "loading"}
+        in_head = next(element.iterancestors("head"), None) is not None
+        match element.tag:
+            case "noscript" if in_head:
+                continue
+            case "noscript" | "canvas":
+                told_of.append((SCRIPTLESS_ELEMENT, named))
+            case "video":
+                told_of.append((element.tag, {**named, "controls": ""}))
+            case _:
+                told_of.append((element.tag, named))
+    assert [(e.tag, dict(e.attrib)) for e in heard.iter() if isinstance(e.tag, str)] == told_of, (
+        "a page that is heard is not the page that is not, but for what scripts change"
+    )
+    for tag, attributes in tag_views(served_page.heard):
         assert tag not in ("noscript", "canvas"), f"a {tag} is left in the page: {attributes}"
-    shown = "".join(
-        html.tostring(element, encoding="unicode", with_tail=False)
-        for element in served_page.root().iter(SCRIPTLESS_ELEMENT)
-    )
+        assert "loading" not in dict(attributes), f"a {tag} is loaded late: {attributes}"
+        assert tag != "video" or "controls" in dict(attributes), f"{attributes} has no controls"
     for _, seen in parts:
-        assert seen in shown, f"{seen!r} is not shown where scripts may run"
-    head = served_page.root().find("head")
+        assert seen in served_page.heard, f"{seen!r} is not shown where scripts may run"
+    head = heard.find("head")
     assert head is not None, "the served page has no head"
-    assert not list(head.iter(SCRIPTLESS_ELEMENT)), "the page's head holds what ends it"
-    sheets = [sheet for sheet in head if sheet.tag in ("style", "link")]
-    styles = "".join(html.tostring(sheet, encoding="unicode") for sheet in sheets)
-    for markup in heads:
-        sheet = markup.removeprefix("<noscript>").removesuffix("</noscript>")
-        kept = html.tostring(html.fragment_fromstring(sheet), encoding="unicode")
-        assert kept in styles, f"the stylesheet {sheet!r} is not among the head's own"
+    styles = "".join(html.tostring(sheet, encoding="unicode") for sheet in head)
+    for sheet in sheets:
+        kept = html.fragment_fromstring(sheet.partition("-->")[2] or sheet)
+        assert html.tostring(kept, encoding="unicode", with_tail=False) in styles, (
+            f"the stylesheet {sheet!r} is not among the head's own"
+        )
+    assert "sink.test/visit" not in served_page.heard, "a visit's counter is left"
 
 
-def test_every_video_of_the_page_has_controls(app: App) -> None:
-    videos = "<video src='a.mp4'></video><video controls src='b.mp4'></video><VIDEO></VIDEO>"
-    page = article_page(f"<p>Videos of the pier.</p>{videos}")
-    served_page = served(app, app.read_page(next(names), page.encode()))
-    found = [
-        dict(attributes) for tag, attributes in tag_views(served_page.markup) if tag == "video"
-    ]
-    assert len(found) == 6, f"the videos of the page are, as tree and tokens have it, {found}"
-    assert all("controls" in video for video in found), f"a video has no controls: {found}"
-
-
-def test_every_picture_of_the_page_is_loaded_at_once(app: App) -> None:
-    pictures = (
-        "<img src='a.png' loading='lazy'><iframe loading=LAZY></iframe>"
-        "<p><img src='b.png' LOADING='lazy' alt='b'></p>"
+def test_the_reader_reads_nothing_of_what_a_page_holds_for_no_script() -> None:
+    # A page that is heard has it under a name of the service's own, which the reader's words
+    # leave out with the rest of what the extractor does not read.
+    words_of_a_page = (WEB / "src" / "framewords.ts").read_text("utf-8")
+    [unread] = re.findall(r"UNREAD_ELEMENTS =\s*\"([^\"]*)\"", words_of_a_page)
+    assert {"noscript", SCRIPTLESS_ELEMENT} <= set(unread.split(", ")), (
+        f"the reader's words leave out {unread}"
     )
-    page = article_page(f"<p>Pictures of the pier.</p>{pictures}")
-    served_page = served(app, app.read_page(next(names), page.encode()))
-    late = [
-        (tag, named)
-        for tag, attributes in tag_views(served_page.markup)
-        if "loading" in (named := dict(attributes))
-    ]
-    assert not late, f"a picture loads only as the reader comes near it: {late}"
-    assert served_page.markup.count(".png") == 2, "the page lost a picture"
+
+
+@pytest.mark.parametrize("first", ["main", "article", "section"])
+def test_a_page_that_is_heard_hides_what_the_page_hides_where_it_has_no_head(
+    app: App, first: str
+) -> None:
+    # A browser without scripts shows neither, as their own attributes have it. The parser takes
+    # such a page, which names no head and no body, for a head as a whole.
+    page = (
+        f"<!DOCTYPE html><title>Tides</title><{first}><h1>The tides</h1>"
+        "<noscript hidden><p>Turn on scripts to see the map.</p></noscript>"
+        "<noscript class='quiet'><link rel='stylesheet' href='a.css'><p>A map.</p></noscript>"
+        f"<canvas style='display:none'>A chart of the tides.</canvas>{FILLER}</{first}>"
+    )
+    heard = html.document_fromstring(read_made_up(app, page).heard)
+    found = [dict(element.attrib) for element in heard.iter(SCRIPTLESS_ELEMENT)]
+    assert found == [{"hidden": ""}, {"class": "quiet"}, {"style": "display:none"}], (
+        f"what a page holds for no script is served where scripts may run as {found}"
+    )
 
 
 NOSCRIPT_PICTURES = (
@@ -1453,7 +1503,7 @@ def test_the_page_carries_the_policy_it_is_served_with_before_all_else(app: App,
 def test_the_apps_own_page_lets_its_frames_show_nothing_but_infoniums_pages() -> None:
     # A page in a frame that may run scripts may also have another take its place, which a
     # frame without them may not, and which no policy of the page's own forbids.
-    index = (Path(__file__).resolve().parents[1] / "web" / "index.html").read_text("utf-8")
+    index = (WEB / "index.html").read_text("utf-8")
     [policy] = [csp_directives(named["content"]) for named in policies_of(index)[:1]]
     assert policy.get("frame-src") == ["'self'"], f"the app's frames may show {policy}"
 
@@ -1588,7 +1638,7 @@ APP_FRAME = """<!DOCTYPE html><html><head>{policy}</head><body>
   frame.src = "/{line}";
 </script></body></html>"""
 APP_POLICY = re.compile(r"<meta http-equiv=\"Content-Security-Policy\"[^>]*>")
-INDEX = Path(__file__).resolve().parents[1] / "web" / "index.html"
+INDEX = WEB / "index.html"
 
 
 class Pages(BaseHTTPRequestHandler):

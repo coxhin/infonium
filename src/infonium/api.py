@@ -1119,9 +1119,9 @@ def item_page(
     owner: Owner,
     heard: Annotated[bool, Query(description=HEARD_PAGE)] = False,
 ) -> Response:
-    page = framed_item_page(item_id, owner).html
-    headers = HEARD_PAGE_HEADERS if heard else PAGE_HEADERS
-    return Response(content=page, media_type=HTML_MEDIA_TYPE, headers=headers)
+    page = framed_item_page(item_id, owner)
+    content, headers = (page.heard_html, HEARD_PAGE_HEADERS) if heard else (page.html, PAGE_HEADERS)
+    return Response(content=content, media_type=HTML_MEDIA_TYPE, headers=headers)
 
 
 @app.get("/api/items/{item_id}/page/blocks", responses=NOT_IN_LIBRARY)
