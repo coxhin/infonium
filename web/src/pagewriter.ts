@@ -75,7 +75,7 @@ function pointedGlowRules(pointed: string): string {
       const variable = POINTED_GLOWS[tone];
       const colour = readerRoot.getPropertyValue(variable).trim();
       if (!CSS.supports("color", colour)) {
-        throw new Error(`The reader's root names the colour a kept page glows in as ${variable}.`);
+        throw new Error(`The reader's root gives a kept page no colour to glow in: ${variable}.`);
       }
       return levelRules(
         `${pointed}-${tone}`,
