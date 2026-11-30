@@ -19,7 +19,8 @@ from PIL import ImageColor
 #   font-size, a part of the type around it;
 # - a corner that is not a variable, or a whole or round one;
 # - a timing in a transition or an animation that is not a variable;
-# - a name the stylesheets used before the design's variables.
+# - a name the stylesheets used before the design's variables;
+# - a variable that is used and given nowhere, so that what names it takes nothing.
 STYLESHEET_FOLDER = Path(__file__).parent.parent / "web" / "src"
 TOKENS = "tokens.css"
 STYLESHEETS = sorted(path for path in STYLESHEET_FOLDER.glob("*.css") if path.name != TOKENS)
@@ -84,37 +85,42 @@ NAMED_COLOUR = re.compile(
 # Properties whose values name a face, a keyframe, an area of a grid or something else that
 # may share a word with a colour.
 NAMES_OTHER_THINGS = re.compile(
-    r"^(font|font-family|content|quotes|animation|animation-name|transition-property|"
-    r"will-change|counter-reset|counter-increment|grid-.*|view-transition-name)$"
+    r"^(font|font-family|content|quotes|animation|animation-name|transition-property|will-change|"
+    r"counter-.*|grid|grid-.*|container|container-name|view-transition-.*|list-style|"
+    r"list-style-type|page)$"
 )
 QUOTED_OR_ADDRESS = re.compile(r"\"[^\"]*\"|'[^']*'|url\([^)]*\)")
+# A value every property takes, which takes it from elsewhere.
+TAKEN = re.compile(r"^(inherit|initial|unset|revert|revert-layer)$")
+SIZE = re.compile(r"^var\(--fs-[a-z0-9-]+\)$")
 SIZE_OF_TYPE = re.compile(
-    r"^(var\(--fs-[a-z0-9-]+\)|inherit|[0-9.]+(em|%)"
+    r"^(var\(--fs-[a-z0-9-]+\)|[0-9.]+(em|%)"
     r"|calc\(var\(--fs-[a-z0-9-]+\) [*/] [^()]+(\([^()]*\))?\))$"
 )
 CORNER = re.compile(
     r"^(var\(--r-[a-z0-9-]+\)|calc\(var\(--r-[a-z0-9-]+\) [-+] [0-9.]+px\)|0|50%|999px|inherit)$"
 )
-FACE = re.compile(r"^(var\(--font-[a-z0-9-]+\)|inherit)$")
-# The font shorthand: its words and its weight, then the size, with the leading after a slash,
-# then the face.
-SIZE_IN_FONT = re.compile(r"^(([a-z-]+|[0-9]+) )*var\(--fs-[a-z0-9-]+\)( ?/ ?\S+)? .+$")
-FACE_IN_FONT = re.compile(r"^[^,]* var\(--font-[a-z0-9-]+\)$")
-OLD_NAME = re.compile(r"var\(\s*(" + "|".join(OLD_NAMES) + r")(?![\w-])")
-TIME = re.compile(r"(?<![-\w.])-?(?!0m?s\b)[0-9.]+m?s\b", re.IGNORECASE)
+FACE = re.compile(r"^var\(--font-[a-z0-9-]+\)$")
+# The words and the weight the font shorthand may begin with.
+BEFORE_THE_SIZE = re.compile(r"^([a-z-]+|[0-9]+)$", re.IGNORECASE)
+OLD_NAME = re.compile(r"var\((" + "|".join(OLD_NAMES) + r")(?![\w-])")
+TIME = re.compile(r"(?<![-\w.])-?(?!0m?s\b)[0-9.]+(e[-+]?[0-9]+)?m?s\b", re.IGNORECASE)
 # A declaration ends at its semicolon, or at the end of its rule where the last one has none.
-DECLARATION = re.compile(r"(--[\w-]+|[a-z-]+)\s*:\s*([^;{}]+?)\s*(?:;|(?=\}))")
+DECLARATION = re.compile(r"(--[\w-]+|[a-zA-Z-]+)\s*+:([^;{}]*+)(?=[;}])")
+VARIABLE = re.compile(r"var\(\s*(--[\w-]+)\s*")
+IMPORTANT = re.compile(r"\s*!\s*important$", re.IGNORECASE)
 COMMENT = re.compile(r"/\*.*?\*/", re.DOTALL)
 
 # What is left as it is: a stylesheet, a property or None for all of them, and a part of the
-# value or None for any. Each with its reason.
+# value, whose rest is still judged, or None for the whole. Each with its reason.
 LEFT: tuple[tuple[str, str | None, str | None], ...] = (
     # A box of the glow on a PDF's page has the rounded ends of a highlighter's stroke, which
     # the clip that uncovers it repeats.
     ("pageglow.css", "border-radius", "3px"),
     # The sizes of a translated page's words are worked out from the page they stand on.
+    ("pagetranslation.css", "font-size", "max(calc(var(--size) * var(--step)), 12px)"),
+    ("pagetranslation.css", "font-size", "calc(var(--size) * var(--step))"),
     ("pagetranslation.css", "font-size", "var(--body)"),
-    ("pagetranslation.css", "font-size", "var(--size)"),
     # The paper of a flow of a translated page is read off the page and named on the flow's own
     # element, by a name the stylesheets once used for the ground of the text.
     ("pagetranslation.css", None, "var(--paper, transparent)"),
@@ -125,13 +131,11 @@ LEFT: tuple[tuple[str, str | None, str | None], ...] = (
 )
 
 
-def is_left_as_it_is(stylesheet: str, prop: str, value: str) -> bool:
-    return any(
-        stylesheet == name
-        and (left_prop is None or left_prop == prop)
-        and (part is None or part in value)
-        for name, left_prop, part in LEFT
-    )
+def without_what_is_left(stylesheet: str, prop: str, value: str) -> str:
+    for name, left_prop, part in LEFT:
+        if stylesheet == name and left_prop in (None, prop):
+            value = "" if part is None else value.replace(part, "")
+    return value.strip()
 
 
 def parts(value: str) -> list[str]:
@@ -153,14 +157,29 @@ def parts(value: str) -> list[str]:
     return found
 
 
+def faults_of_font(value: str) -> list[str]:
+    """What the font shorthand holds of its own: after its words and its weight come the size,
+    the leading after a slash, and the face."""
+    rest = parts(value)
+    while rest and BEFORE_THE_SIZE.match(rest[0]):
+        rest.pop(0)
+    size, *face = rest or [""]
+    if "/" in value:
+        face = face[1:]
+    faults = [] if SIZE.match(size) else ["a size of type of its own"]
+    return faults if FACE.match(" ".join(face)) else [*faults, "a face of its own"]
+
+
 def findings(stylesheet: str, text: str) -> list[str]:
     """Each value the stylesheet holds that the design names as a variable, with its line."""
     text = COMMENT.sub(lambda comment: "\n" * comment.group().count("\n"), text)
     found: list[str] = []
     for declaration in DECLARATION.finditer(text):
         prop = declaration.group(1)
-        value = " ".join(declaration.group(2).split())
-        if is_left_as_it_is(stylesheet, prop, value):
+        prop = prop if prop.startswith("--") else prop.lower()
+        value = IMPORTANT.sub("", VARIABLE.sub(r"var(\1", " ".join(declaration.group(2).split())))
+        value = without_what_is_left(stylesheet, prop, value)
+        if value == "" or TAKEN.match(value):
             continue
         line = text.count("\n", 0, declaration.start(1)) + 1
         faults: list[str] = [f"the old name {name}" for name in OLD_NAME.findall(value)]
@@ -172,10 +191,8 @@ def findings(stylesheet: str, text: str) -> list[str]:
             faults.append("a colour by name")
         if prop == "font-size" and not SIZE_OF_TYPE.match(value):
             faults.append("a size of type of its own")
-        if prop == "font" and value != "inherit" and not SIZE_IN_FONT.match(value):
-            faults.append("a size of type of its own")
-        if prop == "font" and value != "inherit" and not FACE_IN_FONT.match(value):
-            faults.append("a face of its own")
+        if prop == "font":
+            faults.extend(faults_of_font(value))
         if prop == "font-family" and not FACE.match(value):
             faults.append("a face of its own")
         if prop.endswith("-radius") and not all(CORNER.match(part) for part in parts(value)):
@@ -223,6 +240,8 @@ def test_every_name_css_gives_a_colour_is_known() -> None:
         ("color: device-cmyk(0 0 0 1);", "a colour of its own"),
         ("color: alpha(from var(--ink) / 0.5);", "a colour of its own"),
         ("color: WindowText;", "a colour by name"),
+        ("COLOR: red;", "a colour by name"),
+        ("color: red !important;", "a colour by name"),
         ("background: ThreeDFace;", "a colour by name"),
         ("color: var(--muted);", "the old name --muted"),
         ("color: var( --muted );", "the old name --muted"),
@@ -233,6 +252,7 @@ def test_every_name_css_gives_a_colour_is_known() -> None:
         ("font: 600 var(--fs-s) / 1 Georgia, serif;", "a face of its own"),
         ("font: 600 var(--fs-s) / 1 Georgia, var(--font-mono);", "a face of its own"),
         ("font: 600 12px/var(--fs-s) var(--font-mono);", "a size of type of its own"),
+        ("font: 600 var(--fs-s) / 1 Georgia var(--font-mono);", "a face of its own"),
         ("font-family: Georgia, serif;", "a face of its own"),
         ("font-family: var(--font-ui), Georgia;", "a face of its own"),
         ("border-radius: 0.4rem;", "a corner of its own"),
@@ -243,6 +263,7 @@ def test_every_name_css_gives_a_colour_is_known() -> None:
         ("transition-duration: 150ms;", "a timing of its own"),
         ("transition: color 140MS;", "a timing of its own"),
         ("animation-delay: -1s;", "a timing of its own"),
+        ("transition: color 1e3ms;", "a timing of its own"),
     ],
 )
 def test_a_value_of_its_own_is_found(declaration: str, fault: str) -> None:
@@ -283,6 +304,13 @@ def test_the_last_declaration_of_a_rule_is_read_without_its_semicolon() -> None:
         "font: var(--fs-s) var(--font-mono);",
         "font-family: inherit;",
         "color: var(--muted-line);",
+        "font: unset;",
+        "font-family: inherit !important;",
+        "font-family: var( --font-ui );",
+        "container: menu / inline-size;",
+        "counter-set: snow;",
+        "list-style-type: menu;",
+        "view-transition-class: menu;",
         "font-family: var(--font-mono);",
         "border-radius: var(--r-ctl);",
         "border-radius: calc(var(--r-pop) - 4px);",
@@ -324,7 +352,56 @@ def test_what_is_left_as_it_is_is_left_only_where_it_is_named() -> None:
     assert findings("chat.css", blink) == []
     assert findings("digest.css", blink) != []
     assert findings("chat.css", ".composer {\n  transition: color 1s;\n}\n") != []
+    paper = ".flow {\n  box-shadow: 0 0 0 2px red, 0 0 0 1px var(--paper, transparent);\n}\n"
+    assert [finding.split(": ")[1] for finding in findings("pagetranslation.css", paper)] == [
+        "a colour by name"
+    ]
     glow = ".page-glow > div {\n  border-radius: 3px;\n  transition: opacity 1s;\n}\n"
     assert [finding.split(": ")[1] for finding in findings("pageglow.css", glow)] == [
         "a timing of its own"
     ]
+
+
+def test_a_declaration_that_never_ends_is_passed_over_at_once() -> None:
+    assert findings("part.css", ".part {\n  color:" + " " * 20_000) == []
+
+
+# A variable named where nothing gives it makes its declaration take nothing, and nothing says
+# so. Given are those a stylesheet declares and those a script sets on an element; one named
+# with a value to take in its place need not be given.
+USED = re.compile(r"var\(\s*(--[\w-]+)\s*\)")
+DECLARED = re.compile(r"(--[\w-]+)\s*:")
+SET_BY_SCRIPT = re.compile(r"\"(--[a-z][\w-]*)\"")
+# The script that reads variables of the root by name, rather than setting any.
+READS_BY_NAME = "pagewriter.ts"
+
+
+def declared_in(*stylesheets: Path) -> set[str]:
+    return {
+        name for path in stylesheets for name in DECLARED.findall(COMMENT.sub("", path.read_text()))
+    }
+
+
+def test_every_variable_a_stylesheet_uses_is_given() -> None:
+    scripts = [
+        path
+        for pattern in ("*.ts", "*.tsx")
+        for path in STYLESHEET_FOLDER.glob(pattern)
+        if path.name != READS_BY_NAME
+    ]
+    sheets = [*STYLESHEETS, STYLESHEET_FOLDER / TOKENS]
+    given = declared_in(*sheets) | {
+        name for path in scripts for name in SET_BY_SCRIPT.findall(path.read_text())
+    }
+    used = {
+        (path.name, name)
+        for path in sheets
+        for name in USED.findall(COMMENT.sub("", path.read_text()))
+    }
+    assert {(sheet, name) for sheet, name in used if name not in given} == set()
+
+
+def test_every_variable_a_script_reads_by_name_is_the_designs() -> None:
+    read = set(SET_BY_SCRIPT.findall((STYLESHEET_FOLDER / READS_BY_NAME).read_text()))
+    assert read != set()
+    assert read - declared_in(STYLESHEET_FOLDER / TOKENS) == set()
