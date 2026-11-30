@@ -1207,6 +1207,71 @@ def test_an_uploaded_pages_relative_addresses_do_not_lead_to_infonium(app: App) 
         )
 
 
+# Addresses that begin as one of the web and that no browser reads as one: without a host, with
+# one that holds what no host does, that is no name or no number it would have to be, or a port
+# that is none.
+UNREADABLE_ADDRESSES = (
+    "https://", "http://[x", "http://[x]/", "http://[::1", "https://a b/", "https://a%zz.test/",
+    "https://a<b.test/", "http://1.2.3.4.5/", "http://256.1.1.1/", "http://a.0x1/",
+    "https://xn--a/", "https://site.test:99999/", "https://site.test:x/",
+)  # fmt: skip
+NAMED_AS = (
+    "<base href='{address}'>",
+    "<link rel='canonical' href='{address}'>",
+    "<meta property='og:url' content='{address}'>",
+)
+
+
+def test_a_page_is_not_laid_out_at_an_address_that_no_browser_reads(app: App) -> None:
+    # A browser takes such a base for none, and resolves the page's addresses against the page's
+    # own, infonium's.
+    for address in UNREADABLE_ADDRESSES:
+        for named in NAMED_AS:
+            head = named.format(address=escape(address))
+            page = article_page("<p>The tides.</p><img src='/a.png'>", head=head).encode()
+            name = next(names)
+            uploaded = app.settled(app.upload(f"{name}.html", page).json()["id"])["id"]
+            for item_id, at in (
+                (uploaded, "about:invalid"),
+                (app.read_page(name, page), f"{SITE}/page/{name}"),
+            ):
+                served_page = served(app, item_id)
+                bases = [base.get("href") for base in served_page.root().iter("base")]
+                assert bases == [at], f"{head} lays the page out at {bases} and not at {at}"
+
+
+def test_the_pages_root_and_head_keep_what_they_say(app: App) -> None:
+    root, head = {"lang": "en", "class": "a & b"}, {"profile": "https://x.test/?a&b", "class": "c"}
+
+    def tag(name: str, attributes: dict[str, str]) -> str:
+        said = "".join(f' {name}="{escape(value)}"' for name, value in attributes.items())
+        return f"<{name}{said}>"
+
+    page = article_page("<p>The tides.</p>")
+    page = page.replace("<html>", tag("html", root), 1).replace("<head>", tag("head", head), 1)
+    served_page = served(app, app.read_page(next(names), page.encode()))
+    own = {served_page.page_attribute: served_page.item_id}
+    for markup in served_page.forms:
+        tags = Tokens()
+        tags.feed(markup)
+        # A browser makes the root and the head of the first of each.
+        for name, expected in (("html", root | own), ("head", head)):
+            first = next(dict(said) for tag, said in tags.tags if tag == name)
+            assert first == expected, f"the page's {name} says {first}"
+
+
+def test_a_fragments_dialogs_are_left_out_as_a_pages_are(app: App) -> None:
+    dialog = f"<dialog open><p>{FORGED_WORDS[0]} cookies.</p></dialog>"
+    for fragment in (
+        f"<!-- saved --><p>The tides.</p>{dialog}{FILLER}",
+        f"<article><p>The tides.</p>{dialog}{FILLER}</article>",
+    ):
+        served_page = served(app, app.read_page(next(names), fragment.encode()))
+        assert all(FORGED_WORDS[0] not in block.text for block in served_page.blocks)
+        for markup in served_page.forms:
+            assert FORGED_WORDS[0] not in markup, f"the dialog of {fragment[:30]!r} is left"
+
+
 def doctype_of(page_html: str) -> str | None:
     declared = DOCTYPE.match(page_html)
     return None if declared is None else " ".join(declared.group(1).split()).lower()
@@ -1645,7 +1710,7 @@ def served_as_heard_to_its_own_frame(
 
 # What every served page begins with, whatever its own markup is.
 OPENING = re.compile(
-    r"""(?:<!doctype[^>]*>\n)?<html data-infonium-page="(?P<item>[0-9a-f]{64})">"""
+    r"""(?:<!doctype[^>]*>\n)?<html data-infonium-page="(?P<item>[0-9a-f]{64})"><head[^>]*>"""
     r"""<meta http-equiv="Content-Security-Policy" content="(?P<policy>[^"]*)">"""
     r"""<meta name="referrer" content="no-referrer"><base href="[^"]*" target="_blank">""",
     re.IGNORECASE,

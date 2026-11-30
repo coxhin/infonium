@@ -1,5 +1,6 @@
 import re
 from collections import OrderedDict
+from ipaddress import ip_address
 from pathlib import Path
 from threading import Lock
 from urllib.parse import urljoin, urlsplit
@@ -164,14 +165,18 @@ PRINT_MEDIA = "print"
 ON_LOAD = "onload"
 
 ROOT = "html"
-ROOT_END = "</html>"
 # Where the page's relative addresses lead. A base that leads nowhere makes the browser fail
 # to resolve them, so a page with no address of its own loads nothing from infonium's origin;
 # a base of the page's own is kept only where it is a web address, since any other, such as a
-# data: address, makes the browser resolve the page's addresses against infonium's. So does a
-# blank page for a base in Safari.
+# data: address, makes the browser resolve the page's addresses against infonium's. So does one
+# that the browser cannot read, and in Safari a blank page.
 BASE = "base"
 NOWHERE = "about:invalid"
+# The hosts a browser reads, as its domain names are written: a name whose last part is no
+# number, which would make all of it an address of IPv4.
+HOST_NAME = re.compile(r"(?:[a-z0-9_-]+\.)*(?!(?:[0-9]+|0x[0-9a-f]*)\.?$)[a-z0-9_-]+\.?")
+UNREAD_IN_HOSTS = re.compile(r"[\x00-\x20%\\]")
+INTERNATIONAL = "idna"
 WORLD_WIDE_WEB_PREFIX = "www."
 NAMED_ADDRESSES = etree.XPath(
     "//link[@rel = 'canonical']/@href | //meta[@property = 'og:url']/@content"
@@ -322,27 +327,41 @@ def site_of(address: str) -> str:
     return (urlsplit(address).hostname or "").removeprefix(WORLD_WIDE_WEB_PREFIX)
 
 
+def web_address(written: str, beside: str) -> str | None:
+    # Where an address leads from another, if that is an address of the web that a browser reads:
+    # its host a name or a number, and its port, if any, one. What browsers refuse of names in
+    # other letters than a domain's, and the codec takes, is not told.
+    try:
+        address = urljoin(beside, written)
+        parts = urlsplit(address)
+        host, _ = parts.hostname or "", parts.port
+        domain = host.encode(INTERNATIONAL)
+        domain.decode(INTERNATIONAL)
+        if not HOST_NAME.fullmatch(domain.decode()):
+            ip_address(host)
+    except ValueError:
+        return None
+    readable = UNREAD_IN_HOSTS.search(parts.netloc) is None
+    return address if readable and address.lower().startswith(WEB_SCHEMES) else None
+
+
 def base_address(page: html.HtmlElement, origin: Origin) -> str:
     # A page is laid out at the address it names as its own, where that is on the site a
     # person asked for: a site that redirects names there the address it served the page
     # from. Otherwise it is laid out at the address asked for. An uploaded page has only an
     # address it names, and a base of the page's own is taken relative to the page's address.
-    named = [str(address).strip() for address in NAMED_ADDRESSES(page)]
-    own_base = [str(address).strip() for address in OWN_BASE(page)][:1]
+    names = [str(address).strip() for address in NAMED_ADDRESSES(page)]
     match origin:
         case Link(url=asked) | Subscribed(url=asked):
-            own = [
-                urljoin(asked, address)
-                for address in named
-                if site_of(urljoin(asked, address)) == site_of(asked)
-            ]
+            named = [web_address(name, asked) for name in names]
+            own = [address for address in named if address and site_of(address) == site_of(asked)]
             address = own[0] if own else asked
         case Upload():
-            absolute = [address for address in named if address.startswith(WEB_SCHEMES)]
-            address = absolute[0] if absolute else NOWHERE
-    joined = [urljoin(address, base) if address != NOWHERE else base for base in own_base]
-    own_web_base = [base for base in joined if base.lower().startswith(WEB_SCHEMES)]
-    return own_web_base[0] if own_web_base else address
+            named = [web_address(name, NOWHERE) for name in names]
+            address = next((address for address in named if address), NOWHERE)
+    own_base = [str(base).strip() for base in OWN_BASE(page)][:1]
+    bases = [web_address(base, address) for base in own_base]
+    return next((base for base in bases if base), address)
 
 
 def heading_address(origin: Origin) -> str:
@@ -355,19 +374,30 @@ def heading_address(origin: Origin) -> str:
             return name
 
 
-def opening(item_id: str, base: str) -> str:
+def start_tag(name: str, attributes: dict[str, str]) -> str:
+    element = html.Element(name, attributes)
+    return html.tostring(element, encoding="unicode").removesuffix(f"</{name}>")
+
+
+def opening(page: html.HtmlElement, item_id: str, base: str) -> str:
     # What a served page begins with, before anything of its own: its root, which names its item,
-    # and in its head the policy it is under, that it sends no referrer, as its headers say too,
-    # and where its addresses lead. They are written before the page and not put into its tree,
-    # whose head need not be what a browser reads first: a page may have it after its body, or
-    # none. A browser reads the root and the head that the page itself has into these.
-    root = html.Element(ROOT, {PAGE_ATTRIBUTE: item_id})
-    policy = html.Element(META, {META_INSTRUCTION: CONTENT_POLICY, META_CONTENT: PAGE_POLICY})
-    referrer = html.Element(META, {META_NAME: REFERRER, META_CONTENT: NO_REFERRER})
-    addresses = html.Element(BASE, {REFERENCE_ADDRESS: base, TARGET: NEW_CONTEXT})
-    root_start = html.tostring(root, encoding="unicode").removesuffix(ROOT_END)
-    head = [html.tostring(part, encoding="unicode") for part in (policy, referrer, addresses)]
-    return "".join([root_start, *head])
+    # and its head, with what the page's own say, and in it the policy the page is under, that it
+    # sends no referrer, as its headers say too, and where its addresses lead. All of it is written
+    # before the page and not put into its tree, whose head need not be what a browser reads
+    # first: a page may have it after its body, or none. The root and the head that then come,
+    # the page's own, are nothing new to a browser.
+    root = dict(page.attrib) if page.tag == ROOT else {}
+    own_head = page.find(HEAD)
+    head = dict(own_head.attrib) if own_head is not None else {}
+    return "".join(
+        [
+            start_tag(ROOT, {PAGE_ATTRIBUTE: item_id, **root}),
+            start_tag(HEAD, head),
+            start_tag(META, {META_INSTRUCTION: CONTENT_POLICY, META_CONTENT: PAGE_POLICY}),
+            start_tag(META, {META_NAME: REFERRER, META_CONTENT: NO_REFERRER}),
+            start_tag(BASE, {REFERENCE_ADDRESS: base, TARGET: NEW_CONTEXT}),
+        ]
+    )
 
 
 def framed_page(content: bytes, item_id: str, origin: Origin, blocks: list[Block]) -> FramedPage:
@@ -385,7 +415,7 @@ def framed_page(content: bytes, item_id: str, origin: Origin, blocks: list[Block
     drop_visit_counters(page)
     drop_dialogs(page)
     placed = placed_blocks(page, unread_parts(page, heading_address(origin)), blocks)
-    start = (f"{doctype}\n" if doctype else "") + opening(item_id, base)
+    start = (f"{doctype}\n" if doctype else "") + opening(page, item_id, base)
 
     def served() -> str:
         return start + html.tostring(page, encoding="unicode")
