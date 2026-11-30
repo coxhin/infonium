@@ -1086,13 +1086,16 @@ def test_the_pages_styles_stay_where_it_has_them(app: App, page: str) -> None:
 
 def effective_address(page: ServedPage, address: str) -> str:
     # Where an address of the served page leads, opened at the page's own address: against
-    # the first base element that has an address, as a browser resolves it.
+    # the first base element that has an address, as a browser resolves it. Safari takes a blank
+    # page for a base that says nothing, and goes by the page around the frame, infonium's.
     bases = [base.get("href", "") for base in page.root().iter("base") if base.get("href")]
-    base = urljoin(page.address, bases[0].strip()) if bases else page.address
+    said = [base.strip() for base in bases[:1] if base.strip() != BLANK_PAGE]
+    base = urljoin(page.address, said[0]) if said else page.address
     return urljoin(base, address.strip())
 
 
-UPLOADED_BASES = ("", "/", "sub/", "?q")
+BLANK_PAGE = "about:blank"
+UPLOADED_BASES = ("", "/", "sub/", "?q", BLANK_PAGE)
 RELATIVE_ADDRESSES = ("pictures/a.png", "/root.css", "../up.html", "?q=1", "//cdn.test/x.png")
 PAGE_BASES = (
     "",
@@ -2158,3 +2161,31 @@ def test_safaris_engine_hears_nothing_of_a_page_that_may_run_no_scripts(
         f"the page came: {told.arrived}, and a press fell in it: {told.pressed}"
     )
     assert not told.heard, f"the engine hears {sorted(told.heard)} of a page without scripts"
+
+
+@pytest.mark.webkit
+@pytest.mark.enable_socket
+def test_safaris_engine_asks_infonium_for_nothing_of_an_uploaded_page(
+    app: App, webkit: Browser
+) -> None:
+    page = article_page(
+        "<p id='clicked'>The tides.</p><img src='/rooted.png'><img src='relative.png'>"
+        "<img srcset='?query 1x'><div style='background: url(/styled.png)'>A map.</div>",
+        head="<link rel='stylesheet' href='/sheet.css'>",
+    )
+    entry = app.settled(app.upload("saved.html", page.encode()).json()["id"])
+    answer = app.client.get(HEARD_PATH.format(item_id=entry["id"]))
+    headers = {name: answer.headers[name] for name in ("content-type", "content-security-policy")}
+    Pages.served = {"/uploaded": (answer.content, headers)} | app_modules()
+    own = f"http://{LOOPBACK}:{PAGES_PORT}"
+    asked: list[str] = []
+    with listening(Pages, PAGES_PORT):
+        tab = webkit.new_page()
+        tab.on("request", lambda request: asked.append(request.url.removeprefix(own)))
+        tab.goto(f"{own}/app/uploaded", wait_until="load")
+        time.sleep(LOAD_SECONDS)
+        told = Told.model_validate(tab.evaluate(TOLD))
+        tab.close()
+    assert told.arrived, "the uploaded page did not come into the app's frame"
+    app_asks = {"/app/uploaded", "/uploaded?heard=true", *app_modules()}
+    assert set(asked) == app_asks, f"the page asked for {sorted(set(asked) - app_asks)}"

@@ -164,9 +164,10 @@ ROOT_END = "</html>"
 # Where the page's relative addresses lead. A base that leads nowhere makes the browser fail
 # to resolve them, so a page with no address of its own loads nothing from infonium's origin;
 # a base of the page's own is kept only where it is a web address, since any other, such as a
-# data: address, makes the browser resolve the page's addresses against infonium's.
+# data: address, makes the browser resolve the page's addresses against infonium's. So does a
+# blank page for a base in Safari.
 BASE = "base"
-NOWHERE = "about:blank"
+NOWHERE = "about:invalid"
 WORLD_WIDE_WEB_PREFIX = "www."
 NAMED_ADDRESSES = etree.XPath(
     "//link[@rel = 'canonical']/@href | //meta[@property = 'og:url']/@content"
