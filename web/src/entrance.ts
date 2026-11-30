@@ -1,4 +1,11 @@
-import { useCallback, useLayoutEffect, useRef, useState, type RefCallback } from "react";
+import {
+  useCallback,
+  useInsertionEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type RefCallback,
+} from "react";
 
 // A motion that something runs once as it comes in: the class under which a stylesheet gives
 // it, and the keyframes it runs, as tokens.css names them (rise for --arrive, appear for
@@ -13,6 +20,36 @@ export type Entrance = {
   // Begins the motion on what is drawn now.
   begin: () => void;
 };
+
+// The stylesheets' animations that run, each under the element it runs on and under all that
+// hold that element. To tell those of one element a browser may go through every animation of the
+// document, as Chrome does, and a long text's translation is hundreds of elements that come in
+// together: so the document is asked, once for all that begin in one drawing.
+let running: Map<Node, CSSAnimation[]> | undefined;
+
+function forgetRunning(): void {
+  running = undefined;
+}
+
+function runningUnder(element: HTMLElement): CSSAnimation[] {
+  if (running === undefined) {
+    running = new Map();
+    for (const animation of document.getAnimations()) {
+      if (animation instanceof CSSAnimation && animation.effect instanceof KeyframeEffect) {
+        for (let node: Node | null = animation.effect.target; node; node = node.parentNode) {
+          const held = running.get(node);
+          if (held === undefined) {
+            running.set(node, [animation]);
+          } else {
+            held.push(animation);
+          }
+        }
+      }
+    }
+    queueMicrotask(forgetRunning);
+  }
+  return running.get(element) ?? [];
+}
 
 // What comes in, as what has just been written or a translation that has just arrived, comes in
 // with its motion once, as it is drawn on show: not when what came in before is drawn again, and
@@ -39,24 +76,22 @@ export function useEntrance(motion: Motion): Entrance {
       carriers.current.delete(element);
     };
   }, []);
+  // Runs before the effect below of anything drawn with this: what ran in the drawing before,
+  // which may be of the same task, is not what runs now.
+  useInsertionEffect(forgetRunning, [run]);
   useLayoutEffect(() => {
     if (run === undefined) {
       return;
     }
     const end = () => setRun((current) => (current === run ? undefined : current));
-    const running = [...carriers.current].flatMap((element) =>
-      element
-        .getAnimations({ subtree: true })
-        .filter(
-          (animation) =>
-            animation instanceof CSSAnimation && animation.animationName === motion.keyframes,
-        ),
-    );
-    if (running.length === 0) {
+    const followed = [...carriers.current]
+      .flatMap(runningUnder)
+      .filter((animation) => animation.animationName === motion.keyframes);
+    if (followed.length === 0) {
       end();
       return;
     }
-    void Promise.allSettled(running.map((animation) => animation.finished)).then(end);
+    void Promise.allSettled(followed.map((animation) => animation.finished)).then(end);
   }, [run]);
   return {
     className: run === undefined ? undefined : motion.className,
