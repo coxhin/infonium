@@ -158,6 +158,16 @@ PAGE_HEADERS = {
     "Referrer-Policy": "no-referrer",
     "X-Content-Type-Options": "nosniff",
 }
+# Safari runs no listener on a document that may run no scripts, not even one the reader put
+# there, and so hears no press in the page. Where the reader finds that, it asks for the page
+# under these headers: the page's sandbox lets scripts run, and the policy beside it still lets
+# none of the page's own. What a sandbox without scripts keeps from happening besides, a page
+# that loads another in its place, is left to the second line of defence and to the app's own
+# policy, which lets its frames show nothing but infonium's pages (web/index.html).
+HEARD_PAGE_HEADERS = {
+    **PAGE_HEADERS,
+    CONTENT_POLICY: f"sandbox allow-same-origin allow-scripts; {PAGE_POLICY}",
+}
 # How many pages built for documents are kept, those asked for last; a page of a megabyte
 # takes a fifth of a second to build.
 PAGES_KEPT = 8
@@ -173,6 +183,11 @@ NO_GLM_KEY = (
     "{model} is reached at GLM's endpoint with GLM's key, and INFONIUM_GLM_API_KEY is not set"
 )
 NOT_OFFERED = "no model is offered by the name {model}; the models are {models}"
+HEARD_PAGE = (
+    "Whether the page is served so that Safari, too, lets the page that frames it listen to what"
+    " happens in it: its sandbox then allows scripts, of which its policy lets none of the page's"
+    " own run"
+)
 CHOSEN_MODEL = (
     "The model to ask, one of those GET /api/models offers; without one, the default of the"
     " operation"
@@ -1099,9 +1114,14 @@ def framed_item_page(item_id: str, owner: str) -> FramedPage:
     responses=NOT_IN_LIBRARY | SERVED_PAGE,
     response_class=Response,
 )
-def item_page(item_id: str, owner: Owner) -> Response:
+def item_page(
+    item_id: str,
+    owner: Owner,
+    heard: Annotated[bool, Query(description=HEARD_PAGE)] = False,
+) -> Response:
     page = framed_item_page(item_id, owner).html
-    return Response(content=page, media_type=HTML_MEDIA_TYPE, headers=PAGE_HEADERS)
+    headers = HEARD_PAGE_HEADERS if heard else PAGE_HEADERS
+    return Response(content=page, media_type=HTML_MEDIA_TYPE, headers=headers)
 
 
 @app.get("/api/items/{item_id}/page/blocks", responses=NOT_IN_LIBRARY)

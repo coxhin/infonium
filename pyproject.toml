@@ -64,10 +64,11 @@ addopts = [
     "--disable-socket",
     "--allow-unix-socket",
     "-m",
-    "not chrome and not ffmpeg and not mineru and not pace and not apart",
+    "not chrome and not webkit and not ffmpeg and not mineru and not pace and not apart",
 ]
 markers = [
     "chrome: renders pages in Google Chrome or Chromium, with its sandbox",
+    "webkit: shows pages in Playwright's WebKit, which is Safari's engine",
     "ffmpeg: reads recordings with FFmpeg's ffmpeg and ffprobe",
     "mineru: parses PDFs with MinerU 3.4.2 on a GPU",
     "pace: times the requests to GLM's endpoint on the clock",

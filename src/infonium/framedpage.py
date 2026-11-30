@@ -57,14 +57,14 @@ STYLE_ELEMENT = "style"
 FOREIGN_CONTENT = ("svg", "math")
 ANIMATIONS = frozenset({"animate", "animatecolor", "animatemotion", "animatetransform", "set"})
 # A page is shown as a browser without scripts shows it, also where it may run scripts though
-# none of its own runs. Such a browser shows what a noscript holds, the page's stylesheets and
-# the pictures of its article among it, where one with scripts shows nothing of it and reads it
-# as text, not as elements; and it shows what stands in a canvas in place of what a script would
-# draw. Each such element is given a name of infonium's own, under which every browser shows
-# what it holds, laid out alike; in the page's head, where no element of that name can stand,
-# only what it holds is kept. A video has controls there whether or not the page asks for them,
-# and a picture is loaded at once, also one the page has loaded only as the reader comes near
-# it.
+# none of its own runs, as Safari is given it (api.HEARD_PAGE_HEADERS). Such a browser shows
+# what a noscript holds, the page's stylesheets and the pictures of its article among it, where
+# one with scripts shows nothing of it and reads it as text, not as elements; and it shows what
+# stands in a canvas in place of what a script would draw. Each such element is given a name of
+# infonium's own, under which every browser shows what it holds, laid out alike; in the page's
+# head, where no element of that name can stand, only what it holds is kept. A video has
+# controls there whether or not the page asks for them, and a picture is loaded at once, also
+# one the page has loaded only as the reader comes near it.
 DRAWN_BY_SCRIPT = "canvas"
 SCRIPTLESS_ELEMENT = f"{OWN_ELEMENT_PREFIX}scriptless"
 VIDEO = "video"

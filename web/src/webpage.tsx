@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { pageLink, readPageBlocks, type Anchor, type Block, type PageBlocks } from "./client";
+import { readPageBlocks, type Anchor, type Block, type PageBlocks } from "./client";
+import { pageFrame } from "./framehearing";
 import {
   bringIntoFrame,
   bringReaderToTop,
@@ -368,8 +369,7 @@ export function WebpageView({
       <iframe
         ref={frame}
         className="webpage-frame"
-        src={pageLink(entry.id)}
-        sandbox="allow-same-origin"
+        {...pageFrame(entry.id)}
         title="原件"
         // Nothing of the frame is drawn until it is known to hold this item's page.
         style={{ height, visibility: framed === undefined ? "hidden" : undefined }}
