@@ -56,7 +56,10 @@
 
   /* A button: a word or two in a ruled box. It gives when pressed and springs back when let
      go: the way down is short, the way back is the spring's. One that cannot be pressed, by
-     `disabled` or by aria-disabled, answers neither the pointer nor a press. */
+     `disabled` or by aria-disabled, answers neither the pointer nor a press. What a button, of
+     any kind below, shows under the pointer it shows only where there is one to be over it: a
+     phone takes a button last pressed to be under the pointer until something else is pressed,
+     and would leave it washed. */
   button {
     min-height: var(--ctl-h);
     padding: 0.125rem 0.625rem;
@@ -73,8 +76,10 @@
       transform var(--t2) var(--spring);
   }
 
-  button:hover:where(:not(:disabled, [aria-disabled="true"])) {
-    background: var(--hover);
+  @media (hover: hover) {
+    button:hover:where(:not(:disabled, [aria-disabled="true"])) {
+      background: var(--hover);
+    }
   }
 
   button:active:where(:not(:disabled, [aria-disabled="true"])) {
@@ -98,9 +103,11 @@
     color: var(--ink-2);
   }
 
-  button.quiet:hover:where(:not(:disabled, [aria-disabled="true"])) {
-    background: var(--hover);
-    color: var(--ink);
+  @media (hover: hover) {
+    button.quiet:hover:where(:not(:disabled, [aria-disabled="true"])) {
+      background: var(--hover);
+      color: var(--ink);
+    }
   }
 
   button.primary {
@@ -109,18 +116,22 @@
     color: var(--surface);
   }
 
-  button.primary:hover:where(:not(:disabled, [aria-disabled="true"])) {
-    background: var(--ink);
-    opacity: 0.88;
+  @media (hover: hover) {
+    button.primary:hover:where(:not(:disabled, [aria-disabled="true"])) {
+      background: var(--ink);
+      opacity: 0.88;
+    }
   }
 
   button.danger {
     color: var(--failure);
   }
 
-  button.danger:hover:where(:not(:disabled, [aria-disabled="true"])) {
-    border-color: color-mix(in srgb, var(--failure) 40%, var(--line-2));
-    background: color-mix(in srgb, var(--failure) 10%, transparent);
+  @media (hover: hover) {
+    button.danger:hover:where(:not(:disabled, [aria-disabled="true"])) {
+      border-color: color-mix(in srgb, var(--failure) 40%, var(--line-2));
+      background: color-mix(in srgb, var(--failure) 10%, transparent);
+    }
   }
 
   button.icon {
@@ -134,9 +145,11 @@
     color: var(--ink-2);
   }
 
-  button.icon:hover:where(:not(:disabled, [aria-disabled="true"])) {
-    background: var(--hover);
-    color: var(--ink);
+  @media (hover: hover) {
+    button.icon:hover:where(:not(:disabled, [aria-disabled="true"])) {
+      background: var(--hover);
+      color: var(--ink);
+    }
   }
 
   button.bare {
@@ -151,9 +164,11 @@
     text-underline-offset: 3px;
   }
 
-  button.bare:hover:where(:not(:disabled, [aria-disabled="true"])) {
-    color: var(--ink);
-    text-decoration-color: currentColor;
+  @media (hover: hover) {
+    button.bare:hover:where(:not(:disabled, [aria-disabled="true"])) {
+      color: var(--ink);
+      text-decoration-color: currentColor;
+    }
   }
 
   /* A quiet or icon button that has opened a popup, as a menu, looks as it does under the
@@ -277,9 +292,11 @@
       transform var(--t2) var(--spring);
   }
 
-  .seg > :is(button, label):hover {
-    background: none;
-    color: var(--ink);
+  @media (hover: hover) {
+    .seg > :is(button, label):hover {
+      background: none;
+      color: var(--ink);
+    }
   }
 
   /* A part goes down as quickly as any button does: its own transition above would otherwise
@@ -371,9 +388,11 @@
     white-space: nowrap;
   }
 
-  button.chip:hover:where(:not(:disabled, [aria-disabled="true"])) {
-    background: var(--hover);
-    color: var(--ink);
+  @media (hover: hover) {
+    button.chip:hover:where(:not(:disabled, [aria-disabled="true"])) {
+      background: var(--hover);
+      color: var(--ink);
+    }
   }
 
   button.chip[aria-pressed="true"] {
