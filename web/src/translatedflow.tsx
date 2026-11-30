@@ -9,7 +9,7 @@ import {
 } from "react";
 import { percent, type AreaText, type Box } from "./areas";
 import { MarkedText } from "./blocks";
-import { useEntrance, type Motion } from "./entrance";
+import { TRANSLATION_ARRIVING, useEntrance } from "./entrance";
 import { leadingRatioOf, type Setting } from "./fitting";
 import { acrossWidth, cqw } from "./flowlengths";
 import { edgesOf, type Flow } from "./flows";
@@ -28,9 +28,6 @@ const DOUBLE_PRESS = 250;
 // once. Areas drawn as their page comes near, or as their view comes back, come in with their
 // page, as the page's own print does.
 export const Arriving = createContext<(blockNumber: number) => boolean>(() => false);
-
-// The motion under which they fade in (pagetranslation.css): the keyframes of --fade.
-const AREA_ARRIVING: Motion = { className: "arriving", keyframes: "fade-in" };
 
 // One area of a flow: it begins at its own left side and runs to the flow's right, after the
 // gap its room leaves above it and the shares of spare room the gap takes. Its text is set at
@@ -63,7 +60,7 @@ function TranslatedArea({
 }) {
   const selected = useSelectedBlock(drawing, text.blockNumber);
   const arrives = useContext(Arriving);
-  const arriving = useEntrance(AREA_ARRIVING);
+  const arriving = useEntrance(TRANSLATION_ARRIVING);
   useLayoutEffect(() => {
     if (arrives(text.blockNumber)) {
       arriving.begin();

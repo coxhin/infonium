@@ -9,7 +9,7 @@ import {
 } from "react";
 import { BlockForm, MarkedText, SourceBlock } from "./blocks";
 import type { Anchor, Block, Segment, TranslatedBlock } from "./client";
-import { useEntrance, type Motion } from "./entrance";
+import { TRANSLATION_ARRIVING, useEntrance } from "./entrance";
 import type { Setting } from "./setting";
 import type { Again, TranslationState } from "./translation";
 import "./translated.css";
@@ -35,10 +35,6 @@ const BESIDE_CLASS = "beside";
 // view, as the view opens or comes back, comes in with the view's own fade, and would come in
 // after the text if it faded as well.
 export const Watched = createContext<RefObject<boolean>>({ current: false });
-
-// The motion under which a block's translation that comes in while it is watched fades in
-// (translated.css): the keyframes of --fade.
-const TRANSLATION_ARRIVING: Motion = { className: "arriving", keyframes: "fade-in" };
 
 // A range of a block's text, in code points.
 export type TextRange = { start: number; end: number };

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef } from "react"
 import type { Anchor, Anchors, ItemDocument, ItemEntry, TimePlace } from "./client";
 import { BLOCK_ATTRIBUTE, SourceBlock } from "./blocks";
 import { unitOffset, unitOffsets } from "./blocktext";
+import { useWatching } from "./entrance";
 import { originLabel } from "./entry";
 import type { Marking } from "./marking";
 import type { Clock } from "./player";
@@ -103,13 +104,7 @@ export function Reader({
     [itemDocument.id, blocks, translations, setting, asLines, leftOut],
   );
   const article = useRef<HTMLElement>(null);
-  // Whether the reader is watching this view, as a block's translation that comes in asks: not
-  // while the view opens or comes back, as the effect runs only once that is drawn, nor while
-  // it is away.
-  const watched = useRef(false);
-  useEffect(() => {
-    watched.current = onShow;
-  }, [onShow]);
+  const watched = useWatching(onShow);
   useSelectionHandedOver(article, show, marking, onShow);
   const pressed = useTextMarks(article, show, marking);
   // The text is zoomed as a whole, by the control in the reader's head, or by a pinch or the

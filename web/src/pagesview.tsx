@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { layoutOf, placedOf, translatedText, writtenUnspaced, type AreaText } from "./areas";
 import { useArrivalPosition } from "./arrival";
 import { sourceLink, type PagePlace, type TranslatedBlock } from "./client";
+import { useWatching } from "./entrance";
 import { NO_MARKING } from "./marking";
 import { PageViewer, type PageMarks } from "./pages";
 import { PageText } from "./pagelines";
@@ -89,14 +90,10 @@ export function PagesView({
   const shown = setting !== "source";
   // Whether a block's translation comes onto the pages in the drawing an area is first drawn in:
   // one that was not over them when this view was drawn before, or was another, while they are
-  // watched, which they are once they stand on show, having arrived, as the text is
-  // (reader.tsx). An area asks as it is first drawn, before this view's own effects of that
-  // drawing run; one first drawn later, as its page comes near or the view comes back, finds its
-  // block's translation there already.
-  const watched = useRef(false);
-  useEffect(() => {
-    watched.current = onShow;
-  }, [onShow]);
+  // watched. An area asks as it is first drawn, before this view's own effects of that drawing
+  // run; one first drawn later, as its page comes near or the view comes back, finds its block's
+  // translation there already.
+  const watched = useWatching(onShow);
   const overThePages = shown ? translation.blocks : NO_BLOCKS;
   const drawnBefore = useRef(overThePages);
   useLayoutEffect(() => {

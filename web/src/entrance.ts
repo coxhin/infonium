@@ -1,16 +1,22 @@
 import {
   useCallback,
+  useEffect,
   useInsertionEffect,
   useLayoutEffect,
   useRef,
   useState,
   type RefCallback,
+  type RefObject,
 } from "react";
 
 // A motion that something runs once as it comes in: the class under which a stylesheet gives
 // it, and the keyframes it runs, as tokens.css names them (rise for --arrive, appear for
 // --appear, fade-in for --fade).
 export type Motion = { className: string; keyframes: string };
+
+// The motion under which a block's translation fades in, in the text and over a PDF's pages
+// (translated.css, pagetranslation.css): the keyframes of --fade.
+export const TRANSLATION_ARRIVING: Motion = { className: "arriving", keyframes: "fade-in" };
 
 export type Entrance = {
   // The class of each element that carries the motion, while the motion runs.
@@ -101,4 +107,14 @@ export function useEntrance(motion: Motion): Entrance {
       setRun(runs.current);
     },
   };
+}
+
+// Whether the reader is watching a view, as a translation that comes into it asks: not while the
+// view opens or comes back, as the effect runs only once that is drawn, nor while it is away.
+export function useWatching(onShow: boolean): RefObject<boolean> {
+  const watching = useRef(false);
+  useEffect(() => {
+    watching.current = onShow;
+  }, [onShow]);
+  return watching;
 }
