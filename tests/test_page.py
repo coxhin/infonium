@@ -47,7 +47,10 @@ VOCABULARY = (
 FORGED_WORDS = ("quorvex", "zindlap", "mertusk", "plovane", "brastic", "olquin")
 # What holds code for the browser and what the page shows struck out: neither is a block's
 # text, as the extractor reads it.
-UNREAD = frozenset({"script", "style", "noscript", "template", "del", "s", "strike"})
+SCRIPTLESS_ELEMENT = "infonium-scriptless"
+UNREAD = frozenset(
+    {"script", "style", "noscript", SCRIPTLESS_ELEMENT, "template", "del", "s", "strike"}
+)
 LINE_BREAK_TAG = "br"
 LINE_BREAK = "\n"
 INLINE_TAGS = frozenset(
@@ -222,6 +225,8 @@ FORGED_PARTS = (
     f"<p data-infonium-elsewhere='x' data-INFONIUM-cell='9,9,9'>{FORGED_WORDS[0]} words</p>",
     f"<p data-infonium-page='{FORGED_WORDS[1]}'>{FORGED_WORDS[1]} words</p>",
     "<span data-INFONIUM-PAGE=''></span>",
+    f"<p>{FORGED_WORDS[2]} <infonium-scriptless class='forged'>{FORGED_WORDS[3]}"
+    f"</infonium-scriptless> {FORGED_WORDS[4]}</p>",
 )
 # Where a page names the item it would be the page of, on its root and its body.
 FORGED_ROOTS = ("", " data-infonium-page='forged'", " DATA-INFONIUM-PAGE=''", " data-infonium-page")
@@ -667,7 +672,7 @@ def test_a_marked_element_holds_nothing_a_reader_would_lose(app: App, page: str)
         )
         noscripts = [
             same_text(inner.text_content())
-            for inner in element.iter("noscript")
+            for inner in element.iter("noscript", SCRIPTLESS_ELEMENT)
             if same_text(inner.text_content())
         ]
         assert not noscripts, f"the marked {element.tag!r} element holds words for no script"
@@ -831,7 +836,8 @@ def test_nothing_the_page_wrote_in_infoniums_names_is_left(app: App, page: str) 
             assert not untrue, (
                 f"a mark the page wrote itself on a {element.tag!r} element is left: {untrue}"
             )
-        assert not named_ours or element.get(served_page.block_attribute) is not None, (
+        marks = element.get(served_page.block_attribute) is not None
+        assert not named_ours or marks or element.tag == SCRIPTLESS_ELEMENT, (
             f"an {element.tag!r} element is not a block's mark: {dict(element.attrib)}"
         )
 
@@ -1197,6 +1203,82 @@ def decoded_as_the_extractor_decodes_it(app: App, charset: str, words: str) -> N
 
 
 NOSCRIPT_PICTURE = "https://pictures.test/noscript.jpg"
+
+
+# What a page holds for a browser without scripts, each with what is seen of it there: words, a
+# picture, what would end a noscript where scripts may run, and what stands for a drawing.
+SCRIPTLESS_PARTS = (
+    ("<noscript><p>Turn on scripts to see the map.</p></noscript>", "Turn on scripts"),
+    (f"<p><noscript><img src='{NOSCRIPT_PICTURE}'></noscript></p>", NOSCRIPT_PICTURE),
+    ("<noscript><b title='</noscript><img src=x onerror=x()>'>Bold</b></noscript>", "Bold"),
+    ("<canvas width='300' height='99'>A chart of the tides.</canvas>", "chart of the tides"),
+    ("<div><NOSCRIPT class='chart'>The tides</NOSCRIPT></div>", "The tides"),
+)
+SCRIPTLESS_HEADS = (
+    "<noscript><link rel='stylesheet' href='noscript.css'></noscript>",
+    "<noscript><style>.lazy { display: none }</style></noscript>",
+)
+
+
+@EXAMPLES
+@given(
+    page=made_up_pages(),
+    parts=st.lists(st.sampled_from(SCRIPTLESS_PARTS), min_size=1, max_size=3, unique=True),
+    heads=st.lists(st.sampled_from(SCRIPTLESS_HEADS), max_size=2, unique=True),
+)
+def test_what_a_page_holds_for_no_script_is_shown_where_scripts_may_run(
+    app: App, page: str, parts: list[tuple[str, str]], heads: list[str]
+) -> None:
+    # Where scripts may run, a browser shows nothing a noscript holds, which it reads as text
+    # up to the next of its end tags, and a canvas as the drawing that a script makes.
+    markup = "".join(part for part, _ in parts)
+    page = page.replace("</article>", f"{markup}</article>", 1)
+    page = page.replace("<head>", f"<head>{''.join(heads)}", 1)
+    served_page = read_made_up(app, page)
+    for tag, attributes in tag_views(served_page.markup):
+        assert tag not in ("noscript", "canvas"), f"a {tag} is left in the page: {attributes}"
+    shown = "".join(
+        html.tostring(element, encoding="unicode", with_tail=False)
+        for element in served_page.root().iter(SCRIPTLESS_ELEMENT)
+    )
+    for _, seen in parts:
+        assert seen in shown, f"{seen!r} is not shown where scripts may run"
+    head = served_page.root().find("head")
+    assert head is not None, "the served page has no head"
+    assert not list(head.iter(SCRIPTLESS_ELEMENT)), "the page's head holds what ends it"
+    sheets = [sheet for sheet in head if sheet.tag in ("style", "link")]
+    styles = "".join(html.tostring(sheet, encoding="unicode") for sheet in sheets)
+    for markup in heads:
+        sheet = markup.removeprefix("<noscript>").removesuffix("</noscript>")
+        kept = html.tostring(html.fragment_fromstring(sheet), encoding="unicode")
+        assert kept in styles, f"the stylesheet {sheet!r} is not among the head's own"
+
+
+def test_every_video_of_the_page_has_controls(app: App) -> None:
+    videos = "<video src='a.mp4'></video><video controls src='b.mp4'></video><VIDEO></VIDEO>"
+    page = article_page(f"<p>Videos of the pier.</p>{videos}")
+    served_page = served(app, app.read_page(next(names), page.encode()))
+    found = [
+        dict(attributes) for tag, attributes in tag_views(served_page.markup) if tag == "video"
+    ]
+    assert len(found) == 6, f"the videos of the page are, as tree and tokens have it, {found}"
+    assert all("controls" in video for video in found), f"a video has no controls: {found}"
+
+
+def test_every_picture_of_the_page_is_loaded_at_once(app: App) -> None:
+    pictures = (
+        "<img src='a.png' loading='lazy'><iframe loading=LAZY></iframe>"
+        "<p><img src='b.png' LOADING='lazy' alt='b'></p>"
+    )
+    page = article_page(f"<p>Pictures of the pier.</p>{pictures}")
+    served_page = served(app, app.read_page(next(names), page.encode()))
+    late = [
+        (tag, named)
+        for tag, attributes in tag_views(served_page.markup)
+        if "loading" in (named := dict(attributes))
+    ]
+    assert not late, f"a picture loads only as the reader comes near it: {late}"
+    assert served_page.markup.count(".png") == 2, "the page lost a picture"
 
 
 NOSCRIPT_PICTURES = (

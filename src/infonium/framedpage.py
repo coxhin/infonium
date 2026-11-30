@@ -9,7 +9,14 @@ from lxml import etree, html
 from pydantic import BaseModel
 from trafilatura.utils import decode_file
 
-from infonium.blockholders import PAGE_ATTRIBUTE, drop_own_names, placed_blocks, unread_parts
+from infonium.blockholders import (
+    OWN_ELEMENT_PREFIX,
+    PAGE_ATTRIBUTE,
+    SCRIPTLESS,
+    drop_own_names,
+    placed_blocks,
+    unread_parts,
+)
 from infonium.document import (
     NO_TEXT,
     WEB_SCHEMES,
@@ -41,11 +48,24 @@ SCRIPT = "script"
 STYLE_ELEMENT = "style"
 FOREIGN_CONTENT = ("svg", "math")
 ANIMATIONS = frozenset({"animate", "animatecolor", "animatemotion", "animatetransform", "set"})
-# What a page holds for a browser without scripts is shown, as such a browser shows it: its
-# stylesheets and the pictures of its article. A picture in it that says of itself that it is
-# not to be seen is left out, as one that is only there to count the visit: one whose sizes,
-# by its attributes or its style, are a pixel or less, and one that is hidden.
-SCRIPTLESS_PICTURES = etree.XPath(f"//noscript//{PICTURE}")
+# A page is shown as a browser without scripts shows it, also where it may run scripts though
+# none of its own runs. Such a browser shows what a noscript holds, the page's stylesheets and
+# the pictures of its article among it, where one with scripts shows nothing of it and reads it
+# as text, not as elements; and it shows what stands in a canvas in place of what a script would
+# draw. Each such element is given a name of infonium's own, under which every browser shows
+# what it holds, laid out alike; in the page's head, where no element of that name can stand,
+# only what it holds is kept. A video has controls there whether or not the page asks for them,
+# and a picture is loaded at once, also one the page has loaded only as the reader comes near
+# it.
+DRAWN_BY_SCRIPT = "canvas"
+SCRIPTLESS_ELEMENT = f"{OWN_ELEMENT_PREFIX}scriptless"
+VIDEO = "video"
+CONTROLS = "controls"
+LOADED_LATE = "loading"
+# A picture in a noscript that says of itself that it is not to be seen is left out, as one
+# that is only there to count the visit: one whose sizes, by its attributes or its style, are a
+# pixel or less, and one that is hidden.
+SCRIPTLESS_PICTURES = etree.XPath(f"//{SCRIPTLESS}//{PICTURE}")
 SIZE_ATTRIBUTES = ("width", "height")
 STYLED_SIZE = re.compile(
     r"(?:^|[;\s])(?:width|height)\s*:\s*([0-9.]+)(?:px)?\s*(?:;|$)", re.IGNORECASE
@@ -166,6 +186,18 @@ def is_visit_counter(picture: html.HtmlElement) -> bool:
     sizes = picture_sizes(picture)
     no_larger_than_a_pixel = bool(sizes) and all(size <= LARGEST_COUNTER_SIZE for size in sizes)
     return no_larger_than_a_pixel or bool(IS_HIDDEN(picture))
+
+
+def shown_as_without_scripts(page: html.HtmlElement) -> None:
+    for element in list(page.iter(SCRIPTLESS, DRAWN_BY_SCRIPT)):
+        if next(element.iterancestors(HEAD), None) is None:
+            element.tag = SCRIPTLESS_ELEMENT
+        else:
+            element.drop_tag()
+    for video in page.iter(VIDEO):
+        video.set(CONTROLS, "")
+    for element in page.iter(etree.Element):
+        element.attrib.pop(LOADED_LATE, None)
 
 
 def drop_visit_counters(page: html.HtmlElement) -> None:
@@ -300,6 +332,7 @@ def framed_page(content: bytes, item_id: str, origin: Origin, blocks: list[Block
     drop_visit_counters(page)
     drop_dialogs(page)
     placed = placed_blocks(page, unread_parts(page, heading_address(origin)), blocks)
+    shown_as_without_scripts(page)
     with_head(page, base)
     page.set(PAGE_ATTRIBUTE, item_id)
     serialized = html.tostring(page, encoding="unicode")

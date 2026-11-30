@@ -9,9 +9,11 @@ import type { HolderPlace } from "./pagewriter";
 // all go through this one correspondence, so that the same range lands on the same words.
 
 // What the extractor leaves out of a block's text that the page holds: words struck out, code
-// for the browser, what the page's own markup hides, and the translation infonium writes after
-// a block's source.
-const UNREAD_ELEMENTS = "del, s, strike, script, style, noscript, template, infonium-translation";
+// for the browser, what the page shows in place of a script's doing (the service names its
+// elements so), what the page's own markup hides, and the translation infonium writes after a
+// block's source.
+const UNREAD_ELEMENTS =
+  "del, s, strike, script, style, infonium-scriptless, template, infonium-translation";
 const HIDDEN_BY_STYLE = /display\s*:\s*none|visibility\s*:\s*hidden/i;
 const STYLE_ATTRIBUTE = "style";
 // The quotation marks of an inline quotation, which the browser draws without text and the
