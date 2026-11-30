@@ -407,10 +407,10 @@ div.keeping button {
 
 /* In the drawer the controls stand in the bar's row, between the way back and what is said of
    the keeping, on one line, so that the text keeps what room the drawer has. Where the line does
-   not fit between the two it scrolls sideways there, its scrollbar unseen; what holds the keyboard
-   in it is ringed inside its edge, as the line cuts what stands out of it. The way back and the
+   not fit between the two it scrolls sideways there, its scrollbar unseen. The way back and the
    keeping stand in the middle of the bar's height, as the controls do. The bar, and the line at
-   the foot that says what the cursor is on, are as low as their presses let them be. */
+   the foot that says what the cursor is on, are as low as their presses let them be. What holds
+   the keyboard in any of these is ringed inside its edge, as they cut what stands out of it. */
 @media (max-width: 64rem) {
   .note-editor {
     --head: calc(var(--ctl-h) + 0.25rem);
@@ -440,7 +440,9 @@ div.keeping button {
     padding-block: calc((var(--head) - var(--tool)) / 2);
   }
 
-  .note-tools button:focus-visible {
+  .note-tools button:focus-visible,
+  .note-editor > header > .back:focus-visible,
+  .note-here button:focus-visible {
     outline-offset: -2px;
   }
 
