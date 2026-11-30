@@ -152,11 +152,9 @@ PICTURE_HEADERS = {**SOURCE_HEADERS, "Cache-Control": "private, max-age=31536000
 # whoever opens its address, a frame or a tab: these headers are the first line of defence,
 # and what framedpage removes from the page the second. The page keeps infonium's origin so
 # that the reader's code can reach into it, but no script, plugin or frame runs in it, no
-# form is sent from it, and a click on a link does not ping an address. No other site shows it
-# in a frame.
-OWN_FRAMES_ALONE = "frame-ancestors 'self'"
+# form is sent from it, and a click on a link does not ping an address.
 PAGE_HEADERS = {
-    CONTENT_POLICY: f"sandbox allow-same-origin; {OWN_FRAMES_ALONE}; {PAGE_POLICY}",
+    CONTENT_POLICY: f"sandbox allow-same-origin; {PAGE_POLICY}",
     "Referrer-Policy": "no-referrer",
     "X-Content-Type-Options": "nosniff",
 }
@@ -164,13 +162,15 @@ PAGE_HEADERS = {
 # there, and so hears no press in the page. Where the reader finds that, its frame asks for the
 # page under these headers: the page's sandbox lets scripts run, and the policy beside it still
 # lets none of the page's own. Such a frame alone is given them, whoever else asks for them
-# (asked_by_own_frame). What a sandbox without scripts keeps from happening besides is left to
-# the second line of defence: that the page loads another in its place, takes the focus or
-# plays a sound by itself. The app's own policy lets its frames show no other site's page
-# (web/index.html).
+# (asked_by_own_frame), and no other site may show the page so in a frame of its own. What a
+# sandbox without scripts keeps from happening besides is left to the second line of defence:
+# that the page loads another in its place, takes the focus or plays a sound by itself. The
+# app's own policy lets its frames show no other site's page (web/index.html).
 HEARD_PAGE_HEADERS = {
     **PAGE_HEADERS,
-    CONTENT_POLICY: f"sandbox allow-same-origin allow-scripts; {OWN_FRAMES_ALONE}; {PAGE_POLICY}",
+    CONTENT_POLICY: (
+        f"sandbox allow-same-origin allow-scripts; frame-ancestors 'self'; {PAGE_POLICY}"
+    ),
 }
 # How many pages built for documents are kept, those asked for last; a page of a megabyte
 # takes a fifth of a second to build.

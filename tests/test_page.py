@@ -1576,7 +1576,8 @@ def test_the_page_is_served_inert_and_quiet_whoever_opens_its_address(
     assert forbidden("frame-src", "child-src"), "the page's policy lets frames load"
     assert policy.get("form-action") == ["'none'"], "the page's policy lets forms be sent"
     assert forbidden("connect-src"), "the page's policy lets a link's ping be sent"
-    assert policy.get(FRAMED_BY) == ["'self'"], "another site may show the page in a frame"
+    if SCRIPTS in allowed:
+        assert policy.get(FRAMED_BY) == ["'self'"], "another site may show the page in a frame"
     assert answer.headers.get("referrer-policy") == "no-referrer", "the page sends a referrer"
     assert answer.headers.get("x-content-type-options") == "nosniff", "the page may be sniffed"
 
@@ -1675,7 +1676,8 @@ def begins_with_its_item_its_policy_and_its_address(app: App, shape: str) -> Non
         assert opening["item"] == item_id, f"with {shape}, the page names {opening['item']}"
         # All of the policy it is served with but what a browser takes from headers alone.
         served_with = csp_directives(answer.headers["content-security-policy"])
-        del served_with["sandbox"], served_with[FRAMED_BY]
+        del served_with["sandbox"]
+        served_with.pop(FRAMED_BY, None)
         carried = csp_directives(unescape(opening["policy"]))
         assert carried == served_with, (
             f"with {shape}, the page carries {carried} and is served with {served_with}"

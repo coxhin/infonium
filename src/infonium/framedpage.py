@@ -135,7 +135,6 @@ ADDRESS_LISTS = frozenset({"srcset", "imagesrcset", "ping", "archive"})
 ADDRESS_LIST_PARTS = re.compile(r"[\s,;=]+")
 SCRIPT_IN_CSS = re.compile(r"url\(\s*['\"]?[\x00-\x20]*javascript:", re.IGNORECASE)
 META = "meta"
-HEAD_CONTENT = frozenset({"link", META, STYLE_ELEMENT})
 META_INSTRUCTION = "http-equiv"
 META_NAME = "name"
 META_CONTENT = "content"
@@ -150,6 +149,7 @@ DOCUMENT_TYPE = re.compile(
 REFERRER = "referrer"
 NO_REFERRER = "no-referrer"
 LINKED_RESOURCE = "link"
+HEAD_CONTENT = frozenset({LINKED_RESOURCE, META, STYLE_ELEMENT})
 RELATION = "rel"
 STYLESHEET = "stylesheet"
 PRELOAD = "preload"
