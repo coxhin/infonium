@@ -97,6 +97,14 @@ FORM = "form"
 NAVIGATING = frozenset({"a", "area", FORM})
 TARGET = "target"
 NEW_CONTEXT = "_blank"
+# An element of a formula with an address is a link too, whatever its name, in Safari and in
+# Firefox, and loads what it leads to in the frame whatever target it is given, so it loses its
+# address. What stands in the words of a formula is HTML again, but for two elements, which are
+# the formula's there too.
+FORMULA = "math"
+FORMULA_WORDS = frozenset({"mi", "mn", "mo", "ms", "mtext"})
+FORMULA_SIGNS = frozenset({"mglyph", "malignmark"})
+LINK_ADDRESSES = (REFERENCE_ADDRESS, "xlink:href")
 # A form whose method is dialog sends nothing anywhere: it closes the dialog it stands in, if
 # any. Its buttons may not name another method or address of their own.
 FORM_METHOD = "method"
@@ -246,6 +254,10 @@ def made_inert(page: html.HtmlElement) -> None:
                 del element.attrib[name]
         if tag in NAVIGATING:
             element.set(TARGET, NEW_CONTEXT)
+        addresses = [name for name in LINK_ADDRESSES if name in element.attrib]
+        if addresses and is_of_a_formula(element):
+            for name in addresses:
+                del element.attrib[name]
         if tag in FRAMES:
             for name in FRAMED_PAGE:
                 element.attrib.pop(name, None)
@@ -260,6 +272,16 @@ def made_inert(page: html.HtmlElement) -> None:
             or is_markup_in_style(element)
         ):
             element.drop_tree()
+
+
+def is_of_a_formula(element: html.HtmlElement) -> bool:
+    within: html.HtmlElement | None = element
+    while within is not None and within.tag != FORMULA:
+        parent = within.getparent()
+        if parent is not None and parent.tag in FORMULA_WORDS and within.tag not in FORMULA_SIGNS:
+            return False
+        within = parent
+    return within is not None
 
 
 def is_markup_in_style(element: html.HtmlElement) -> bool:

@@ -20,6 +20,7 @@ const CELL_PLACE_SEPARATOR = ",";
 const LINK_ADDRESS = "href";
 const HTML_NAMESPACE = "http://www.w3.org/1999/xhtml";
 const SVG_NAMESPACE = "http://www.w3.org/2000/svg";
+const MATHML_NAMESPACE = "http://www.w3.org/1998/Math/MathML";
 const XLINK_NAMESPACE = "http://www.w3.org/1999/xlink";
 // Only an address of the web is opened from the page, or written into it.
 const WEB_PROTOCOLS = ["http:", "https:"];
@@ -318,14 +319,16 @@ function isElement(target: EventTarget): target is Element {
   return "nodeType" in target && (target as Node).nodeType === Node.ELEMENT_NODE;
 }
 
-// The address of a link of HTML or of SVG, as the page wrote it.
+// The address of a link of HTML, of SVG or of MathML, where every element that has one is a link,
+// as the page wrote it.
 function linkAddress(element: Element): string | null {
   const name = element.localName;
   const namespace = element.namespaceURI;
   if (namespace === HTML_NAMESPACE && (name === LINK_ELEMENT || name === AREA_ELEMENT)) {
     return element.getAttribute(LINK_ADDRESS);
   }
-  if (namespace === SVG_NAMESPACE && name === LINK_ELEMENT) {
+  const inDrawing = namespace === SVG_NAMESPACE && name === LINK_ELEMENT;
+  if (inDrawing || namespace === MATHML_NAMESPACE) {
     return (
       element.getAttribute(LINK_ADDRESS) ?? element.getAttributeNS(XLINK_NAMESPACE, LINK_ADDRESS)
     );

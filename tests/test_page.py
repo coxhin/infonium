@@ -90,6 +90,9 @@ DIALOG = "dialog"
 NAVIGATING_TAGS = ("a", "area")
 LINK_ADDRESSES = ("href", "xlink:href")
 NEW_CONTEXT = "_blank"
+# The elements of a formula that hold words, in which HTML stands again, but for these.
+FORMULA_WORDS = frozenset({"mi", "mn", "mo", "ms", "mtext"})
+FORMULA_SIGNS = frozenset({"mglyph", "malignmark"})
 DOCTYPE = re.compile(r"^\s*(<!doctype[^>]*>)", re.IGNORECASE)
 # A style or a stylesheet link of a made-up page is labelled with where the page has it: in
 # its head, at the end of its body, or among the words of a block.
@@ -905,12 +908,30 @@ def opens_a_new_context(target: str | None) -> bool:
     return target is not None and target.lower() == NEW_CONTEXT
 
 
+def formula_links(page_html: str) -> list[tuple[str, dict[str, str]]]:
+    # The elements of a formula that a browser takes for links, which every one with an address
+    # is, whatever its name, and whatever target it is given. What stands in the words of a
+    # formula is of HTML again, but for two elements that are the formula's there too.
+    def is_of_a_formula(element: html.HtmlElement) -> bool:
+        parent = element.getparent()
+        if element.tag == "math" or parent is None:
+            return element.tag == "math"
+        in_words = parent.tag in FORMULA_WORDS and element.tag not in FORMULA_SIGNS
+        return not in_words and is_of_a_formula(parent)
+
+    return [
+        (str(element.tag), dict(element.attrib))
+        for element in html.document_fromstring(page_html).iter()
+        if any(name in element.attrib for name in LINK_ADDRESSES) and is_of_a_formula(element)
+    ]
+
+
 def what_navigates_the_frame(page_html: str) -> list[str]:
     # What, activated, would load a page in the frame itself or in one beside it: a link of
     # HTML or SVG, an area of an image map or a form that names no new browsing context, a
     # control that names another target for its form, and a base that names none for the
     # rest. Template contents are elements of the page here, as the tokens have them.
-    found = []
+    found = [f"a {tag} of a formula that links: {named}" for tag, named in formula_links(page_html)]
     for tag, attributes in tag_views(page_html):
         named = dict(attributes)
         navigates = tag == "form" or (
@@ -965,6 +986,39 @@ def test_every_kind_of_thing_that_navigates_opens_a_new_context_whatever_its_tar
         for markup in served(app, app.read_page(next(names), page.encode())).forms:
             found = what_navigates_the_frame(markup)
             assert not found, f"with the target {target!r}, the page loads in the frame: {found}"
+
+
+LINKS_OF_FORMULAS = (
+    "<math href='/m'><mi>x</mi></math>",
+    "<math><mtext href='https://other.test/'>Tides</mtext></math>",
+    "<math><mrow xlink:href='/m'><mi>x</mi></mrow></math>",
+    "<math><a href='/m'><mi>x</mi></a></math>",
+    "<math><mtext><mglyph href='/m'></mglyph></mtext></math>",
+    "<math><mtext><mglyph><a href='/m'>x</a></mglyph></mtext></math>",
+    "<math><annotation-xml><a href='/m'>x</a></annotation-xml></math>",
+    "<math><mi><math><a href='/m'>x</a></math></mi></math>",
+    "<math><mi><b><svg><desc><math><mi href='/m'>x</mi></math></desc></svg></b></mi></math>",
+)
+
+
+@pytest.mark.parametrize("formula", LINKS_OF_FORMULAS)
+def test_no_element_of_a_formula_links(app: App, formula: str) -> None:
+    page = article_page(f"<p>The tides.</p><p>{formula}</p>")
+    assert formula_links(page), "the formula holds no link"
+    for markup in served(app, app.read_page(next(names), page.encode())).forms:
+        assert "x" in markup and not formula_links(markup), f"a link is left: {markup}"
+
+
+def test_a_link_in_the_words_of_a_formula_keeps_its_address(app: App) -> None:
+    links = (
+        "<a href='/one'>1</a>",
+        "<b><a href='/two'>2</a></b>",
+        "<svg><a xlink:href='/three'><text>3</text></a></svg>",
+    )
+    page = article_page(f"<p>As <math><mtext>{''.join(links)}</mtext></math> says.</p>")
+    for markup in served(app, app.read_page(next(names), page.encode())).forms:
+        kept = [link_address(link) for link in html.document_fromstring(markup).iter("a")]
+        assert kept == ["/one", "/two", "/three"], f"the formula's words link to {kept}"
 
 
 def link_address(element: html.HtmlElement) -> str | None:
