@@ -94,9 +94,6 @@ DIALOG = "dialog"
 NAVIGATING_TAGS = ("a", "area")
 LINK_ADDRESSES = ("href", "xlink:href")
 NEW_CONTEXT = "_blank"
-# The elements of a formula that hold words, in which HTML stands again, but for these.
-FORMULA_WORDS = frozenset({"mi", "mn", "mo", "ms", "mtext"})
-FORMULA_SIGNS = frozenset({"mglyph", "malignmark"})
 DOCTYPE = re.compile(r"^\s*(<!doctype[^>]*>)", re.IGNORECASE)
 # A style or a stylesheet link of a made-up page is labelled with where the page has it: in
 # its head, at the end of its body, or among the words of a block.
@@ -788,8 +785,8 @@ def test_nothing_of_the_page_begins_by_itself(app: App) -> None:
 
 
 # Where a browser reads what stands in a style element as elements: in a picture and a formula
-# every browser, in a select one that does not yet take a style element there, and in a frameset
-# one that takes nothing but frames there.
+# every browser, in a select one that does not yet take a style element there, and in a page of
+# frames every one again, which takes nothing but frames there.
 STYLES_READ_AS_ELEMENTS = {
     "picture": "<svg>{style}</svg>",
     "group of a picture": "<svg><g>{style}<text>Tides</text></g></svg>",
@@ -797,12 +794,21 @@ STYLES_READ_AS_ELEMENTS = {
     "select": "<select><option>Tides</option>{style}</select>",
     "option": "<select><optgroup><option>{style}Tides</option></optgroup></select>",
     "frameset": "<frameset>{style}<frame></frameset>",
+    "page after its frameset": "<frameset><frame></frameset>{style}",
+    "page before its frameset": "{style}<frameset><frame></frameset>",
 }
 
 
 def test_no_element_is_left_in_a_style_that_a_browser_reads_as_elements(app: App) -> None:
     for where, place in STYLES_READ_AS_ELEMENTS.items():
         no_element_is_left_in_a_style(app, where, place)
+
+
+def test_a_style_that_a_browser_reads_as_text_is_kept_as_it_is(app: App) -> None:
+    sheet = "<style>/* <p> */ .tide::before { content: '<' }</style>"
+    page = article_page(f"<p>The tides.</p><div>{sheet}</div>", head=sheet)
+    for markup in served(app, app.read_page(next(names), page.encode())).forms:
+        assert markup.count(sheet) == 2, f"a style that holds a sign of markup is lost: {markup}"
 
 
 def no_element_is_left_in_a_style(app: App, where: str, place: str) -> None:
@@ -928,20 +934,14 @@ def opens_a_new_context(target: str | None) -> bool:
 
 
 def formula_links(page_html: str) -> list[tuple[str, dict[str, str]]]:
-    # The elements of a formula that a browser takes for links, which every one with an address
-    # is, whatever its name, and whatever target it is given. What stands in the words of a
-    # formula is of HTML again, but for two elements that are the formula's there too.
-    def is_of_a_formula(element: html.HtmlElement) -> bool:
-        parent = element.getparent()
-        if element.tag == "math" or parent is None:
-            return element.tag == "math"
-        in_words = parent.tag in FORMULA_WORDS and element.tag not in FORMULA_SIGNS
-        return not in_words and is_of_a_formula(parent)
-
+    # What stands in a formula, the formula itself among it, with an address. A browser takes
+    # every element of MathML that has one for a link, which loads in the frame whatever target
+    # it is given, and it alone tells which elements there are of MathML and which of HTML.
     return [
         (str(element.tag), dict(element.attrib))
-        for element in html.document_fromstring(page_html).iter()
-        if any(name in element.attrib for name in LINK_ADDRESSES) and is_of_a_formula(element)
+        for formula in html.document_fromstring(page_html).iter("math")
+        for element in formula.iter()
+        if any(name in element.attrib for name in LINK_ADDRESSES)
     ]
 
 
@@ -1007,20 +1007,25 @@ def test_every_kind_of_thing_that_navigates_opens_a_new_context_whatever_its_tar
             assert not found, f"with the target {target!r}, the page loads in the frame: {found}"
 
 
+# Links of a formula and links in it, among them such as a browser takes for the formula's own
+# where the parser takes them for links in its words: it leaves out elements that the parser
+# keeps, infonium leaves out its own, and an end tag may close more than the parser closes.
 LINKS_OF_FORMULAS = (
     "<math href='/m'><mi>x</mi></math>",
     "<math><mtext href='https://other.test/'>Tides</mtext></math>",
     "<math><mrow xlink:href='/m'><mi>x</mi></mrow></math>",
     "<math><a href='/m'><mi>x</mi></a></math>",
     "<math><mtext><mglyph href='/m'></mglyph></mtext></math>",
-    "<math><mtext><mglyph><a href='/m'>x</a></mglyph></mtext></math>",
     "<math><annotation-xml><a href='/m'>x</a></annotation-xml></math>",
-    "<math><mi><math><a href='/m'>x</a></math></mi></math>",
-    "<math><mi><b><svg><desc><math><mi href='/m'>x</mi></math></desc></svg></b></mi></math>",
+    "<math><mtext><td><mglyph><mtext href='/m'>x</mtext></mglyph></td></mtext></math>",
+    "<math><mtext><infonium-x><mglyph><a href='/m'>x</a></mglyph></infonium-x></mtext></math>",
+    "<math><svg><ms><svg><p></p></svg><mtext href='/m'>x</mtext></ms></svg></math>",
+    "<math><mrow><svg><ms><svg><li>x</li></svg><a href='/m'>x</a></ms></svg></mrow></math>",
+    "<math><mtext><a href='/m'>Tides</a></mtext></math>",
 )
 
 
-def test_no_element_of_a_formula_links(app: App) -> None:
+def test_nothing_in_a_formula_links(app: App) -> None:
     for formula in LINKS_OF_FORMULAS:
         page = article_page(f"<p>The tides.</p><p>{formula}</p>")
         assert formula_links(page), f"{formula} holds no link"
@@ -1029,16 +1034,19 @@ def test_no_element_of_a_formula_links(app: App) -> None:
             assert not formula_links(markup), f"a link of {formula} is left: {markup}"
 
 
-def test_a_link_in_the_words_of_a_formula_keeps_its_address(app: App) -> None:
-    links = (
-        "<a href='/one'>1</a>",
-        "<b><a href='/two'>2</a></b>",
-        "<svg><a xlink:href='/three'><text>3</text></a></svg>",
-    )
-    page = article_page(f"<p>As <math><mtext>{''.join(links)}</mtext></math> says.</p>")
-    for markup in served(app, app.read_page(next(names), page.encode())).forms:
-        kept = [link_address(link) for link in html.document_fromstring(markup).iter("a")]
-        assert kept == ["/one", "/two", "/three"], f"the formula's words link to {kept}"
+SHADOW_ROOTS = {"closed": "open", "CLOSED": "open", "open": "open", "none": "none", "": ""}
+
+
+def test_no_part_of_the_page_is_closed_to_the_reader(app: App) -> None:
+    # A press on a link in a closed shadow root is told without the link. What opens none stays.
+    for written, kept in SHADOW_ROOTS.items():
+        part = f"<div><template shadowrootmode='{written}'><p>The tides.</p></template></div>"
+        page = article_page(f"<p>The harbour.</p>{part}")
+        for markup in served(app, app.read_page(next(names), page.encode())).forms:
+            [template] = html.document_fromstring(markup).iter("template")
+            assert template.get("shadowrootmode") == kept, (
+                f"a part of the mode {written!r} is served as {template.get('shadowrootmode')!r}"
+            )
 
 
 def link_address(element: html.HtmlElement) -> str | None:

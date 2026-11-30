@@ -54,9 +54,10 @@ CONTENT_POLICY = "Content-Security-Policy"
 SCRIPT = "script"
 STYLE_ELEMENT = "style"
 # Where a browser reads what stands in a style element as elements: in a picture and a formula;
-# in a select, where the browser does not yet take a style element there; and in a frameset,
-# where none takes anything but frames.
-STYLE_READ_AS_ELEMENTS = ("svg", "math", "select", "frameset")
+# in a select, where the browser does not yet take a style element there; and in a page of
+# frames, in the frameset and after it, where it takes nothing but frames.
+STYLE_READ_AS_ELEMENTS = ("svg", "math", "select")
+FRAMESET = "frameset"
 ANIMATIONS = frozenset({"animate", "animatecolor", "animatemotion", "animatetransform", "set"})
 # Safari is given a page as one that may run scripts, though none of its own does
 # (api.HEARD_PAGE_HEADERS), and would show it as a browser with scripts does: of a noscript, which
@@ -97,13 +98,16 @@ NAVIGATING = frozenset({"a", "area", FORM})
 TARGET = "target"
 NEW_CONTEXT = "_blank"
 # An element of a formula with an address is a link too, whatever its name, in Safari and in
-# Firefox, and loads what it leads to in the frame whatever target it is given, so it loses its
-# address. What stands in the words of a formula is HTML again, but for two elements, which are
-# the formula's there too.
+# Firefox, and loads what it leads to in the frame whatever target it is given. Only a browser
+# tells what in a formula is the formula's own and what is HTML in its words, which the parser
+# does not always tell alike, so nothing in a formula keeps an address.
 FORMULA = "math"
-FORMULA_WORDS = frozenset({"mi", "mn", "mo", "ms", "mtext"})
-FORMULA_SIGNS = frozenset({"mglyph", "malignmark"})
 LINK_ADDRESSES = (REFERENCE_ADDRESS, "xlink:href")
+# The reader follows a link by the press it is told of, which names no element of a part of the
+# page that is closed to scripts, a closed shadow root. Such a part is opened.
+SHADOW_ROOT = "shadowrootmode"
+CLOSED = "closed"
+OPEN = "open"
 # A form whose method is dialog sends nothing anywhere: it closes the dialog it stands in, if
 # any. Its buttons may not name another method or address of their own.
 FORM_METHOD = "method"
@@ -244,6 +248,7 @@ def drop_visit_counters(page: html.HtmlElement) -> None:
 
 
 def made_inert(page: html.HtmlElement) -> None:
+    of_frames = next(page.iter(FRAMESET), None) is not None
     for element in list(page.iter(etree.Element)):
         tag = element.tag
         if tag == LINKED_RESOURCE:
@@ -255,9 +260,11 @@ def made_inert(page: html.HtmlElement) -> None:
         if tag in NAVIGATING:
             element.set(TARGET, NEW_CONTEXT)
         addresses = [name for name in LINK_ADDRESSES if name in element.attrib]
-        if addresses and is_of_a_formula(element):
+        if addresses and is_in_a_formula(element):
             for name in addresses:
                 del element.attrib[name]
+        if element.get(SHADOW_ROOT, "").lower() == CLOSED:
+            element.set(SHADOW_ROOT, OPEN)
         if tag in FRAMES:
             for name in FRAMED_PAGE:
                 element.attrib.pop(name, None)
@@ -269,27 +276,24 @@ def made_inert(page: html.HtmlElement) -> None:
             tag in (SCRIPT, BASE)
             or str(tag).lower() in ANIMATIONS
             or is_page_instruction(element)
-            or is_markup_in_style(element)
+            or is_markup_in_style(element, of_frames)
         ):
             element.drop_tree()
 
 
-def is_of_a_formula(element: html.HtmlElement) -> bool:
-    within: html.HtmlElement | None = element
-    while within is not None and within.tag != FORMULA:
-        parent = within.getparent()
-        if parent is not None and parent.tag in FORMULA_WORDS and within.tag not in FORMULA_SIGNS:
-            return False
-        within = parent
-    return within is not None
+def is_in_a_formula(element: html.HtmlElement) -> bool:
+    return element.tag == FORMULA or next(element.iterancestors(FORMULA), None) is not None
 
 
-def is_markup_in_style(element: html.HtmlElement) -> bool:
+def is_markup_in_style(element: html.HtmlElement, in_page_of_frames: bool) -> bool:
     # The parser reads a style element as text wherever it stands, and it is written out as it
     # was read; where a browser reads its content as elements, what looks like an element in it
     # could be one.
-    read_as_elements = next(element.iterancestors(*STYLE_READ_AS_ELEMENTS), None) is not None
-    return element.tag == STYLE_ELEMENT and read_as_elements and "<" in (element.text or "")
+    if element.tag != STYLE_ELEMENT or "<" not in (element.text or ""):
+        return False
+    return (
+        in_page_of_frames or next(element.iterancestors(*STYLE_READ_AS_ELEMENTS), None) is not None
+    )
 
 
 def is_page_instruction(element: html.HtmlElement) -> bool:
