@@ -1,7 +1,8 @@
 /* An open note takes the panel: the way back and where it stands, in a bar as high as the
-   column's head, and the controls of its text under it, held at the head while the text
-   scrolls under them; then its title and its text. */
+   column's head (--head, without its rule), and the controls of its text under it, held at the
+   head while the text scrolls under them; then its title and its text. */
 .note-editor {
+  --head: calc(var(--bar-h) - 1px);
   display: flex;
   flex-direction: column;
   min-height: 100%;
@@ -13,7 +14,7 @@
   z-index: 1;
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
-  grid-template-rows: calc(var(--bar-h) - 1px);
+  grid-template-rows: var(--head);
   align-items: center;
   gap: 0 0.5rem;
   padding: 0 var(--pad);
@@ -408,8 +409,21 @@ div.keeping button {
    the keeping, on one line, so that the text keeps what room the drawer has. Where the line does
    not fit between the two it scrolls sideways there, its scrollbar unseen; what holds the keyboard
    in it is ringed inside its edge, as the line cuts what stands out of it. The way back and the
-   keeping stand in the middle of the bar's height, as the controls do. */
+   keeping stand in the middle of the bar's height, as the controls do. The bar, and the line at
+   the foot that says what the cursor is on, are as low as their presses let them be. */
 @media (max-width: 64rem) {
+  .note-editor {
+    --head: calc(var(--ctl-h) + 0.25rem);
+  }
+
+  .note-here {
+    padding-block: 0.125rem;
+  }
+
+  .note-here button {
+    min-height: calc(var(--ctl-h) - 0.25rem);
+  }
+
   .note-editor > header {
     grid-template-columns: auto minmax(0, 1fr) auto;
     grid-template-rows: auto;
@@ -423,7 +437,7 @@ div.keeping button {
     overflow-x: auto;
     scrollbar-width: none;
     margin: 0;
-    padding-block: calc((var(--bar-h) - 1px - var(--tool)) / 2);
+    padding-block: calc((var(--head) - var(--tool)) / 2);
   }
 
   .note-tools button:focus-visible {
@@ -431,11 +445,11 @@ div.keeping button {
   }
 
   .note-editor > header > .back {
-    margin-top: calc((var(--bar-h) - 1px - var(--ctl-h)) / 2);
+    margin-top: calc((var(--head) - var(--ctl-h)) / 2);
   }
 
   .note-editor > header > p.keeping:not(.failed) {
-    line-height: calc(var(--bar-h) - 1px);
+    line-height: var(--head);
   }
 
   .note-editor .back-words {
