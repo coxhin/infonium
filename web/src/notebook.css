@@ -22,6 +22,14 @@
   }
 }
 
+/* In the drawer of the one-column layout, which is short, the choice stands closer, as the chat's
+   does. */
+@media (max-width: 64rem) {
+  .notebook .parts {
+    margin-block: 0.25rem;
+  }
+}
+
 .notebook-part {
   flex: 1;
   min-height: 0;
