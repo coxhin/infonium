@@ -330,10 +330,12 @@ div.keeping button {
   content: " · " attr(data-revision);
 }
 
-.note-text .passage-link.chip:hover {
-  border-color: var(--accent);
-  background: var(--accent-tint);
-  color: var(--accent-ink);
+@media (hover: hover) {
+  .note-text .passage-link.chip:hover {
+    border-color: var(--accent);
+    background: var(--accent-tint);
+    color: var(--accent-ink);
+  }
 }
 
 .note-text .passage-link.chip:active {

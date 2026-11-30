@@ -402,6 +402,24 @@
     font-weight: 600;
   }
 
+  /* Under a finger a button of words alone, and a chip, are pressed past their box as well, as
+     far as half the room there is between one and the next. */
+  @media (pointer: coarse) {
+    button:is(.bare, .chip) {
+      position: relative;
+    }
+
+    button:is(.bare, .chip)::before {
+      content: "";
+      position: absolute;
+      inset: -0.25rem;
+    }
+
+    button.bare::before {
+      inset: -0.375rem -0.3125rem;
+    }
+  }
+
   /* A reader who asked for less motion: every change of state is at once. What appears with
      an animation is stilled in tokens.css. Nothing changes by a transition, not even a short
      one: a property that changes by a transition still holds its old value at the instant it

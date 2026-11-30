@@ -55,6 +55,13 @@
   text-align: left;
 }
 
+/* Under a finger a note is a taller target. */
+@media (pointer: coarse) {
+  .notes li .open {
+    padding-block: 0.6875rem; /* 11px */
+  }
+}
+
 /* The row gives as a whole, not the words in it. */
 .notes li .open:active {
   transform: none;

@@ -27,9 +27,24 @@
   line-height: 1;
 }
 
-.notedown-press.icon:hover:not([aria-disabled="true"]) {
-  background: var(--raised);
-  color: var(--accent-ink);
+@media (hover: hover) {
+  .notedown-press.icon:hover:not([aria-disabled="true"]) {
+    background: var(--raised);
+    color: var(--accent-ink);
+  }
+}
+
+/* Under a finger it is pressed past its box as well. */
+@media (pointer: coarse) {
+  .notedown-press.icon {
+    position: relative;
+  }
+
+  .notedown-press.icon::before {
+    content: "";
+    position: absolute;
+    inset: -0.25rem -0.3125rem;
+  }
 }
 
 .notedown[data-state="idle"] .notedown-press:not(:focus-visible) {

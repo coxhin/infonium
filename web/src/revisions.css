@@ -110,6 +110,13 @@
   font-weight: 600;
 }
 
+/* Under a finger an entry is a taller target. */
+@media (pointer: coarse) {
+  .revision-list a {
+    padding-block: 0.8125rem; /* 13px */
+  }
+}
+
 .revision-list time {
   font-size: var(--fs-s);
   font-weight: 400;
