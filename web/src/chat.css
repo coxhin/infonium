@@ -185,6 +185,8 @@
    acts, with its wash, while what is in it holds the keyboard. The wash is a ring of one size,
    transparent until then, so that only its colour changes, as a field's does. */
 .composer {
+  /* How tall the button that sends is. */
+  --send-h: var(--ctl-h);
   flex: none;
   margin: 0 0.75rem 0.75rem;
   border: 1px solid var(--line-2);
@@ -240,6 +242,7 @@
    nothing to send, or an answer is awaited, it is that colour's wash with its words in it: seen
    where it stands, and not taken for one that can be pressed. */
 .composer .send > button {
+  min-height: var(--send-h);
   border: 0;
   background: var(--accent);
   color: var(--on-accent);
@@ -258,18 +261,37 @@
 /* Under a finger the button that sends is as tall as a part of a choice is there, as a finger is
    wide, and leaves more room at the sides of its words. */
 @media (pointer: coarse) {
+  .composer {
+    --send-h: calc(var(--seg-h) - 4px);
+  }
+
   .composer .send > button {
-    min-height: calc(var(--seg-h) - 4px);
     padding-inline: 1rem;
   }
 }
 
-/* In the drawer of the one-column layout the conversation has little height, so the box takes
-   less of it. */
+/* In the drawer of the one-column layout the conversation has little height, so what stands
+   around it takes less: the box is one row, the button that sends beside a field of one line,
+   each in the middle of the row's height, and the choice of scope stands closer. */
 @media (max-width: 64rem) {
+  .chat .scopes {
+    margin-block: 0.25rem;
+  }
+
+  .composer {
+    --field-h: 2.75rem; /* 44px */
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .composer .status {
+    grid-column: 1 / -1;
+  }
+
   .composer textarea {
-    min-height: 2.6rem;
-    height: 2.6rem;
+    min-height: var(--field-h);
+    height: var(--field-h);
+    padding-block: calc((var(--field-h) - 1lh) / 2);
   }
 
   .composer small {
@@ -277,6 +299,7 @@
   }
 
   .composer .send {
-    justify-content: flex-end;
+    align-items: end;
+    padding: calc((var(--field-h) - var(--send-h)) / 2) 0.25rem;
   }
 }

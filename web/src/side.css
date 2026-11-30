@@ -98,6 +98,10 @@
     height: auto;
   }
 
+  .side .side-model {
+    padding-block: 0.25rem;
+  }
+
   /* A passage brought into view is put in the part of the window the open drawer leaves. */
   html:has(.side[data-folded="false"]) {
     scroll-padding-bottom: 50vh;
