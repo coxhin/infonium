@@ -10,10 +10,13 @@
   }
 
   /* The root's size is fixed, so that a rem is 16 pixels and the lengths in tokens.css come to
-     the pixels written beside them. */
+     the pixels written beside them, on a phone turned on its side too, where Safari would
+     otherwise enlarge the text it takes for a page's. */
   :root {
     font-family: var(--font-ui);
     font-size: 16px;
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
   }
 
   body {
