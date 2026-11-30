@@ -236,7 +236,9 @@
   color: var(--ink-3);
 }
 
-/* The one button that sends a question: the ground of the colour that acts. */
+/* The one button that sends a question: the ground of the colour that acts. While there is
+   nothing to send, or an answer is awaited, it is that colour's wash with its words in it: seen
+   where it stands, and not taken for one that can be pressed. */
 .composer .send > button {
   border: 0;
   background: var(--accent);
@@ -249,8 +251,8 @@
 }
 
 .composer .send > button:disabled {
-  color: var(--on-accent);
-  opacity: 0.3;
+  background: color-mix(in srgb, var(--accent) 26%, transparent);
+  color: var(--accent-ink);
 }
 
 /* Under a finger the button that sends is as tall as a part of a choice is there, as a finger is
