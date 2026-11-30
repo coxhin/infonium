@@ -212,9 +212,12 @@
 /* In a paragraph the mark takes its room after the citations, in the line, rather than in a
    gutter beside the paragraph; that room parts one statement from the next. It is centred on
    the line's letters, which keeps it inside the paragraph's leading, so that a line that holds
-   it stands as far under the one above as any other. */
+   it stands as far under the one above as any other. It stays positioned, if nowhere but in the
+   line: how far past its box a finger presses it is laid out on it, and without it would be laid
+   out on what holds it, over the whole drawer or the window. */
 .digest .running .notedown[data-shape="mark"] .notedown-press {
-  position: static;
+  position: relative;
+  inset: auto;
   width: 1.2rem;
   margin-left: 0.1rem;
   vertical-align: middle;
