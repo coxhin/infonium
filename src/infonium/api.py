@@ -328,7 +328,7 @@ async def running(service: FastAPI) -> AsyncIterator[None]:
 
 
 app = FastAPI(title="infonium", lifespan=running)
-# An answer is compressed once its version is named, by its bytes as the service gives them.
+# An answer is compressed once its version is named, by what the service gives of it.
 # A PDF is sent as its bytes are: its streams are compressed already, and the reader's viewer
 # fetches it in parts, which it does only of a file sent uncompressed.
 app.add_middleware(Revalidation)
