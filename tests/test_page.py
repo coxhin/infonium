@@ -765,6 +765,34 @@ def test_no_script_address_is_left_among_the_addresses_of_a_picture(app: App, pi
         assert not found, f"the served page still holds what could run: {found}"
 
 
+# Where a browser reads what stands in a style element as elements: in a picture and a formula
+# every browser, in a select one that does not yet take a style element there, and in a frameset
+# one that takes nothing but frames there.
+STYLES_READ_AS_ELEMENTS = {
+    "picture": "<svg>{style}</svg>",
+    "group of a picture": "<svg><g>{style}<text>Tides</text></g></svg>",
+    "formula": "<math><mrow>{style}<mi>x</mi></mrow></math>",
+    "select": "<select><option>Tides</option>{style}</select>",
+    "option": "<select><optgroup><option>{style}Tides</option></optgroup></select>",
+    "frameset": "<frameset>{style}<frame></frameset>",
+}
+
+
+@pytest.mark.parametrize(
+    "place", STYLES_READ_AS_ELEMENTS.values(), ids=STYLES_READ_AS_ELEMENTS.keys()
+)
+def test_no_element_is_left_in_a_style_that_a_browser_reads_as_elements(
+    app: App, place: str
+) -> None:
+    sheet = "<style>.tide { fill: teal }</style>"
+    hidden = "<style><input><img src=x onerror=x()></style>"
+    page = f"<html><head><title>Tides</title></head>{place.format(style=sheet + hidden)}"
+    page += f"<article><p>The tides.</p>{FILLER}</article></html>"
+    for markup in served(app, app.read_page(next(names), page.encode())).forms:
+        assert "onerror" not in markup, "a style is left whose content a browser runs"
+        assert ".tide { fill: teal }" in markup, "the page lost a style that holds no element"
+
+
 def untrue_marks(page: ServedPage, element: html.HtmlElement) -> list[str]:
     # The marks an element carries that infonium would not give it: a block's number on an
     # element that does not hold exactly that block's text, which no table or figure is, and

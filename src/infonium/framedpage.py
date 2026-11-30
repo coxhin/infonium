@@ -54,7 +54,10 @@ CONTENT_POLICY = "Content-Security-Policy"
 # address to a script's.
 SCRIPT = "script"
 STYLE_ELEMENT = "style"
-FOREIGN_CONTENT = ("svg", "math")
+# Where a browser reads what stands in a style element as elements: in a picture and a formula;
+# in a select, where the browser does not yet take a style element there; and in a frameset,
+# where none takes anything but frames.
+STYLE_READ_AS_ELEMENTS = ("svg", "math", "select", "frameset")
 ANIMATIONS = frozenset({"animate", "animatecolor", "animatemotion", "animatetransform", "set"})
 # Safari is given a page as one that may run scripts, though none of its own does
 # (api.HEARD_PAGE_HEADERS), and would show it as a browser with scripts does: of a noscript, which
@@ -261,10 +264,10 @@ def made_inert(page: html.HtmlElement) -> None:
 
 def is_markup_in_style(element: html.HtmlElement) -> bool:
     # The parser reads a style element as text wherever it stands, and it is written out as it
-    # was read; within a picture or a formula a browser reads its content as elements, so
-    # there what looks like an element in it could be one.
-    in_foreign_content = next(element.iterancestors(*FOREIGN_CONTENT), None) is not None
-    return element.tag == STYLE_ELEMENT and in_foreign_content and "<" in (element.text or "")
+    # was read; where a browser reads its content as elements, what looks like an element in it
+    # could be one.
+    read_as_elements = next(element.iterancestors(*STYLE_READ_AS_ELEMENTS), None) is not None
+    return element.tag == STYLE_ELEMENT and read_as_elements and "<" in (element.text or "")
 
 
 def is_page_instruction(element: html.HtmlElement) -> bool:
