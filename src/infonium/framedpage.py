@@ -149,6 +149,8 @@ MEDIA = "media"
 PRINT_MEDIA = "print"
 ON_LOAD = "onload"
 
+ROOT = "html"
+ROOT_END = "</html>"
 # Where the page's relative addresses lead. A base that leads nowhere makes the browser fail
 # to resolve them, so a page with no address of its own loads nothing from infonium's origin;
 # a base of the page's own is kept only where it is a web address, since any other, such as a
@@ -324,25 +326,19 @@ def heading_address(origin: Origin) -> str:
             return name
 
 
-def with_head(page: html.HtmlElement, base: str) -> None:
-    # The page is under its policy and sends no referrer, as its headers say too, and its
-    # addresses lead to its site. All three are set before anything in the page loads.
-    head = page.find(HEAD)
-    if head is None:
-        head = html.Element(HEAD)
-        page.insert(0, head)
-    base_element = html.Element(BASE)
-    base_element.set(REFERENCE_ADDRESS, base)
-    base_element.set(TARGET, NEW_CONTEXT)
-    head.insert(0, base_element)
-    referrer = html.Element(META)
-    referrer.set(META_NAME, REFERRER)
-    referrer.set(META_CONTENT, NO_REFERRER)
-    head.insert(0, referrer)
-    policy = html.Element(META)
-    policy.set(META_INSTRUCTION, CONTENT_POLICY)
-    policy.set(META_CONTENT, PAGE_POLICY)
-    head.insert(0, policy)
+def opening(item_id: str, base: str) -> str:
+    # What a served page begins with, before anything of its own: its root, which names its item,
+    # and in its head the policy it is under, that it sends no referrer, as its headers say too,
+    # and where its addresses lead. They are written before the page and not put into its tree,
+    # whose head need not be what a browser reads first: a page may have it after its body, or
+    # none. A browser reads the root and the head that the page itself has into these.
+    root = html.Element(ROOT, {PAGE_ATTRIBUTE: item_id})
+    policy = html.Element(META, {META_INSTRUCTION: CONTENT_POLICY, META_CONTENT: PAGE_POLICY})
+    referrer = html.Element(META, {META_NAME: REFERRER, META_CONTENT: NO_REFERRER})
+    addresses = html.Element(BASE, {REFERENCE_ADDRESS: base, TARGET: NEW_CONTEXT})
+    root_start = html.tostring(root, encoding="unicode").removesuffix(ROOT_END)
+    head = [html.tostring(part, encoding="unicode") for part in (policy, referrer, addresses)]
+    return "".join([root_start, *head])
 
 
 def framed_page(content: bytes, item_id: str, origin: Origin, blocks: list[Block]) -> FramedPage:
@@ -360,12 +356,10 @@ def framed_page(content: bytes, item_id: str, origin: Origin, blocks: list[Block
     drop_visit_counters(page)
     drop_dialogs(page)
     placed = placed_blocks(page, unread_parts(page, heading_address(origin)), blocks)
-    with_head(page, base)
-    page.set(PAGE_ATTRIBUTE, item_id)
+    start = (f"{doctype}\n" if doctype else "") + opening(item_id, base)
 
     def served() -> str:
-        serialized = html.tostring(page, encoding="unicode")
-        return f"{doctype}\n{serialized}" if doctype else serialized
+        return start + html.tostring(page, encoding="unicode")
 
     unheard_html = served()
     shown_as_without_scripts(page)

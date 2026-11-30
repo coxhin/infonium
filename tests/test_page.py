@@ -1482,22 +1482,53 @@ def policies_of(page_html: str) -> list[dict[str, str]]:
     ]
 
 
-@EXAMPLES
-@given(page=made_up_pages())
-def test_the_page_carries_the_policy_it_is_served_with_before_all_else(app: App, page: str) -> None:
-    # All of it but the sandbox, which a browser takes from headers alone.
-    loose = "<meta http-equiv='Content-Security-Policy' content=\"script-src 'unsafe-inline'\">"
-    item_id = app.read_page(next(names), page.replace("<head>", f"<head>{loose}", 1).encode())
-    answer = app.client.get(PAGE_PATH.format(item_id=item_id))
-    served_with = csp_directives(answer.headers["content-security-policy"])
-    del served_with["sandbox"]
-    # The page as the tree and as the tokens have it: the policy once in each.
-    carried = [csp_directives(named["content"]) for named in policies_of(answer.text)]
-    assert carried == [served_with] * 2, f"the page carries {carried}, served with {served_with}"
-    head = html.document_fromstring(answer.text).find("head")
-    assert head is not None and policies_of(html.tostring(head[0], encoding="unicode")), (
-        "something stands in the page's head before its policy"
-    )
+# What every served page begins with, whatever its own markup is.
+OPENING = re.compile(
+    r"""(?:<!doctype[^>]*>\n)?<html data-infonium-page="(?P<item>[0-9a-f]{64})">"""
+    r"""<meta http-equiv="Content-Security-Policy" content="(?P<policy>[^"]*)">"""
+    r"""<meta name="referrer" content="no-referrer"><base href="[^"]*" target="_blank">""",
+    re.IGNORECASE,
+)
+# Pages whose head is not the first thing in them that a browser reads, or that have none.
+HEADS_OUT_OF_PLACE = {
+    "ordinary": "<!DOCTYPE html><html><head>{head}</head><body>{body}</body></html>",
+    "head after the body": "<!DOCTYPE html><html><body>{body}</body><head>{head}</head></html>",
+    "frame before the head": "<html><frame><head>{head}</head><body>{body}</body></html>",
+    "words before the head": "<!DOCTYPE html><html>Tides<head>{head}</head>{body}</html>",
+    "head within the body": "<!DOCTYPE html><html><body><head>{head}</head>{body}</body></html>",
+    "fragment with a head": "<!-- saved --><head>{head}</head>{body}",
+    "fragment": "<!-- saved -->{body}<p>The end of the fragment.</p>",
+    "one element": "{body}",
+}
+# Where a policy, an address or a referrer of a page's own would stand.
+LOOSE_HEAD = (
+    "<meta http-equiv='Content-Security-Policy' content=\"script-src 'unsafe-inline'\">"
+    "<base href='/'><meta name='referrer' content='unsafe-url'><title>Tides</title>"
+)
+
+
+@pytest.mark.parametrize("shape", HEADS_OUT_OF_PLACE.values(), ids=HEADS_OUT_OF_PLACE.keys())
+@settings(max_examples=5, suppress_health_check=[HealthCheck.function_scoped_fixture])
+@given(parts=page_parts())
+def test_the_page_begins_with_its_item_its_policy_and_its_address(
+    app: App, shape: str, parts: list[str]
+) -> None:
+    body = f"<article><h1>The tides</h1>{''.join(parts)}{FILLER}</article>"
+    item_id = app.read_page(next(names), shape.format(head=LOOSE_HEAD, body=body).encode())
+    for path in (PAGE_PATH, HEARD_PATH):
+        answer = app.client.get(path.format(item_id=item_id))
+        opening = OPENING.match(answer.text)
+        assert opening is not None, f"the page begins with {answer.text[:200]!r}"
+        assert opening["item"] == item_id, f"the page names the item {opening['item']}"
+        # All of the policy it is served with but the sandbox, which a browser takes from
+        # headers alone.
+        served_with = csp_directives(answer.headers["content-security-policy"])
+        del served_with["sandbox"]
+        carried = csp_directives(unescape(opening["policy"]))
+        assert carried == served_with, f"the page carries {carried}, served with {served_with}"
+        rest = answer.text[opening.end() :]
+        later = [tag for tag, _ in tag_views(rest) if tag == "base"], policies_of(rest)
+        assert later == ([], []), f"an address or a policy of the page's own is left: {later}"
 
 
 def test_the_apps_own_page_lets_its_frames_show_nothing_but_infoniums_pages() -> None:
