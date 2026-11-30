@@ -1117,8 +1117,9 @@ def framed_item_page(item_id: str, owner: str) -> FramedPage:
 
 
 def asked_by_own_frame(request: Request) -> bool:
-    # A browser says for what it asks for a page, and for which site's; one that says neither, as
-    # over plain HTTP to another machine, may be showing it in infonium's own frame.
+    # A browser says what will show the page it asks for, a frame or a tab, and which site makes
+    # it ask. One that says neither, as none does over plain HTTP to another machine, may be
+    # showing the page in infonium's own frame.
     destination = request.headers.get(FETCH_DESTINATION, FRAME)
     site = request.headers.get(FETCH_SITE, SAME_ORIGIN)
     return destination == FRAME and site in OWN_SITES

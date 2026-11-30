@@ -1,3 +1,4 @@
+import json
 import re
 import shutil
 import subprocess
@@ -5,6 +6,7 @@ import time
 from collections import Counter
 from collections.abc import Iterator
 from contextlib import contextmanager, suppress
+from functools import cache
 from html import escape, unescape
 from html.parser import HTMLParser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -1406,12 +1408,13 @@ SHOWN_TWO_WAYS = (
     ("<p><img src='c.png' loading='lazy' sizes='auto, 9px' alt=''></p>", "c.png"),
     ("<p><img src='d.png' LOADING=LAZY alt='d'><iframe loading='lazy'></iframe></p>", "d.png"),
 )
-# What the page's head holds for a browser without scripts: stylesheets, and a visit's counter,
-# which is left out.
+# What the page's head holds for a browser without scripts: stylesheets, what is said to robots,
+# and a visit's counter, which is left out.
 SCRIPTLESS_SHEETS = (
     "<link rel='stylesheet' href='noscript.css'>",
     "<style>.lazy { display: none }</style>",
     "<!-- the site's --><link rel='stylesheet' href='commented.css'> ",
+    "<meta name='robots' content='noarchive'>",
 )
 VISIT_COUNTER = "<noscript><img src='https://sink.test/visit' width='1' height='1'></noscript>"
 
@@ -1649,8 +1652,9 @@ def test_the_page_is_served_inert_and_quiet_whoever_opens_its_address(
     assert forbidden("frame-src", "child-src"), "the page's policy lets frames load"
     assert policy.get("form-action") == ["'none'"], "the page's policy lets forms be sent"
     assert forbidden("connect-src"), "the page's policy lets a link's ping be sent"
-    if SCRIPTS in allowed:
-        assert policy.get(FRAMED_BY) == ["'self'"], "another site may show the page in a frame"
+    # Another site may show in a frame what runs no scripts there, but not what may.
+    framed_by = ["'self'"] if SCRIPTS in allowed else None
+    assert policy.get(FRAMED_BY) == framed_by, f"the page may be framed by {policy.get(FRAMED_BY)}"
     assert answer.headers.get("referrer-policy") == "no-referrer", "the page sends a referrer"
     assert answer.headers.get("x-content-type-options") == "nosniff", "the page may be sniffed"
 
@@ -1888,16 +1892,27 @@ class Sink(BaseHTTPRequestHandler):
 
 
 # The app's own page as far as it frames a kept one: its policy, the frame it chooses for the
-# engine it is in (framehearing.ts), and the listeners it puts on the page in it. The module is
-# the app's, without its types, and the client it imports one that names this test's addresses.
+# engine it is in (framehearing.ts), and the listeners it puts on the page in it: those that
+# tell what it hears, or the app's own, which follow a link (pagewriter.ts). The modules are the
+# app's, without their types, and those that stand in for the client and the formulas give them
+# what they ask of these.
 APP_FRAME = """<!DOCTYPE html><html><head>{policy}</head><body><script type="module">
   import {{ pageFrame }} from "/module/framehearing";
+  import {{ guardLinks }} from "/module/pagewriter";
   window.heard = [];
+  window.pressed = [];
+  window.opened = [];
+  window.open = (address) => window.opened.push(address);
   const frame = document.createElement("iframe");
   frame.addEventListener("load", () => {{
+    const page = frame.contentDocument;
     for (const kind of ["pointerdown", "click", "selectionchange"]) {{
-      frame.contentDocument?.addEventListener(kind, () => window.heard.push(kind), true);
+      page?.addEventListener(kind, ({{ target }}) => {{
+        window.heard.push(kind);
+        window.pressed.push([kind, target.id ?? ""]);
+      }}, true);
     }}
+    if ({guarded} && page !== null) guardLinks(page);
   }});
   const look = {{ id: "page", width: 900, height: 700 }};
   for (const [name, value] of Object.entries({{ ...look, ...{chosen} }})) {{
@@ -1907,32 +1922,42 @@ APP_FRAME = """<!DOCTYPE html><html><head>{policy}</head><body><script type="mod
 </script></body></html>"""
 CHOSEN_BY_THE_APP = 'pageFrame("{line}")'
 WITHOUT_SCRIPTS = f'{{{{ src: "/{{line}}", sandbox: "{OWN_ORIGIN}" }}}}'
-CLIENT = "export const pageLink = (line, heard) => `/${line}?heard=${heard}`;"
+APP_MODULES = ("framehearing", "pagewriter", "blocktext", "framewords", "glowing")
+STAND_INS = {
+    "client": "export const pageLink = (line, heard) => `/${line}?heard=${heard}`;",
+    "formula": 'export const FORMULA_ATTRIBUTE = "data-formula";',
+}
 WITHOUT_TYPES = """
-const module = require("fs").readFileSync(process.argv[1], "utf8");
+const { readFileSync } = require("fs");
+const { transpileModule } = require("typescript");
 const compilerOptions = { module: "esnext", target: "es2022" };
-console.log(require("typescript").transpileModule(module, { compilerOptions }).outputText);
+const typed = (name) => readFileSync(`src/${name}.ts`, "utf8");
+const script = (name) => transpileModule(typed(name), { compilerOptions }).outputText;
+const scripts = process.argv.slice(1).map((name) => [name, script(name)]);
+console.log(JSON.stringify(Object.fromEntries(scripts)));
 """
 APP_POLICY = re.compile(r"<meta http-equiv=\"Content-Security-Policy\"[^>]*>")
 INDEX = WEB / "index.html"
 
 
+@cache
 def app_modules() -> dict[str, tuple[bytes, dict[str, str]]]:
     # By path, what the app's page imports. The compiler is the one the app is built with.
     node = shutil.which("node")
-    if node is None:
-        pytest.skip("node, which the app is built with, not found: put it on the PATH")
-    module = str(WEB / "src" / "framehearing.ts")
-    hearing = subprocess.run(
-        [node, "-e", WITHOUT_TYPES, module], cwd=WEB, capture_output=True, check=True
-    ).stdout
+    if node is None or not (WEB / "node_modules" / "typescript").exists():
+        pytest.skip("node or the app's own packages not found: run make install")
+    compiled = subprocess.run(
+        [node, "-e", WITHOUT_TYPES, *APP_MODULES], cwd=WEB, capture_output=True, check=True
+    )
+    modules: dict[str, str] = json.loads(compiled.stdout) | STAND_INS
     script = {"content-type": "text/javascript"}
-    return {"/module/framehearing": (hearing, script), "/module/client": (CLIENT.encode(), script)}
+    return {f"/module/{name}": (text.encode(), script) for name, text in modules.items()}
 
 
 class Pages(BaseHTTPRequestHandler):
     # The page under each line of defence, by path, and frames for each: a bare one, the app's
-    # own, and one that allows no scripts in any engine.
+    # own, the app's own with its guard of the links, and one that allows no scripts in any
+    # engine.
     served: ClassVar[dict[str, tuple[bytes, dict[str, str]]]] = {}
 
     def do_GET(self) -> None:
@@ -1944,10 +1969,11 @@ class Pages(BaseHTTPRequestHandler):
                 "width='900' height='700'></iframe>"
             ).encode()
             headers = {"content-type": "text/html"}
-        elif kind in ("app", "deaf"):
-            chosen = (CHOSEN_BY_THE_APP if kind == "app" else WITHOUT_SCRIPTS).format(line=line[0])
+        elif kind in ("app", "guarded", "deaf"):
+            chosen = (WITHOUT_SCRIPTS if kind == "deaf" else CHOSEN_BY_THE_APP).format(line=line[0])
             [policy] = APP_POLICY.findall(INDEX.read_text("utf-8"))
-            content = APP_FRAME.format(policy=policy, chosen=chosen).encode()
+            guarded = "true" if kind == "guarded" else "false"
+            content = APP_FRAME.format(policy=policy, chosen=chosen, guarded=guarded).encode()
             headers = {"content-type": "text/html"}
         elif path in self.served:
             content, headers = self.served[path]
@@ -2124,6 +2150,82 @@ def test_in_safaris_engine_the_policy_a_page_carries_holds_wherever_its_head_sta
     holds_the_policy_in_each_shape(app, webkit)
 
 
+# What an engine reads of a page that a page may not have: the elements of MathML that link,
+# and those that a script handles, in its templates and its shadow roots too.
+READ_BY_THE_ENGINE = """() => {
+  const found = [];
+  const look = (root) => {
+    for (const element of root.querySelectorAll("*")) {
+      const { attributes, namespaceURI } = element;
+      const links = [...attributes].some(({ localName }) => localName === "href");
+      const handled = [...attributes].some(({ name }) => name.startsWith("on"));
+      if (handled || (links && namespaceURI === "http://www.w3.org/1998/Math/MathML")) {
+        found.push(element.cloneNode().outerHTML);
+      }
+      for (const inner of [element.content, element.shadowRoot]) {
+        if (inner instanceof DocumentFragment) look(inner);
+      }
+    }
+  };
+  look(document);
+  return found;
+}"""
+
+
+def reads_nothing_that_runs_or_links(app: App, browser: Browser) -> None:
+    # Each odd part is served as it is and in a closed shadow root, and shown as it is without
+    # the service, where the engine reads of most of them what it must not read of a page served.
+    hidden = "<style><html onclick=x()><img src=x onerror=x()></style>"
+    styles = [place.format(style=hidden) for place in STYLES_READ_AS_ELEMENTS.values()]
+    odd = [*LINKS_OF_FORMULAS, *styles]
+    in_shadow = "<div><template shadowrootmode='closed'>{}</template></div>"
+    Pages.served = {}
+    for number, part in enumerate([*odd, *map(in_shadow.format, odd)]):
+        page = f"<html><head><title>Tides</title></head>{part}<article>{FILLER}</article></html>"
+        item_id = app.read_page(next(names), page.encode())
+        answer = app.client.get(HEARD_PATH.format(item_id=item_id))
+        plain = {"content-type": answer.headers["content-type"]}
+        Pages.served[f"/served-{number}"] = (answer.content, plain)
+        Pages.served[f"/raw-{number}"] = (page.encode(), plain)
+    tab = browser.new_page()
+
+    def read(path: str) -> list[str]:
+        tab.goto(f"http://{LOOPBACK}:{PAGES_PORT}{path}")
+        found: list[str] = tab.evaluate(READ_BY_THE_ENGINE)
+        return found
+
+    with listening(Pages, PAGES_PORT):
+        for path, (page_html, _) in Pages.served.items():
+            if path.startswith("/served"):
+                found = read(path)
+                assert "data-infonium-page" in tab.content(), f"the page at {path} did not come"
+                assert not found, f"the engine reads {found} of {page_html.decode()}"
+        told = [part for number, part in enumerate(odd) if read(f"/raw-{number}")]
+    tab.close()
+    assert len(told) > len(odd) / 2, f"the engine reads of {told} alone what the test is for"
+
+
+@pytest.mark.chrome
+@pytest.mark.enable_socket
+def test_chrome_reads_nothing_in_a_served_page_that_runs_or_is_a_formulas_link(
+    app: App, chrome: Path
+) -> None:
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch(executable_path=chrome, chromium_sandbox=True)
+        try:
+            reads_nothing_that_runs_or_links(app, browser)
+        finally:
+            browser.close()
+
+
+@pytest.mark.webkit
+@pytest.mark.enable_socket
+def test_safaris_engine_reads_nothing_in_a_served_page_that_runs_or_is_a_formulas_link(
+    app: App, webkit: Browser
+) -> None:
+    reads_nothing_that_runs_or_links(app, webkit)
+
+
 class Told(BaseModel):
     # What the app's page is told of the page in its frame, and what it had to be told: the
     # frame it chose, whether the page came, whether a press fell in it, and what it heard.
@@ -2275,4 +2377,75 @@ def test_safaris_engine_asks_infonium_for_nothing_of_an_uploaded_page(
         tab.close()
     assert told.arrived, "the uploaded page did not come into the app's frame"
     app_asks = {"/app/uploaded", "/uploaded?heard=true", *app_modules()}
-    assert set(asked) == app_asks, f"the page asked for {sorted(set(asked) - app_asks)}"
+    assert not set(asked) - app_asks, f"the page asked for {sorted(set(asked) - app_asks)}"
+
+
+GUARDED_PART = """<p id="clicked">The tides.</p>
+<p class="apart">Read <a id="link" href="https://line.test/one">all of the story</a> of it.</p>
+<p><math><mtext id="formula" href="https://line.test/two">As a formula says</mtext></math></p>
+<div><template shadowrootmode="closed">
+<p><a href="https://line.test/three">As a closed part says</a></p></template></div>"""
+# Where the middle of a link stands in the tab, by the text of it: in the page or in a part of it.
+PLACE_OF = """(text) => {
+  const frame = document.getElementById("page");
+  const page = frame.contentDocument;
+  const parts = [page, ...[...page.querySelectorAll("*")].map((element) => element.shadowRoot)];
+  const all = parts.filter(Boolean).flatMap((part) => [...part.querySelectorAll("a, mtext")]);
+  const target = all.find((element) => element.textContent === text);
+  target.scrollIntoView({ block: "center", behavior: "instant" });
+  const [at, around] = [target.getBoundingClientRect(), frame.getBoundingClientRect()];
+  return { x: around.left + frame.clientLeft + at.left + at.width / 2,
+           y: around.top + frame.clientTop + at.top + at.height / 2, height: at.height };
+}"""
+
+
+@pytest.mark.webkit
+@pytest.mark.enable_socket
+def test_in_safaris_engine_the_reader_follows_every_link_pressed_and_the_frame_none(
+    app: App, webkit: Browser
+) -> None:
+    sheet = "<style>p { font: 16px/20px serif } .apart { margin: 80px 0 }</style>"
+    page = article_page(GUARDED_PART, head=sheet)
+    answer = app.client.get(HEARD_PATH.format(item_id=app.read_page(next(names), page.encode())))
+    headers = {name: answer.headers[name] for name in ("content-type", "content-security-policy")}
+    Pages.served = {"/page": (answer.content, headers)} | app_modules()
+    with listening(Pages, PAGES_PORT):
+        by_mouse = webkit.new_page()
+        by_finger = webkit.new_page(has_touch=True, is_mobile=True)
+        for tab in (by_mouse, by_finger):
+            tab.goto(f"http://{LOOPBACK}:{PAGES_PORT}/guarded/page", wait_until="load")
+            time.sleep(LOAD_SECONDS)
+        # What the service takes out is put back, as if it had missed it.
+        by_mouse.evaluate(
+            """() => document.getElementById("page").contentDocument.getElementById("formula")
+                 .setAttribute("href", "https://line.test/two")"""
+        )
+        for text in ("all of the story", "As a formula says", "As a closed part says"):
+            place = by_mouse.evaluate(PLACE_OF, text)
+            by_mouse.mouse.click(place["x"], place["y"])
+        # A drag that begins and ends on the link is no press of it.
+        place = by_mouse.evaluate(PLACE_OF, "all of the story")
+        by_mouse.mouse.move(place["x"] - 10, place["y"])
+        by_mouse.mouse.down()
+        by_mouse.mouse.move(place["x"] + 10, place["y"], steps=4)
+        by_mouse.mouse.up()
+        # A finger that comes down beside the link, which the engine takes for a press of it.
+        place = by_finger.evaluate(PLACE_OF, "all of the story")
+        by_finger.touchscreen.tap(place["x"], place["y"] - place["height"])
+        time.sleep(LOAD_SECONDS)
+        opened, where, came = by_mouse.evaluate(
+            """() => [window.opened, document.getElementById("page").contentDocument.URL,
+                      window.pressed.filter(([kind]) => kind === "click").length]"""
+        )
+        touched, finger = by_finger.evaluate("() => [window.pressed, window.opened]")
+        by_mouse.close()
+        by_finger.close()
+    assert opened == [f"https://line.test/{which}" for which in ("one", "two", "three")], (
+        f"the reader follows {opened}"
+    )
+    assert where.endswith("/page?heard=true"), f"the frame shows {where}"
+    assert came >= 4, "the drag ended in no click, so it proves nothing of one"
+    assert touched[:1] == [["pointerdown", ""]] and ["click", "link"] in touched, (
+        f"the engine takes a finger beside a link for {touched}, so it proves nothing of one"
+    )
+    assert finger == ["https://line.test/one"], f"a finger beside the link follows {finger}"
