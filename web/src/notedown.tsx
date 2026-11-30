@@ -201,7 +201,7 @@ export function NoteDown({
     <span className="notedown" data-state={noting.state} data-shape={shape}>
       <button
         ref={pressButton}
-        className={`notedown-press ${kind}`}
+        className={kind === "icon" ? "notedown-press icon small" : "notedown-press bare"}
         aria-label={taken === 0 ? label : undefined}
         title={pressTitle(shape, leftOut)}
         aria-disabled={noting.state === "writing"}

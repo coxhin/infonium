@@ -473,7 +473,7 @@ export function Citations({
     return (
       <button
         key={anchorIndex}
-        className={asking ? "citation asking" : "citation"}
+        className={asking ? "citation small asking" : "citation small"}
         title={asking ? `${titleOf(anchor)}\n（正在查找它现在的位置）` : titleOf(anchor)}
         aria-pressed={citing.isPressed(anchor)}
         aria-busy={asking}

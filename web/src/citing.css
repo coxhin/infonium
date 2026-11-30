@@ -40,16 +40,10 @@
    far past its box as the lines beside it leave room. */
 @media (pointer: coarse) {
   .citation {
-    position: relative;
+    --reach: -0.25rem -0.1875rem;
     min-width: 1.5rem;
     min-height: 1.25rem;
     margin-left: 4px;
-  }
-
-  .citation::before {
-    content: "";
-    position: absolute;
-    inset: -0.25rem -0.1875rem;
   }
 }
 

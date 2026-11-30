@@ -402,21 +402,29 @@
     font-weight: 600;
   }
 
-  /* Under a finger a button of words alone, and a chip, are pressed past their box as well, as
-     far as half the room there is between one and the next. */
+  /* Under a finger a button drawn smaller than a finger is wide is pressed past its box as well:
+     one of the kinds `bare` and `chip`, and one a part calls `small`, as a citation's number. How
+     far past it is its --reach, written as an inset is, and reaches over no box of another
+     control. The reach is a layer laid out on the button, so the button is positioned; a part that
+     places such a button otherwise leaves it positioned all the same, or its reach would be laid
+     out on what holds it and take every press there. */
   @media (pointer: coarse) {
-    button:is(.bare, .chip) {
+    button:is(.bare, .chip, .small) {
       position: relative;
     }
 
-    button:is(.bare, .chip)::before {
+    button:is(.bare, .chip, .small)::before {
       content: "";
       position: absolute;
-      inset: -0.25rem;
+      inset: var(--reach);
     }
 
-    button.bare::before {
-      inset: -0.375rem -0.3125rem;
+    button.bare {
+      --reach: -0.25rem -0.3125rem -0.375rem;
+    }
+
+    button.chip {
+      --reach: -0.25rem;
     }
   }
 

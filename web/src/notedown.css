@@ -34,16 +34,11 @@
   }
 }
 
-/* Under a finger it is pressed past its box as well. */
+/* Under a finger it is pressed past its box as well, but not at its left, where a citation's
+   number may stand. */
 @media (pointer: coarse) {
   .notedown-press.icon {
-    position: relative;
-  }
-
-  .notedown-press.icon::before {
-    content: "";
-    position: absolute;
-    inset: -0.25rem -0.3125rem;
+    --reach: -0.25rem -0.3125rem -0.25rem 0;
   }
 }
 

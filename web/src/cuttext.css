@@ -16,3 +16,11 @@
   font-size: var(--fs-xs);
   line-height: 1.6;
 }
+
+/* It stands right under the text, which may be pressed as well, so under a finger it is pressed
+   past its box less far upwards. */
+@media (pointer: coarse) {
+  .cut-toggle {
+    --reach: -0.125rem -0.3125rem -0.25rem;
+  }
+}
