@@ -17,6 +17,7 @@ import {
 } from "react";
 import { percent } from "./areas";
 import type { PagePlace } from "./client";
+import { whenIdle } from "./idle";
 import { reasonOf, type Loaded } from "./loading";
 import type { PageText } from "./pagelines";
 import {
@@ -440,8 +441,7 @@ function Page({
     if (!holdsMarks) {
       return;
     }
-    const reading = requestIdleCallback(() => text.read(number), { timeout: READING_WAIT });
-    return () => cancelIdleCallback(reading);
+    return whenIdle(() => text.read(number), READING_WAIT);
   }, [text, number, drawn, holdsMarks]);
   const drawings = useSyncExternalStore(text.subscribe, () => text.versionOf(number));
 
