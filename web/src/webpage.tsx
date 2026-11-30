@@ -206,8 +206,14 @@ export function WebpageView({
         if (settled.current === undefined) {
           settled.current = holding.page;
           guardLinks(holding.page);
-          holding.view.addEventListener("pagehide", () => setFailure(REPLACED));
           const { page, view } = holding;
+          view.addEventListener("pagehide", ({ persisted }) => {
+            // The browser keeps the page whole where the app it stands in is left, for the reader
+            // to come back to; it is gone only where it is not kept.
+            if (!persisted) {
+              setFailure(REPLACED);
+            }
+          });
           const parsed = () => {
             const shown = new FramedPage(page, view);
             setFramed(shown);
