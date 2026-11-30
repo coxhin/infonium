@@ -13,9 +13,11 @@ import {
   useState,
   useSyncExternalStore,
   type CSSProperties,
+  type RefObject,
 } from "react";
 import { percent } from "./areas";
 import type { PagePlace } from "./client";
+import { whenIdle } from "./idle";
 import { reasonOf, type Loaded } from "./loading";
 import type { PageText } from "./pagelines";
 import {
@@ -209,19 +211,39 @@ function giveUp(drawnCanvas: HTMLCanvasElement | null | undefined): void {
   }
 }
 
-// The width a page last settled at, once it stood still for a moment. The first width it is
+// The width a page last settled at, once it stood still for a moment. A page made narrower or
+// wider, as while a column beside the pages folds or the window is resized, is given its new
+// width once, at the end, and is not drawn again at each frame meanwhile. The first width it is
 // given is taken at once; a page hidden, which is given none, keeps the width it last settled
 // at, so that a zoom begun as it shows again waits as any other.
-function useSettled(width: number): number {
-  const [settled, setSettled] = useState(width);
+function useSettledWidth(frame: RefObject<HTMLDivElement | null>): number {
+  const [settled, setSettled] = useState(0);
   useEffect(() => {
-    if (width === 0) {
+    const element = frame.current;
+    if (element === null) {
       return;
     }
-    setSettled((before) => (before === 0 ? width : before));
-    const settling = window.setTimeout(() => setSettled(width), WIDTH_SETTLES);
-    return () => window.clearTimeout(settling);
-  }, [width]);
+    let given = false;
+    let settling: number | undefined;
+    const resized = new ResizeObserver((entries) => {
+      const width = Math.round(entries.at(-1)?.contentRect.width ?? 0);
+      window.clearTimeout(settling);
+      if (width === 0) {
+        return;
+      }
+      if (!given) {
+        given = true;
+        setSettled(width);
+        return;
+      }
+      settling = window.setTimeout(() => setSettled(width), WIDTH_SETTLES);
+    });
+    resized.observe(element);
+    return () => {
+      window.clearTimeout(settling);
+      resized.disconnect();
+    };
+  }, [frame]);
   return settled;
 }
 
@@ -289,11 +311,10 @@ function Page({
   // The canvas of the page's latest drawing that has ended, and how many have, so that what is
   // read from a drawing is read again from the next. Nothing is set over the page without it.
   const [drawn, setDrawn] = useState<Drawn>();
-  const [width, setWidth] = useState(0);
   const paired = overlay?.paired ?? false;
   // Whether the page is near what is on show now, as the drawing's cleanup must know.
   const nearNow = useRef(false);
-  const settledWidth = useSettled(width);
+  const settledWidth = useSettledWidth(frame);
   const { sharpened, drawnAt } = useSharpening(near, settledWidth);
   // The page's links are read once it comes near, and told to whoever sets a translation over
   // the pages, which carries those it can.
@@ -316,15 +337,7 @@ function Page({
       { root: scrollerOf(frame.current), rootMargin: DRAWING_MARGIN },
     );
     watcher.observe(frame.current);
-    // A page made narrower or wider has its translation fitted again.
-    const resized = new ResizeObserver((entries) =>
-      setWidth(Math.round(entries.at(-1)?.contentRect.width ?? 0)),
-    );
-    resized.observe(frame.current);
-    return () => {
-      watcher.disconnect();
-      resized.disconnect();
-    };
+    return () => watcher.disconnect();
   }, []);
 
   useEffect(() => {
@@ -428,8 +441,7 @@ function Page({
     if (!holdsMarks) {
       return;
     }
-    const reading = requestIdleCallback(() => text.read(number), { timeout: READING_WAIT });
-    return () => cancelIdleCallback(reading);
+    return whenIdle(() => text.read(number), READING_WAIT);
   }, [text, number, drawn, holdsMarks]);
   const drawings = useSyncExternalStore(text.subscribe, () => text.versionOf(number));
 

@@ -13,20 +13,30 @@
   z-index: 0;
 }
 
+/* A link is the box its words take on the page, whatever a button's height; it lies on the
+   print as a link in running text does, so it does not give when pressed. */
 .page-link {
   position: absolute;
+  min-height: 0;
   padding: 0;
   border: 0;
-  border-radius: 2px;
+  border-radius: var(--r-mark);
+  outline: 1px solid transparent;
   background: transparent;
-  cursor: pointer;
   pointer-events: auto;
+  transition:
+    background-color var(--t1),
+    outline-color var(--t1);
 }
 
 .page-link:hover,
 .page-link:focus-visible {
-  background: rgb(40 110 230 / 0.14);
-  outline: 1px solid rgb(40 110 230 / 0.55);
+  background: var(--page-link);
+  outline: 1px solid var(--page-link-edge);
+}
+
+.page-link:active {
+  transform: none;
 }
 
 /* The way back from where links led, at the foot of what the pages show, beside the column's
@@ -42,22 +52,20 @@
   z-index: 4;
 }
 
+/* It opens over the pages from the corner it stands in. */
 .going-back > div {
   display: flex;
-  box-shadow: 0 2px 10px rgb(0 0 0 / 0.25);
-  border-radius: 0.4rem;
+  align-items: center;
+  gap: 2px;
+  padding: 0.25rem;
+  border: 1px solid var(--line);
+  border-radius: var(--r-pop);
+  background: var(--raised);
+  box-shadow: var(--shadow-pop);
+  transform-origin: 100% 100%;
+  animation: var(--pop-up);
 }
 
 .going-back button {
-  font-size: 0.85rem;
-  border-radius: 0;
-}
-
-.going-back button:first-child {
-  border-radius: 0.4rem 0 0 0.4rem;
-}
-
-.going-back button:last-child {
-  margin-left: -1px;
-  border-radius: 0 0.4rem 0.4rem 0;
+  border-radius: calc(var(--r-pop) - 4px);
 }

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef } from "react"
 import type { Anchor, Anchors, ItemDocument, ItemEntry, TimePlace } from "./client";
 import { BLOCK_ATTRIBUTE, SourceBlock } from "./blocks";
 import { unitOffset, unitOffsets } from "./blocktext";
+import { useWatching } from "./entrance";
 import { originLabel } from "./entry";
 import type { Marking } from "./marking";
 import type { Clock } from "./player";
@@ -19,6 +20,7 @@ import {
   SEGMENT_CLASS,
   SEGMENT_GAP,
   TRANSLATION_ATTRIBUTE,
+  Watched,
 } from "./translated";
 import type { TranslationState } from "./translation";
 import { useWheelZoom, useZoom } from "./zoom";
@@ -102,6 +104,7 @@ export function Reader({
     [itemDocument.id, blocks, translations, setting, asLines, leftOut],
   );
   const article = useRef<HTMLElement>(null);
+  const watched = useWatching(onShow);
   useSelectionHandedOver(article, show, marking, onShow);
   const pressed = useTextMarks(article, show, marking);
   // The text is zoomed as a whole, by the control in the reader's head, or by a pinch or the
@@ -157,20 +160,22 @@ export function Reader({
           />
         </>
       ) : (
-        blocks.map((block, number) => (
-          <Row
-            key={number}
-            block={block}
-            documentId={itemDocument.id}
-            number={number}
-            setting={setting}
-            translated={translations?.get(number)}
-            again={translation.again.get(number)}
-            pointed={pointedHere.get(number)}
-            onAgain={translation.translateAgain}
-            missing={leftOut.has(number)}
-          />
-        ))
+        <Watched value={watched}>
+          {blocks.map((block, number) => (
+            <Row
+              key={number}
+              block={block}
+              documentId={itemDocument.id}
+              number={number}
+              setting={setting}
+              translated={translations?.get(number)}
+              again={translation.again.get(number)}
+              pointed={pointedHere.get(number)}
+              onAgain={translation.translateAgain}
+              missing={leftOut.has(number)}
+            />
+          ))}
+        </Watched>
       )}
     </article>
   );

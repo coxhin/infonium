@@ -27,6 +27,7 @@ check:
 	pnpm --dir web exec tsc --noEmit
 	uv run infonium-protocol | diff - protocol/openapi.json
 	pnpm --dir web exec openapi-typescript ../protocol/openapi.json | diff - web/src/protocol.d.ts
+	uv run pytest -q tests/test_web_look.py
 
 test:
 	uv run pytest

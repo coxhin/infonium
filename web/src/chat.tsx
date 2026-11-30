@@ -8,7 +8,14 @@ import {
   type RefObject,
 } from "react";
 import type { Anchor, Anchors, Turn } from "./client";
-import { Citations, citationNumbers, LostCitations, type Citing } from "./citing";
+import { useEntrance, type Motion } from "./entrance";
+import {
+  Citations,
+  citationNumbers,
+  LostCitations,
+  NUMBERS_APPEARING,
+  type Citing,
+} from "./citing";
 import {
   canAsk,
   scopeKey,
@@ -38,6 +45,9 @@ const PLACEHOLDERS: Record<ScopeKind, string> = {
 // How near the end, in pixels, the reader must be for the conversation to follow what is
 // newest.
 const FOLLOWING_SLACK = 24;
+// The motion under which a question asked while its thread is on show arrives (chat.css): the
+// keyframes of --arrive.
+const QUESTION_ARRIVING: Motion = { className: "arriving", keyframes: "rise" };
 
 // Where a cited passage is: in the document on show, which the reader shows, or in another
 // item, which is then opened at it.
@@ -210,11 +220,19 @@ function Thread({
     }
   }
 
-  // A question just sent is followed whatever the reader was looking at.
+  // A question just sent is followed whatever the reader was looking at. One sent while the
+  // thread is on show arrives, with the answer that begins under it; one that is drawn again,
+  // as the thread is shown or opened again, is there already.
+  const asked = useRef(pending?.question);
+  const arriving = useEntrance(QUESTION_ARRIVING);
   useLayoutEffect(() => {
     if (pending !== undefined && pending.statements.length === 0) {
       moveTo({ ...place.current, following: true });
     }
+    if (pending !== undefined && pending.question !== asked.current) {
+      arriving.begin();
+    }
+    asked.current = pending?.question;
   }, [pending?.question]);
 
   useLayoutEffect(() => {
@@ -225,9 +243,14 @@ function Thread({
   });
 
   // An answer that has just arrived and is taller than the thread is shown from its question,
-  // so that it is read from its start; the thread then stays there.
+  // so that it is read from its start; the thread then stays there. One that arrives while the
+  // thread is on show has its numbers appear.
   const heard = useRef(chat.heard);
+  const appearing = useEntrance(NUMBERS_APPEARING);
   useLayoutEffect(() => {
+    if (chat.heard !== heard.current) {
+      appearing.begin();
+    }
     const element = scroller.current;
     const arrived = element?.querySelector("article:last-of-type");
     if (
@@ -268,14 +291,21 @@ function Thread({
         conversation.value.turns.length === 0 &&
         pending === undefined && <p className="status">{INVITATIONS[kind]}</p>}
       {conversation.state === "ready" &&
-        conversation.value.turns.map((turn, turnIndex) => (
-          <article key={turnIndex}>
-            <Question>{turn.question}</Question>
-            {children(turn)}
-          </article>
-        ))}
+        conversation.value.turns.map((turn, turnIndex, turns) => {
+          const last = turnIndex === turns.length - 1;
+          return (
+            <article
+              key={turnIndex}
+              ref={last ? appearing.carrier : undefined}
+              className={last ? appearing.className : undefined}
+            >
+              <Question>{turn.question}</Question>
+              {children(turn)}
+            </article>
+          );
+        })}
       {pending !== undefined && (
-        <article>
+        <article ref={arriving.carrier} className={arriving.className}>
           <Question>{pending.question}</Question>
           <Draft pending={pending} />
         </article>
@@ -341,7 +371,7 @@ function Forget({
           <button className="danger" onClick={confirm}>
             清空
           </button>
-          <button autoFocus onClick={cancel}>
+          <button className="quiet" autoFocus onClick={cancel}>
             取消
           </button>
         </span>
@@ -489,7 +519,7 @@ export function ChatPanel({
 
   return (
     <div className="chat">
-      <div className="scopes" role="group" aria-label="对话的范围">
+      <div className="scopes seg" role="group" aria-label="对话的范围">
         {(Object.keys(SCOPE_NAMES) as ScopeKind[]).map((name) => (
           <button
             key={name}

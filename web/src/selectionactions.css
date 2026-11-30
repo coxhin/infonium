@@ -1,54 +1,65 @@
+/* What is offered on a selection: a small bar of the theme's opposite colours, floating over the
+   text, which opens upwards from its foot. Its buttons are words on the bar, washed under the
+   pointer in the colour of their words. */
 .selection-actions {
   position: fixed;
   z-index: 10;
   display: flex;
   flex-wrap: wrap;
   width: max-content;
-  gap: 0.25rem;
+  gap: 2px;
   align-items: center;
   max-width: calc(100vw - 1rem);
   padding: 0.25rem;
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  background: var(--panel);
-  box-shadow: 0 2px 8px rgb(0 0 0 / 0.15);
-  font-size: 0.9rem;
+  border-radius: var(--r-pop);
+  background: var(--tip-bg);
+  color: var(--tip-ink);
+  box-shadow: var(--shadow-float);
+  font-size: var(--fs-s);
   user-select: none;
+  transform-origin: 50% 100%;
+  animation: var(--pop-up);
 }
 
 .selection-actions button {
-  padding: 0.25rem 0.6rem;
+  padding: 0 0.5625rem;
+  border: 0;
+  border-radius: calc(var(--r-pop) - 2px);
+  background: none;
+  color: inherit;
+  white-space: nowrap;
 }
 
-.selection-actions button:hover:not([aria-disabled="true"]) {
-  border-color: var(--accent);
-  color: var(--accent);
+@media (hover: hover) {
+  .selection-actions button:hover:not([aria-disabled="true"]) {
+    background: color-mix(in srgb, currentColor 16%, transparent);
+  }
 }
 
+/* The ring of the button that holds the keyboard is drawn in the bar's words, which stand out
+   on its ground in either theme as the accent does not. */
 .selection-actions button:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
+  outline-color: currentColor;
+  outline-offset: 0;
 }
 
 .selection-actions[aria-busy="true"] button {
   cursor: progress;
-  color: var(--muted);
+  color: color-mix(in srgb, currentColor 60%, transparent);
 }
 
 .selection-actions .status {
   flex-basis: 100%;
   max-width: 22rem;
   margin: 0.2rem 0.3rem;
-  font-size: 0.85rem;
+}
+
+.selection-actions .status.failed {
+  color: var(--tip-failure);
 }
 
 .selection-actions.noted span {
-  margin: 0 0.3rem;
-}
-
-.selection-actions .quiet {
-  border-color: transparent;
-  background: none;
+  margin: 0 0.375rem;
 }
 
 /* A finger needs room: each action takes 40 px each way where nothing hovers. */

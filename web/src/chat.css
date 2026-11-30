@@ -4,29 +4,12 @@
   height: 100%;
 }
 
-/* The scope stands above the thread, on a ruled edge of its own: the thread scrolls under that
-   edge, so a line cut by it never seems to run beside or between the pills. */
+/* The scope is a choice of one of two, above the thread, on a ruled edge: the thread scrolls
+   under that edge, so a line cut by it never seems to run beside or between the parts. */
 .chat .scopes {
-  display: flex;
-  gap: 0.4rem;
-  padding: 0.6rem 1.2rem 0.5rem;
-  border-bottom: 1px solid var(--line);
-}
-
-.chat .scopes button {
-  font-size: 0.8rem;
-  padding: 0.1rem 0.6rem;
-  border-radius: 1rem;
-}
-
-.chat .scopes button[aria-pressed="true"] {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: var(--on-accent);
-}
-
-.chat .scopes button:disabled {
-  opacity: 0.45;
+  flex: none;
+  align-self: flex-start;
+  margin: 0.75rem var(--pad) 0.5rem;
 }
 
 .chat-scope {
@@ -34,48 +17,75 @@
   min-height: 0;
   display: flex;
   flex-direction: column;
+  border-top: 1px solid var(--line);
 }
 
 .chat-scope[hidden] {
   display: none;
 }
 
+/* The thread takes the keyboard to be scrolled; its ring is drawn inside it, since it is as
+   wide as the column. */
 .thread {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  padding: 0.4rem 1.2rem 1rem;
+  padding: 0.25rem var(--pad) 1rem;
+}
+
+.thread:focus-visible {
+  outline-offset: -2px;
 }
 
 .thread article {
-  margin-bottom: 1.2rem;
+  margin-bottom: 1.25rem;
+}
+
+/* A question asked while the thread is on show arrives, with the answer that begins under it
+   (see QUESTION_ARRIVING in chat.tsx); a question answered is drawn anew in the same place, and
+   does not move. */
+.thread article.arriving {
+  animation: var(--arrive);
 }
 
 .thread .question {
-  margin: 0.6rem 0 0.5rem;
-  padding: 0.4rem 0.7rem;
-  background: var(--paper);
-  border: 1px solid var(--line);
-  border-radius: 0.5rem;
+  margin: 0.75rem 0 0.5rem;
+  padding: 0.5rem 0.625rem;
+  border-radius: var(--r-ctl);
+  background: var(--hover);
+  font-size: var(--fs-digest);
+  font-weight: 500;
+  line-height: var(--lh-digest);
   white-space: pre-wrap;
 }
 
-.answer p {
-  margin: 0 0 0.6rem;
+/* An answer is set as a digest is. */
+.answer {
+  font-size: var(--fs-digest);
+  line-height: var(--lh-digest);
+  color: var(--ink);
 }
 
-/* The sources a library answer cites, each title cut to a line of its own width. */
+.answer p {
+  margin: 0 0 0.625rem;
+}
+
+/* The sources a library answer cites, each title cut to a line of its own width, ruled off
+   from the answer with what it cost. */
 .answer .sources {
-  margin: 0.2rem 0 0;
-  font-size: 0.75rem;
-  color: var(--muted);
+  margin: 0;
+  padding-top: 0.5rem;
+  border-top: 1px solid var(--line);
+  font-size: var(--fs-xs);
+  line-height: var(--lh-ui);
+  color: var(--ink-3);
   overflow-wrap: normal;
 }
 
 .answer .sources span {
   display: inline-block;
   max-width: 100%;
-  margin-right: 0.6rem;
+  margin-right: 0.625rem;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -90,17 +100,27 @@
   content: "》";
 }
 
-.answer .spent {
-  margin-top: 0.3rem;
-}
-
-/* The foot of an answer: what it cost, and the control that notes the whole answer down. */
+/* The foot of an answer: what it cost, and the control that notes the whole answer down. The
+   rule over it is the foot's, so that it runs under both; under the sources it is theirs. */
 .answer-foot {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
   justify-content: space-between;
-  gap: 0.2rem 0.6rem;
+  gap: 0.25rem 0.625rem;
+  padding-top: 0.375rem;
+  border-top: 1px solid var(--line);
+}
+
+.answer .sources + .answer-foot {
+  padding-top: 0.125rem;
+  border-top: 0;
+}
+
+.answer .spent {
+  padding-top: 0;
+  border-top: 0;
+  line-height: var(--lh-ui);
 }
 
 /* The whole answer's control shows with the answer under the pointer or holding the keyboard;
@@ -118,8 +138,9 @@
 
 .draft .searched,
 .draft .writing {
-  font-size: 0.85rem;
-  color: var(--muted);
+  font-size: var(--fs-s);
+  line-height: var(--lh-ui);
+  color: var(--ink-2);
 }
 
 .draft .writing::after {
@@ -140,80 +161,139 @@
   }
 }
 
-button.quiet {
-  font-size: 0.8rem;
-  padding: 0.1rem 0.5rem;
-}
-
+/* The control that clears the conversation, and its question, at the foot of the thread. */
 .chat .forget {
   display: flex;
   justify-content: flex-end;
-  padding: 0.2rem 1.2rem;
-  font-size: 0.8rem;
-  color: var(--muted);
+  padding: 0.125rem var(--pad);
   border-top: 1px solid var(--line);
+  font-size: var(--fs-s);
+  color: var(--ink-2);
 }
 
 .chat .forget button {
-  font-size: 0.8rem;
-  padding: 0.05rem 0.5rem;
-  background: none;
+  font-size: var(--fs-s);
 }
 
 .chat .confirm {
   display: flex;
   align-items: center;
-  gap: 0.4rem;
+  gap: 0.375rem;
 }
 
-.chat .confirm .danger {
-  color: var(--failure);
-  border-color: var(--failure);
-}
-
+/* The box that asks: one ruled box around the field and its foot, which takes the colour that
+   acts, with its wash, while what is in it holds the keyboard. The wash is a ring of one size,
+   transparent until then, so that only its colour changes, as a field's does. */
 .composer {
-  padding: 0 1.2rem 0.8rem;
+  /* How tall the button that sends is. */
+  --send-h: var(--ctl-h);
+  flex: none;
+  margin: 0 0.75rem 0.75rem;
+  border: 1px solid var(--line-2);
+  border-radius: calc(var(--r-ctl) + 4px);
+  background: var(--surface);
+  box-shadow: 0 0 0 3px transparent;
+  transition:
+    border-color var(--t1),
+    box-shadow var(--t1);
+}
+
+.composer:focus-within {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-tint);
 }
 
 .composer .status {
-  margin: 0.2rem 0 0.4rem;
-  font-size: 0.85rem;
+  margin: 0;
+  padding: 0.5rem 0.75rem 0;
+  font-size: var(--fs-s);
 }
 
+/* The field has no border or ring of its own: the box is its border, and shows when it holds the
+   keyboard. */
 .composer textarea {
   display: block;
   width: 100%;
   resize: vertical;
   min-height: 3.5rem;
   max-height: 40vh;
-  font: inherit;
-  color: inherit;
+  padding: 0.625rem 0.75rem 0.125rem;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
   line-height: 1.5;
-  padding: 0.4rem 0.6rem;
-  border: 1px solid var(--line);
-  border-radius: 0.4rem;
-  background: var(--paper);
 }
 
 .composer .send {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 0.6rem;
-  margin-top: 0.4rem;
+  gap: 0.625rem;
+  padding: 0.25rem 0.375rem 0.375rem 0.75rem;
 }
 
 .composer small {
-  font-size: 0.75rem;
-  color: var(--muted);
+  font-size: var(--fs-xs);
+  color: var(--ink-3);
 }
 
-/* In the drawer of the one-column layout the conversation has little height, so the box takes
-   less of it. */
+/* The one button that sends a question: the ground of the colour that acts. While there is
+   nothing to send, or an answer is awaited, it is that colour's wash with its words in it: seen
+   where it stands, and not taken for one that can be pressed. */
+.composer .send > button {
+  min-height: var(--send-h);
+  border: 0;
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+@media (hover: hover) {
+  .composer .send > button:hover:not(:disabled) {
+    background: var(--accent);
+    opacity: 0.88;
+  }
+}
+
+.composer .send > button:disabled {
+  background: color-mix(in srgb, var(--accent) 26%, transparent);
+  color: var(--accent-ink);
+}
+
+/* Under a finger the button that sends is as tall as a part of a choice is there, as a finger is
+   wide, and leaves more room at the sides of its words. */
+@media (pointer: coarse) {
+  .composer {
+    --send-h: calc(var(--seg-h) - 4px);
+  }
+
+  .composer .send > button {
+    padding-inline: 1rem;
+  }
+}
+
+/* In the drawer of the one-column layout the conversation has little height, so what stands
+   around it takes less: the box is one row, the button that sends beside a field of one line,
+   each in the middle of the row's height, and the choice of scope stands closer. */
 @media (max-width: 64rem) {
+  .chat .scopes {
+    margin-block: 0.25rem;
+  }
+
+  .composer {
+    --field-h: 2.75rem; /* 44px */
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .composer .status {
+    grid-column: 1 / -1;
+  }
+
   .composer textarea {
-    min-height: 2.6rem;
-    height: 2.6rem;
+    min-height: var(--field-h);
+    height: var(--field-h);
+    padding-block: calc((var(--field-h) - 1lh) / 2);
   }
 
   .composer small {
@@ -221,6 +301,7 @@ button.quiet {
   }
 
   .composer .send {
-    justify-content: flex-end;
+    align-items: end;
+    padding: calc((var(--field-h) - var(--send-h)) / 2) 0.25rem;
   }
 }

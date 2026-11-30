@@ -1,7 +1,7 @@
 import { cellTexts, cutAtMarks, STYLE_ELEMENTS } from "./blocktext";
 import type { Block, Mark, PageBlocks, TranslatedBlock } from "./client";
 import { FrameWords } from "./framewords";
-import { FADE_EASING, Glow, GLOW_LASTS, GLOW_WHOLE, levelRules } from "./glowing";
+import { FADE_EASING, Glow, GLOW_LASTS, GLOW_WHOLE, glowColour, levelRules } from "./glowing";
 import type { Setting } from "./setting";
 
 // What infonium adds to the page goes in an element of a name of its own: the service takes
@@ -38,12 +38,13 @@ const HEXADECIMAL = 16;
 // A passage pointed at glows in the page as it does in the reader's own views (glowing.ts),
 // over the reader's highlights where they overlap. Its words keep the page's colour, and the
 // glow takes the colour of the reader's own in its light theme on a page whose words are dark,
-// and in its dark theme on one whose words are light (glowing.css). A colour the page gives
-// its words other than in RGB is taken for a dark one.
+// and in its dark theme on one whose words are light, whatever the reader's theme: tokens.css
+// names the two, and they are read from the reader's root when the page's glow is written. A
+// colour the page gives its words other than in RGB is taken for a dark one.
 type Tone = "light" | "dark";
-const POINTED_GLOWS: Record<Tone, { channels: string; alpha: number }> = {
-  light: { channels: "255 200 60", alpha: 0.42 },
-  dark: { channels: "240 180 60", alpha: 0.34 },
+const POINTED_GLOWS: Record<Tone, string> = {
+  light: "--glow-light",
+  dark: "--glow-dark",
 };
 const RGB = /^rgba?\((\d+(?:\.\d+)?),\s*(\d+(?:\.\d+)?),\s*(\d+(?:\.\d+)?)/;
 // How much red, green and blue each weigh in the lightness of a colour, and the lightness,
@@ -63,14 +64,23 @@ function toneOf(view: Window, element: Element): Tone {
   return lightness / CHANNEL_MOST > LIGHT_WORDS ? "dark" : "light";
 }
 
+// The page's own stylesheet cannot name the reader's variables, so the colours are written
+// into its rules as they are, each glowing as far as its strength, as the reader's own glow.
+// One the reader's root does not give, as when its variable was renamed, would leave every
+// rule without a colour, and the page would never glow and never say why: it fails at once.
 function pointedGlowRules(pointed: string): string {
+  const readerRoot = getComputedStyle(document.documentElement);
   return (Object.keys(POINTED_GLOWS) as Tone[])
     .map((tone) => {
-      const { channels, alpha } = POINTED_GLOWS[tone];
-      return levelRules(`${pointed}-${tone}`, (strength) => {
-        const shown = (alpha * strength).toFixed(3);
-        return `background-color: rgb(${channels} / ${shown}) !important;`;
-      });
+      const variable = POINTED_GLOWS[tone];
+      const colour = readerRoot.getPropertyValue(variable).trim();
+      if (!CSS.supports("color", colour)) {
+        throw new Error(`The reader's root gives a kept page no colour to glow in: ${variable}.`);
+      }
+      return levelRules(
+        `${pointed}-${tone}`,
+        (strength) => `background-color: ${glowColour(colour, strength)} !important;`,
+      );
     })
     .join("\n");
 }

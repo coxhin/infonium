@@ -1,5 +1,4 @@
 import { FORMULA_ATTRIBUTE } from "./formula";
-import "./glowing.css";
 
 // How a passage pointed at is shown where it stands: a glow is drawn over it in the order it is
 // read, as a highlighter is drawn along a line, stays for a moment and fades away, so that the
@@ -56,6 +55,14 @@ export function levelRules(prefix: string, declarations: (strength: number) => s
     const level = index + 1;
     return `::highlight(${levelName(prefix, level)}) { ${declarations(level / LEVELS)} }`;
   }).join("\n");
+}
+
+const PERCENT = 100;
+
+// The colour of a glow at a strength: the colour it has at its strongest, let through as far
+// as it is weaker. The reader's own glow and a kept page's (pagewriter.ts) are drawn in it.
+export function glowColour(colour: string, strength: number): string {
+  return `color-mix(in srgb, ${colour} ${(strength * PERCENT).toFixed(1)}%, transparent)`;
 }
 
 // The glow lies above the reader's highlights (textmarks.ts, framehighlights.ts), so that it
@@ -302,15 +309,16 @@ export class Glow {
   }
 }
 
-// The reader's own glow, drawn in its window over the colour glowing.css gives.
+// The reader's own glow, drawn in its window in --glow, which tokens.css names among the
+// reader's colours.
 const GLOW_PREFIX = "anchor";
 const readerGlow = new Glow({ registry: CSS.highlights, Highlight });
 const rules = new CSSStyleSheet();
 rules.replaceSync(
-  levelRules(GLOW_PREFIX, (strength) => {
-    const share = `${(strength * 100).toFixed(1)}%`;
-    return `background-color: color-mix(in srgb, var(--glow) ${share}, transparent); color: inherit;`;
-  }),
+  levelRules(
+    GLOW_PREFIX,
+    (strength) => `background-color: ${glowColour("var(--glow)", strength)}; color: inherit;`,
+  ),
 );
 document.adoptedStyleSheets = [...document.adoptedStyleSheets, rules];
 

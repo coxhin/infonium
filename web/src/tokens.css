@@ -1,0 +1,299 @@
+/* The design's variables. Every colour, face and size of type, corner, shadow and timing of the
+   interface is named here once, with the heights and widths that panes share; a stylesheet
+   names one of these and holds no colour, size of type, corner or timing of its own. Lengths
+   that go with the size of type are in rem, with the pixels they come to beside them; a
+   hairline is a pixel. */
+:root {
+  color-scheme: light dark;
+
+  /* Colour. Each is a pair, the light theme's and the dark theme's. The light theme is greys a
+     touch warm with the blue-green of azurite; the dark theme is a navy night with indigo. */
+
+  /* Grounds: the pane that holds the text being read; the panes beside it; what lies over the
+     page, as a menu does; and what lies behind the pages of a PDF. */
+  --surface: light-dark(#ffffff, #0e121c);
+  --surface-2: light-dark(#f9f9f7, #0a0d16);
+  --raised: light-dark(#ffffff, #161b28);
+  --pagebed: light-dark(#ebece8, #05070d);
+
+  /* Words: what is read; what stands beside it, as a control's label does; what may be passed
+     over, as a count or a date may. All three keep a contrast of 4.5 on every ground above,
+     but --ink-3 not on a wash: on --active it comes to 3.9, and in the dark theme to 3.4 over
+     --raised, so words of --ink-3 on a row that is washed, under the pointer or chosen, are set
+     in --ink-2 there. --ink-off is the words of a control that cannot be pressed: fainter than
+     --ink-3, and still 3 to 1 on the grounds of the panes and of what lies over them, and on
+     --hover over each, which is the track of a choice. */
+  --ink: light-dark(#1a1d1d, #e6e9f3);
+  --ink-2: light-dark(#4d5454, #9ca6be);
+  --ink-3: light-dark(#687070, #79839c);
+  --ink-off: light-dark(#7f8686, #697289);
+
+  /* Rules: between panes and between rows; around a control. */
+  --line: light-dark(#e4e6e1, #1a2030);
+  --line-2: light-dark(#d0d3cd, #283044);
+
+  /* The one colour that acts: a link, the ring of what holds the keyboard, what is new, how far
+     a piece of work has come, and the button that sends. What is chosen is not told by it but
+     by --active, so that a screen holds few patches of it. --accent-ink is the colour for
+     words, --accent-tint a wash of it, --on-accent what is written on it. Its two values are
+     named apart, as what lies on an original, light in both themes, takes the light one. */
+  --accent-light: #0b7285;
+  --accent-dark: #8b99ff;
+  --accent: light-dark(var(--accent-light), var(--accent-dark));
+  --accent-ink: light-dark(#0a6576, #9daaff);
+  --accent-tint: light-dark(rgb(11 114 133 / 0.1), rgb(139 153 255 / 0.17));
+  --on-accent: light-dark(#ffffff, #0a0e1f);
+
+  /* What the pointer is over, and what is chosen or pressed: washes laid on any ground. */
+  --hover: light-dark(rgb(26 29 29 / 0.05), rgb(255 255 255 / 0.06));
+  --active: light-dark(rgb(26 29 29 / 0.085), rgb(255 255 255 / 0.1));
+
+  /* A bar that floats over the text, as the actions on a selection do: the theme's opposite. */
+  --tip-bg: var(--ink);
+  --tip-ink: light-dark(#f7f8f5, #121a2c);
+
+  /* What dims the page under a pane shown over it. */
+  --scrim: rgb(0 0 0 / 0.35);
+
+  --found: light-dark(#ffe08a, #6e5a14);
+  /* What failed. Its two values are named apart for what is set on an original, light in both
+     themes, and on the bar that floats over the text, the theme's opposite. */
+  --failure-light: #b3261e;
+  --failure-dark: #f2a59f;
+  --failure: light-dark(var(--failure-light), var(--failure-dark));
+
+  /* The reader's highlights, one colour in every view: a green, apart from the yellow of a
+     passage pointed at and from the blue a browser gives a selection. In order: a highlight's
+     own words; what is marked whole for a highlight that covers part of it, as a translated
+     segment is; words two highlights share; the highlight open in the notebook; and the line
+     under a highlight that has a comment. */
+  --marked: light-dark(#cdeccb, #1f4a2a);
+  --marked-quietly: light-dark(#e3f4e1, #1a3a22);
+  --marked-twice: light-dark(#a6dba2, #2a6338);
+  --opened: light-dark(#86cf80, #2f6f3d);
+  --marked-line-light: #2f7d32;
+  --marked-line: light-dark(var(--marked-line-light), #8fd694);
+
+  /* An original is light whatever the theme: the paper of a PDF's page and the ground of a web
+     page kept as it was. In the dark theme it is turned down to --page-dim of its brightness,
+     as a lamp is in a dark room, and so is a picture in the text. A PDF's page and a kept page are
+     turned down by a veil laid over them, which costs about what the page alone costs to draw as
+     it scrolls, where a filter made the frames slow (styles.css, webpage.css); a picture in the
+     text by a filter of its own, as a veil over it would darken the ground it lets through. */
+  --page: #ffffff;
+  --page-dim: 0.88;
+
+  /* Marks on the pages of a PDF, which are light whatever the theme: one colour for both,
+     multiplied into the paper, so that on white they come to the light colours of --marked,
+     --opened, --marked-twice and --marked-line. */
+  --page-mark: rgb(155 217 151 / 0.5);
+  --page-mark-opened: rgb(104 195 96 / 0.8);
+  --page-mark-twice: rgb(107 195 100 / 0.6);
+  --page-mark-edge: var(--marked-line-light);
+  --page-area-mark: rgb(155 217 151 / 0.25);
+  --page-selection: rgb(80 140 255 / 0.36);
+
+  /* Shadows: under what opens over the page; under a bar that floats over the text; beside a
+     pane shown over the page; and under the thumb of a choice, which is ruled more than
+     shadowed. */
+  --shadow-pop:
+    0 0 0 1px light-dark(rgb(0 0 0 / 0.06), rgb(255 255 255 / 0.08)), 0 10px 30px -8px rgb(0 0 0 / 0.28);
+  --shadow-float: 0 6px 20px -4px rgb(0 0 0 / 0.35);
+  --shadow-drawer: 0 0 40px -10px rgb(0 0 0 / 0.3);
+  --shadow-thumb: 0 0 0 1px var(--line), 0 1px 2px rgb(0 0 0 / 0.06);
+
+  /* Type. The interface is set in the system's face; the name of the app alone in a serif; and
+     figures that are compared down a column, as counts are, in a face of one width. */
+  --font-ui:
+    system-ui, -apple-system, "SF Pro Text", "PingFang SC", "Noto Sans CJK SC", "Microsoft YaHei", sans-serif;
+  --font-brand:
+    "Iowan Old Style", "Charter", Georgia, "Liberation Serif", "Songti SC", "Noto Serif CJK SC", serif;
+  --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, "Noto Sans Mono CJK SC", monospace;
+
+  /* Sizes of type. The interface: its words; what stands beside them, as an item's source
+     does; the smallest, for counts and for the label over a group; a pane's title. */
+  --fs-ui: 0.8125rem; /* 13px */
+  --fs-s: 0.75rem; /* 12px */
+  --fs-xs: 0.6875rem; /* 11px */
+  --fs-title: 0.84375rem; /* 13.5px */
+  --lh-ui: 1.45;
+  /* The name of the app, beside its mark. */
+  --fs-brand: 1.0625rem; /* 17px */
+  /* The text being read, and its headings. */
+  --fs-read: 0.96875rem; /* 15.5px */
+  --lh-read: 1.72;
+  --fs-h1: 1.625rem; /* 26px */
+  --fs-h2: 1.1875rem; /* 19px */
+  --fs-h3: 1rem; /* 16px */
+  /* What infonium wrote beside the text: a digest, an answer, a note. */
+  --fs-digest: 0.84375rem; /* 13.5px */
+  --lh-digest: 1.68;
+  /* What is typed: in a field, the size of the interface's words; in a note, a digest's. */
+  --fs-typed: var(--fs-ui);
+  --fs-note: var(--fs-digest);
+
+  /* Shape: the corner of a control, of a row, of what opens over the page, of a mark laid on
+     words; the height of a control, of a row in a list of names, of the bar at the head of a
+     pane and of the track of a choice; and the room a pane leaves at its sides. */
+  --r-ctl: 0.375rem; /* 6px */
+  --r-row: 0.375rem; /* 6px */
+  --r-pop: 0.5625rem; /* 9px */
+  --r-mark: 2px;
+  --ctl-h: 1.75rem; /* 28px */
+  --row-h: 1.875rem; /* 30px */
+  --bar-h: 2.75rem; /* 44px */
+  --seg-h: var(--ctl-h);
+  --pad: 1rem; /* 16px */
+
+  /* The ground of a pane beside the reader whose first bar has no element of its own to draw
+     its rule, as the sidebar's and the side column's have not: --surface-2, with the rule drawn
+     on it from edge to edge where every pane's first rule stands. */
+  --ruled-ground:
+    linear-gradient(var(--line), var(--line)) 0 calc(var(--bar-h) - 1px) / 100% 1px no-repeat
+    var(--surface-2);
+
+  /* The panes: the sidebar folded to a rail and unfolded, the list column, the column beside
+     the reader, and the widest the text being read is set. */
+  --w-rail: 3rem;
+  --w-side: 13rem;
+  --w-list: 17rem;
+  --w-panel: 24rem;
+  --measure: 42rem;
+
+  /* Motion. Three lengths of time: a colour answering the pointer, or a press; what slides or
+     opens, as a thumb and a menu do; what arrives, as a text and the width of a pane do. What
+     arrives is eased and never overshoots: a column that bounces shakes the text in it. What
+     slides or opens is sprung: it passes its place a little and settles. */
+  --t1: 140ms;
+  --t2: 320ms;
+  --t3: 440ms;
+  --ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --spring: linear(0, 0.3 8%, 0.62 17%, 0.88 27%, 1.03 37%, 1.075 46%, 1.065 55%, 1.025 67%, 1.003 79%, 0.997 90%, 1);
+
+  /* The motions there are, each an `animation` ready to be given to what appears: a text or a
+     pane's content arriving; a menu or a popover opening downwards; a bar opening upwards; a
+     small mark appearing, as a new citation's number does; what fades in, as a scrim does; and
+     a pane sliding in from the left edge. Each is over when it ends: none fills forwards, since
+     an animation that stays in effect keeps its element a layer of its own for good, and what
+     is fixed to the window inside such an element is placed by the element instead. */
+  --arrive: rise var(--t3) var(--ease) backwards;
+  --pop: pop-down var(--t2) var(--spring) backwards;
+  --pop-up: pop-up var(--t2) var(--spring) backwards;
+  --appear: appear var(--t3) var(--spring) backwards;
+  --fade: fade-in var(--t2) backwards;
+  --slide-in: slide-in var(--t3) var(--ease) backwards;
+  /* How far a control gives when pressed, and a row, which is wide and gives less. */
+  --press: 0.94;
+  --press-row: 0.985;
+
+  /* What only one part of the interface needs is named under its own heading below. */
+
+  /* The sidebar, the list column and menus. */
+
+  /* The reader. */
+
+  /* The colour a passage pointed at glows in, at its strongest: a soft honey yellow, apart from
+     the green of the reader's highlights and the blue of a selection, light on a light page and
+     deep on a dark one. glowing.ts draws the glow in highlights of this colour from whole to
+     none. The glow lets what it lies over through, so that where lines are set closer than their
+     letters are tall, as a translation on a PDF's page may be, the glow of one line does not hide
+     the letters of the line above it; the words keep their own colour. The two are named apart
+     too: a web page kept as it was glows in the one that suits its own words, whatever the
+     theme (pagewriter.ts). */
+  --glow-light: rgb(255 200 60 / 0.42);
+  --glow-dark: rgb(240 180 60 / 0.34);
+  --glow: light-dark(var(--glow-light), var(--glow-dark));
+  /* The same glow on a PDF's page, which is light whatever the theme: multiplied into the paper,
+     it comes to the colour of the words' glow on white, and print under it stays dark. */
+  --page-glow: rgb(255 214 120 / 0.68);
+  /* A link of a PDF's page under the pointer or holding the keyboard: a wash and its edge, one
+     colour for both themes, as the page is light in both. */
+  --page-link: rgb(40 110 230 / 0.14);
+  --page-link-edge: rgb(40 110 230 / 0.55);
+  /* What acts on a PDF's page, as the mark of a flow of its translation cut short and the
+     ring of what holds the keyboard there, which a page names as its --ring: the light
+     theme's --accent, since the page is light whatever the theme. */
+  --page-accent: var(--accent-light);
+  /* Words that say a page could not be drawn, set on its paper: the light theme's --failure. */
+  --page-failure: var(--failure-light);
+  /* A failure said on the actions on a selection, whose bar is the theme's opposite: the other
+     theme's --failure. */
+  --tip-failure: light-dark(var(--failure-dark), var(--failure-light));
+  /* The face a translation set over a PDF's page is printed in, which its fitting measured. */
+  --font-page-translation:
+    "Noto Serif CJK SC", "Source Han Serif SC", "Songti SC", "Noto Sans CJK SC", serif;
+  /* The mark at the foot of a flow cut short: a part of its flow's size, never too small to see. */
+  --fs-cut-mark: max(0.7em, 9px);
+
+  /* The column beside the reader. */
+}
+
+/* Under a finger, a control is 36 px high and the parts of a choice are as tall as a finger
+   is wide, 40 px in a track of 44; the bars at the head of the panes grow to 48 px to hold such
+   a track above their rule, and stay one height across the panes. What is typed is 16 px: when
+   a field of smaller type takes the keyboard, Safari on a phone brings the page nearer until
+   its words are that size, and leaves it there. */
+@media (pointer: coarse) {
+  :root {
+    --ctl-h: 2.25rem; /* 36px */
+    --bar-h: 3rem; /* 48px */
+    --seg-h: 2.75rem; /* 44px */
+    --fs-typed: 1rem; /* 16px */
+    --fs-note: 1rem; /* 16px */
+  }
+}
+
+/* A reader who asked for less motion gets none: nothing rises, opens with a spring or gives.
+   Transitions are off in shared.css. */
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --arrive: none;
+    --pop: none;
+    --pop-up: none;
+    --appear: none;
+    --fade: none;
+    --slide-in: none;
+    --press: 1;
+    --press-row: 1;
+  }
+}
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(12px) scale(0.985);
+  }
+}
+
+@keyframes pop-down {
+  from {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.94);
+  }
+}
+
+@keyframes pop-up {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.9);
+  }
+}
+
+@keyframes appear {
+  from {
+    opacity: 0;
+    transform: scale(0.4);
+  }
+}
+
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes slide-in {
+  from {
+    transform: translateX(-100%);
+  }
+}

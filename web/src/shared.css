@@ -1,0 +1,444 @@
+/* What every part of the interface shares: how the page, a link, a button and a field look
+   before a part says otherwise, and the controls that are the same wherever they stand. All of
+   it is in one cascade layer. A part's own stylesheet is in none, so it has the last word
+   whatever the weight of its selectors, and a rule here never has to be outweighed. */
+@layer shared {
+  *,
+  *::before,
+  *::after {
+    box-sizing: border-box;
+  }
+
+  /* The root's size is fixed, so that a rem is 16 pixels and the lengths in tokens.css come to
+     the pixels written beside them, on a phone turned on its side too, where Safari would
+     otherwise enlarge the text it takes for a page's. */
+  :root {
+    font-family: var(--font-ui);
+    font-size: 16px;
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+  }
+
+  body {
+    margin: 0;
+    background: var(--surface);
+    color: var(--ink);
+    font-size: var(--fs-ui);
+    line-height: var(--lh-ui);
+    -webkit-font-smoothing: antialiased;
+  }
+
+  a {
+    color: var(--accent-ink);
+    transition: color var(--t1);
+  }
+
+  button,
+  input,
+  textarea,
+  select {
+    font: inherit;
+    color: inherit;
+  }
+
+  input,
+  textarea {
+    font-size: var(--fs-typed);
+  }
+
+  /* What holds the keyboard wears a ring; a field shows it by its border instead. The ring is
+     the accent, or --ring where an element sets it for what lies inside it: a page of a PDF is
+     light whatever the theme, and the dark theme's accent would stand at 2.6 to 1 on it. */
+  :focus-visible {
+    outline: 2px solid var(--ring, var(--accent));
+    outline-offset: 2px;
+  }
+
+  /* A button: a word or two in a ruled box. It gives when pressed and springs back when let
+     go: the way down is short, the way back is the spring's. One that cannot be pressed, by
+     `disabled` or by aria-disabled, answers neither the pointer nor a press. What a button, of
+     any kind below, shows under the pointer it shows only where there is one to be over it: a
+     phone takes a button last pressed to be under the pointer until something else is pressed,
+     and would leave it washed. */
+  button {
+    min-height: var(--ctl-h);
+    padding: 0.125rem 0.625rem;
+    border: 1px solid var(--line-2);
+    border-radius: var(--r-ctl);
+    background: var(--surface);
+    cursor: pointer;
+    transition:
+      background-color var(--t1),
+      border-color var(--t1),
+      color var(--t1),
+      text-decoration-color var(--t1),
+      opacity var(--t1),
+      transform var(--t2) var(--spring);
+  }
+
+  @media (hover: hover) {
+    button:hover:where(:not(:disabled, [aria-disabled="true"])) {
+      background: var(--hover);
+    }
+  }
+
+  button:active:where(:not(:disabled, [aria-disabled="true"])) {
+    transform: scale(var(--press));
+    transition-duration: var(--t1);
+  }
+
+  button:is(:disabled, [aria-disabled="true"]) {
+    cursor: default;
+    color: var(--ink-off);
+  }
+
+  /* The kinds of button. Quiet: one of several beside a text, which shows its box only under
+     the pointer. Primary: the one that carries out what a form asks, one to a form. Danger:
+     one that removes something. Icon: a sign alone, in a square. Bare: what can be done with a
+     thing, said in words at its foot or beside it, bare of any box, underlined under the
+     pointer as a link is but in the colour of what stands beside a text. */
+  button.quiet {
+    border-color: transparent;
+    background: none;
+    color: var(--ink-2);
+  }
+
+  @media (hover: hover) {
+    button.quiet:hover:where(:not(:disabled, [aria-disabled="true"])) {
+      background: var(--hover);
+      color: var(--ink);
+    }
+  }
+
+  button.primary {
+    border-color: var(--ink);
+    background: var(--ink);
+    color: var(--surface);
+  }
+
+  @media (hover: hover) {
+    button.primary:hover:where(:not(:disabled, [aria-disabled="true"])) {
+      background: var(--ink);
+      opacity: 0.88;
+    }
+  }
+
+  button.danger {
+    color: var(--failure);
+  }
+
+  @media (hover: hover) {
+    button.danger:hover:where(:not(:disabled, [aria-disabled="true"])) {
+      border-color: color-mix(in srgb, var(--failure) 40%, var(--line-2));
+      background: color-mix(in srgb, var(--failure) 10%, transparent);
+    }
+  }
+
+  button.icon {
+    display: inline-grid;
+    place-items: center;
+    width: var(--ctl-h);
+    height: var(--ctl-h);
+    padding: 0;
+    border-color: transparent;
+    background: none;
+    color: var(--ink-2);
+  }
+
+  @media (hover: hover) {
+    button.icon:hover:where(:not(:disabled, [aria-disabled="true"])) {
+      background: var(--hover);
+      color: var(--ink);
+    }
+  }
+
+  button.bare {
+    min-height: 0;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--ink-2);
+    font-size: inherit;
+    text-decoration: underline;
+    text-decoration-color: transparent;
+    text-underline-offset: 3px;
+  }
+
+  @media (hover: hover) {
+    button.bare:hover:where(:not(:disabled, [aria-disabled="true"])) {
+      color: var(--ink);
+      text-decoration-color: currentColor;
+    }
+  }
+
+  /* A quiet or icon button that has opened a popup, as a menu, looks as it does under the
+     pointer while that is open, so that what opened is seen to be its own. Only one that says
+     it opens a popup: aria-expanded also tells that a drawer or a column is unfolded, which
+     is no reason to wash the button that folds it. */
+  button:is(.quiet, .icon)[aria-haspopup]:not([aria-haspopup="false"])[aria-expanded="true"] {
+    background: var(--hover);
+    color: var(--ink);
+  }
+
+  /* One that cannot be pressed, or whose answer is awaited, says so by its words in --ink-off,
+     unfaded, which keeps them 3 to 1 on their ground; a fade would take them under it. The
+     colour is important because a part's own colour for a button, outside this layer, would
+     otherwise win and make one that cannot be pressed look as if it could. A primary one
+     keeps its ink and fades only as far as keeps its words 3 to 1 on that. */
+  button:is(.quiet, .danger, .icon, .bare, .chip):is(:disabled, [aria-disabled="true"]) {
+    color: var(--ink-off) !important;
+  }
+
+  button.primary:is(:disabled, [aria-disabled="true"]) {
+    color: var(--surface);
+    opacity: 0.55;
+  }
+
+  /* A line that says how things stand: that something is being fetched, that there is nothing
+     here yet, or, as .failed, why something could not be done. */
+  .status {
+    margin: 1rem 0;
+    color: var(--ink-2);
+  }
+
+  .status.failed {
+    color: var(--failure);
+    overflow-wrap: anywhere;
+  }
+
+  /* A field: where words are typed or one of a list is picked. Its wash while it holds the
+     keyboard is a ring of one size, transparent until then, so that only its colour changes. */
+  input:where(:not([type]), [type="text"], [type="url"], [type="search"]),
+  textarea,
+  select {
+    min-height: var(--ctl-h);
+    padding: 0.125rem 0.5rem;
+    border: 1px solid var(--line-2);
+    border-radius: var(--r-ctl);
+    background: var(--surface);
+    box-shadow: 0 0 0 3px transparent;
+    transition:
+      border-color var(--t1),
+      box-shadow var(--t1);
+  }
+
+  :is(input, textarea)::placeholder {
+    color: var(--ink-3);
+    opacity: 1;
+  }
+
+  input:where(:not([type]), [type="text"], [type="url"], [type="search"]):focus-visible,
+  textarea:focus-visible,
+  select:focus-visible {
+    outline: 0;
+    border-color: var(--accent);
+    box-shadow: 0 0 0 3px var(--accent-tint);
+  }
+
+  /* A choice among a few, as one track with a thumb that slides under the chosen part. The
+     class goes on the element whose children are the parts: buttons that say which is chosen
+     by aria-selected, aria-pressed or aria-checked, or labels around a checked field. The
+     parts are equal in width, so that the thumb's place is the chosen part's number: how many
+     parts there are (--of) and which is chosen (--at) are read from the markup below, for up
+     to six parts. A :has may not stand inside a :has, so the checked field of a label is
+     reached as a descendant within the one :has. */
+  .seg {
+    --of: 1;
+    --at: 0;
+    position: relative;
+    display: inline-grid;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(0, 1fr);
+    min-width: 0;
+    margin: 0;
+    padding: 2px;
+    border: 0;
+    border-radius: var(--r-ctl);
+    background: var(--hover);
+  }
+
+  .seg::before {
+    content: "";
+    position: absolute;
+    top: 2px;
+    bottom: 2px;
+    left: 2px;
+    width: calc((100% - 4px) / var(--of));
+    transform: translateX(calc(var(--at) * 100%));
+    border-radius: calc(var(--r-ctl) - 2px);
+    background: var(--surface);
+    box-shadow: var(--shadow-thumb);
+    transition:
+      transform var(--t2) var(--spring),
+      opacity var(--t1);
+  }
+
+  .seg > :is(button, label) {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.375rem;
+    min-height: calc(var(--seg-h) - 4px);
+    padding: 0 0.75rem;
+    border: 0;
+    border-radius: calc(var(--r-ctl) - 2px);
+    background: none;
+    color: var(--ink-2);
+    white-space: nowrap;
+    cursor: pointer;
+    transition:
+      color var(--t1),
+      transform var(--t2) var(--spring);
+  }
+
+  @media (hover: hover) {
+    .seg > :is(button, label):hover {
+      background: none;
+      color: var(--ink);
+    }
+  }
+
+  /* A part goes down as quickly as any button does: its own transition above would otherwise
+     outweigh the shared press, which stands earlier at the same weight. */
+  .seg > :is(button, label):active {
+    transform: scale(var(--press));
+    transition-duration: var(--t1);
+  }
+
+  .seg > :is([aria-selected="true"], [aria-pressed="true"], [aria-checked="true"], :has(:checked)) {
+    color: var(--ink);
+    font-weight: 600;
+  }
+
+  .seg > :is(button:disabled, [aria-disabled="true"]) {
+    color: var(--ink-off) !important;
+    cursor: default;
+    transform: none;
+  }
+
+  .seg:not(:has(> :is([aria-selected="true"], [aria-pressed="true"], [aria-checked="true"]), > label :checked))::before {
+    opacity: 0;
+  }
+
+  .seg:has(> :is(button, label):nth-of-type(2)) {
+    --of: 2;
+  }
+
+  .seg:has(> :is(button, label):nth-of-type(3)) {
+    --of: 3;
+  }
+
+  .seg:has(> :is(button, label):nth-of-type(4)) {
+    --of: 4;
+  }
+
+  .seg:has(> :is(button, label):nth-of-type(5)) {
+    --of: 5;
+  }
+
+  .seg:has(> :is(button, label):nth-of-type(6)) {
+    --of: 6;
+  }
+
+  .seg:has(
+      > :nth-of-type(2):is([aria-selected="true"], [aria-pressed="true"], [aria-checked="true"]),
+      > label:nth-of-type(2) :checked
+    ) {
+    --at: 1;
+  }
+
+  .seg:has(
+      > :nth-of-type(3):is([aria-selected="true"], [aria-pressed="true"], [aria-checked="true"]),
+      > label:nth-of-type(3) :checked
+    ) {
+    --at: 2;
+  }
+
+  .seg:has(
+      > :nth-of-type(4):is([aria-selected="true"], [aria-pressed="true"], [aria-checked="true"]),
+      > label:nth-of-type(4) :checked
+    ) {
+    --at: 3;
+  }
+
+  .seg:has(
+      > :nth-of-type(5):is([aria-selected="true"], [aria-pressed="true"], [aria-checked="true"]),
+      > label:nth-of-type(5) :checked
+    ) {
+    --at: 4;
+  }
+
+  .seg:has(
+      > :nth-of-type(6):is([aria-selected="true"], [aria-pressed="true"], [aria-checked="true"]),
+      > label:nth-of-type(6) :checked
+    ) {
+    --at: 5;
+  }
+
+  /* One of several that may each be on or off, as a digest's style is: a small ruled box that
+     fills when it is on (aria-pressed). */
+  button.chip {
+    min-height: 1.5rem;
+    padding: 0 0.5625rem;
+    border-color: var(--line);
+    background: none;
+    color: var(--ink-2);
+    font-size: var(--fs-s);
+    white-space: nowrap;
+  }
+
+  @media (hover: hover) {
+    button.chip:hover:where(:not(:disabled, [aria-disabled="true"])) {
+      background: var(--hover);
+      color: var(--ink);
+    }
+  }
+
+  button.chip[aria-pressed="true"] {
+    border-color: transparent;
+    background: var(--active);
+    color: var(--ink);
+    font-weight: 600;
+  }
+
+  /* Under a finger a button drawn smaller than a finger is wide is pressed past its box as well:
+     one of the kinds `bare` and `chip`, and one a part calls `small`, as a citation's number. How
+     far past it is its --reach, written as an inset is, and reaches over no box of another
+     control. The reach is a layer laid out on the button, so the button is positioned; a part that
+     places such a button otherwise leaves it positioned all the same, or its reach would be laid
+     out on what holds it and take every press there. */
+  @media (pointer: coarse) {
+    button:is(.bare, .chip, .small) {
+      position: relative;
+    }
+
+    button:is(.bare, .chip, .small)::before {
+      content: "";
+      position: absolute;
+      inset: var(--reach);
+    }
+
+    button.bare {
+      --reach: -0.25rem -0.3125rem -0.375rem;
+    }
+
+    button.chip {
+      --reach: -0.25rem;
+    }
+  }
+
+  /* A reader who asked for less motion: every change of state is at once. What appears with
+     an animation is stilled in tokens.css. Nothing changes by a transition, not even a short
+     one: a property that changes by a transition still holds its old value at the instant it
+     is set, and what measures the page right after it sets something reads that old value (a
+     translated page sets the size of its words and measures them at once). Nothing in the
+     interface waits for a transition to end. */
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      transition-property: none !important;
+    }
+  }
+}

@@ -394,13 +394,19 @@ export function ItemList({
                       <span className="source" dir="auto" title={source}>
                         {source}
                       </span>
-                      <span className="attempt">{ATTEMPT_NOTES[entry.reading.attempt.kind]}</span>
+                      <span
+                        className={
+                          entry.reading.attempt.kind === "failed" ? "attempt failed" : "attempt"
+                        }
+                      >
+                        {ATTEMPT_NOTES[entry.reading.attempt.kind]}
+                      </span>
                     </small>
                   </span>
                 </a>
                 {unmovable === undefined ? (
                   <button
-                    className="row-menu"
+                    className="row-menu icon"
                     aria-label={`移动“${title}”…`}
                     aria-haspopup="menu"
                     aria-expanded={menu?.entry.id === entry.id}

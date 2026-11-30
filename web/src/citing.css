@@ -1,27 +1,82 @@
+/* A citation's number: a small ruled box after the words it follows, its figures in a face of
+   one width. Under the pointer it takes the colour that acts and grows a little, with the
+   spring; the one whose passage is on show is chosen, and told by the wash of what is. */
 .citation {
-  margin-left: 0.3rem;
-  padding: 0 0.4rem;
-  min-width: 1.4rem;
-  border-radius: 0.7rem;
-  font-size: 0.75rem;
-  line-height: 1.4rem;
-  color: var(--accent);
+  display: inline-grid;
+  place-items: center;
+  min-width: 1.0625rem;
+  min-height: 1rem;
+  margin-left: 3px;
+  padding: 0 0.1875rem;
+  border-color: var(--line-2);
+  border-radius: calc(var(--r-ctl) - 2px);
+  background: none;
+  color: var(--ink-2);
+  font: 500 var(--fs-xs) / 1 var(--font-mono);
+  font-variant-numeric: tabular-nums;
   vertical-align: 0.1em;
 }
 
-.citation:hover,
 .citation[aria-pressed="true"] {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: var(--on-accent);
+  background: var(--active);
+  color: var(--ink);
+}
+
+@media (hover: hover) {
+  .citation:hover {
+    border-color: var(--accent);
+    background: var(--accent-tint);
+    color: var(--accent-ink);
+    transform: scale(1.12);
+  }
+}
+
+.citation:active {
+  transform: scale(var(--press));
+  transition-duration: var(--t1);
+}
+
+/* Under a finger a number is larger, as far as the line it stands in holds it, and is pressed as
+   far past its box as the lines beside it leave room. */
+@media (pointer: coarse) {
+  .citation {
+    --reach: -0.25rem -0.1875rem;
+    min-width: 1.5rem;
+    min-height: 1.25rem;
+    margin-left: 4px;
+  }
+}
+
+/* A number written while it is on show appears; see NUMBERS_APPEARING and useEntrance. */
+.appearing .citation {
+  animation: var(--appear);
+}
+
+/* A chip whose passage is being looked for in the document the item holds now: waiting, which
+   a chip on show never looks like. */
+.citation.asking,
+.citation.asking:hover {
+  border-style: dashed;
+  border-color: var(--ink-3);
+  background: none;
+  color: var(--ink-3);
+  transform: none;
+  cursor: progress;
+}
+
+/* A reader who asked for less motion: the number does not grow. */
+@media (prefers-reduced-motion: reduce) {
+  .citation:hover {
+    transform: none;
+  }
 }
 
 /* A statement without a found source: given none, or given sources that are not there. */
 .unsourced {
-  margin-left: 0.4rem;
-  font-size: 0.75rem;
-  color: var(--muted);
-  border-bottom: 1px dotted var(--muted);
+  margin-left: 0.375rem;
+  font-size: var(--fs-xs);
+  color: var(--ink-3);
+  border-bottom: 1px dotted var(--ink-3);
   white-space: nowrap;
 }
 
@@ -32,35 +87,26 @@
 
 /* Citations lost beside those found: said, but quietly. */
 .also-lost {
-  margin-left: 0.4rem;
-  font-size: 0.7rem;
-  color: var(--muted);
+  margin-left: 0.375rem;
+  font-size: var(--fs-xs);
+  color: var(--ink-3);
   white-space: nowrap;
 }
 
-/* What the model and its tokens cost, under a digest or an answer. */
+/* What the model and its tokens cost, under a digest or an answer, ruled off from it. */
 .spent {
-  font-size: 0.75rem;
-  color: var(--muted);
+  padding-top: 0.5rem;
+  border-top: 1px solid var(--line);
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+  color: var(--ink-3);
+  font-variant-numeric: tabular-nums;
 }
 
-/* A chip whose passage is being looked for in the document the item holds now: waiting, which
-   a chip on show never looks like. */
-.citation.asking,
-.citation.asking:hover {
-  background: none;
-  border-style: dashed;
-  border-color: var(--muted);
-  color: var(--muted);
-  cursor: progress;
-}
-
-/* The way to show a lost passage in the revision it is of, beside the reason. */
+/* The way to show a lost passage in the revision it is of, beside the reason: words in the
+   line (the kind `bare`). */
 .lost .opening {
   margin-left: 0.5rem;
-  padding: 0.05rem 0.5rem;
-  font-size: 0.8rem;
-  color: var(--accent);
 }
 
 /* A quiet line that says nothing takes no room, and stays where a screen reader listens. */

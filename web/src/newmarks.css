@@ -1,23 +1,22 @@
-/* What is new: a count beside a name, and a dot and weight on an item's title. */
+/* What is new, told in the colour that acts: a count beside a name, as a small badge whose
+   figures stand in columns, and a dot and weight on an item's title. */
 .new-count {
   display: inline-block;
   flex: none;
-  min-width: 1.4em;
-  padding: 0 0.4em;
-  border-radius: 0.7em;
+  min-width: 1.125rem;
+  padding: 0 0.3125rem;
+  border-radius: calc(var(--r-ctl) - 1px);
   background: var(--accent);
   color: var(--on-accent);
-  font-size: 0.75rem;
-  font-weight: 600;
-  line-height: 1.4rem;
-  text-align: center;
+  font: 600 var(--fs-xs) / 1rem var(--font-mono);
   font-variant-numeric: tabular-nums;
+  text-align: center;
 }
 
 .new-dot {
-  margin-right: 0.35em;
+  margin-right: 0.375rem; /* 6px */
   color: var(--accent);
-  font-family: system-ui, sans-serif;
+  font-family: var(--font-ui);
   font-size: 0.6em;
   vertical-align: 0.15em;
 }

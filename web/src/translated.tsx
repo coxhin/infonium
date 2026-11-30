@@ -1,6 +1,15 @@
-import { Fragment, memo, useState } from "react";
+import {
+  createContext,
+  Fragment,
+  memo,
+  useContext,
+  useLayoutEffect,
+  useState,
+  type RefObject,
+} from "react";
 import { BlockForm, MarkedText, SourceBlock } from "./blocks";
 import type { Anchor, Block, Segment, TranslatedBlock } from "./client";
+import { TRANSLATION_ARRIVING, useEntrance } from "./entrance";
 import type { Setting } from "./setting";
 import type { Again, TranslationState } from "./translation";
 import "./translated.css";
@@ -17,6 +26,15 @@ export const SEGMENT_GAP = " ";
 // into the page, so that a selection that runs past it copies nothing of it.
 const AGAIN_MARK = "↻";
 export const MARK_ATTRIBUTE = "data-mark";
+const TRANSLATED_CLASS = "translated";
+const BESIDE_CLASS = "beside";
+
+// Whether the reader is watching the text a block's translation comes into: the view stands on
+// show, having arrived (reader.tsx keeps it). A translation that comes in while it is watched,
+// as a setting shows it or as it arrives, fades in where it stands; one that comes with its
+// view, as the view opens or comes back, comes in with the view's own fade, and would come in
+// after the text if it faded as well.
+export const Watched = createContext<RefObject<boolean>>({ current: false });
 
 // A range of a block's text, in code points.
 export type TextRange = { start: number; end: number };
@@ -90,6 +108,15 @@ function TranslationOf({
   pointed: Anchor | undefined;
   onAgain: (blockNumber: number) => void;
 }) {
+  // A block's translation is first drawn as it comes in, as it arrives or as a setting shows
+  // it, and fades in then if its text is watched.
+  const watched = useContext(Watched);
+  const arriving = useEntrance(TRANSLATION_ARRIVING);
+  useLayoutEffect(() => {
+    if (watched.current) {
+      arriving.begin();
+    }
+  }, []);
   const isPointed = (segment: Segment) => pointed !== undefined && overlaps(segment, pointed);
   const content = translated.segments.map((segment, index) => (
     <Fragment key={index}>
@@ -102,7 +129,10 @@ function TranslationOf({
   const tablePointed = block.kind === "table" && translated.segments.some(isPointed);
   return (
     <div
-      className={beside ? "translated beside" : "translated"}
+      ref={arriving.carrier}
+      className={[TRANSLATED_CLASS, beside && BESIDE_CLASS, arriving.className]
+        .filter(Boolean)
+        .join(" ")}
       {...{ [TRANSLATION_ATTRIBUTE]: number }}
     >
       <BlockForm
@@ -200,7 +230,9 @@ function StoppedNote({
         用 {progress.model} 的翻译停在了半路：{progress.total} 段中已译 {progress.translated}{" "}
         段，其余 {left} 段先显示原文。在「文本」里，没译的段落旁有 ↻，可以单独翻译它。
       </span>
-      <button onClick={onGoOn}>{changed ? `改用 ${model} 继续翻译` : "继续翻译"}</button>
+      <button className="quiet" onClick={onGoOn}>
+        {changed ? `改用 ${model} 继续翻译` : "继续翻译"}
+      </button>
       <span className="stopped-reason">原因：{progress.reason}</span>
     </p>
   );
@@ -225,7 +257,9 @@ export function TranslationNote({ translation }: { translation: TranslationState
     return (
       <p className="translation-note failed">
         译文取不到：{loaded.reason}
-        <button onClick={translation.readAgain}>再试一次</button>
+        <button className="quiet" onClick={translation.readAgain}>
+          再试一次
+        </button>
       </p>
     );
   }
@@ -238,7 +272,9 @@ export function TranslationNote({ translation }: { translation: TranslationState
       return (
         <p className="translation-note">
           还没有译文。
-          <button onClick={translation.goOn}>翻译</button>
+          <button className="quiet" onClick={translation.goOn}>
+            翻译
+          </button>
           {interrupted}
         </p>
       );
@@ -307,6 +343,7 @@ function AnewControl({ translation, kept }: { translation: TranslationState; kep
         {kept} 段译文，要等新的译文从头译出。
       </span>
       <button
+        className="primary"
         onClick={() => {
           setAsking(false);
           translation.anew();

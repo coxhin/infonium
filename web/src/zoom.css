@@ -1,28 +1,46 @@
-/* The zoom of what the reader shows, in the reader's head: smaller, the zoom, larger. */
+/* The zoom of what the reader shows, in the reader's head: smaller, the zoom, larger, as one
+   track in the manner of a choice's, which holds its two signs and the figure between them. */
 
 .zoom-control {
   display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: var(--r-ctl);
+  background: var(--hover);
 }
 
 .zoom-control button {
-  font-size: 0.85rem;
-  border-radius: 0;
-  margin-left: -1px;
-  min-width: 2rem;
-  padding-left: 0.5rem;
-  padding-right: 0.5rem;
+  min-height: 0;
+  height: 1.5rem;
+  border-radius: calc(var(--r-ctl) - 2px);
 }
 
-.zoom-control button:first-child {
-  border-radius: 0.4rem 0 0 0.4rem;
-  margin-left: 0;
+.zoom-control button.icon {
+  width: 1.5rem;
 }
 
-.zoom-control button:last-child {
-  border-radius: 0 0.4rem 0.4rem 0;
-}
-
+/* The figure says the zoom, and returns it to the natural size when pressed. */
 .zoom-control .zoom-value {
-  min-width: 3.6rem;
+  min-width: 2.875rem;
+  padding: 0 0.25rem;
+  color: var(--ink);
+  font-size: var(--fs-s);
   font-variant-numeric: tabular-nums;
+}
+
+/* Under a finger the track is as high as a control, its signs are squares of the height it
+   holds, and the figure between them is wider: three targets a finger finds. */
+@media (pointer: coarse) {
+  .zoom-control button {
+    height: calc(var(--ctl-h) - 4px);
+  }
+
+  .zoom-control button.icon {
+    width: calc(var(--ctl-h) - 4px);
+  }
+
+  .zoom-control .zoom-value {
+    min-width: 3.625rem; /* 58px */
+  }
 }

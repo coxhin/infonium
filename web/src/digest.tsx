@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   digestWritings,
   readDigestStyles,
@@ -12,10 +12,12 @@ import {
   type StyleOffer,
   type WritingEnd,
 } from "./client";
+import { useEntrance, type Entrance } from "./entrance";
 import {
   Citations,
   citationNumbers,
   LostCitations,
+  NUMBERS_APPEARING,
   type CitationNumbers,
   type Citing,
 } from "./citing";
@@ -90,10 +92,12 @@ function DigestBody({
   itemId,
   digest,
   citing,
+  appearing,
 }: {
   itemId: string;
   digest: Digest;
   citing: Citing;
+  appearing: Entrance;
 }) {
   const numberOf = useMemo(
     () => citationNumbers(digest.sections.flatMap((section) => section.statements)),
@@ -102,7 +106,7 @@ function DigestBody({
   return (
     <>
       {digest.sections.map((section, sectionIndex) => (
-        <section key={sectionIndex}>
+        <section key={sectionIndex} ref={appearing.carrier} className={appearing.className}>
           {section.title !== "" && <h2>{section.title}</h2>}
           {section.form === "paragraph" ? (
             <p className="running">
@@ -171,9 +175,13 @@ function InstructionsBox({
         <span className={over ? "count over" : "count"} aria-live="polite">
           {count.toLocaleString()} / {CUSTOM_INSTRUCTIONS_CHARACTERS.toLocaleString()}
         </span>
-        {onCancel !== undefined && <button onClick={onCancel}>取消</button>}
+        {onCancel !== undefined && (
+          <button className="quiet" onClick={onCancel}>
+            取消
+          </button>
+        )}
         <button
-          className="write"
+          className="write primary"
           disabled={disabled || over || !SAID_SOMETHING.test(text)}
           onClick={() => onWrite(text)}
         >
@@ -217,7 +225,11 @@ function KeptInstructions({
     <div className="kept-instructions">
       <span className="label">按这些要求生成：</span>
       <p>{instructions}</p>
-      <button disabled={disabled} onClick={() => onDraft(failedInstructions ?? instructions)}>
+      <button
+        className="quiet"
+        disabled={disabled}
+        onClick={() => onDraft(failedInstructions ?? instructions)}
+      >
         修改要求
       </button>
     </div>
@@ -225,7 +237,8 @@ function KeptInstructions({
 }
 
 // One style in the panel: its digest when one is kept, or what it holds and the way to write
-// it; while it is written, that it is.
+// it; while it is written, that it is. A digest that lands while the panel is on show has its
+// numbers appear.
 function StylePane({
   itemId,
   offer,
@@ -245,6 +258,14 @@ function StylePane({
   onWrite: (asked: ChosenStyle) => void;
   onDraft: (draft: string | undefined) => void;
 }) {
+  const appearing = useEntrance(NUMBERS_APPEARING);
+  const drawnDigest = useRef(digest);
+  useLayoutEffect(() => {
+    if (digest !== drawnDigest.current && digest !== undefined) {
+      appearing.begin();
+    }
+    drawnDigest.current = digest;
+  }, [digest]);
   const style = offer.id;
   const busy = writing?.state === "writing";
   const failedInstructions =
@@ -266,7 +287,7 @@ function StylePane({
     <>
       {digest !== undefined && (
         <div className="digest-tools">
-          <button disabled={busy} onClick={rewrite}>
+          <button className="quiet" disabled={busy} onClick={rewrite}>
             重新生成
           </button>
         </div>
@@ -303,7 +324,7 @@ function StylePane({
               onWrite={writeDraft}
             />
           )}
-          <DigestBody itemId={itemId} digest={digest} citing={citing} />
+          <DigestBody itemId={itemId} digest={digest} citing={citing} appearing={appearing} />
         </>
       )}
     </>
@@ -419,6 +440,7 @@ function Digests({
         {styles.map((style) => (
           <button
             key={style.id}
+            className="chip"
             aria-pressed={style.id === offer.id}
             data-kept={kept.has(style.id)}
             data-writing={writings.get(style.id)?.state === "writing"}

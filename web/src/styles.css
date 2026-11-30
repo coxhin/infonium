@@ -1,86 +1,16 @@
-:root {
-  color-scheme: light dark;
-  --paper: light-dark(#fbfaf7, #17181a);
-  --panel: light-dark(#f3f1ec, #1e2023);
-  --ink: light-dark(#1f2328, #e6e4df);
-  --muted: light-dark(#6b7078, #9a9ea6);
-  --line: light-dark(#e2dfd8, #2e3136);
-  --accent: light-dark(#a8481f, #e8a27c);
-  --on-accent: light-dark(#ffffff, #17181a);
-  --found: light-dark(#ffe08a, #6e5a14);
-  --failure: light-dark(#b3261e, #f2a59f);
-  /* The reader's highlights, one colour in every view: a green, apart from the yellow of a
-     passage pointed at and from the blue a browser gives a selection. In order: a highlight's
-     own words; what is marked whole for a highlight that covers part of it, as a translated
-     segment is; words two highlights share; the highlight open in the notebook; and the line
-     under a highlight that has a comment. */
-  --marked: light-dark(#cdeccb, #1f4a2a);
-  --marked-quietly: light-dark(#e3f4e1, #1a3a22);
-  --marked-twice: light-dark(#a6dba2, #2a6338);
-  --opened: light-dark(#86cf80, #2f6f3d);
-  --marked-line: light-dark(#2f7d32, #8fd694);
-  /* Marks on the pages of a PDF, which are light whatever the theme: one colour for both,
-     multiplied into the paper, so that on white they come to the light colours of --marked,
-     --opened, --marked-twice and --marked-line. */
-  --page-mark: rgb(155 217 151 / 0.5);
-  --page-mark-opened: rgb(104 195 96 / 0.8);
-  --page-mark-twice: rgb(107 195 100 / 0.6);
-  --page-mark-edge: rgb(47 125 50);
-  --page-area-mark: rgb(155 217 151 / 0.25);
-  --page-selection: rgb(80 140 255 / 0.36);
-  font-family:
-    system-ui,
-    -apple-system,
-    "PingFang SC",
-    "Noto Sans CJK SC",
-    "Microsoft YaHei",
-    sans-serif;
-  font-size: 16px;
-}
-
-* {
-  box-sizing: border-box;
-}
-
-body {
-  margin: 0;
-  background: var(--paper);
-  color: var(--ink);
-}
-
-a {
-  color: var(--accent);
-}
-
-button,
-input {
-  font: inherit;
-  color: inherit;
-}
-
-button {
-  cursor: pointer;
-  border: 1px solid var(--line);
-  border-radius: 0.4rem;
-  background: var(--paper);
-  padding: 0.3rem 0.7rem;
-}
-
-button:disabled {
-  cursor: default;
-  color: var(--muted);
-}
-
 /* The sidebar, folded to a rail or unfolded to a column of its own; the list column; the reader;
-   and the column beside the reader. */
+   and the column beside the reader. Folding and unfolding the sidebar changes the width of the
+   first column over a while, eased and never sprung: a column that bounces shakes the text
+   beside it. */
 .app {
   display: grid;
-  grid-template-columns: 3rem 17rem minmax(0, 1fr) 24rem;
+  grid-template-columns: var(--w-rail) var(--w-list) minmax(0, 1fr) var(--w-panel);
   height: 100vh;
+  transition: grid-template-columns var(--t3) var(--ease);
 }
 
 .app:has(> .sidebar) {
-  grid-template-columns: 13rem 17rem minmax(0, 1fr) 24rem;
+  grid-template-columns: var(--w-side) var(--w-list) minmax(0, 1fr) var(--w-panel);
 }
 
 .app > * {
@@ -88,59 +18,67 @@ button:disabled {
   overflow-y: auto;
 }
 
-.status {
-  color: var(--muted);
-  margin: 1rem 0;
-}
-
-.status.failed {
-  color: var(--failure);
-  overflow-wrap: anywhere;
-}
-
-main > .status {
-  text-align: center;
-  margin-top: 30vh;
-}
-
 /* Library */
 
 .library {
-  background: var(--panel);
+  /* How far a row of its lists reaches past the words around the list, at each side. */
+  --row-overhang: 0.5rem;
+  background: var(--surface-2);
   border-right: 1px solid var(--line);
-  padding: 1rem;
 }
 
-.library h1 {
-  font-size: 1.1rem;
-  letter-spacing: 0.02em;
-  margin: 0 0 1rem;
-}
-
+/* A form in the list column: a field and its button in one row. */
 .library form {
   display: flex;
-  gap: 0.4rem;
+  gap: 0.375rem;
 }
 
 .library input {
   flex: 1;
   min-width: 0;
-  border: 1px solid var(--line);
-  border-radius: 0.4rem;
-  background: var(--paper);
-  padding: 0.3rem 0.5rem;
 }
 
+/* Under a finger the form's button leaves more room at the sides of its words, a wider target,
+   and stands nearer the field, which so keeps its width. */
+@media (pointer: coarse) {
+  .library form {
+    gap: 0.25rem;
+  }
+
+  .library form > button {
+    padding-inline: 0.9375rem; /* 15px */
+  }
+}
+
+/* The label that uploads a file: words that act, the field inside it out of sight. Its box,
+   which shows under the pointer, hugs the words, so that the words stand where the field above
+   them starts. */
 .library .upload {
   display: block;
-  margin-top: 0.6rem;
-  font-size: 0.85rem;
-  color: var(--accent);
+  width: fit-content;
+  margin: 0.375rem -0.375rem 0;
+  padding: 0.125rem 0.375rem;
+  border-radius: var(--r-ctl);
+  color: var(--accent-ink);
+  font-size: var(--fs-s);
   cursor: pointer;
+  transition:
+    background-color var(--t1),
+    color var(--t1),
+    transform var(--t2) var(--spring);
+}
+
+.library .upload:hover:not([aria-disabled="true"]) {
+  background: var(--hover);
+}
+
+.library .upload:active:not([aria-disabled="true"]) {
+  transform: scale(var(--press));
+  transition-duration: var(--t1);
 }
 
 .library .upload[aria-disabled="true"] {
-  color: var(--muted);
+  color: var(--ink-off);
   cursor: default;
 }
 
@@ -157,69 +95,112 @@ main > .status {
   outline-offset: 2px;
 }
 
+/* Under a finger, which shows no box under it, the label reaches across the column, so that it
+   is as wide a target as the field above it. */
+@media (pointer: coarse) {
+  .library .upload {
+    width: auto;
+  }
+}
+
+/* A list of items or postings. Its rows reach past the words around them by the room a row
+   leaves at its sides, so that the words in a row stand in line with those. */
 .library ul {
   list-style: none;
-  margin: 1rem -0.5rem 0;
+  margin: 0.75rem calc(-1 * var(--row-overhang)) 0;
   padding: 0;
 }
 
 .library li a {
   display: block;
-  padding: 0.5rem;
-  border-radius: 0.4rem;
+  padding: 0.4375rem var(--row-overhang);
+  border-radius: var(--r-row);
   color: inherit;
   text-decoration: none;
-  line-height: 1.35;
-}
-
-.library li a:hover,
-.library li a[aria-current="true"] {
-  background: var(--paper);
+  line-height: 1.4;
 }
 
 .library small {
   display: block;
-  color: var(--muted);
-  margin-top: 0.15rem;
+  margin-top: 0.0625rem;
+  color: var(--ink-3);
+  font-size: var(--fs-s);
+  transition: color var(--t1);
 }
 
 /* Reader */
 
+/* What the reader says where there is no text to show: an empty pane, or why an item cannot be
+   shown. */
+main > .status {
+  text-align: center;
+  margin-top: 30vh;
+}
+
+main > .status:not(.failed) {
+  color: var(--ink-3);
+}
+
+/* The text being read, as wide as a line reads well, with room at its sides. */
 .reader {
-  max-width: 46rem;
+  max-width: calc(var(--measure) + 4rem);
   margin: 0 auto;
   padding: 2.5rem 2rem 8rem;
-  font-size: 1.05rem;
-  line-height: 1.75;
+  font-size: var(--fs-read);
+  line-height: var(--lh-read);
   overflow-wrap: break-word;
 }
 
+/* The line that names the source, and its link to it. */
 .reader > header :is(a, span) {
-  font-size: 0.85rem;
-  color: var(--muted);
+  font-size: var(--fs-s);
+  color: var(--ink-3);
   text-decoration: none;
+}
+
+.reader > header a {
+  display: inline-block;
+  color: var(--ink-2);
+  transition:
+    color var(--t1),
+    transform var(--t2) var(--spring);
+}
+
+.reader > header a:hover {
+  color: var(--ink);
+}
+
+.reader > header a:active {
+  transform: scale(var(--press));
+  transition-duration: var(--t1);
 }
 
 .reader :is(h1, h2, h3, h4, h5, h6) {
   line-height: 1.3;
   margin: 2em 0 0.6em;
+  font-weight: 650;
+  letter-spacing: -0.012em;
+  text-wrap: balance;
 }
 
 .reader h1 {
-  font-size: 1.9rem;
   margin-top: 0.4em;
+  font-size: var(--fs-h1);
+  font-weight: 680;
+  line-height: 1.25;
+  letter-spacing: -0.018em;
 }
 
 .reader h2 {
-  font-size: 1.5rem;
+  font-size: var(--fs-h2);
 }
 
 .reader h3 {
-  font-size: 1.25rem;
+  font-size: var(--fs-h3);
 }
 
 .reader :is(h4, h5, h6) {
-  font-size: 1.05rem;
+  font-size: var(--fs-read);
 }
 
 .reader :is(h1, h2, h3, h4, h5, h6, p, blockquote, .list-item, figcaption) {
@@ -230,11 +211,24 @@ main > .status {
   margin: 0 0 1.1em;
 }
 
+/* A link in the text is told by its colour, and underlined under the pointer and while it
+   holds the keyboard. */
+.reader a {
+  color: var(--accent-ink);
+  text-decoration: underline 1px transparent;
+  text-underline-offset: 3px;
+  transition: text-decoration-color var(--t1);
+}
+
+.reader a:is(:hover, :focus-visible) {
+  text-decoration-color: currentColor;
+}
+
 .reader blockquote {
   margin: 0 0 1.1em;
   padding-left: 1rem;
-  border-left: 3px solid var(--line);
-  color: var(--muted);
+  border-left: 2px solid var(--line-2);
+  color: var(--ink-2);
 }
 
 .reader .list-item {
@@ -247,24 +241,29 @@ main > .status {
   content: attr(data-marker);
   position: absolute;
   left: 0.2rem;
-  color: var(--muted);
+  color: var(--ink-3);
+  font-variant-numeric: tabular-nums;
 }
 
-.reader :is(code, pre) {
-  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
-  font-size: 0.88em;
-  background: var(--panel);
-  border-radius: 0.3rem;
-}
-
+/* Code within a line, and a block of code. */
 .reader code {
-  padding: 0.1em 0.3em;
+  padding: 0.1em 0.35em;
+  border-radius: calc(var(--r-ctl) - 2px);
+  background: var(--hover);
+  font-family: var(--font-mono);
+  font-size: 0.86em;
 }
 
 .reader pre {
   margin: 0 0 1.1em;
-  padding: 0.9rem 1rem;
+  padding: 0.875rem 1rem;
   overflow-x: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--r-ctl);
+  background: var(--surface-2);
+  font-family: var(--font-mono);
+  font-size: 0.82em;
+  line-height: 1.6;
   white-space: pre-wrap;
 }
 
@@ -276,14 +275,23 @@ main > .status {
   display: block;
   max-width: 100%;
   height: auto;
-  border-radius: 0.3rem;
+  border-radius: var(--r-ctl);
+}
+
+/* A picture in a dark room is turned down as an original is, by a filter on the picture alone:
+   a picture may let the ground of the text through, which a veil laid over it would darken. */
+@media (prefers-color-scheme: dark) {
+  .reader img {
+    filter: brightness(var(--page-dim));
+  }
 }
 
 .reader figcaption {
   margin-top: 0.4rem;
-  font-size: 0.85rem;
+  font-family: var(--font-ui);
+  font-size: var(--fs-s);
   line-height: 1.5;
-  color: var(--muted);
+  color: var(--ink-3);
 }
 
 .reader .table-scroll {
@@ -293,7 +301,7 @@ main > .status {
 
 .reader table {
   border-collapse: collapse;
-  font-size: 0.92rem;
+  font-size: 0.92em;
   line-height: 1.5;
 }
 
@@ -305,21 +313,6 @@ main > .status {
 
 /* Source: the pages of a paged file, or the player of a recording */
 
-.views {
-  display: flex;
-  gap: 0.4rem;
-}
-
-.views button {
-  font-size: 0.85rem;
-}
-
-.views button[aria-selected="true"] {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: var(--on-accent);
-}
-
 /* The pages are as wide as the column holds, up to a bound, times their zoom (--zoom). Pages
    zoomed wider than the column (data-sideways) scroll sideways inside it, from their left edge;
    the column alone scrolls them down. */
@@ -328,8 +321,8 @@ main > .status {
   flex-direction: column;
   align-items: safe center;
   gap: 1rem;
-  padding: 1rem;
-  background: var(--panel);
+  padding: var(--pad);
+  background: var(--pagebed);
 }
 
 .pages[data-sideways] {
@@ -337,16 +330,58 @@ main > .status {
   overflow-y: hidden;
 }
 
+/* A page is paper, light whatever the theme, set apart from the ground by a line around it.
+   What holds the keyboard on it is ringed in the light theme's accent, which stands out on
+   paper in either theme (--ring, shared.css). */
 .page {
+  --ring: var(--page-accent);
   position: relative;
   width: 100%;
   max-width: calc(62rem * var(--zoom, 1));
-  background: #ffffff;
-  box-shadow: 0 0 0 1px var(--line);
+  background: var(--page);
+  box-shadow: 0 0 0 1px var(--line-2);
   /* What is drawn on a page is layered within the page alone: its highlights, a selection and
      a citation's outline stay under the reader's head, a drawer, a menu and the actions on a
      selection, which lie over the page as it scrolls. */
   isolation: isolate;
+}
+
+/* In a dark room the paper, and all that is drawn on it, is turned down a little, as a lamp is:
+   a veil of the dark the pages lie on is laid over the page, at 1 - --page-dim of its strength,
+   and every press goes through it. Over the opaque paper it gives the picture a filter of
+   brightness(--page-dim) gives, to within three levels in 255, and costs no more to draw as the
+   pages scroll than the paper alone; a filter on the page has it drawn again at every frame of
+   a scroll, which without a graphics processor made many frames slow. The veil stands over
+   every layer drawn on the page, which stand at 0 to 3. */
+@media (prefers-color-scheme: dark) {
+  .page::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: 4;
+    background: color-mix(in srgb, var(--pagebed) calc((1 - var(--page-dim)) * 100%), transparent);
+    pointer-events: none;
+  }
+
+  /* A cut flow of a translation, open, holding the keyboard or holding it in a link of its own,
+     may be shown whole past the foot of its page (pagetranslation.css), where the veil does not
+     reach: while one is, its page is turned down by the filter instead, which reaches all that
+     the page draws. The three are written apart, as a :has() inside a :has() is dropped. */
+  .page:has(
+      .flow[data-cut][data-open],
+      .flow[data-cut]:focus-visible,
+      .flow[data-cut] :focus-visible
+    ) {
+    filter: brightness(var(--page-dim));
+  }
+
+  .page:has(
+      .flow[data-cut][data-open],
+      .flow[data-cut]:focus-visible,
+      .flow[data-cut] :focus-visible
+    )::after {
+    content: none;
+  }
 }
 
 .page canvas {
@@ -368,8 +403,14 @@ main > .status {
   text-align: center;
 }
 
+.page .status.failed {
+  color: var(--page-failure);
+}
+
+/* The player of a recording, under the bar, ruled off from the text as the bar is. */
 .player {
-  padding: 0 1rem 0.5rem;
+  padding: 0 var(--pad) 0.5rem;
+  border-bottom: 1px solid var(--line);
 }
 
 .player audio {
@@ -379,15 +420,16 @@ main > .status {
 
 .player .status {
   margin: 0.4rem 0 0;
-  font-size: 0.85rem;
+  font-size: var(--fs-s);
 }
 
+/* The line above the text while the item is read again, set as the reader's other notes are. */
 .rereading {
   margin: 0;
-  padding: 0.5rem 1rem;
-  font-size: 0.85rem;
-  color: var(--muted);
-  background: var(--panel);
+  padding: 0.5rem var(--pad);
+  font-size: var(--fs-s);
+  color: var(--ink-2);
+  background: var(--surface-2);
   border-bottom: 1px solid var(--line);
 }
 

@@ -1,22 +1,21 @@
-/* A choice of the model some work is asked of. */
+/* A choice of the model some work is asked of: its words beside the text, and the field that
+   chooses, in the same small size, in the reader's bar and at the head of the column beside
+   it. */
 .model-choice {
   display: inline-flex;
   align-items: center;
-  gap: 0.4rem;
-  font-size: 0.85rem;
-  color: var(--muted);
+  gap: 0.375rem;
+  font-size: var(--fs-s);
+  color: var(--ink-3);
 }
 
 .model-choice select {
-  font: inherit;
   color: var(--ink);
-  background: var(--paper);
-  border: 1px solid var(--line);
-  border-radius: 0.4rem;
-  padding: 0.2rem 0.4rem;
 }
 
-.model-choice select:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
+/* Under a finger the field leaves more room at the sides of its words, a wider target. */
+@media (pointer: coarse) {
+  .model-choice select {
+    padding-inline: 0.75rem;
+  }
 }

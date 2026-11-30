@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import type { Motion } from "./entrance";
 import {
   anchorsOf,
   readRevisions,
@@ -367,7 +368,7 @@ export function CitingNote({ citing }: { citing: Citing }) {
       <div className="lost status failed" role="alert">
         {citing.lost}
         {opening !== undefined && (
-          <button className="opening" onClick={opening.open}>
+          <button className="opening bare" onClick={opening.open}>
             {opening.label}
           </button>
         )}
@@ -447,6 +448,10 @@ export function citationNumbers(statements: Statement[]): CitationNumbers {
   return numberOf;
 }
 
+// The motion under which the numbers of what was just written appear (citing.css): the
+// keyframes of --appear.
+export const NUMBERS_APPEARING: Motion = { className: "appearing", keyframes: "appear" };
+
 // A statement's citations as numbered chips, each titled with its quote. A chip whose passage
 // is being looked for in the document the item holds now is drawn as waiting, never as on
 // show.
@@ -468,7 +473,7 @@ export function Citations({
     return (
       <button
         key={anchorIndex}
-        className={asking ? "citation asking" : "citation"}
+        className={asking ? "citation small asking" : "citation small"}
         title={asking ? `${titleOf(anchor)}\n（正在查找它现在的位置）` : titleOf(anchor)}
         aria-pressed={citing.isPressed(anchor)}
         aria-busy={asking}

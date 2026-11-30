@@ -56,7 +56,7 @@ export function NotebookPanel({
 
   return (
     <div className="notebook">
-      <div className="parts" role="group" aria-label="笔记本的内容">
+      <div className="parts seg" role="group" aria-label="笔记本的内容">
         {(Object.keys(PART_NAMES) as Part[]).map((name) => (
           <button key={name} aria-pressed={part === name} onClick={() => setPart(name)}>
             {PART_NAMES[name]}

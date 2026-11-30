@@ -7,7 +7,7 @@ import { linkOf, outranking, selectorOf, type FramedPage, type Holders } from ".
 // of them a press falls on.
 
 // A highlight is drawn in the green the app's views share (the light values of `--marked`,
-// `--opened` and `--marked-line` in styles.css, whose variables do not reach the page), the
+// `--opened` and `--marked-line` in tokens.css, whose variables do not reach the page), the
 // same on any page, light or dark: its words dark on that green, so that they read on a dark
 // page as on a white one, and those of the one open in the notebook on the deeper green; one
 // with a comment is underlined. Where its words are not drawn, its element is tinted whole,

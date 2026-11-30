@@ -1,27 +1,59 @@
 /* The page a web article was read from, in a frame. The page keeps the colours it was made in
    on any theme of the app: it is drawn light, on white where it sets no background, as a
    browser draws a page that says nothing of dark schemes, and a border sets it apart from the
-   app around it. */
+   app around it. In a dark room it is turned down a little, as a PDF's pages are, by a veil
+   laid over the frame. The line above the page and the frame stand in a grid of their own, so
+   that the veil, drawn after the frame, can take the frame's own place, over its border and all
+   it shows; every press, drag and turn of the wheel goes through the veil to the frame. A filter
+   on the frame gives the same picture, but has the page drawn again at every frame of a scroll
+   in it, which took twice as long a frame as the veil does. */
+
+.webpage {
+  display: grid;
+  grid-template-areas:
+    "note"
+    "page";
+}
 
 .webpage-frame {
+  grid-area: page;
   display: block;
   width: 100%;
   border: 1px solid var(--line);
-  background: #ffffff;
+  background: var(--page);
   color-scheme: light;
+}
+
+@media (prefers-color-scheme: dark) {
+  /* The veil is a layer of its own: WebKit draws what is not one under the frame, which would
+     hide the veil and leave the page as bright as by day. It is layered within the page alone, so
+     that it stays under the reader's head and the list that opens from it. */
+  .webpage {
+    isolation: isolate;
+  }
+
+  .webpage::after {
+    content: "";
+    position: relative;
+    z-index: 1;
+    grid-area: page;
+    background: color-mix(in srgb, var(--pagebed) calc((1 - var(--page-dim)) * 100%), transparent);
+    pointer-events: none;
+  }
 }
 
 /* The line above the page is set as the reader's other notes are. */
 .webpage-note {
+  grid-area: note;
   margin: 0;
-  padding: 0.5rem 1rem;
-  font-size: 0.85rem;
-  color: var(--muted);
-  background: var(--panel);
+  padding: 0.5rem var(--pad);
+  font-size: var(--fs-s);
+  color: var(--ink-2);
+  background: var(--surface-2);
   border-bottom: 1px solid var(--line);
 }
 
 .webpage-loading,
 .webpage-failed {
-  padding: 0 1rem;
+  padding: 0 var(--pad);
 }

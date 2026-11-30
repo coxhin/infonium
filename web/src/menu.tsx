@@ -32,7 +32,9 @@ export function openingOfContextMenu(opener: HTMLElement, x: number, y: number):
 
 // Puts the popup under the place it opens at, or above it where the window has no room below,
 // never past an edge of the window. It is placed before it is first drawn, so that it is never
-// seen elsewhere, and is visible, and so can take the keyboard, from the start.
+// seen elsewhere, and is visible, and so can take the keyboard, from the start. It opens from its
+// corner nearest that place, downwards or upwards as it stands (menu.css); the stylesheet starts
+// its opening once it is told which, so that it is measured here at its own size.
 function place(popup: HTMLElement, opening: Opening): void {
   popup.style.maxHeight = `${innerHeight - 2 * MARGIN}px`;
   const size = popup.getBoundingClientRect();
@@ -41,10 +43,14 @@ function place(popup: HTMLElement, opening: Opening): void {
     opening.at === undefined
       ? { x: box.left, below: box.bottom + 2, above: box.top - 2 }
       : { x: opening.at.x, below: opening.at.y, above: opening.at.y };
-  const top =
-    below + size.height <= innerHeight - MARGIN ? below : Math.max(MARGIN, above - size.height);
-  popup.style.left = `${Math.max(MARGIN, Math.min(x, innerWidth - size.width - MARGIN))}px`;
+  const downwards = below + size.height <= innerHeight - MARGIN;
+  const top = downwards ? below : Math.max(MARGIN, above - size.height);
+  const left = Math.max(MARGIN, Math.min(x, innerWidth - size.width - MARGIN));
+  popup.style.left = `${left}px`;
   popup.style.top = `${top}px`;
+  const fromRight = x - left > size.width / 2;
+  popup.style.transformOrigin = `${downwards ? "top" : "bottom"} ${fromRight ? "right" : "left"}`;
+  popup.dataset.opens = downwards ? "down" : "up";
 }
 
 function menuItems(own: HTMLElement): HTMLElement[] {
