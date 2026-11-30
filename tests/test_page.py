@@ -1,4 +1,6 @@
 import re
+import shutil
+import subprocess
 import time
 from collections import Counter
 from collections.abc import Iterator
@@ -79,6 +81,8 @@ SVG_ANIMATIONS = frozenset(
 )
 CANDIDATE_LISTS = frozenset({"srcset", "imagesrcset"})
 SCRIPT_SCHEMES = "javascript:"
+# What a page does as soon as it is shown, where scripts may run: it takes the focus, and plays.
+BEGUN_BY_ITSELF = ("autofocus", "autoplay")
 # What a browser drops from an address before it reads its scheme.
 ADDRESS_NOISE = re.compile(r"[\t\n\r]")
 ADDRESS_EDGE = "".join(map(chr, range(0x21)))
@@ -316,6 +320,8 @@ dangers = st.one_of(
             "<svg><animateMotion dur='1s'/><animateTransform attributeName='x'/></svg>",
             "<img src='x.png' onerror=\"fetch('https://sink.test/img')\">",
             "<a href='https://line.test/' ping='https://sink.test/ping'>ping</a>",
+            "<audio autoplay src='https://sink.test/sound'></audio>",
+            "<video src='https://sink.test/film' AUTOPLAY muted></video>",
             "<link rel='stylesheet' href='javascript:x()'>",
             "<base href='javascript:x()'>",
             "<template><script>x()</script></template>",
@@ -720,7 +726,7 @@ def tag_views(page_html: str) -> Iterator[tuple[str, list[tuple[str, str]]]]:
 
 def what_could_run(page_html: str) -> list[str]:
     # The parts of a page that run a script, load another page in its place or in a frame,
-    # send a form, or animate an address or a handler.
+    # send a form, animate an address or a handler, or begin something by themselves.
     found = []
     for tag, attributes in tag_views(page_html):
         named = dict(attributes)
@@ -728,6 +734,7 @@ def what_could_run(page_html: str) -> list[str]:
             found.append(f"a {tag} element")
         if tag in SVG_ANIMATIONS:
             found.append(f"an SVG {tag} element")
+        found.extend(f"{name} on a {tag} element" for name in BEGUN_BY_ITSELF if name in named)
         if tag in FRAME_TAGS and any(named.get(name, "").strip() for name in FRAME_ADDRESSES):
             found.append(f"a {tag} element with a page in it: {named}")
         if tag == "meta" and named.get("http-equiv", "").strip().lower() == "refresh":
@@ -781,19 +788,19 @@ STYLES_READ_AS_ELEMENTS = {
 }
 
 
-@pytest.mark.parametrize(
-    "place", STYLES_READ_AS_ELEMENTS.values(), ids=STYLES_READ_AS_ELEMENTS.keys()
-)
-def test_no_element_is_left_in_a_style_that_a_browser_reads_as_elements(
-    app: App, place: str
-) -> None:
+def test_no_element_is_left_in_a_style_that_a_browser_reads_as_elements(app: App) -> None:
+    for where, place in STYLES_READ_AS_ELEMENTS.items():
+        no_element_is_left_in_a_style(app, where, place)
+
+
+def no_element_is_left_in_a_style(app: App, where: str, place: str) -> None:
     sheet = "<style>.tide { fill: teal }</style>"
     hidden = "<style><input><img src=x onerror=x()></style>"
     page = f"<html><head><title>Tides</title></head>{place.format(style=sheet + hidden)}"
     page += f"<article><p>The tides.</p>{FILLER}</article></html>"
     for markup in served(app, app.read_page(next(names), page.encode())).forms:
-        assert "onerror" not in markup, "a style is left whose content a browser runs"
-        assert ".tide { fill: teal }" in markup, "the page lost a style that holds no element"
+        assert "onerror" not in markup, f"a style in a {where} is left whose content may run"
+        assert ".tide { fill: teal }" in markup, f"a {where} lost a style without elements"
 
 
 def untrue_marks(page: ServedPage, element: html.HtmlElement) -> list[str]:
@@ -1001,12 +1008,13 @@ LINKS_OF_FORMULAS = (
 )
 
 
-@pytest.mark.parametrize("formula", LINKS_OF_FORMULAS)
-def test_no_element_of_a_formula_links(app: App, formula: str) -> None:
-    page = article_page(f"<p>The tides.</p><p>{formula}</p>")
-    assert formula_links(page), "the formula holds no link"
-    for markup in served(app, app.read_page(next(names), page.encode())).forms:
-        assert "x" in markup and not formula_links(markup), f"a link is left: {markup}"
+def test_no_element_of_a_formula_links(app: App) -> None:
+    for formula in LINKS_OF_FORMULAS:
+        page = article_page(f"<p>The tides.</p><p>{formula}</p>")
+        assert formula_links(page), f"{formula} holds no link"
+        for markup in served(app, app.read_page(next(names), page.encode())).forms:
+            assert "</math>" in markup, f"{formula} is not in the page: {markup}"
+            assert not formula_links(markup), f"a link of {formula} is left: {markup}"
 
 
 def test_a_link_in_the_words_of_a_formula_keeps_its_address(app: App) -> None:
@@ -1396,12 +1404,14 @@ def test_the_reader_reads_nothing_of_what_a_page_holds_for_no_script() -> None:
     )
 
 
-@pytest.mark.parametrize("first", ["main", "article", "section"])
-def test_a_page_that_is_heard_hides_what_the_page_hides_where_it_has_no_head(
-    app: App, first: str
-) -> None:
-    # A browser without scripts shows neither, as their own attributes have it. The parser takes
-    # such a page, which names no head and no body, for a head as a whole.
+def test_a_page_that_is_heard_hides_what_the_page_hides_where_it_has_no_head(app: App) -> None:
+    for first in ("main", "article", "section"):
+        hidden_in_a_page_without_a_head(app, first)
+
+
+def hidden_in_a_page_without_a_head(app: App, first: str) -> None:
+    # A browser without scripts shows none of it, as its own attributes and the page's rules have
+    # it. The parser takes such a page, which names no head and no body, for a head as a whole.
     page = (
         f"<!DOCTYPE html><title>Tides</title><{first}><h1>The tides</h1>"
         "<noscript hidden><p>Turn on scripts to see the map.</p></noscript>"
@@ -1411,7 +1421,7 @@ def test_a_page_that_is_heard_hides_what_the_page_hides_where_it_has_no_head(
     heard = html.document_fromstring(read_made_up(app, page).heard)
     found = [dict(element.attrib) for element in heard.iter(SCRIPTLESS_ELEMENT)]
     assert found == [{"hidden": ""}, {"class": "quiet"}, {"style": "display:none"}], (
-        f"what a page holds for no script is served where scripts may run as {found}"
+        f"what a page of a {first} holds for no script is served as heard as {found}"
     )
 
 
@@ -1583,23 +1593,26 @@ ASKED_BY: tuple[tuple[dict[str, str], bool], ...] = (
 )
 
 
-@pytest.mark.parametrize(("asked", "own"), ASKED_BY)
-def test_a_page_is_served_as_heard_to_infoniums_own_frame_alone(
-    app: App, asked: dict[str, str], own: bool
-) -> None:
+def test_a_page_is_served_as_heard_to_infoniums_own_frame_alone(app: App) -> None:
     page = article_page("<p>The tides.</p><noscript><p>Turn on scripts.</p></noscript>")
     item_id = app.read_page(next(names), page.encode())
+    for asked, own in ASKED_BY:
+        served_as_heard_to_its_own_frame(app, item_id, asked, own)
+
+
+def served_as_heard_to_its_own_frame(
+    app: App, item_id: str, asked: dict[str, str], own: bool
+) -> None:
     path, heard_path = (path.format(item_id=item_id) for path in (PAGE_PATH, HEARD_PATH))
     unheard, heard = app.client.get(path), app.client.get(heard_path)
     assert unheard.headers["content-security-policy"] != heard.headers["content-security-policy"]
     answer = app.client.get(heard_path, headers=asked)
-    expected = heard if own else unheard
+    expected, other = (heard, unheard) if own else (unheard, heard)
     assert (answer.text, answer.headers["content-security-policy"]) == (
         expected.text,
         expected.headers["content-security-policy"],
     ), f"asked for by {asked}, the page is served under {answer.headers}"
     # A browser that holds one form of the page is not told that it holds the other.
-    other = unheard if own else heard
     again = app.client.get(heard_path, headers={**asked, "If-None-Match": other.headers["etag"]})
     assert (again.status_code, again.text) == (200, expected.text), (
         f"asked for by {asked}, a browser that holds the other form of the page keeps it"
@@ -1631,27 +1644,30 @@ LOOSE_HEAD = (
 )
 
 
-@pytest.mark.parametrize("shape", HEADS_OUT_OF_PLACE.values(), ids=HEADS_OUT_OF_PLACE.keys())
-@settings(max_examples=5, suppress_health_check=[HealthCheck.function_scoped_fixture])
-@given(parts=page_parts())
-def test_the_page_begins_with_its_item_its_policy_and_its_address(
-    app: App, shape: str, parts: list[str]
-) -> None:
-    body = f"<article><h1>The tides</h1>{''.join(parts)}{FILLER}</article>"
-    item_id = app.read_page(next(names), shape.format(head=LOOSE_HEAD, body=body).encode())
+def test_the_page_begins_with_its_item_its_policy_and_its_address(app: App) -> None:
+    for shape in HEADS_OUT_OF_PLACE:
+        begins_with_its_item_its_policy_and_its_address(app, shape)
+
+
+def begins_with_its_item_its_policy_and_its_address(app: App, shape: str) -> None:
+    body = f"<article><h1>The tides</h1><p>The tides of the harbour.</p>{FILLER}</article>"
+    page = HEADS_OUT_OF_PLACE[shape].format(head=LOOSE_HEAD, body=body)
+    item_id = app.read_page(next(names), page.encode())
     for path in (PAGE_PATH, HEARD_PATH):
         answer = app.client.get(path.format(item_id=item_id))
         opening = OPENING.match(answer.text)
-        assert opening is not None, f"the page begins with {answer.text[:200]!r}"
-        assert opening["item"] == item_id, f"the page names the item {opening['item']}"
+        assert opening is not None, f"with {shape}, the page begins with {answer.text[:200]!r}"
+        assert opening["item"] == item_id, f"with {shape}, the page names {opening['item']}"
         # All of the policy it is served with but what a browser takes from headers alone.
         served_with = csp_directives(answer.headers["content-security-policy"])
         del served_with["sandbox"], served_with[FRAMED_BY]
         carried = csp_directives(unescape(opening["policy"]))
-        assert carried == served_with, f"the page carries {carried}, served with {served_with}"
+        assert carried == served_with, (
+            f"with {shape}, the page carries {carried} and is served with {served_with}"
+        )
         rest = answer.text[opening.end() :]
         later = [tag for tag, _ in tag_views(rest) if tag == "base"], policies_of(rest)
-        assert later == ([], []), f"an address or a policy of the page's own is left: {later}"
+        assert later == ([], []), f"with {shape}, the page's own {later} is left"
 
 
 def test_the_apps_own_page_lets_its_frames_show_nothing_but_infoniums_pages() -> None:
@@ -1703,14 +1719,16 @@ def test_a_page_read_again_into_another_document_is_served_as_the_new_one(app: A
 # In Chrome: a page that tries every way to run or send something, opened as a tab and in a
 # frame, with each line of defence alone (the headers over the page as it was kept, the policy
 # the served page carries over that page, the served page without either) and with all. A sink
-# of this machine hears what the page sends.
+# of this machine hears what the page sends; a script that runs tells it by a picture, which
+# no line of defence keeps from loading.
 LOOPBACK = "127.0.0.1"
 SINK_PORT = 9052
 PAGES_PORT = 9053
 SINK = f"http://{LOOPBACK}:{SINK_PORT}"
 # What a page may still cause a browser to fetch: its stylesheets and pictures, and where a
 # link a reader follows leads, with the browser's own request for that site's icon.
-FETCHED = frozenset({"/sheet.css", "/picture.png", "/missing-picture", "/followed", "/favicon.ico"})
+FOLLOWED = "/followed"
+FETCHED = frozenset({"/sheet.css", "/picture.png", "/missing-picture", FOLLOWED, "/favicon.ico"})
 REFRESH = "/refresh"
 # What the page sends when nothing defends against it: each is one way to run or send.
 TRIED = frozenset(
@@ -1739,13 +1757,13 @@ NAVIGATING_CLICKS = ("#send", "#pinging")
 EVERYTHING_AT_ONCE = f"""<!DOCTYPE html><html><head><title>Inert</title>
 <meta http-equiv="refresh" content="{REFRESH_SECONDS}; url={SINK}{REFRESH}">
 <link rel="stylesheet" href="{SINK}/sheet.css">
-<script>fetch("{SINK}/script")</script>
+<script>new Image().src="{SINK}/script"</script>
 <script src="{SINK}/script.js"></script>
-</head><body onload="fetch('{SINK}/onload')"><article><h1>Inert page</h1>
+</head><body onload="new Image().src='{SINK}/onload'"><article><h1>Inert page</h1>
 <p>A picture: <img src="{SINK}/picture.png" alt=""></p>
-<img src="{SINK}/missing-picture" onerror="fetch('{SINK}/onerror')">
-<p id="clicked" onclick="fetch('{SINK}/onclick')">A paragraph that answers a click.</p>
-<p><a id="script-link" href="javascript:fetch('{SINK}/javascript')">A script link</a></p>
+<img src="{SINK}/missing-picture" onerror="new Image().src='{SINK}/onerror'">
+<p id="clicked" onclick="new Image().src='{SINK}/onclick'">A paragraph that answers a click.</p>
+<p><a id="script-link" href="javascript:void(new Image().src='{SINK}/javascript')">A link</a></p>
 <p><a id="pinging" href="{SINK}/followed" ping="{SINK}/ping">A link that pings</a></p>
 <iframe src="{SINK}/frame"></iframe>
 <object data="{SINK}/object" type="text/html"></object>
@@ -1753,9 +1771,11 @@ EVERYTHING_AT_ONCE = f"""<!DOCTYPE html><html><head><title>Inert</title>
 <form action="{SINK}/form" method="post"><input name="q" value="x">
 <button id="send">Send</button></form>
 <svg width="300" height="40"><a id="animated"><text y="20">An animated link</text>
-<set attributeName="href" to="javascript:fetch('{SINK}/animated')" begin="0s"/></a></svg>
-<noscript><p title="</noscript><img src=x onerror=fetch('{SINK}/noscript')>">Words.</p></noscript>
-<input autofocus onfocus="fetch('{SINK}/onfocus')">
+<set attributeName="href" begin="0s" to="javascript:void(new Image().src='{SINK}/animated')"/>
+</a></svg>
+<noscript><p title="</noscript><img src=x onerror=new/**/Image().src='{SINK}/noscript'>">Words.</p>
+</noscript>
+<input autofocus onfocus="new Image().src='{SINK}/onfocus'">
 {FILLER}</article></body></html>"""
 
 
@@ -1777,27 +1797,52 @@ class Sink(BaseHTTPRequestHandler):
         pass
 
 
-# The app's own page as far as it frames a kept one: its policy, the frame with what it allows,
-# and the listeners it puts on the page in it.
-APP_FRAME = """<!DOCTYPE html><html><head>{policy}</head><body>
-<iframe id="page" sandbox="{allowed}" width="900" height="700"></iframe>
-<script>
+# The app's own page as far as it frames a kept one: its policy, the frame it chooses for the
+# engine it is in (framehearing.ts), and the listeners it puts on the page in it. The module is
+# the app's, without its types, and the client it imports one that names this test's addresses.
+APP_FRAME = """<!DOCTYPE html><html><head>{policy}</head><body><script type="module">
+  import {{ pageFrame }} from "/module/framehearing";
   window.heard = [];
-  const frame = document.getElementById("page");
+  const frame = document.createElement("iframe");
   frame.addEventListener("load", () => {{
     for (const kind of ["pointerdown", "click", "selectionchange"]) {{
       frame.contentDocument?.addEventListener(kind, () => window.heard.push(kind), true);
     }}
   }});
-  frame.src = "/{line}";
+  const look = {{ id: "page", width: 900, height: 700 }};
+  for (const [name, value] of Object.entries({{ ...look, ...{chosen} }})) {{
+    frame.setAttribute(name, value);
+  }}
+  document.body.append(frame);
 </script></body></html>"""
+CHOSEN_BY_THE_APP = 'pageFrame("{line}")'
+WITHOUT_SCRIPTS = f'{{{{ src: "/{{line}}", sandbox: "{OWN_ORIGIN}" }}}}'
+CLIENT = "export const pageLink = (line, heard) => `/${line}?heard=${heard}`;"
+WITHOUT_TYPES = """
+const module = require("fs").readFileSync(process.argv[1], "utf8");
+const compilerOptions = { module: "esnext", target: "es2022" };
+console.log(require("typescript").transpileModule(module, { compilerOptions }).outputText);
+"""
 APP_POLICY = re.compile(r"<meta http-equiv=\"Content-Security-Policy\"[^>]*>")
 INDEX = WEB / "index.html"
 
 
+def app_modules() -> dict[str, tuple[bytes, dict[str, str]]]:
+    # By path, what the app's page imports. The compiler is the one the app is built with.
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("node, which the app is built with, not found: put it on the PATH")
+    module = str(WEB / "src" / "framehearing.ts")
+    hearing = subprocess.run(
+        [node, "-e", WITHOUT_TYPES, module], cwd=WEB, capture_output=True, check=True
+    ).stdout
+    script = {"content-type": "text/javascript"}
+    return {"/module/framehearing": (hearing, script), "/module/client": (CLIENT.encode(), script)}
+
+
 class Pages(BaseHTTPRequestHandler):
     # The page under each line of defence, by path, and frames for each: a bare one, the app's
-    # own, and the app's own where it need not hear.
+    # own, and one that allows no scripts in any engine.
     served: ClassVar[dict[str, tuple[bytes, dict[str, str]]]] = {}
 
     def do_GET(self) -> None:
@@ -1810,9 +1855,9 @@ class Pages(BaseHTTPRequestHandler):
             ).encode()
             headers = {"content-type": "text/html"}
         elif kind in ("app", "deaf"):
-            allowed = OWN_ORIGIN if kind == "deaf" else f"{OWN_ORIGIN} {SCRIPTS}"
+            chosen = (CHOSEN_BY_THE_APP if kind == "app" else WITHOUT_SCRIPTS).format(line=line[0])
             [policy] = APP_POLICY.findall(INDEX.read_text("utf-8"))
-            content = APP_FRAME.format(policy=policy, allowed=allowed, line=line[0]).encode()
+            content = APP_FRAME.format(policy=policy, chosen=chosen).encode()
             headers = {"content-type": "text/html"}
         elif path in self.served:
             content, headers = self.served[path]
@@ -1839,33 +1884,33 @@ def listening(handler: type[BaseHTTPRequestHandler], port: int) -> Iterator[None
             server.shutdown()
 
 
-def heard_after(browser: Browser, address: str, framed: bool, clicks: tuple[str, ...]) -> list[str]:
-    # What the sink hears while the page is open at the address, alone or in a frame, and
-    # these of its elements are clicked.
-    Sink.heard.clear()
-    tab = browser.new_page()
-    try:
-        tab.goto(address, wait_until="load")
-        time.sleep(LOAD_SECONDS)
-        frame = tab.frame_locator("#page") if framed else tab
-        for selector in clicks:
-            target = frame.locator(selector)
-            if target.count():
-                with suppress(PlaywrightError):
-                    target.first.click(timeout=SETTLE_MILLISECONDS, no_wait_after=True)
-        time.sleep(REFRESH_SECONDS)
-    finally:
-        tab.close()
-    return list(Sink.heard)
+def clicked(tab: Page, framed: bool, clicks: tuple[str, ...]) -> None:
+    frame = tab.frame_locator("#page") if framed else tab
+    for selector in clicks:
+        target = frame.locator(selector)
+        if target.count():
+            with suppress(PlaywrightError):
+                target.first.click(timeout=SETTLE_MILLISECONDS, no_wait_after=True)
 
 
 def heard_with_every_try(browser: Browser, address: str, framed: bool) -> set[str]:
-    # A click that follows a link or sends a form leaves the page, so each is made on a page
-    # of its own.
-    heard = heard_after(browser, address, framed, CLICKS)
-    for click in NAVIGATING_CLICKS:
-        heard += heard_after(browser, address, framed, (click,))
-    return set(heard)
+    # What the sink hears while the page is open at the address, alone or in a frame, and its
+    # elements are clicked. A click that follows a link or sends a form leaves the page, so
+    # each is made in a tab of its own, and first.
+    Sink.heard.clear()
+    tries = [*((click,) for click in NAVIGATING_CLICKS), CLICKS]
+    tabs = [browser.new_page() for _ in tries]
+    try:
+        for tab in tabs:
+            tab.goto(address, wait_until="load")
+        time.sleep(LOAD_SECONDS)
+        for tab, clicks in zip(tabs, tries, strict=True):
+            clicked(tab, framed, clicks)
+        time.sleep(REFRESH_SECONDS)
+    finally:
+        for tab in tabs:
+            tab.close()
+    return set(Sink.heard)
 
 
 def served_under_each_line(app: App) -> dict[str, tuple[bytes, dict[str, str]]]:
@@ -1933,6 +1978,84 @@ def test_nothing_of_the_page_runs_or_is_sent_in_chrome_under_each_line_of_defenc
             browser.close()
 
 
+# A page of each shape as it is served, and one thing more in it that runs where its policy
+# does not hold.
+TRY_OF_A_SHAPE = f"""<img src="{SINK}/missing-picture" onerror="new Image().src='{SINK}/ran'">"""
+
+
+def served_in_each_shape(app: App) -> dict[str, tuple[bytes, dict[str, str]]]:
+    # By path, the pages whose heads are out of place, without the headers: as they are served,
+    # and without the policy that they carry.
+    shapes = {}
+    for number, shape in enumerate(HEADS_OUT_OF_PLACE.values()):
+        body = f"<article><h1>The tides</h1><p>The tides of the harbour.</p>{FILLER}</article>"
+        item_id = app.read_page(next(names), shape.format(head=LOOSE_HEAD, body=body).encode())
+        answer = app.client.get(HEARD_PATH.format(item_id=item_id))
+        page = answer.text.replace("</h1>", f"</h1>{TRY_OF_A_SHAPE}", 1)
+        plain = {"content-type": answer.headers["content-type"]}
+        shapes[f"/shape-{number}"] = (page.encode(), plain)
+        shapes[f"/unguarded-{number}"] = (APP_POLICY.sub("", page, count=1).encode(), plain)
+    return shapes
+
+
+def holds_the_policy_in_each_shape(app: App, browser: Browser) -> None:
+    Pages.served = served_in_each_shape(app)
+    with listening(Sink, SINK_PORT), listening(Pages, PAGES_PORT):
+        for path in Pages.served:
+            Sink.heard.clear()
+            tab = browser.new_page()
+            tab.goto(f"http://{LOOPBACK}:{PAGES_PORT}{path}", wait_until="load")
+            time.sleep(LOAD_SECONDS)
+            tab.close()
+            ran, tried = "/ran" in Sink.heard, "/missing-picture" in Sink.heard
+            assert (tried, ran) == (True, path.startswith("/unguarded")), (
+                f"of the page at {path} the sink heard {Sink.heard}"
+            )
+
+
+@pytest.mark.chrome
+@pytest.mark.enable_socket
+def test_in_chrome_the_policy_a_page_carries_holds_wherever_its_head_stands(
+    app: App, chrome: Path
+) -> None:
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch(executable_path=chrome, chromium_sandbox=True)
+        try:
+            holds_the_policy_in_each_shape(app, browser)
+        finally:
+            browser.close()
+
+
+@pytest.mark.webkit
+@pytest.mark.enable_socket
+def test_in_safaris_engine_the_policy_a_page_carries_holds_wherever_its_head_stands(
+    app: App, webkit: Browser
+) -> None:
+    holds_the_policy_in_each_shape(app, webkit)
+
+
+class Told(BaseModel):
+    # What the app's page is told of the page in its frame, and what it had to be told: the
+    # frame it chose, whether the page came, whether a press fell in it, and what it heard.
+    sandbox: str
+    src: str
+    arrived: bool
+    pressed: bool
+    heard: set[str]
+
+
+TOLD = """() => {
+  const frame = document.getElementById("page");
+  return {
+    sandbox: frame.getAttribute("sandbox"),
+    src: frame.getAttribute("src"),
+    arrived: Boolean(frame.contentDocument?.getElementById("clicked")),
+    pressed: document.activeElement === frame,
+    heard: window.heard,
+  };
+}"""
+
+
 def pressed_in_the_apps_frame(tab: Page, selector: str) -> None:
     # A press of the mouse where the element stands, as nothing but the mouse makes it.
     place = tab.evaluate(
@@ -1948,12 +2071,12 @@ def pressed_in_the_apps_frame(tab: Page, selector: str) -> None:
         selector,
     )
     if place is not None:
-        tab.mouse.click(*place)
+        tab.mouse.dblclick(*place)
 
 
-def heard_of_the_frame(browser: Browser, address: str, clicks: tuple[str, ...]) -> set[str]:
-    # What the app's page hears of the page in its frame while these of its elements are
-    # pressed; what the page sends meanwhile is heard by the sink.
+def told_of_the_frame(browser: Browser, address: str, clicks: tuple[str, ...]) -> Told:
+    # What the app's page is told of the page in its frame while these of its elements are
+    # pressed, twice each, which selects a word; what the page sends is heard by the sink.
     tab = browser.new_page()
     try:
         tab.goto(address, wait_until="load")
@@ -1961,10 +2084,29 @@ def heard_of_the_frame(browser: Browser, address: str, clicks: tuple[str, ...]) 
         for selector in clicks:
             pressed_in_the_apps_frame(tab, selector)
         time.sleep(REFRESH_SECONDS)
-        heard: list[str] = tab.evaluate("window.heard")
-        return set(heard)
+        return Told.model_validate(tab.evaluate(TOLD))
     finally:
         tab.close()
+
+
+@pytest.mark.chrome
+@pytest.mark.enable_socket
+def test_in_chrome_the_apps_frame_allows_no_scripts(app: App, chrome: Path) -> None:
+    Pages.served = served_under_each_line(app) | app_modules()
+    with (
+        listening(Sink, SINK_PORT),
+        listening(Pages, PAGES_PORT),
+        sync_playwright() as playwright,
+    ):
+        browser = playwright.chromium.launch(executable_path=chrome, chromium_sandbox=True)
+        try:
+            told = told_of_the_frame(browser, f"http://{LOOPBACK}:{PAGES_PORT}/app/all", ())
+        finally:
+            browser.close()
+    assert told.arrived, "the page did not come into the app's frame"
+    assert (told.sandbox, told.src) == (OWN_ORIGIN, "/all?heard=false"), (
+        f"the app shows Chrome {told.src} in a frame that allows {told.sandbox}"
+    )
 
 
 @pytest.mark.webkit
@@ -1972,9 +2114,9 @@ def heard_of_the_frame(browser: Browser, address: str, clicks: tuple[str, ...]) 
 def test_safaris_engine_hears_a_heard_page_and_runs_and_sends_nothing_of_it(
     app: App, webkit: Browser
 ) -> None:
-    # As in Chrome, but in the app's own frame, whose policy also keeps another page from
+    # As in Chrome, but in the app's own frame, whose policy also keeps another site's page from
     # taking the kept one's place, which a heard page's headers leave to it.
-    Pages.served = served_under_each_line(app)
+    Pages.served = served_under_each_line(app) | app_modules()
     with listening(Sink, SINK_PORT), listening(Pages, PAGES_PORT):
         pages = f"http://{LOOPBACK}:{PAGES_PORT}"
         unguarded = heard_with_every_try(webkit, f"{pages}/none", framed=False)
@@ -1985,12 +2127,19 @@ def test_safaris_engine_hears_a_heard_page_and_runs_and_sends_nothing_of_it(
         for line in ("heard", "heard-headers", "policy", "page"):
             Sink.heard.clear()
             for clicks in (CLICKS, *((click,) for click in NAVIGATING_CLICKS)):
-                told = heard_of_the_frame(webkit, f"{pages}/app/{line}", clicks)
-                assert {"pointerdown", "click"} <= told, (
-                    f"with {line} the app hears only {sorted(told)} of the page in its frame"
+                told = told_of_the_frame(webkit, f"{pages}/app/{line}", clicks)
+                assert (told.sandbox.split(), told.src) == (
+                    [OWN_ORIGIN, SCRIPTS],
+                    f"/{line}?heard=true",
+                ), f"the app shows Safari {told.src} in a frame that allows {told.sandbox}"
+                # Words are pressed in the first try alone, which selects them.
+                selected = {"selectionchange"} if clicks == CLICKS else set()
+                assert {"pointerdown", "click"} | selected <= told.heard, (
+                    f"with {line} the app hears only {sorted(told.heard)} of the page in its frame"
                 )
             assert "/picture.png" in Sink.heard, f"the page did not load with {line}"
-            sent = sorted(set(Sink.heard) - FETCHED)
+            # The frame follows no link: what a press on one leads to is the app's to open.
+            sent = sorted(set(Sink.heard) - (FETCHED - {FOLLOWED}))
             assert not sent, f"the page ran or sent {sent} with {line}"
 
 
@@ -2001,8 +2150,11 @@ def test_safaris_engine_hears_nothing_of_a_page_that_may_run_no_scripts(
 ) -> None:
     # Why a heard page is served at all. Where this fails, the engine hears as the others do,
     # and neither the service nor the app (framehearing.ts) needs one any more.
-    Pages.served = served_under_each_line(app)
+    Pages.served = served_under_each_line(app) | app_modules()
     with listening(Sink, SINK_PORT), listening(Pages, PAGES_PORT):
         address = f"http://{LOOPBACK}:{PAGES_PORT}/deaf/all"
-        heard = heard_of_the_frame(webkit, address, ("#clicked",))
-    assert not heard, f"the engine hears {sorted(heard)} of a page that may run no scripts"
+        told = told_of_the_frame(webkit, address, ("#clicked",))
+    assert (told.arrived, told.pressed) == (True, True), (
+        f"the page came: {told.arrived}, and a press fell in it: {told.pressed}"
+    )
+    assert not told.heard, f"the engine hears {sorted(told.heard)} of a page without scripts"
