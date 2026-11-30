@@ -26,7 +26,12 @@
 
 @media (prefers-color-scheme: dark) {
   /* The veil is a layer of its own: WebKit draws what is not one under the frame, which would
-     hide the veil and leave the page as bright as by day. */
+     hide the veil and leave the page as bright as by day. It is layered within the page alone, so
+     that it stays under the reader's head and the list that opens from it. */
+  .webpage {
+    isolation: isolate;
+  }
+
   .webpage::after {
     content: "";
     position: relative;
