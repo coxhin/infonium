@@ -775,6 +775,18 @@ def test_no_script_address_is_left_among_the_addresses_of_a_picture(app: App, pi
         assert not found, f"the served page still holds what could run: {found}"
 
 
+def test_nothing_of_the_page_begins_by_itself(app: App) -> None:
+    begun = (
+        "<input autofocus><p AUTOFOCUS tabindex='0'>The tides.</p><svg autofocus></svg>"
+        "<audio autoplay src='a.mp3'></audio><video AUTOPLAY muted src='b.mp4'></video>"
+    )
+    page = article_page(f"<p>The harbour.</p>{begun}")
+    for markup in served(app, app.read_page(next(names), page.encode())).forms:
+        assert "a.mp3" in markup and "b.mp4" in markup, "the page lost what could begin"
+        found = what_could_run(markup)
+        assert not found, f"the served page still begins by itself: {found}"
+
+
 # Where a browser reads what stands in a style element as elements: in a picture and a formula
 # every browser, in a select one that does not yet take a style element there, and in a frameset
 # one that takes nothing but frames there.
@@ -1419,13 +1431,13 @@ def hidden_in_a_page_without_a_head(app: App, first: str) -> None:
         f"<!DOCTYPE html><title>Tides</title><{first}><h1>The tides</h1>"
         "<noscript hidden><p>Turn on scripts to see the map.</p></noscript>"
         "<noscript class='quiet'><link rel='stylesheet' href='a.css'><p>A map.</p></noscript>"
+        "<noscript class='bare'><link rel='stylesheet' href='b.css'>Turn on scripts.</noscript>"
         f"<canvas style='display:none'>A chart of the tides.</canvas>{FILLER}</{first}>"
     )
     heard = html.document_fromstring(read_made_up(app, page).heard)
     found = [dict(element.attrib) for element in heard.iter(SCRIPTLESS_ELEMENT)]
-    assert found == [{"hidden": ""}, {"class": "quiet"}, {"style": "display:none"}], (
-        f"what a page of a {first} holds for no script is served as heard as {found}"
-    )
+    kept = [{"hidden": ""}, {"class": "quiet"}, {"class": "bare"}, {"style": "display:none"}]
+    assert found == kept, f"what a page of a {first} holds for no script is heard as {found}"
 
 
 NOSCRIPT_PICTURES = (
