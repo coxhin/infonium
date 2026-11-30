@@ -1,5 +1,6 @@
 from http import HTTPStatus
 
+import pytest
 from starlette.responses import Response
 from starlette.testclient import TestClient
 from starlette.types import Receive, Scope, Send
@@ -61,22 +62,42 @@ def test_an_answer_that_changed_is_sent_whole_under_another_version(app: App) ->
     assert after.headers["etag"] != before.headers["etag"], "a changed answer kept its version"
 
 
-def test_an_answer_whose_headers_changed_is_sent_whole_under_another_version() -> None:
-    # A browser told that it holds the current version keeps the headers it holds it under, the
-    # policy of a kept page among them.
-    policies = iter(("sandbox allow-scripts", "sandbox"))
+def answering(*answers: Response) -> TestClient:
+    # A service that gives these answers one after another.
+    given = iter(answers)
 
-    async def answering(scope: Scope, receive: Receive, send: Send) -> None:
-        policy = {"Content-Security-Policy": next(policies)}
-        await Response("the same page", headers=policy)(scope, receive, send)
+    async def answer(scope: Scope, receive: Receive, send: Send) -> None:
+        await next(given)(scope, receive, send)
 
-    client = TestClient(Revalidation(answering))
+    return TestClient(Revalidation(answer))
+
+
+SAME_LENGTH = ("the page as it was", "the page as it is.")
+POLICIES = ("sandbox allow-scripts", "sandbox")
+
+
+@pytest.mark.parametrize(
+    "answers",
+    [
+        pytest.param([Response(page) for page in SAME_LENGTH], id="another body"),
+        pytest.param(
+            [Response("", headers={"Content-Security-Policy": policy}) for policy in POLICIES],
+            id="another policy",
+        ),
+    ],
+)
+def test_an_answer_that_changed_at_all_is_sent_whole_under_another_version(
+    answers: list[Response],
+) -> None:
+    # A browser told that it holds the current version keeps its body and the headers it holds
+    # it under, the policy of a kept page among them.
+    client = answering(*answers)
     before = client.get("/")
     after = client.get("/", headers={"If-None-Match": before.headers["etag"]})
-    assert after.status_code == HTTPStatus.OK and after.content == before.content, (
-        "an answer was not sent again to a browser that holds it under another policy"
+    assert after.status_code == HTTPStatus.OK and after.content == answers[1].body, (
+        "an answer that changed was not sent to a browser that holds the one before"
     )
-    assert after.headers["etag"] != before.headers["etag"], "a changed policy kept the version"
+    assert after.headers["etag"] != before.headers["etag"], "a changed answer kept its version"
 
 
 def test_a_part_of_a_source_the_browser_holds_is_not_sent_again(app: App) -> None:
