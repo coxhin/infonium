@@ -128,6 +128,9 @@ DROPPED_ATTRIBUTES = frozenset(
     }
 )
 EVENT_HANDLER_PREFIX = "on"
+# The parser's library takes a name that begins with a brace, such as a template leaves behind,
+# for one of a namespace, and can neither set nor drop it. A browser knows no such attribute.
+BRACE = "{"
 # A browser drops tabs and line breaks anywhere in an address, and spaces and control
 # characters before it, so these do not hide a script's address from it.
 ADDRESS_NOISE = re.compile(r"[\t\n\r]")
@@ -252,13 +255,17 @@ def drop_visit_counters(page: html.HtmlElement) -> None:
             picture.drop_tree()
 
 
+def attributes_of(element: html.HtmlElement) -> dict[str, str]:
+    return {name: value for name, value in element.attrib.items() if not name.startswith(BRACE)}
+
+
 def made_inert(page: html.HtmlElement) -> None:
     of_frames = next(page.iter(FRAMESET), None) is not None
     for element in list(page.iter(etree.Element)):
         tag = element.tag
         if tag == LINKED_RESOURCE:
             kept_resource(element)
-        for name, value in list(element.attrib.items()):
+        for name, value in attributes_of(element).items():
             dropped = name in DROPPED_ATTRIBUTES or name.startswith(EVENT_HANDLER_PREFIX)
             if dropped or names_script(element, name, value):
                 del element.attrib[name]
@@ -386,9 +393,9 @@ def opening(page: html.HtmlElement, item_id: str, base: str) -> str:
     # before the page and not put into its tree, whose head need not be what a browser reads
     # first: a page may have it after its body, or none. The root and the head that then come,
     # the page's own, are nothing new to a browser.
-    root = dict(page.attrib) if page.tag == ROOT else {}
+    root = attributes_of(page) if page.tag == ROOT else {}
     own_head = page.find(HEAD)
-    head = dict(own_head.attrib) if own_head is not None else {}
+    head = attributes_of(own_head) if own_head is not None else {}
     return "".join(
         [
             start_tag(ROOT, {PAGE_ATTRIBUTE: item_id, **root}),

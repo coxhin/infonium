@@ -1262,6 +1262,23 @@ def test_the_pages_root_and_head_keep_what_they_say(app: App) -> None:
             assert first == expected, f"the page's {name} says {first}"
 
 
+# What a template's leavings and a writer's slips make an attribute's name.
+ODD_NAMES = ("{{attrs}}", "{x}y", "{", "{}", "a{b}", 'a"b', "'", "@click", ":x", "a<b", "xml:lang")
+
+
+def test_a_page_is_served_whatever_the_names_of_its_attributes_are(app: App) -> None:
+    for name in ODD_NAMES:
+        for value in ("1", "javascript:x()"):
+            said = f'{name}="{value}"'
+            page = article_page(f"<p {said}>The tides.</p>")
+            for tag in ("<html", "<head", "<body"):
+                page = page.replace(tag, f"{tag} {said} class='c'", 1)
+            for markup in served(app, app.read_page(next(names), page.encode())).forms:
+                assert "The tides." in markup, f"a page with {said} is served without its words"
+                [head, *_] = re.findall(r"<head[^>]*>", markup)
+                assert 'class="c"' in head, f"with {said}, the first head says {head}"
+
+
 def test_a_fragments_dialogs_are_left_out_as_a_pages_are(app: App) -> None:
     dialog = f"<dialog open><p>{FORGED_WORDS[0]} cookies.</p></dialog>"
     for fragment in (
