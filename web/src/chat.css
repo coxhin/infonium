@@ -248,9 +248,11 @@
   color: var(--on-accent);
 }
 
-.composer .send > button:hover:not(:disabled) {
-  background: var(--accent);
-  opacity: 0.88;
+@media (hover: hover) {
+  .composer .send > button:hover:not(:disabled) {
+    background: var(--accent);
+    opacity: 0.88;
+  }
 }
 
 .composer .send > button:disabled {

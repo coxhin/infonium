@@ -108,8 +108,10 @@
   background: var(--opened);
 }
 
-.highlight button.marked-words:hover {
-  background: var(--marked-twice);
+@media (hover: hover) {
+  .highlight button.marked-words:hover {
+    background: var(--marked-twice);
+  }
 }
 
 .highlight button.marked-words[aria-pressed="true"] {

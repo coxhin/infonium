@@ -55,8 +55,10 @@
   color: var(--ink-2);
 }
 
-.line .moment:hover:not(:disabled) {
-  color: var(--accent-ink);
+@media (hover: hover) {
+  .line .moment:hover:not(:disabled) {
+    color: var(--accent-ink);
+  }
 }
 
 .line .words {
@@ -110,11 +112,13 @@
     transform var(--t2) var(--spring);
 }
 
-.transcript .follow:hover {
-  background: var(--surface);
-  box-shadow:
-    inset 0 0 0 100vmax var(--hover),
-    var(--shadow-float);
+@media (hover: hover) {
+  .transcript .follow:hover {
+    background: var(--surface);
+    box-shadow:
+      inset 0 0 0 100vmax var(--hover),
+      var(--shadow-float);
+  }
 }
 
 /* Its own list of transitions outweighs the shared one, so its way down is made short here, as

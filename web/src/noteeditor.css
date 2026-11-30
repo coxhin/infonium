@@ -148,8 +148,10 @@ div.keeping button {
     box-shadow var(--t1);
 }
 
-.note-title:hover {
-  border-color: var(--line-2);
+@media (hover: hover) {
+  .note-title:hover {
+    border-color: var(--line-2);
+  }
 }
 
 .note-title:focus-visible {

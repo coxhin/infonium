@@ -30,8 +30,10 @@
   white-space: nowrap;
 }
 
-.selection-actions button:hover:not([aria-disabled="true"]) {
-  background: color-mix(in srgb, currentColor 16%, transparent);
+@media (hover: hover) {
+  .selection-actions button:hover:not([aria-disabled="true"]) {
+    background: color-mix(in srgb, currentColor 16%, transparent);
+  }
 }
 
 /* The ring of the button that holds the keyboard is drawn in the bar's words, which stand out

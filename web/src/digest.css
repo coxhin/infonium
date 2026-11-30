@@ -75,9 +75,11 @@
   text-align: left;
 }
 
-.digest-offers button:hover {
-  border-color: var(--line-2);
-  background: var(--hover);
+@media (hover: hover) {
+  .digest-offers button:hover {
+    border-color: var(--line-2);
+    background: var(--hover);
+  }
 }
 
 .digest-offers .name {
