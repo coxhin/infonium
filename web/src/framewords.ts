@@ -9,8 +9,8 @@ import type { HolderPlace } from "./pagewriter";
 // all go through this one correspondence, so that the same range lands on the same words.
 
 // What the extractor leaves out of a block's text that the page holds: words struck out, code
-// for the browser, which a page that is heard (framehearing.ts) has some of in an element of the
-// service's own (framedpage.SCRIPTLESS_ELEMENT), what the page's own markup hides, and the
+// for the browser, some of which a page that is heard (framehearing.ts) has in an element of the
+// service's own (framedpage.HEARD_SCRIPTLESS), what the page's own markup hides, and the
 // translation infonium writes after a block's source.
 const UNREAD_ELEMENTS =
   "del, s, strike, script, style, noscript, infonium-scriptless, template, infonium-translation";

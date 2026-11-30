@@ -143,7 +143,7 @@ READERS = 2
 WATCH_SECONDS = 5
 # A source is another site's bytes served from this origin; a browser that opens one treats
 # it as inert and as the kind of bytes it is said to be.
-SOURCE_HEADERS = {"Content-Security-Policy": "sandbox", "X-Content-Type-Options": "nosniff"}
+SOURCE_HEADERS = {CONTENT_POLICY: "sandbox", "X-Content-Type-Options": "nosniff"}
 # A picture of a document is served as a source is. Its name is the hash of its bytes, so
 # what is served under it never changes, and a browser may keep it a year without asking
 # again; it is one reader's, so no cache between them and infonium may keep it.

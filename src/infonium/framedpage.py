@@ -36,8 +36,7 @@ from infonium.htmlpage import (
 from infonium.library import Link, Origin, Subscribed, Upload
 
 # What the browser is told of a page, by the headers it is served with and by the page itself:
-# no script, plugin or frame runs in it, no form is sent from it, and nothing in it fetches or
-# pings an address.
+# no script, plugin or frame runs in it, no form is sent from it, and no link pings an address.
 PAGE_POLICY = (
     "script-src 'none'; object-src 'none'; frame-src 'none'; form-action 'none'; connect-src 'none'"
 )
@@ -71,7 +70,7 @@ ANIMATIONS = frozenset({"animate", "animatecolor", "animatemotion", "animatetran
 # that is nothing but what stands in a head: what the parser takes for a head may be all of a page
 # that names none. No other browser is given this page.
 DRAWN_BY_SCRIPT = "canvas"
-SCRIPTLESS_ELEMENT = f"{OWN_ELEMENT_PREFIX}scriptless"
+HEARD_SCRIPTLESS = f"{OWN_ELEMENT_PREFIX}scriptless"
 VIDEO = "video"
 CONTROLS = "controls"
 LOADED_LATE = "loading"
@@ -230,7 +229,7 @@ def shown_as_without_scripts(page: html.HtmlElement) -> None:
         if element.tag == SCRIPTLESS and holds_head_content(element):
             element.drop_tag()
         else:
-            element.tag = SCRIPTLESS_ELEMENT
+            element.tag = HEARD_SCRIPTLESS
     for video in page.iter(VIDEO):
         video.set(CONTROLS, "")
     for element in page.iter(etree.Element):

@@ -14,10 +14,10 @@ const OWN_ORIGIN = "allow-same-origin";
 const SCRIPTS = "allow-scripts";
 const TRIAL = "infonium-trial";
 
-let heard: boolean | undefined;
+let hears: boolean | undefined;
 
 function hearsWithoutScripts(): boolean {
-  if (heard === undefined) {
+  if (hears === undefined) {
     const frame = document.createElement("iframe");
     frame.setAttribute("sandbox", OWN_ORIGIN);
     frame.hidden = true;
@@ -30,9 +30,9 @@ function hearsWithoutScripts(): boolean {
     });
     page?.dispatchEvent(new Event(TRIAL));
     frame.remove();
-    heard = told;
+    hears = told;
   }
-  return heard;
+  return hears;
 }
 
 // Where the frame gets an item's page from, and what it allows the page. The two go together: a
