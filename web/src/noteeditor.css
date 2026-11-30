@@ -401,10 +401,10 @@ div.keeping button {
 }
 
 /* In the drawer the controls stand in the bar's row, between the way back and what is said of
-   the keeping, so that the text keeps what room the drawer has. Where they do not fit on one
-   line they wrap to more inside the window, and the row grows with them; the way back and the
-   keeping stay at its first line, in the middle of the bar's height, as the first line of
-   controls is. */
+   the keeping, on one line, so that the text keeps what room the drawer has. Where the line does
+   not fit between the two it scrolls sideways there, its scrollbar unseen; what holds the keyboard
+   in it is ringed inside its edge, as the line cuts what stands out of it. The way back and the
+   keeping stand in the middle of the bar's height, as the controls do. */
 @media (max-width: 64rem) {
   .note-editor > header {
     grid-template-columns: auto minmax(0, 1fr) auto;
@@ -415,8 +415,15 @@ div.keeping button {
   .note-editor > header > .note-tools {
     grid-column: 2;
     grid-row: 1;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
     margin: 0;
     padding-block: calc((var(--bar-h) - 1px - var(--tool)) / 2);
+  }
+
+  .note-tools button:focus-visible {
+    outline-offset: -2px;
   }
 
   .note-editor > header > .back {
