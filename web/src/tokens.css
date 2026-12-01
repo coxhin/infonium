@@ -190,8 +190,9 @@
 
   /* The sidebar, the list column and menus. */
 
-  /* The app's mark, which keeps its place as the sidebar folds to the rail. */
-  --brand-mark: 1.25rem; /* 20px */
+  /* How far from the window's edge the app's mark stands at the sidebar's head, and in the middle
+     of the rail's. */
+  --brand-left: 0.875rem; /* 14px */
   /* The smallest type of all, for what a row says again at its end in a few letters. */
   --fs-tag: 0.625rem; /* 10px */
 

@@ -81,7 +81,7 @@
 }
 
 /* Under a finger nothing shows the rest of a title that is cut, so it takes two lines there. */
-@media (pointer: coarse) {
+@media (pointer: coarse), (hover: none) {
   .library :is(.item-title, .posting-title) {
     display: -webkit-box;
     -webkit-box-orient: vertical;

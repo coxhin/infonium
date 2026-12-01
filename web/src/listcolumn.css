@@ -15,7 +15,7 @@
   align-items: center;
   gap: 0.25rem;
   min-height: var(--bar-h);
-  padding: 0 var(--pad);
+  padding: 1px var(--pad) 0;
   border-bottom: 1px solid var(--line);
 }
 
@@ -182,7 +182,7 @@
 /* Under a finger an item is a taller target, with more room above and below its words. Its ⋯ is
    always on show there, so it has room of its own beside the title, nearer the row's edge, and
    lies over nothing; the line under the title has the row's whole width. */
-@media (pointer: coarse) {
+@media (pointer: coarse), (hover: none) {
   .library ul.items li > a {
     padding-block: 0.8125rem; /* 13px */
   }

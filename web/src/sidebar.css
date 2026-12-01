@@ -36,10 +36,9 @@
   margin-left: 0.375rem;
 }
 
-/* The bar at the head: the mark and the name, and at its end the press that folds the sidebar.
-   What it holds stands in the middle of the bar above the rule, which is drawn on the sidebar's
-   ground. The mark stands in the bar where it stands in the rail's, so that it keeps its place as
-   the sidebar folds and unfolds. */
+/* The bar at the head: the mark and the name, and at its end the press that folds the sidebar; its
+   rule is drawn on the sidebar's ground. The mark stands in it where it stands in the rail's, so
+   that it keeps its place as the sidebar folds and unfolds. */
 .sidebar-head {
   grid-row: 1;
   display: flex;
@@ -47,7 +46,7 @@
   justify-content: space-between;
   gap: 0.5rem;
   height: var(--bar-h);
-  padding: 0 0.5rem 1px calc((var(--w-rail) - 1px - var(--brand-mark)) / 2);
+  padding: 0 0.5rem 0 var(--brand-left);
 }
 
 .sidebar-head :has(> .brand) {
@@ -431,11 +430,12 @@
 
 .rail h1 {
   flex: none;
+  align-self: stretch;
   display: flex;
   align-items: center;
   height: var(--bar-h);
   margin: 0;
-  padding-bottom: 1px;
+  padding-left: var(--brand-left);
 }
 
 .rail .rail-unfold {
