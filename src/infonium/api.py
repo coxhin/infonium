@@ -117,6 +117,7 @@ from infonium.revalidation import Revalidation
 from infonium.revision import Revision, RevisionNumber, Revisions
 from infonium.search import BlockIndex, IndexFailed
 from infonium.settings import Settings
+from infonium.speakers.given import GivenNames
 from infonium.speakers.namer import AwaitedNames, Namer
 from infonium.speech import Recogniser
 from infonium.subscriptions.feed import UnreadableFeed
@@ -995,7 +996,7 @@ def name_speaker(
     # The reader names a speaker of the document an item holds. The name stands wherever the
     # speaker is named from now on, and in the documents the item is read into later.
     with library_store().write_transaction(owner) as transaction:
-        document = Library(transaction).name_speaker(document_id, speaker_id, naming.name)
+        document = GivenNames(transaction).give(document_id, speaker_id, naming.name)
         return speakers_view(transaction, document)
 
 

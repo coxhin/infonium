@@ -23,11 +23,9 @@ from infonium.document import (
     Figure,
     KeptPicture,
     MediaType,
-    Naming,
     Paragraph,
     Speaker,
     SpeakerId,
-    SpeakerName,
     Tagged,
 )
 from infonium.recipe import DigestStyle
@@ -393,12 +391,6 @@ class Holding(BaseModel):
     # The document the library keeps for an item, and what the item is called by it.
     title: str
     document: Document
-
-
-class EarlierSpeakers(BaseModel):
-    # The speakers of a document an item was read into before.
-    document: str
-    speakers: dict[SpeakerId, Speaker]
 
 
 class StagedSnapshot(BaseModel):
@@ -913,25 +905,6 @@ class Library:
             raise NotInLibrary(f"document {document_id} is not in the library")
         return Document.model_validate_json(body)
 
-    def earlier_speakers(self, item: Item, document_id: str) -> list[EarlierSpeakers]:
-        # The speakers of the documents the item was read into besides the one given: first of
-        # the one it holds, then of the others, the one read last before the one read first.
-        rows = self.connection.execute(
-            sqlalchemy.select(document_table.c.id, document_speakers)
-            .join(revision_table, revision_table.c.document_id == document_table.c.id)
-            .where(
-                document_table.c.owner == self.owner,
-                document_table.c.item_id == item.id,
-                document_table.c.id != document_id,
-            )
-            .order_by(revision_table.c.number.desc())
-        ).all()
-        read = [
-            EarlierSpeakers(document=document, speakers=SPEAKERS.validate_json(speakers))
-            for document, speakers in rows
-        ]
-        return sorted(read, key=lambda earlier: not holds_document(item, earlier.document))
-
     def keep_speakers(self, document_id: str, speakers: dict[SpeakerId, Speaker]) -> None:
         # In place of the speakers of the document, which are the same by other names.
         kept = sqlalchemy.func.json(SPEAKERS.dump_json(speakers).decode())
@@ -940,18 +913,6 @@ class Library:
             .where(document_table.c.owner == self.owner, document_table.c.id == document_id)
             .values(body=sqlalchemy.func.json_set(document_table.c.body, SPEAKERS_PATH, kept))
         )
-
-    def name_speaker(self, document_id: str, speaker: SpeakerId, name: SpeakerName) -> Document:
-        # The reader gives a speaker of the document an item holds a name, whatever they went by.
-        # One of an earlier reading keeps the name it has.
-        document = self.owned_document(document_id)
-        if speaker not in document.speakers:
-            raise NotInLibrary(f"document {document_id} has no speaker {speaker}")
-        if not holds_document(self.item(document.item_id), document_id):
-            raise NotInLibrary(f"document {document_id} is an earlier reading of its item")
-        given = Speaker(name=name, naming=Naming.GIVEN)
-        self.keep_speakers(document_id, {**document.speakers, speaker: given})
-        return self.owned_document(document_id)
 
     def spoken_blocks(self, places: list[tuple[str, int]]) -> dict[tuple[str, int], str | None]:
         # Of the blocks given by their documents and numbers, those of recordings, each with the

@@ -69,7 +69,7 @@ from infonium.library import (
 from infonium.reasons import failure_reason
 from infonium.speakers.attribution import with_speakers
 from infonium.speakers.engine import heard_turns
-from infonium.speakers.namer import Namer
+from infonium.speakers.namer import AwaitedNaming, Namer
 from infonium.speakers.turns import speaker_turns
 from infonium.subscriptions.subscription import Subscriptions
 from infonium.transcript import Transcript, transcript_blocks
@@ -558,7 +558,7 @@ class Intake:
             # A reading that gives a document the library keeps already leaves that document and
             # its file as they are, and keeps no other file beside it; of its pictures, it keeps
             # those it gives the document's figures that have none.
-            awaited: list[Announcement] = []
+            awaited: list[AwaitedNaming] = []
             with self.turn:
                 with self.store.transaction(owner) as transaction:
                     library = Library(transaction)
@@ -580,12 +580,12 @@ class Intake:
                             self.store.keep_picture(picture)
                     if isinstance(readout, SpokenReadout):
                         told = told_of(transaction, current.origin, readout.announcement)
-                        awaited = self.namer.awaited(transaction, current, document.id, told)
+                        awaited = self.namer.awaited(transaction, item.id, document.id, told)
                     library.keep_item(item_with(current, settled))
                 self.drop_upload(current)
                 self.drop_arrival(current.reading, [snapshot.name] if new_document else [])
-            for announcement in awaited:
-                self.namer.begin(owner, document.id, announcement)
+            for naming in awaited:
+                self.namer.begin(owner, naming)
         finally:
             for file in staged:
                 file.unlink(missing_ok=True)
