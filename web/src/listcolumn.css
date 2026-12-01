@@ -150,14 +150,15 @@
    the title's end, on the ground the row has there, the column's with the row's wash on it, into
    which the words before it fade by a shadow of that ground, so that nothing moves as it comes.
    It shows where the pointer is on the row, where the keyboard is in it, and while its menu is
-   open. It is hidden by its colour, and what shows with it is drawn only: a change that the
-   layout waits for, as one of its opacity is, would be made at each row that passes under the
-   pointer, and a long list would not scroll smoothly. */
+   open; it fades in, and goes at once, as the words under it come back at once. It is hidden by
+   its colour, and what shows with it is drawn only: a change that the layout waits for, as one of
+   its opacity is, would be made at each row that passes under the pointer, and a long list would
+   not scroll smoothly. */
 @media (hover: hover) and (pointer: fine) {
   .library ul.items .row-menu {
     clip-path: inset(0 0 0 -1rem);
     color: transparent;
-    transition-property: color, transform;
+    transition-property: transform;
   }
 
   .library ul.items li:hover > .row-menu {
@@ -175,6 +176,7 @@
       -0.25rem 0 0.375rem 0.25rem var(--wash, transparent),
       -0.25rem 0 0.375rem 0.25rem var(--surface-2);
     color: var(--ink-2);
+    transition-property: color, transform;
   }
 
   .library ul.items li > .row-menu:is(:hover, [aria-expanded="true"]) {

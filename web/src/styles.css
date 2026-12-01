@@ -59,8 +59,8 @@
 }
 
 /* A row is two lines: its title, cut where it is longer than the row, and under it a line on it,
-   with its media at the right end. A title written from right to left starts where the others do,
-   as it did not fill its line. */
+   with its media at the right end. A title written from right to left that does not fill its line
+   stands at the line's left end, as the others do. */
 .library :is(.item-title, .posting-title) {
   display: block;
   overflow: hidden;

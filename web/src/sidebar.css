@@ -1,8 +1,8 @@
 /* The sidebar: the app's name and the press that folds it in the bar at its head, the media, the
    tree, which scrolls, and the presses at its foot; as a column of the app, as a rail, or over
-   the page. Its rows are laid out as the list column's, on one line each, a name cut where it is
-   long with the whole of it on hover. Each part has a row of its own, so that the tree takes what
-   room is left whether or not a refusal stands over it. */
+   the page. Its rows are one line each, a name cut where it is long with the whole of it on
+   hover. Each part has a row of its own, so that the tree takes what room is left whether or not
+   a refusal stands over it. */
 .sidebar {
   display: grid;
   grid-template-columns: minmax(0, 1fr);

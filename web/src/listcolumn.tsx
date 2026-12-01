@@ -171,8 +171,8 @@ export function ListColumn({
   const waiting =
     unread.length === 0 &&
     (!browsing.opened || restsOn.some((list) => lists[list].loaded.state === "loading"));
-  // What the column lists is a selection's items, but while the form that subscribes is open, or
-  // a subscription's panel, which names and counts what it holds itself.
+  // The column lists the selection's items, but where it shows the form that subscribes or a
+  // subscription's panel, whose head tells neither a media nor how many.
   const listsItems = !subscribing && selection.kind !== "subscription";
   const isRead = !waiting && unread.length === 0 && entries.state === "ready";
 
