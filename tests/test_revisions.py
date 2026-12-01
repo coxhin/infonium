@@ -12,6 +12,7 @@ from threading import Event
 from typing import Any
 from uuid import uuid4
 
+import httpx
 import httpx2
 import pytest
 from hypothesis import HealthCheck, given, settings
@@ -39,6 +40,7 @@ from tests.service import (
     OVERVIEW,
     POLL_SECONDS,
     REVISED,
+    SETTLE_SECONDS,
     SITE,
     App,
     article,
@@ -312,19 +314,30 @@ def test_another_owners_revisions_are_not_found_as_if_there_were_none(app: App) 
 
 
 def test_a_reading_asked_for_while_one_is_under_way_starts_nothing_and_answers_that_one(
-    app: App,
+    app: App, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     path = f"/counted/{uuid4().hex}"
     item = app.read(path)
-    with ThreadPoolExecutor(max_workers=16) as pool:
-        answers = list(
-            pool.map(
-                lambda door: (
-                    read_again(app, item) if door == Door.READING else app.link(f"{SITE}{path}")
-                ).json(),
-                [Door.READING] * 8 + [Door.IMPORT] * 4,
+    answered, answer = Event(), app.site.answer
+
+    def once_all_are_answered(request: httpx.Request) -> httpx.Response:
+        # The reading that is started stays under way until everybody who asked is answered.
+        answered.wait(SETTLE_SECONDS)
+        return answer(request)
+
+    monkeypatch.setattr(app.site, "answer", once_all_are_answered)
+    try:
+        with ThreadPoolExecutor(max_workers=16) as pool:
+            answers = list(
+                pool.map(
+                    lambda door: (
+                        read_again(app, item) if door == Door.READING else app.link(f"{SITE}{path}")
+                    ).json(),
+                    [Door.READING] * 8 + [Door.IMPORT] * 4,
+                )
             )
-        )
+    finally:
+        answered.set()
     settled_read(app, item)
     assert app.site.hits[path] == 2, (
         f"R5: asking to read an item again while a reading of it was under way read it again: "
