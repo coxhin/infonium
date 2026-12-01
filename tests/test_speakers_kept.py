@@ -281,7 +281,7 @@ def test_the_speakers_of_a_document_are_those_its_paragraphs_name(
     document = document_of("item", "made-up/1", "0" * 64, "audio/mp4", blocks)
     named = {speaker for speaker in spoken if speaker is not None}
     speakers = named if told is None else told
-    given_to = {speaker: {"name": f"Of {speaker}", "naming": "given"} for speaker in speakers}
+    given_to = {speaker: {"name": f"Of {speaker}", "numbered": False} for speaker in speakers}
     kept = is_document(document.model_dump(mode="json") | {"speakers": given_to})
     assert kept == (speakers == named), (
         f"K1: a document whose paragraphs name {named} and whose speakers are {speakers} is "
