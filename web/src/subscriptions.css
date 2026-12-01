@@ -170,17 +170,23 @@
   grid-column: 1 / -1;
 }
 
-.postings li:has(> a):hover {
-  background: var(--hover);
+@media (hover: hover) {
+  .postings li:has(> a):hover {
+    background: var(--hover);
+  }
+
+  .postings li:has(> a):hover small {
+    color: var(--ink-2);
+  }
 }
 
 .postings li:has(> a[aria-current="true"], > div[aria-current="true"]) {
   background: var(--active);
 }
 
-/* On a washed row the line under the title is a step stronger, as the faintest words would fall
-   short of their contrast there. */
-.postings li:is(:has(> a):hover, :has(> a[aria-current="true"], > div[aria-current="true"])) small {
+/* On a washed row, here and under the pointer, the line under the title is a step stronger, as the
+   faintest words would fall short of their contrast there. */
+.postings li:has(> a[aria-current="true"], > div[aria-current="true"]) small {
   color: var(--ink-2);
 }
 

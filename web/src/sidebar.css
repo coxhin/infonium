@@ -140,9 +140,15 @@
   padding-left: calc(2 * var(--twisty));
 }
 
-.sidebar-tree .row:hover {
-  background: var(--hover);
-  color: var(--ink);
+@media (hover: hover) {
+  .sidebar-tree .row:hover {
+    background: var(--hover);
+    color: var(--ink);
+  }
+
+  .sidebar-tree .row:hover small:not(.failed) {
+    color: var(--ink-2);
+  }
 }
 
 .sidebar-tree .row:active:not(:has(:is(button, input, .twisty):active)) {
@@ -193,8 +199,10 @@
   transition: transform var(--t2) var(--spring);
 }
 
-.sidebar-tree .twisty:hover {
-  color: var(--ink);
+@media (hover: hover) {
+  .sidebar-tree .twisty:hover {
+    color: var(--ink);
+  }
 }
 
 .sidebar-tree .twisty:active::before {
@@ -218,9 +226,10 @@
   transition: color var(--t1);
 }
 
-/* On a washed row the word beside a name is a step stronger, as the faintest words would fall
-   short of their contrast there; it turns as the wash comes. A failure keeps its colour. */
-.sidebar-tree :is(.row:hover, li[aria-selected="true"] > .row) small:not(.failed) {
+/* On a washed row, chosen or under the pointer, the word beside a name is a step stronger, as the
+   faintest words would fall short of their contrast there; it turns as the wash comes. A failure
+   keeps its colour. */
+.sidebar-tree li[aria-selected="true"] > .row small:not(.failed) {
   color: var(--ink-2);
 }
 
