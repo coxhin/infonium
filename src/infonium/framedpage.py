@@ -1,9 +1,11 @@
 import re
 from collections import OrderedDict
+from contextlib import suppress
 from html import escape
 from ipaddress import ip_address
 from pathlib import Path
 from threading import Lock
+from unicodedata import bidirectional
 from urllib.parse import SplitResult, urljoin, urlsplit
 
 import idna
@@ -56,14 +58,30 @@ CONTENT_POLICY = "Content-Security-Policy"
 # address to a script's.
 SCRIPT = "script"
 STYLE_ELEMENT = "style"
-# Where a browser reads what stands in a style element as elements: in a picture and a formula;
-# in a select, where the browser does not yet take a style element there; in a page of frames, in
-# the frameset and after it, where it takes nothing but frames; and in a template after a column,
-# where it takes nothing but columns.
-STYLE_READ_AS_ELEMENTS = ("svg", "math", "select")
-FRAMESET = "frameset"
-TEMPLATE = "template"
-COLUMN = "col"
+# A style element is written out as it was read, its text without the escapes of any other. There
+# are places where a browser reads what stands in one as elements, as in a picture and a formula,
+# and only a browser tells all of them, so no stylesheet keeps what a browser would take for markup
+# there, and each says the same without. In a string, an address and a name, the sign that begins
+# markup is written by its number. Before a word, as in a comparison of widths and the name of a
+# type, the word's first letter is. In a comment a space follows the sign. The sign that hid a
+# stylesheet from browsers that knew none is written as the one that ended it: where both may stand
+# they say nothing, and elsewhere both make the rule none. A comment keeps it apart from the name
+# before it, which it would be a part of. In a picture a browser reads a stylesheet as elements in
+# any case, and as its text what is marked there as no markup.
+MARKUP = re.compile(r"<(?=[a-zA-Z/!?])")
+SIGN_BY_NUMBER = r"\3c "
+SIGN_APART = "< "
+HIDING_ENDS = "/**/-->"
+SAID_IN_STRING = re.compile(r"(?P<sign>\\?<(?=[a-zA-Z/!?]))|\\.", re.DOTALL)
+STYLESHEET_PARTS = re.compile(
+    r"""(?P<comment>/\*(?:[^*]++|\*(?!/))*+(?:\*/)?)"""
+    r"""|(?P<string>"[^"\\\n]*+(?:\\.[^"\\\n]*+)*+"?|'[^'\\\n]*+(?:\\.[^'\\\n]*+)*+'?"""
+    r"""|url\((?!\s*["'])[^)\\]*+(?:\\.[^)\\]*+)*+\)?)"""
+    r"""|(?P<sign>\\<)|(?P<escaped>\\.)|(?P<hiding><!--)|(?P<word><[a-zA-Z])""",
+    re.IGNORECASE | re.DOTALL,
+)
+PICTURE_DRAWN = "svg"
+CHARACTER_DATA = re.compile(r"<!\[CDATA\[|\]\]>")
 ANIMATIONS = frozenset({"animate", "animatecolor", "animatemotion", "animatetransform", "set"})
 # Safari is given a page as one that may run scripts, though none of its own does
 # (api.HEARD_PAGE_HEADERS), and would show it as a browser with scripts does: of a noscript, which
@@ -103,11 +121,31 @@ FORM = "form"
 NAVIGATING = frozenset({"a", "area", FORM})
 TARGET = "target"
 NEW_CONTEXT = "_blank"
-# An element of a formula with an address is a link too, whatever its name, in Safari and in
-# Firefox, and loads what it leads to in the frame whatever target it is given. Only a browser
-# tells what in a formula is the formula's own and what is HTML in its words, which the parser
-# does not always tell alike, so nothing in a formula keeps an address.
+# A formula keeps the elements a formula is made of, without an address, and nothing else. An
+# element of one with an address is a link too, whatever its name, in Safari and in Firefox, and
+# loads what it leads to in the frame whatever target it is given. And what is HTML in a formula's
+# words, a form, a table or a list, can make a browser, each browser by others, end the formula
+# later than the parser does, and take what comes after it for the formula's own. It is replaced by
+# what it holds, and what holds no words, such as a picture, is removed. The two elements of a
+# formula that are left out here stand among its words, where a browser takes every other for HTML.
 FORMULA = "math"
+FORMULA_ELEMENTS = frozenset(
+    {
+        "math", "semantics", "annotation", "annotation-xml", "maction", "maligngroup", "menclose",
+        "merror", "mfenced", "mfrac", "mi", "mlabeledtr", "mlongdiv", "mmultiscripts", "mn", "mo",
+        "mover", "mpadded", "mphantom", "mprescripts", "mroot", "mrow", "ms", "mscarries",
+        "mscarry", "msgroup", "msline", "mspace", "msqrt", "msrow", "mstack", "mstyle", "msub",
+        "msubsup", "msup", "mtable", "mtd", "mtext", "mtr", "munder", "munderover", "none",
+    }
+)  # fmt: skip
+WORDLESS = frozenset({SCRIPT, STYLE_ELEMENT, PICTURE_DRAWN, "template"})
+# The one name that what is replaced is given first: the parser's library looks for each name that
+# it is told in each element.
+STRANGE = "strange"
+# What is taken out leaves the texts around it apart, and the parser's library counts its way to
+# each of them from the first, so they are joined, without the characters that a page gives by their
+# numbers and that the library does not take back, of which a browser shows nothing.
+NOT_TAKEN_BACK = re.compile("[\x00-\x08\x0b\x0c\x0e-\x1f\ufffe\uffff]")
 LINK_ADDRESSES = (REFERENCE_ADDRESS, "xlink:href")
 # The reader follows a link by the press it is told of, which names no element of a part of the
 # page that is closed to scripts, a closed shadow root. Such a part is opened.
@@ -133,6 +171,11 @@ DROPPED_ATTRIBUTES = frozenset(
     }
 )
 EVENT_HANDLER_PREFIX = "on"
+# An attribute whose name begins so is dropped. The parser's library writes one that has no value,
+# and such as checked, as its name alone, and a browser would take the sign that begins the next
+# one's name for the sign of a value, and what is in that one's value for attributes.
+SIGN_OF_A_VALUE = "="
+DROPPED_PREFIXES = (EVENT_HANDLER_PREFIX, SIGN_OF_A_VALUE)
 # The parser's library takes a name that begins with a brace, such as a template leaves behind,
 # for one of a namespace, and can neither set nor drop it. A browser knows no such attribute.
 BRACE = "{"
@@ -182,13 +225,18 @@ LIST_ITEM = "li"
 BASE = "base"
 NOWHERE = "about:invalid"
 # The hosts that every browser reads, as a domain's names are written: a name whose last part is
-# no number, which would make all of it an address of IPv4. No site's name is longer than this.
+# no number, which would make all of it an address of IPv4.
 HOST_NAME = re.compile(r"(?:[a-z0-9_-]+\.)*(?!(?:[0-9]+|0x[0-9a-f]*)\.?$)[a-z0-9_-]+\.?")
-LONGEST_HOST = 253
 UNREAD_IN_HOSTS = re.compile(r"[\x00-\x20%\\]")
-# What a part of a name begins with that stands for one of other letters than a domain's.
-INTERNATIONAL = "xn--"
 BRACKET = "["
+# What a part of a name begins with that stands for one of other letters than a domain's, and the
+# directions, as Unicode names them, of the letters that are written from right to left.
+INTERNATIONAL = "xn--"
+RIGHT_TO_LEFT = frozenset({"R", "AL"})
+# A capital that Python writes small in two ways, by whether it ends a word, and browsers in one.
+SIGMA, SMALL_SIGMA = "\N{GREEK CAPITAL LETTER SIGMA}", "\N{GREEK SMALL LETTER SIGMA}"
+# A page names its own address once or twice.
+NAMES_READ = 16
 WORLD_WIDE_WEB_PREFIX = "www."
 NAMED_ADDRESSES = etree.XPath(
     "//link[@rel = 'canonical']/@href | //meta[@property = 'og:url']/@content"
@@ -268,22 +316,39 @@ def attributes_of(element: html.HtmlElement) -> dict[str, str]:
     return {name: value for name, value in element.attrib.items() if not name.startswith(BRACE)}
 
 
+def joined(text: str | None) -> str | None:
+    return text and NOT_TAKEN_BACK.sub("", text)
+
+
+def formulas_alone(page: html.HtmlElement) -> None:
+    for formula in list(page.iter(FORMULA)):
+        if next(formula.iterancestors(FORMULA), None) is not None:
+            continue
+        etree.strip_elements(formula, *WORDLESS, with_tail=False)
+        for element in formula.iter(etree.Element):
+            if element.tag not in FORMULA_ELEMENTS:
+                element.tag = STRANGE
+        etree.strip_tags(formula, STRANGE)
+        for element in formula.iter(etree.Element):
+            element.text = joined(element.text)
+            if element is not formula:
+                element.tail = joined(element.tail)
+            for name in LINK_ADDRESSES:
+                element.attrib.pop(name, None)
+
+
 def made_inert(page: html.HtmlElement) -> None:
-    of_frames = next(page.iter(FRAMESET), None) is not None
+    formulas_alone(page)
     for element in list(page.iter(etree.Element)):
         tag = element.tag
         if tag == LINKED_RESOURCE:
             kept_resource(element)
         for name, value in attributes_of(element).items():
-            dropped = name in DROPPED_ATTRIBUTES or name.startswith(EVENT_HANDLER_PREFIX)
+            dropped = name in DROPPED_ATTRIBUTES or name.startswith(DROPPED_PREFIXES)
             if dropped or names_script(element, name, value):
                 del element.attrib[name]
         if tag in NAVIGATING:
             element.set(TARGET, NEW_CONTEXT)
-        addresses = [name for name in LINK_ADDRESSES if name in element.attrib]
-        if addresses and is_in_a_formula(element):
-            for name in addresses:
-                del element.attrib[name]
         if element.get(SHADOW_ROOT, "").lower() == CLOSED:
             element.set(SHADOW_ROOT, OPEN)
         if tag in FRAMES:
@@ -293,34 +358,36 @@ def made_inert(page: html.HtmlElement) -> None:
             element.set(FORM_METHOD, SENT_NOWHERE)
         elif tag in REPLACED_BY_CONTENT:
             element.drop_tag()
+        elif tag == STYLE_ELEMENT:
+            stylesheet = element.text or ""
+            if MARKUP.search(stylesheet):
+                if next(element.iterancestors(PICTURE_DRAWN), None) is not None:
+                    stylesheet = CHARACTER_DATA.sub(" ", stylesheet)
+                element.text = without_markup(stylesheet)
         elif (
-            tag in (SCRIPT, BASE)
-            or str(tag).lower() in ANIMATIONS
-            or is_page_instruction(element)
-            or is_markup_in_style(element, of_frames)
+            tag in (SCRIPT, BASE) or str(tag).lower() in ANIMATIONS or is_page_instruction(element)
         ):
             element.drop_tree()
 
 
-def is_in_a_formula(element: html.HtmlElement) -> bool:
-    return element.tag == FORMULA or next(element.iterancestors(FORMULA), None) is not None
+def without_markup(stylesheet: str) -> str:
+    def sign_by_number(said: re.Match[str]) -> str:
+        return said[0] if said["sign"] is None else SIGN_BY_NUMBER
 
+    def part_without(part: re.Match[str]) -> str:
+        match part.lastgroup:
+            case "string":
+                return SAID_IN_STRING.sub(sign_by_number, part[0])
+            case "sign":
+                return SIGN_BY_NUMBER
+            case "hiding":
+                return HIDING_ENDS
+            case "word":
+                return f"<\\{ord(part[0][1]):x} "
+            case _:
+                return part[0]
 
-def is_markup_in_style(element: html.HtmlElement, in_page_of_frames: bool) -> bool:
-    # The parser reads a style element as text wherever it stands, and it is written out as it
-    # was read; where a browser reads its content as elements, what looks like an element in it
-    # could be one.
-    if element.tag != STYLE_ELEMENT or "<" not in (element.text or ""):
-        return False
-    return (
-        in_page_of_frames
-        or next(element.iterancestors(*STYLE_READ_AS_ELEMENTS), None) is not None
-        or any(map(has_columns, element.iterancestors(TEMPLATE)))
-    )
-
-
-def has_columns(element: html.HtmlElement) -> bool:
-    return next(element.iter(COLUMN), None) is not None
+    return MARKUP.sub(SIGN_APART, STYLESHEET_PARTS.sub(part_without, stylesheet))
 
 
 def is_page_instruction(element: html.HtmlElement) -> bool:
@@ -345,30 +412,50 @@ def kept_resource(link: html.HtmlElement) -> None:
         del link.attrib[MEDIA]
 
 
+def host_of(address: SplitResult) -> str:
+    return address._replace(netloc=address.netloc.replace(SIGMA, SMALL_SIGMA)).hostname or ""
+
+
+def domain_name(host: str) -> str:
+    # A host's name as a domain's is written, whatever its letters. Where a part of it is written
+    # from right to left, all its parts keep the rule for such names.
+    domain = idna.encode(host, uts46=True).decode()
+    parts = idna.decode(domain).removesuffix(".").split(".")
+    if any(bidirectional(letter) in RIGHT_TO_LEFT for part in parts for letter in part):
+        for part in parts:
+            idna.check_bidi(part, check_ltr=True)
+    return domain
+
+
+def place_read(address: SplitResult) -> str:
+    # Where an address leads, its host and its port, as every browser reads it: a name of whatever
+    # letters, written as a domain's, since not every browser knows every letter, or a number.
+    # Raises ValueError unless every browser reads it.
+    host, _ = host_of(address), address.port
+    if UNREAD_IN_HOSTS.search(address.netloc) is not None:
+        raise ValueError(f"not every browser reads the host of {address.geturl()}")
+    name = host if host.isascii() and INTERNATIONAL not in host else domain_name(host)
+    if BRACKET in address.netloc or HOST_NAME.fullmatch(name) is None:
+        ip_address(name)
+    user, at, place = address.netloc.rpartition("@")
+    return address.netloc if name == host else user + at + name + "".join(place.partition(":")[1:])
+
+
 def site_of(address: str) -> str:
-    return (urlsplit(address).hostname or "").removeprefix(WORLD_WIDE_WEB_PREFIX)
-
-
-def check_host(address: SplitResult) -> None:
-    # Raises ValueError unless every browser reads an address's host, and as it is read here: a
-    # name of whatever letters or a number, and a port, if any, that is one.
-    host, _ = address.hostname or "", address.port
-    if len(host) > LONGEST_HOST or UNREAD_IN_HOSTS.search(address.netloc) is not None:
-        raise ValueError(f"no browser need read the host of {address.geturl()}")
-    if not host.isascii() or INTERNATIONAL in host:
-        host = idna.encode(host, uts46=True).decode()
-    if BRACKET in address.netloc or HOST_NAME.fullmatch(host) is None:
-        ip_address(host)
+    host = host_of(urlsplit(address))
+    with suppress(ValueError):
+        host = domain_name(host)
+    return host.removeprefix(WORLD_WIDE_WEB_PREFIX)
 
 
 def web_address(written: str, beside: str) -> str | None:
     # Where an address leads from another, if that is an address of the web that every browser
     # reads: one on the other's own host, or on a host of which it is certain.
     try:
-        address = urljoin(beside, written)
-        host, own_host = urlsplit(address), urlsplit(beside)
-        if not host.netloc or host.netloc != own_host.netloc:
-            check_host(host)
+        address = urljoin(beside, ADDRESS_NOISE.sub("", written))
+        parts = urlsplit(address)
+        if not parts.netloc or parts.netloc != urlsplit(beside).netloc:
+            address = address.replace(f"//{parts.netloc}", f"//{place_read(parts)}", 1)
     except ValueError:
         return None
     return address if address.lower().startswith(WEB_SCHEMES) else None
@@ -379,7 +466,7 @@ def base_address(page: html.HtmlElement, origin: Origin) -> str:
     # person asked for: a site that redirects names there the address it served the page
     # from. Otherwise it is laid out at the address asked for. An uploaded page has only an
     # address it names, and a base of the page's own is taken relative to the page's address.
-    names = [str(address).strip() for address in NAMED_ADDRESSES(page)]
+    names = [str(address).strip() for address in NAMED_ADDRESSES(page)[:NAMES_READ]]
     match origin:
         case Link(url=asked) | Subscribed(url=asked):
             named = [web_address(name, asked) for name in names]
@@ -432,10 +519,8 @@ def opening(page: html.HtmlElement, item_id: str, base: str) -> str:
 
 
 def end_list_items(page: html.HtmlElement) -> None:
-    # The parser's library writes a list item that holds nothing without its end tag. A browser
-    # that reads one among the words of a formula takes the formula's end tags for none, and what
-    # comes after the formula for part of it. A list item that holds a text, if an empty one, is
-    # written with its end tag.
+    # The parser's library writes a list item that holds nothing without its end tag, and a browser
+    # puts in it what comes after it. One that holds a text, if an empty one, is written with it.
     for item in page.iter(LIST_ITEM):
         if item.text is None:
             item.text = ""
@@ -460,7 +545,9 @@ def framed_page(content: bytes, item_id: str, origin: Origin, blocks: list[Block
     start = (f"{doctype}\n" if doctype else "") + opening(page, item_id, base)
 
     def served() -> str:
-        return start + html.tostring(page, encoding="unicode")
+        # html.tostring would leave out of what it has written, wherever that stands, what reads as
+        # a declaration of the encoding, up to the next end of a tag.
+        return start + etree.tostring(page, encoding="unicode", method="html")
 
     unheard_html = served()
     shown_as_without_scripts(page)
