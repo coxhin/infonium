@@ -12,7 +12,7 @@ import { markPassage, openHighlight, openMarkedAgain } from "./highlights";
 import { reasonOf } from "./loading";
 import type { Selected } from "./marking";
 import { noteDown, showNote, type Noted } from "./notes";
-import { uncoveredFoot } from "./scrolling";
+import { uncovered } from "./scrolling";
 import "./selectionactions.css";
 
 // What is offered on a passage the reader has selected in a view of the reader: to mark it, to
@@ -67,7 +67,7 @@ function usePlaced(at: DOMRect | undefined): {
     if (at === undefined || element === null) {
       return;
     }
-    const next = placeBy(at, element.offsetWidth, element.offsetHeight, uncoveredFoot(element));
+    const next = placeBy(at, element.offsetWidth, element.offsetHeight, uncovered(element).foot);
     if (next.left !== place?.left || next.top !== place.top) {
       setPlace(next);
     }

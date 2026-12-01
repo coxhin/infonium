@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
-import { scrollerOf, scrolls, uncoveredFoot, viewOf } from "./scrolling";
+import { scrollerOf, scrolls, uncovered, viewOf } from "./scrolling";
 
 // The reader around the frame: what scrolls in one column, where the window scrolls itself.
 const READER = "main";
@@ -65,7 +65,7 @@ function roomInFrame(frame: HTMLIFrameElement): { top: number; bottom: number } 
   const top = frame.getBoundingClientRect().top + frame.clientTop;
   const room = {
     top: Math.max(top, viewOf(frame).top) - top,
-    bottom: Math.min(top + frame.clientHeight, uncoveredFoot(frame)) - top,
+    bottom: Math.min(top + frame.clientHeight, uncovered(frame).foot) - top,
   };
   return room.bottom - room.top < LEAST_ROOM ? { top: 0, bottom: frame.clientHeight } : room;
 }
@@ -133,7 +133,7 @@ export function useFrameHeight(
         element.getBoundingClientRect().top -
         reader.getBoundingClientRect().top +
         (scrolled ? reader.scrollTop : 0);
-      const view = uncoveredFoot(element) - viewOf(element).top;
+      const view = uncovered(element).foot - viewOf(element).top;
       setHeight(Math.max(SHORTEST_FRAME, Math.floor(view - above)));
     }
     measure();

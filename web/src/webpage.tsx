@@ -13,6 +13,7 @@ import { FrameHighlights } from "./framehighlights";
 import { useFrameSelection } from "./frameselection";
 import { useLoaded } from "./loading";
 import type { Marked } from "./marking";
+import { standingInText, useStandingTold } from "./placekeeping";
 import {
   FramedPage,
   guardLinks,
@@ -177,6 +178,16 @@ export function WebpageView({
       framed === undefined || ready === undefined ? undefined : holdersOf(framed.document, ready),
     [framed, ready],
   );
+  useStandingTold(onShow && framed !== undefined, () => {
+    // The line at the top of what the frame shows is looked for in the article, not in what a page
+    // keeps beside it or over it: in the first element that stands for a block to reach down into
+    // what is shown, or, as a figure may stand before it there, in the element around both.
+    let around = holders?.ordered.find((holder) => holder.getBoundingClientRect().bottom > 0);
+    while (around?.parentElement && around.getBoundingClientRect().top > 0) {
+      around = around.parentElement;
+    }
+    return around && framed && standingInText(around, 0, framed.view);
+  });
   const selection = useFrameSelection(
     frame,
     framed,

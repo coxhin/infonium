@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, type ReactNode } from "react";
 import { useOneColumn } from "./onecolumn";
+import { SideFoldControl } from "./sidefold";
 import { StatusLine } from "./statusline";
 import "./reading.css";
 
@@ -11,8 +12,10 @@ const FOOT_COVERS = "--foot-covers";
 
 // The reader: its bar, and with it what stands at the head of the pane while what is read scrolls
 // under it; what is read; and the status line, held at the pane's foot, where it stands under a
-// short text too. In one column the status line stands under the bar, only while it has something
-// to tell, and what the item is, at the line's end, is left out.
+// short text too. At the end of the bar the column beside the reader is folded and unfolded,
+// whatever the reader shows. In one column, where that column is a drawer with its own fold, the
+// status line stands under the bar, only while it has something to tell, what the item is, at the
+// line's end, is left out, and a reader with nothing in its bar has no bar.
 export function ReaderPane({
   bar,
   told,
@@ -57,7 +60,10 @@ export function ReaderPane({
     <main ref={pane}>
       {(bar !== undefined || !oneColumn) && (
         <div ref={head} className="reading-head">
-          <div className="reading-bar">{bar}</div>
+          <div className="reading-bar">
+            {bar}
+            {!oneColumn && <SideFoldControl />}
+          </div>
           {oneColumn && told !== undefined && <StatusLine told={told} extent={undefined} />}
           {underBar}
         </div>

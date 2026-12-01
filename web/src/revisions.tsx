@@ -1,8 +1,8 @@
-import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
+import { useState } from "react";
 import type { ItemRevisions, Revision } from "./client";
 import { itemLink, revisionLink } from "./links";
 import type { Loaded } from "./loading";
-import { onPresses } from "./menu";
+import { Popup, togglingAt, type Opening } from "./menu";
 import { revisionName, revisionTold, whenRead } from "./revisionwords";
 import { Sign } from "./sign";
 import "./revisions.css";
@@ -59,10 +59,10 @@ function settledText(
   return `重新读取完了：得到了新的版本，${revisionTold(holding)}。`;
 }
 
-// The revisions of the item, as a control that says which one is on show and lists them all, each
-// a link that opens it. The one the item holds now opens as the item's plain link does. Where the
-// status line is narrow, as on a phone, the control leaves out when its revision was read, which
-// the list tells of each.
+// The revisions of the item, as a control that says which one is on show and opens a menu of them
+// all, each a link that opens it. The one the item holds now opens as the item's plain link does.
+// Where the status line is narrow, as on a phone, the control leaves out when its revision was
+// read, which the menu tells of each.
 function RevisionPicker({
   itemId,
   revisions,
@@ -72,82 +72,49 @@ function RevisionPicker({
   revisions: ItemRevisions;
   shown: Revision;
 }) {
-  const [open, setOpen] = useState(false);
-  const listId = useId();
-  const toggle = useRef<HTMLButtonElement>(null);
-  const holder = useRef<HTMLDivElement>(null);
-  const onShow = useRef<HTMLAnchorElement>(null);
-
-  // Opened, the list takes the keyboard, and a press outside it closes it.
-  useEffect(() => {
-    if (!open) {
-      return undefined;
-    }
-    onShow.current?.focus();
-    return onPresses((target) => {
-      if (!(target instanceof Node && holder.current?.contains(target))) {
-        setOpen(false);
-      }
-    });
-  }, [open]);
-
-  function close(refocus: boolean) {
-    setOpen(false);
+  const [opening, setOpening] = useState<Opening>();
+  function leave(refocus: boolean) {
+    setOpening(undefined);
     if (refocus) {
-      toggle.current?.focus();
+      opening?.opener.focus();
     }
   }
 
-  function onKey(event: KeyboardEvent) {
-    if (event.key === "Escape" && open) {
-      event.preventDefault();
-      close(true);
-    }
-  }
-
-  const label = `${revisionName(shown)} · ${whenRead(shown)}`;
+  const name = revisionName(shown);
+  const when = whenRead(shown);
   const which = shown.number === revisions.current ? "现在的版本" : "较早的版本";
-  const spoken = `版本：${label}，${which}。共 ${revisions.revisions.length} 个版本`;
   return (
-    <div
-      className="revision-picker"
-      ref={holder}
-      onKeyDown={onKey}
-      onBlur={(event) => {
-        if (!holder.current?.contains(event.relatedTarget)) {
-          setOpen(false);
-        }
-      }}
-    >
+    <>
       <button
-        ref={toggle}
-        className="bare"
-        aria-expanded={open}
-        aria-controls={listId}
-        aria-label={spoken}
-        // A press leaves the keyboard in the list until the click closes it: Safari would take the
-        // keyboard out of the list as the button goes down, which closes it, and the click would
-        // open it again.
-        onMouseDown={(event) => event.preventDefault()}
-        onClick={() => (open ? close(true) : setOpen(true))}
+        className="revision-picker bare"
+        aria-haspopup="menu"
+        aria-expanded={opening !== undefined}
+        aria-label={`版本：${name} · ${when}，${which}。共 ${revisions.revisions.length} 个版本`}
+        onClick={({ currentTarget }) =>
+          opening === undefined ? setOpening(togglingAt(currentTarget, "left")) : leave(true)
+        }
       >
-        {revisionName(shown)}
-        <span className="when"> · {whenRead(shown)}</span>
+        {name}
+        <span className="when"> · {when}</span>
         {shown.number !== revisions.current && <span className="earlier-mark">较早</span>}
         <Sign name="chevron" />
       </button>
-      <ul id={listId} className="revision-list" hidden={!open} aria-label="这一篇的各次读取">
-        {[...revisions.revisions].reverse().map((revision) => (
-          <li key={revision.number}>
+      {opening !== undefined && (
+        <Popup opening={opening} role="menu" label="这一篇的各次读取" onLeave={leave}>
+          {[...revisions.revisions].reverse().map((revision) => (
             <a
-              ref={revision.number === shown.number ? onShow : undefined}
+              key={revision.number}
+              className="revision"
+              role="menuitem"
+              tabIndex={-1}
+              data-autofocus={revision === shown ? "" : undefined}
               href={
                 revision.number === revisions.current
                   ? itemLink(itemId)
                   : revisionLink(itemId, revision.number)
               }
-              aria-current={revision.number === shown.number ? "page" : undefined}
-              onClick={() => close(false)}
+              aria-current={revision === shown ? "page" : undefined}
+              onClick={() => leave(true)}
             >
               <span>{revisionName(revision)}</span>
               <time dateTime={revision.read}>{whenRead(revision)}</time>
@@ -155,10 +122,10 @@ function RevisionPicker({
                 <span className="holding-mark">现在的版本</span>
               )}
             </a>
-          </li>
-        ))}
-      </ul>
-    </div>
+          ))}
+        </Popup>
+      )}
+    </>
   );
 }
 

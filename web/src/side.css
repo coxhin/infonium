@@ -4,15 +4,28 @@
 
    Its head is a bar as high as every pane's, holding the choice of tab. The bar has no element
    of its own besides the choice, so its rule is drawn on the column's ground, one pixel high
-   at the bar's foot, where the rules of the other panes run. */
+   at the bar's foot, where the rules of the other panes run.
+
+   What the column holds is laid out at the width it has unfolded, its rule included, and cut at the
+   edge while the column folds and unfolds, so that nothing in it wraps or moves on the way. It is
+   cut rather than hidden: a column that hides what overflows it can be scrolled, and a field in it
+   that takes the keyboard as it unfolds would scroll it sideways to show itself. What is heard and
+   not seen is placed by the column, or it would stand past its edge, where the page would be a
+   little wider for it. */
 .app > .side {
+  position: relative;
+  overflow: clip;
+  background: var(--ruled-ground);
+}
+
+.side-in {
   /* How far the track of the tabs stands from the top of the bar: as far as from the bar's
      rule under it. */
   --tabs-inset: calc((var(--bar-h) - 1px - var(--seg-h)) / 2);
   display: flex;
   flex-direction: column;
-  overflow: hidden;
-  background: var(--ruled-ground);
+  width: var(--w-panel);
+  height: 100%;
   border-left: 1px solid var(--line);
   overflow-wrap: anywhere;
 }
@@ -82,16 +95,26 @@
 }
 
 /* In one column the column is a drawer held at the foot of the window, over the end of the
-   reader, so that the chat and the digest stay at hand while the source is read. */
+   reader, so that the chat and the digest stay at hand while the source is read. Open, it is half
+   as high as the window; in a window as low as a phone's on its side it is higher, up to all but
+   the reader's bar, or what stands around the conversation would leave it no room. */
 @media (max-width: 64rem) {
+  html {
+    --drawer-h: max(50vh, min(18rem, 100dvh - var(--bar-h)));
+  }
+
   .app > .side {
     position: sticky;
     bottom: 0;
     z-index: 2;
-    height: 50vh;
-    border-left: 0;
+    height: var(--drawer-h);
     border-top: 1px solid var(--line);
     box-shadow: var(--shadow-drawer);
+  }
+
+  .side-in {
+    width: auto;
+    border-left: 0;
   }
 
   .app > .side[data-folded="true"] {
@@ -109,10 +132,10 @@
   }
 
   html:has(.side[data-folded="false"]) {
-    --foot-covers: 50vh;
+    --foot-covers: var(--drawer-h);
   }
 
-  .side[data-folded="true"] > :not(.tabs, .fold, .announced) {
+  .side[data-folded="true"] > .side-in > :not(.tabs, .fold) {
     display: none;
   }
 

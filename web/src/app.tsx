@@ -26,6 +26,7 @@ import { ReadItem, type ReadEntry } from "./reading";
 import { EarlierLine, NOT_REREADING, type Rereading, type Revising } from "./revisions";
 import type { Seat } from "./seat";
 import { SeatingProvider, SideColumn, useCannotShow, useSeating } from "./side";
+import { SideFoldProvider } from "./sidefold";
 import { Sidebar } from "./sidebar";
 import { useSidebarLayout } from "./sidebarlayout";
 import { PDF_MEDIA_TYPE } from "./views";
@@ -433,7 +434,8 @@ function BrowsingColumns({
   );
 }
 
-export function App() {
+// The four panes.
+function Panes() {
   const linked = linkedItem(useLink());
   const selected = linked?.itemId;
   const [imports, setImports] = useState(0);
@@ -486,5 +488,13 @@ export function App() {
         />
       </div>
     </SeatingProvider>
+  );
+}
+
+export function App() {
+  return (
+    <SideFoldProvider>
+      <Panes />
+    </SideFoldProvider>
   );
 }

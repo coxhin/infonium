@@ -7,7 +7,8 @@ import { originLabel } from "./entry";
 import type { Marking } from "./marking";
 import type { Clock } from "./player";
 import { endGlow, glowOver } from "./glowing";
-import { inView, scrollerOf, scrolls, uncoveredFoot, uncoveredTop } from "./scrolling";
+import { standingInText, useStandingTold } from "./placekeeping";
+import { inView, scrollerOf, scrolls, uncovered } from "./scrolling";
 import { translatedStretch } from "./sentences";
 import type { Setting } from "./setting";
 import { useTextMarks } from "./textmarks";
@@ -104,6 +105,12 @@ export function Reader({
     [itemDocument.id, blocks, translations, setting, asLines, leftOut],
   );
   const article = useRef<HTMLElement>(null);
+  useStandingTold(onShow, () => {
+    const text = article.current;
+    return text === null
+      ? undefined
+      : standingInText(text, uncovered(text).top, scrollerAround(text));
+  });
   const watched = useWatching(onShow);
   useSelectionHandedOver(article, show, marking, onShow);
   const pressed = useTextMarks(article, show, marking);
@@ -196,10 +203,8 @@ function bringIntoRoom(passage: Range): void {
       (isPage || scrolls(style.overflowY)) &&
       ancestor.scrollHeight > ancestor.clientHeight
     ) {
-      const scroller = isPage ? null : ancestor;
-      const top = uncoveredTop(start, scroller);
-      const room = uncoveredFoot(start, scroller) - top;
-      ancestor.scrollBy({ top: place.top - top - Math.max(0, (room - place.height) / 2) });
+      const { top, foot } = uncovered(start, isPage ? null : ancestor);
+      ancestor.scrollBy({ top: place.top - top - Math.max(0, (foot - top - place.height) / 2) });
     }
     if ((isPage || scrolls(style.overflowX)) && ancestor.scrollWidth > ancestor.clientWidth) {
       const left = isPage ? 0 : ancestor.getBoundingClientRect().left;

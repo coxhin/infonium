@@ -30,12 +30,16 @@ function isSticky(element: Element): boolean {
   return getComputedStyle(element).position === "sticky";
 }
 
-// The line, in the coordinates of the window, below which a scroller around the element, its
-// nearest unless another is given, shows it uncovered: the top of what the scroller shows, or the
-// bottom of a sticky element before the element that covers that top, as the head of the reader
-// does.
-export function uncoveredTop(element: Element, scroller = scrollerOf(element)): number {
-  let top = shownBy(scroller).top;
+// The two lines, in the coordinates of the window, between which a scroller around the element,
+// its nearest unless another is given, shows it uncovered. They are the edges of what the scroller
+// shows, or of the sticky elements held at them: one before the element at the top, as the head of
+// the reader is, and one after it at the foot, as the reader's status line is, or, in one column,
+// the column beside the reader, open or folded to its bar.
+export function uncovered(
+  element: Element,
+  scroller = scrollerOf(element),
+): { top: number; foot: number } {
+  let { top, bottom: foot } = shownBy(scroller);
   for (let inner: Element | null = element; inner !== null && inner !== scroller; ) {
     for (let before = inner.previousElementSibling; before !== null; ) {
       const place = before.getBoundingClientRect();
@@ -44,17 +48,6 @@ export function uncoveredTop(element: Element, scroller = scrollerOf(element)): 
       }
       before = before.previousElementSibling;
     }
-    inner = inner.parentElement;
-  }
-  return top;
-}
-
-// The line above which the scroller shows the element uncovered: the foot of what the scroller
-// shows, or the top of a sticky element after the element that is held there, as the reader's
-// status line is, or, in one column, the column beside the reader, open or folded to its bar.
-export function uncoveredFoot(element: Element, scroller = scrollerOf(element)): number {
-  let foot = shownBy(scroller).bottom;
-  for (let inner: Element | null = element; inner !== null && inner !== scroller; ) {
     for (let after = inner.nextElementSibling; after !== null; ) {
       const place = after.getBoundingClientRect();
       if (place.bottom >= foot - 1 && place.top < foot && isSticky(after)) {
@@ -64,7 +57,7 @@ export function uncoveredFoot(element: Element, scroller = scrollerOf(element)):
     }
     inner = inner.parentElement;
   }
-  return foot;
+  return { top, foot };
 }
 
 export function inView(element: Element): boolean {

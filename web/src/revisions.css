@@ -2,11 +2,6 @@
    lines that span the reader under its bar. */
 
 .revision-picker {
-  position: relative;
-  display: flex;
-}
-
-.revision-picker > button {
   display: inline-flex;
   align-items: center;
   gap: 0.25rem;
@@ -41,91 +36,23 @@
   transition-duration: var(--t1);
 }
 
-/* The list of the item's readings opens over the text, as a menu does: upwards from the status
-   line at the foot of the reader, and downwards from it at the head. */
-.revision-list {
-  position: absolute;
-  left: -0.5rem;
-  bottom: calc(100% + 0.375rem);
-  z-index: 3;
-  min-width: 15rem;
-  max-width: calc(100vw - 2rem);
-  max-height: 60vh;
-  overflow-y: auto;
-  margin: 0;
-  padding: 0.3125rem;
-  list-style: none;
-  background: var(--raised);
-  border: 1px solid var(--line);
-  border-radius: var(--r-pop);
-  box-shadow: var(--shadow-pop);
-  font-size: var(--fs-ui);
-  line-height: var(--lh-ui);
-  transform-origin: 0 100%;
-  animation: var(--pop-up);
-}
-
-.reading-head .revision-list {
-  top: calc(100% + 0.375rem);
-  bottom: auto;
-  transform-origin: 0 0;
-  animation: var(--pop);
-}
-
-.revision-list a {
-  display: flex;
+/* The item's readings in their menu: each a link that looks as an item of a menu does, the one on
+   show ticked, and what stands after its name quieter. */
+.popup .revision {
   flex-wrap: wrap;
-  align-items: baseline;
-  gap: 0.125rem 0.625rem;
-  min-height: 1.75rem;
-  padding: 0.3125rem 0.5625rem;
-  border-radius: calc(var(--r-pop) - 4px);
   color: var(--ink);
   text-decoration: none;
-  transition:
-    background-color var(--t1),
-    transform var(--t2) var(--spring);
 }
 
-.revision-list a:hover,
-.revision-list a:focus-visible {
-  background: var(--hover);
+.popup .revision[aria-current]::before {
+  content: "✓";
+  color: var(--accent-ink);
 }
 
-.revision-list a:active {
-  transform: scale(var(--press-row));
-  transition-duration: var(--t1);
-}
-
-.revision-list a[aria-current="page"] {
-  background: var(--active);
-  font-weight: 600;
-}
-
-/* Under a finger an entry is a taller target. */
-@media (pointer: coarse) {
-  .revision-list a {
-    padding-block: 0.8125rem; /* 13px */
-  }
-}
-
-.revision-list time {
-  font-size: var(--fs-s);
-  font-weight: 400;
-  font-variant-numeric: tabular-nums;
-  color: var(--ink-3);
-}
-
-.revision-list .holding-mark {
-  font-size: var(--fs-xs);
-  font-weight: 400;
-  color: var(--ink-3);
-}
-
-/* On the wash of the entry under the pointer or on show, --ink-3 falls short of the contrast
-   words need, so the entry's time and mark are drawn in --ink-2 there. */
-.revision-list a:is(:hover, :focus-visible, [aria-current="page"]) :is(time, .holding-mark) {
+.popup .revision :is(time, .holding-mark) {
   color: var(--ink-2);
+  font-size: var(--fs-s);
+  font-variant-numeric: tabular-nums;
 }
 
 /* A line of its own under the bar: what came of a reading, or why one could not start; and the

@@ -41,7 +41,8 @@ import { usePageSelecting, type PageSelecting } from "./pageselecting";
 import type { Drawn } from "./pagedrawing";
 import { NO_PAGE_TEXTS, type PageTexts } from "./pagetexts";
 import { PageTranslation } from "./pagetranslation";
-import { turnTo, usePagesZoom, type PagePosition } from "./pageturning";
+import { positionOf, turnTo, usePagesZoom, type PagePosition } from "./pageturning";
+import { useStandingTold } from "./placekeeping";
 import { scrollerOf } from "./scrolling";
 
 // pdf.js draws the pages. It is as large as a third of all the app's script and only a PDF
@@ -547,6 +548,14 @@ function Pages({
   const goingBack = useGoingBack(viewer);
   useLinkPresses(viewer, goingBack.follow);
   const zoom = usePagesZoom(viewer, inView, onTurned);
+  // Pages made narrower or wider keep their place by how far down which page it is.
+  useStandingTold(inView, () => {
+    const pages = viewer.current;
+    const position = pages === null ? undefined : positionOf(pages);
+    return pages === null || position === undefined
+      ? undefined
+      : { putBack: () => turnTo(pages, position), holds: () => false };
+  });
   const [shapes, setShapes] = useState<number[]>();
   const [wide, setWide] = useState(false);
   // The outline turned to under the translation before the area that holds its line was set:
