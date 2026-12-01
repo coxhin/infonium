@@ -26,8 +26,9 @@ from pydantic import BaseModel
 
 from infonium.anchor import comparable
 from infonium.document import BLOCKS, Block, Figure, Heading, Table
+from infonium.framedpage import framed_page
 from infonium.htmlpage import IS_HIDDEN_BY_STYLE
-from infonium.library import LOCAL_OWNER
+from infonium.library import LOCAL_OWNER, Subscribed
 from tests import service
 from tests.pdf_engine_standin import PDF_DATA
 from tests.service import FILLER, LEDGER, REVISED, SITE, App, stand
@@ -810,6 +811,7 @@ MARKUP = re.compile(r"<[a-zA-Z/!?]")
 # Stylesheets that hold it, and what they are served as: the same stylesheets, without.
 STYLESHEETS = {
     "a::before { content: '<b>' }": "a::before { content: '\\3c b>' }",
+    "a::before { content: '<B>' }": "a::before { content: '\\3c B>' }",
     'a::before { content: "\\"</b>" }': 'a::before { content: "\\"\\3c /b>" }',
     "a::before { content: '\\<b' }": "a::before { content: '\\3c b' }",
     "a::before { content: '\\\\<b' }": "a::before { content: '\\\\\\3c b' }",
@@ -819,11 +821,31 @@ STYLESHEETS = {
     "@property --a { syntax: '<color>'; inherits: false; initial-value: teal }": (
         "@property --a { syntax: '\\3c color>'; inherits: false; initial-value: teal }"
     ),
-    "@media (9px<width) { a { color: teal } }": "@media (9px< width) { a { color: teal } }",
+    "@media (9px<width) { a { color: teal } }": "@media (9px<\\77 idth) { a { color: teal } }",
+    "a { width: attr(data-w type(<length>), 5px) }": (
+        "a { width: attr(data-w type(<\\6c ength>), 5px) }"
+    ),
+    "a { color: teal } <!-- b { color: teal } --> c { color: teal }": (
+        "a { color: teal } --> b { color: teal } --> c { color: teal }"
+    ),
+    "a { color: teal; <!-- width: 9px }": "a { color: teal; --> width: 9px }",
+    "a { background: URL(a'<b) } @media (9px<width) { a { color: teal } }": (
+        "a { background: URL(a'\\3c b) } @media (9px<\\77 idth) { a { color: teal } }"
+    ),
+    "a { color: teal } /* <b": "a { color: teal } /* < b",
     "@media (width <= 9px) { a { color: teal } }": "@media (width <= 9px) { a { color: teal } }",
     ".a\\<b { color: teal }": ".a\\3c b { color: teal }",
     ".a/* it's <b> */.b { content: '<i>' }": ".a/* it's < b> */.b { content: '\\3c i>' }",
-    "<!-- a { color: teal } -->": "  a { color: teal } -->",
+    '.a\\"b { color: teal } @media (9px<width) { a { color: teal } }': (
+        '.a\\"b { color: teal } @media (9px<\\77 idth) { a { color: teal } }'
+    ),
+    "a { color: teal; content: 'b\n} @media (9px<width) { a { color: teal } }": (
+        "a { color: teal; content: 'b\n} @media (9px<\\77 idth) { a { color: teal } }"
+    ),
+    'a { color: teal; content: "b\n} @media (9px<width) { a { color: teal } }': (
+        'a { color: teal; content: "b\n} @media (9px<\\77 idth) { a { color: teal } }'
+    ),
+    "<!-- a { color: teal } -->": "--> a { color: teal } -->",
     "a { color: teal }": "a { color: teal }",
 }
 
@@ -856,10 +878,28 @@ def test_a_list_item_that_holds_nothing_is_written_with_its_end_tag(app: App) ->
         assert written == (4, 4), f"of 4 list items, {written} start and end: {markup}"
 
 
+def test_a_picture_keeps_a_stylesheet_that_it_marks_as_no_markup(app: App) -> None:
+    sheet = "<style><![CDATA[ .tide > path { fill: teal } ]]></style>"
+    page = article_page(f"<p>The tides.</p><svg>{sheet}<path></path></svg><p>Ebb</p>")
+    for markup in served(app, app.read_page(next(names), page.encode())).forms:
+        [style] = STYLE_TEXT.findall(markup)
+        assert style.strip() == ".tide > path { fill: teal }"
+
+
+def test_every_formula_is_served_with_its_own_elements_alone(app: App) -> None:
+    # What is removed of a formula may hold the next one.
+    formulas = "<math><svg><math></math></svg></math><math><mi href='/m'><b>Ebb</b></mi></math>"
+    page = article_page(f"<p>The tides.</p>{formulas}<math><mi href='/m'>Flow</mi></math>")
+    for markup in served(app, app.read_page(next(names), page.encode())).forms:
+        assert not formula_links(markup), f"a formula after one that lost a picture links: {markup}"
+        assert "<b>Ebb</b>" not in markup
+
+
 def test_a_formula_is_served_with_the_elements_of_a_formula_alone(app: App) -> None:
-    words = "<mtext>High <b>water</b> <a href='/l'>at</a></mtext><mi><mglyph>Ebb</mglyph></mi>"
+    words = "<mtext>High <b>water</b> <a href='/l'>at</a><img src='/a.png'></mtext>"
+    words += "<mi><mglyph>Ebb</mglyph></mi>"
     held = f"{words}<mrow><form><table><tr><td>Flow</td></tr></table></form><ul><li>Slack</ul>"
-    gone = "<svg><text>Lost</text></svg><template>Lost</template><style>.lost {}</style></mrow>"
+    gone = "<svg><text>Lost</text></svg>Neap<template>Lost</template><style>.lost {}</style></mrow>"
     page = article_page(f"<p>The tides.</p><math><semantics>{held}{gone}</semantics></math>")
     for markup in served(app, app.read_page(next(names), page.encode())).forms:
         [formula] = html.document_fromstring(markup).iter("math")
@@ -868,7 +908,7 @@ def test_a_formula_is_served_with_the_elements_of_a_formula_alone(app: App) -> N
             "math", "semantics", "mtext", "mi", "mrow",
         }, f"the formula is served as {written}"  # fmt: skip
         assert "lost" not in written.lower(), f"the formula keeps what holds no words: {written}"
-        for word in ("High water at", "Ebb", "Flow", "Slack"):
+        for word in ("High water at", "Ebb", "Flow", "Slack", "Neap"):
             assert word in formula.text_content(), f"{word!r} is lost with what held it: {written}"
 
 
@@ -1283,6 +1323,7 @@ UNREADABLE_ADDRESSES = (
     "https://א.1.test/", "https://xn--4db.1.test/", "https://א1a.test/", "https://1א.test/",
     "https://[v1.x]/", "https://[fe80::1%25eth0]/", "https://u\\v@site.test/",
     "https://site.test:99999/", "https://site.test:x/",
+    "https://\u0627.1.test/", "https://\u0661.test/",
 )  # fmt: skip
 NAMED_AS = (
     "<base href='{address}'>",
@@ -1317,11 +1358,13 @@ def bases_of(page: ServedPage) -> list[str | None]:
 # last letter is a capital that not every browser knows.
 INTERNATIONAL_HOSTS = {
     "bücher.test": "xn--bcher-kva.test", "xn--bcher-kva.test": "xn--bcher-kva.test",
-    "BÜCHER.test": "xn--bcher-kva.test", "straße.test": "xn--strae-oqa.test",
+    "BÜCHER.test": "xn--bcher-kva.test", "\uff42ücher.test": "xn--bcher-kva.test",
+    "1日本.test": "xn--1-kn6bt1b.test", "straße.test": "xn--strae-oqa.test",
     "xn--strae-oqa.test": "xn--strae-oqa.test", "日本語。test": "xn--wgv71a119e.test",
     "пример.test": "xn--e1afmkfd.test", "xn--hqbpi0jcw.test": "xn--hqbpi0jcw.test",
     "אתר1.test": "xn--1-zhc6eh.test", "א.b1.test": "xn--4db.b1.test", "Ⴀ.test": "xn--rkj.test",
-    "u:p@bücher.test:8080": "u:p@xn--bcher-kva.test:8080",
+    "u:p@bücher.test:8080": "u:p@xn--bcher-kva.test:8080", "bü\tcher.test": "xn--bcher-kva.test",
+    "bücher.test/a//bücher.test": "xn--bcher-kva.test/a//bücher.test",
     "a_b.test": "a_b.test", "127.0.0.1": "127.0.0.1", "[2001:db8::1]": "[2001:db8::1]",
 }  # fmt: skip
 
@@ -1355,10 +1398,23 @@ def test_an_uploaded_page_is_laid_out_at_the_first_address_it_names_that_is_read
     page = article_page(
         "<p>The tides.</p>",
         head="<link rel='canonical' href='/tides/'><link rel='canonical' href='https://[x/'>"
-        "<meta property='og:url' content='https://site.test/tides/'>",
+        "<meta property='og:url' content='HTTPS://site.test/tides/'>",
     ).encode()
     item_id = app.settled(app.upload(f"{next(names)}.html", page).json()["id"])["id"]
-    assert bases_of(served(app, item_id)) == ["https://site.test/tides/"]
+    assert bases_of(served(app, item_id)) == ["HTTPS://site.test/tides/"]
+
+
+def test_a_pages_own_site_is_told_whatever_form_its_name_is_written_in() -> None:
+    # An address of a subscription is as its feed writes it.
+    page = article_page(
+        "<p>The tides.</p>", head="<link rel='canonical' href='https://www.bücher.test/tides/'>"
+    )
+    for host in ("bücher.test", "xn--bcher-kva.test", "BÜCHER.test"):
+        origin = Subscribed(url=f"https://{host}/a", called="Tides", subscription="s")
+        made = framed_page(page.encode(), "0" * 64, origin, [])
+        assert '<base href="https://www.xn--bcher-kva.test/tides/"' in made.html, (
+            f"a page of {host} is not laid out at the address of its site that it names"
+        )
 
 
 def test_a_base_on_the_pages_own_host_is_kept_whatever_the_host_is(app: App) -> None:
@@ -1401,6 +1457,16 @@ def test_the_pages_root_and_head_keep_what_they_say(app: App) -> None:
         for name, expected in (("html", root | own), ("head", head)):
             first = next(dict(said) for tag, said in tags.tags if tag == name)
             assert first == expected, f"the page's {name} says {first}"
+
+
+def test_a_fragments_first_element_gives_the_page_no_root(app: App) -> None:
+    fragment = f"<article class='c' lang='fr'><p>The tides.</p>{FILLER}</article>"
+    served_page = served(app, app.read_page(next(names), fragment.encode()))
+    for markup in served_page.forms:
+        tags = Tokens()
+        tags.feed(markup)
+        [said] = [attributes for tag, attributes in tags.tags if tag == "html"]
+        assert said == [(served_page.page_attribute, served_page.item_id)]
 
 
 # What a template's leavings and a writer's slips make an attribute's name.
@@ -2437,8 +2503,11 @@ def reads_nothing_that_runs_or_links(app: App, browser: Browser) -> None:
     assert len(told) > len(odd) / 2, f"the engine reads of {told} alone what the test is for"
 
 
-RULES_READ = """() => [...document.styleSheets].map(
-  (sheet) => [...sheet.cssRules].map((rule) => rule.cssText).join(" "),
+# The rules an engine reads of each stylesheet of a page. A value that names an attribute is told as
+# it is written, so a letter written by its number is told as the letter.
+RULES_READ = r"""() => [...document.styleSheets].map((sheet) =>
+  [...sheet.cssRules].map((rule) => rule.cssText).join(" ")
+    .replace(/\\([0-9a-f]{1,6}) /g, (_, number) => String.fromCodePoint(parseInt(number, 16))),
 )"""
 
 

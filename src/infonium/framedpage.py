@@ -61,20 +61,26 @@ STYLE_ELEMENT = "style"
 # A style element is written out as it was read, its text without the escapes of any other. There
 # are places where a browser reads what stands in one as elements, as in a picture and a formula,
 # and only a browser tells all of them, so no stylesheet keeps what a browser would take for markup
-# there. Where a stylesheet holds it, the stylesheet says the same without: in a string, an address
-# and a name the sign that begins it is written by its number, and elsewhere, in a comment and in a
-# comparison of widths, a space follows it. The sign that hid a stylesheet from browsers that knew
-# none, which says nothing, goes.
+# there, and each says the same without. In a string, an address and a name, the sign that begins
+# markup is written by its number. Before a word, as in a comparison of widths and the name of a
+# type, the word's first letter is. In a comment a space follows the sign. The sign that hid a
+# stylesheet from browsers that knew none is written as the one that ended it: where both may stand
+# they say nothing, and elsewhere both make the rule none. In a picture a browser reads a stylesheet
+# as elements in any case, and as its text what is marked there as no markup.
 MARKUP = re.compile(r"<(?=[a-zA-Z/!?])")
-SAID_IN_STRING = re.compile(r"(?P<sign>\\?<(?=[a-zA-Z/!?]))|\\.", re.DOTALL)
 SIGN_BY_NUMBER = r"\3c "
 SIGN_APART = "< "
+HIDING_ENDS = "-->"
+SAID_IN_STRING = re.compile(r"(?P<sign>\\?<(?=[a-zA-Z/!?]))|\\.", re.DOTALL)
 STYLESHEET_PARTS = re.compile(
-    r"""(?P<comment>/\*.*?(?:\*/|\Z))"""
-    r"""|(?P<string>"(?:[^"\\\n]|\\.)*"?|'(?:[^'\\\n]|\\.)*'?|url\((?:[^"')\\]|\\.)*\)?)"""
-    r"""|(?P<sign>\\<)|(?P<escaped>\\.)|(?P<hiding><!--)""",
+    r"""(?P<comment>/\*(?:[^*]++|\*(?!/))*+(?:\*/)?)"""
+    r"""|(?P<string>"[^"\\\n]*+(?:\\.[^"\\\n]*+)*+"?|'[^'\\\n]*+(?:\\.[^'\\\n]*+)*+'?"""
+    r"""|url\((?!\s*["'])[^)\\]*+(?:\\.[^)\\]*+)*+\)?)"""
+    r"""|(?P<sign>\\<)|(?P<escaped>\\.)|(?P<hiding><!--)|(?P<word><[a-zA-Z])""",
     re.IGNORECASE | re.DOTALL,
 )
+PICTURE_DRAWN = "svg"
+CHARACTER_DATA = re.compile(r"<!\[CDATA\[|\]\]>")
 ANIMATIONS = frozenset({"animate", "animatecolor", "animatemotion", "animatetransform", "set"})
 # Safari is given a page as one that may run scripts, though none of its own does
 # (api.HEARD_PAGE_HEADERS), and would show it as a browser with scripts does: of a noscript, which
@@ -131,7 +137,7 @@ FORMULA_ELEMENTS = frozenset(
         "msubsup", "msup", "mtable", "mtd", "mtext", "mtr", "munder", "munderover", "none",
     }
 )  # fmt: skip
-WORDLESS = frozenset({SCRIPT, STYLE_ELEMENT, "svg", "template"})
+WORDLESS = frozenset({SCRIPT, STYLE_ELEMENT, PICTURE_DRAWN, "template"})
 LINK_ADDRESSES = (REFERENCE_ADDRESS, "xlink:href")
 # The reader follows a link by the press it is told of, which names no element of a part of the
 # page that is closed to scripts, a closed shadow root. Such a part is opened.
@@ -301,7 +307,7 @@ def attributes_of(element: html.HtmlElement) -> dict[str, str]:
 
 
 def formulas_alone(page: html.HtmlElement) -> None:
-    for formula in page.iter(FORMULA):
+    for formula in list(page.iter(FORMULA)):
         if next(formula.iterancestors(FORMULA), None) is not None:
             continue
         etree.strip_elements(formula, *WORDLESS, with_tail=False)
@@ -336,6 +342,8 @@ def made_inert(page: html.HtmlElement) -> None:
         elif tag == STYLE_ELEMENT:
             stylesheet = element.text or ""
             if MARKUP.search(stylesheet):
+                if next(element.iterancestors(PICTURE_DRAWN), None) is not None:
+                    stylesheet = CHARACTER_DATA.sub(" ", stylesheet)
                 element.text = without_markup(stylesheet)
         elif (
             tag in (SCRIPT, BASE) or str(tag).lower() in ANIMATIONS or is_page_instruction(element)
@@ -354,7 +362,9 @@ def without_markup(stylesheet: str) -> str:
             case "sign":
                 return SIGN_BY_NUMBER
             case "hiding":
-                return " "
+                return HIDING_ENDS
+            case "word":
+                return f"<\\{ord(part[0][1]):x} "
             case _:
                 return part[0]
 
@@ -419,7 +429,7 @@ def web_address(written: str, beside: str) -> str | None:
     # Where an address leads from another, if that is an address of the web that every browser
     # reads: one on the other's own host, or on a host of which it is certain.
     try:
-        address = urljoin(beside, written)
+        address = urljoin(beside, ADDRESS_NOISE.sub("", written))
         parts = urlsplit(address)
         if not parts.netloc or parts.netloc != urlsplit(beside).netloc:
             address = address.replace(f"//{parts.netloc}", f"//{place_read(parts)}", 1)
