@@ -3,6 +3,7 @@ import re
 import shutil
 import subprocess
 import time
+import tracemalloc
 from collections import Counter
 from collections.abc import Iterator
 from contextlib import contextmanager, suppress
@@ -26,9 +27,9 @@ from pydantic import BaseModel
 
 from infonium.anchor import comparable
 from infonium.document import BLOCKS, Block, Figure, Heading, Table
-from infonium.framedpage import framed_page
+from infonium.framedpage import framed_page, without_markup
 from infonium.htmlpage import IS_HIDDEN_BY_STYLE
-from infonium.library import LOCAL_OWNER, Subscribed
+from infonium.library import LOCAL_OWNER, Link, Subscribed
 from tests import service
 from tests.pdf_engine_standin import PDF_DATA
 from tests.service import FILLER, LEDGER, REVISED, SITE, App, stand
@@ -826,9 +827,21 @@ STYLESHEETS = {
         "a { width: attr(data-w type(<\\6c ength>), 5px) }"
     ),
     "a { color: teal } <!-- b { color: teal } --> c { color: teal }": (
-        "a { color: teal } --> b { color: teal } --> c { color: teal }"
+        "a { color: teal } /**/--> b { color: teal } --> c { color: teal }"
     ),
-    "a { color: teal; <!-- width: 9px }": "a { color: teal; --> width: 9px }",
+    "a { color: teal; <!-- width: 9px }": "a { color: teal; /**/--> width: 9px }",
+    "a, b<!-- c { color: red } a { color: teal }": (
+        "a, b/**/--> c { color: red } a { color: teal }"
+    ),
+    ".a\\41<!-- b { color: red } a { color: teal }": (
+        ".a\\41/**/--> b { color: red } a { color: teal }"
+    ),
+    "a { background: url('a)<b') } b { color: teal }": (
+        "a { background: url('a)\\3c b') } b { color: teal }"
+    ),
+    "<![CDATA[ a { color: red } ]]> b { color: red } c { color: teal }": (
+        "< ![CDATA[ a { color: red } ]]> b { color: red } c { color: teal }"
+    ),
     "a { background: URL(a'<b) } @media (9px<width) { a { color: teal } }": (
         "a { background: URL(a'\\3c b) } @media (9px<\\77 idth) { a { color: teal } }"
     ),
@@ -845,7 +858,7 @@ STYLESHEETS = {
     'a { color: teal; content: "b\n} @media (9px<width) { a { color: teal } }': (
         'a { color: teal; content: "b\n} @media (9px<\\77 idth) { a { color: teal } }'
     ),
-    "<!-- a { color: teal } -->": "--> a { color: teal } -->",
+    "<!-- a { color: teal } -->": "/**/--> a { color: teal } -->",
     "a { color: teal }": "a { color: teal }",
 }
 
@@ -871,11 +884,11 @@ def test_a_stylesheet_is_served_as_what_says_the_same_without_markup(app: App) -
 
 
 def test_a_list_item_that_holds_nothing_is_written_with_its_end_tag(app: App) -> None:
-    items = "<ul><li><li class='a'> <li><b></b></ul><ul><li></li>x</ul>"
+    items = "<ul><li><li class='a'> <li><b></b></ul><ul><li></li>x</ul><ul><li></li> <li></li></ul>"
     page = article_page(f"<p>The tides.</p>{items}")
     for markup in served(app, app.read_page(next(names), page.encode())).forms:
         written = markup.count("<li"), markup.count("</li>")
-        assert written == (4, 4), f"of 4 list items, {written} start and end: {markup}"
+        assert written == (6, 6), f"of 6 list items, {written} start and end: {markup}"
 
 
 def test_a_picture_keeps_a_stylesheet_that_it_marks_as_no_markup(app: App) -> None:
@@ -889,17 +902,19 @@ def test_a_picture_keeps_a_stylesheet_that_it_marks_as_no_markup(app: App) -> No
 def test_every_formula_is_served_with_its_own_elements_alone(app: App) -> None:
     # What is removed of a formula may hold the next one.
     formulas = "<math><svg><math></math></svg></math><math><mi href='/m'><b>Ebb</b></mi></math>"
-    page = article_page(f"<p>The tides.</p>{formulas}<math><mi href='/m'>Flow</mi></math>")
+    drawn = "<svg><foreignObject><math><mi href='/m'><b>Slack</b></mi></math></foreignObject></svg>"
+    page = article_page(f"<p>The tides.</p>{formulas}<math><mi href='/m'>Flow</mi></math>{drawn}")
     for markup in served(app, app.read_page(next(names), page.encode())).forms:
         assert not formula_links(markup), f"a formula after one that lost a picture links: {markup}"
-        assert "<b>Ebb</b>" not in markup
+        assert "<b>Ebb</b>" not in markup and "<b>Slack</b>" not in markup
 
 
 def test_a_formula_is_served_with_the_elements_of_a_formula_alone(app: App) -> None:
     words = "<mtext>High <b>water</b> <a href='/l'>at</a><img src='/a.png'></mtext>"
     words += "<mi><mglyph>Ebb</mglyph></mi>"
     held = f"{words}<mrow><form><table><tr><td>Flow</td></tr></table></form><ul><li>Slack</ul>"
-    gone = "<svg><text>Lost</text></svg>Neap<template>Lost</template><style>.lost {}</style></mrow>"
+    gone = "<svg><text>Lost</text></svg>Neap<template>Lost</template><style>.lost {}</style>"
+    gone += "<script>lost()</script></mrow>"
     page = article_page(f"<p>The tides.</p><math><semantics>{held}{gone}</semantics></math>")
     for markup in served(app, app.read_page(next(names), page.encode())).forms:
         [formula] = html.document_fromstring(markup).iter("math")
@@ -910,6 +925,67 @@ def test_a_formula_is_served_with_the_elements_of_a_formula_alone(app: App) -> N
         assert "lost" not in written.lower(), f"the formula keeps what holds no words: {written}"
         for word in ("High water at", "Ebb", "Flow", "Slack", "Neap"):
             assert word in formula.text_content(), f"{word!r} is lost with what held it: {written}"
+
+
+# The elements that formulas of the web are made of, as their authors nest them.
+FORMULA = (
+    "<math><semantics><mrow><msub><mi>x</mi><mn>1</mn></msub><mo>=</mo><mfrac><mrow><mo>-</mo>"
+    "<mi>b</mi><mo>±</mo><msqrt><msup><mi>b</mi><mn>2</mn></msup></msqrt></mrow><mn>2</mn></mfrac>"
+    "<mspace></mspace><mroot><mi>x</mi><mn>3</mn></mroot><msubsup><mi>a</mi><mn>1</mn><mn>2</mn>"
+    "</msubsup><munder><mi>l</mi><mn>0</mn></munder><mover><mi>x</mi><mo>¯</mo></mover><munderover>"
+    "<mo>∑</mo><mn>0</mn><mi>n</mi></munderover><mmultiscripts><mi>X</mi><mn>1</mn><none></none>"
+    "<mprescripts></mprescripts><mn>2</mn><none></none></mmultiscripts><mtable><mtr><mtd><mn>1</mn>"
+    "</mtd></mtr><mlabeledtr><mtd><mtext>(1)</mtext></mtd></mlabeledtr></mtable><mstyle><mi>y</mi>"
+    "</mstyle><mpadded><mi>z</mi></mpadded><mphantom><mi>p</mi></mphantom><mfenced><mi>f</mi>"
+    "</mfenced><menclose><mi>e</mi></menclose><merror><mtext>No</mtext></merror><maction><mi>a</mi>"
+    "</maction><ms>s</ms></mrow><annotation>x_1</annotation><annotation-xml><mi>x</mi>"
+    "</annotation-xml></semantics></math>"
+)
+
+
+def test_a_formula_keeps_what_a_formula_is_made_of(app: App) -> None:
+    page = article_page(f"<p>The tides.</p><p>{FORMULA}</p>")
+    for markup in served(app, app.read_page(next(names), page.encode())).forms:
+        [formula] = html.document_fromstring(markup).iter("math")
+        assert html.tostring(formula, encoding="unicode", with_tail=False) == FORMULA
+
+
+def test_a_formula_is_served_whatever_its_characters_are() -> None:
+    for control in CONTROLS:
+        number = f"&#{ord(control)};"
+        formula = f"<math><mtext>High{number}<b>water</b></mtext></math>{number}Ebb"
+        page = article_page(f"<p>The tides.</p><p>{formula}</p>").encode()
+        made = framed_page(page, "0" * 64, Link(url=SITE), [])
+        written = f"<math><mtext>Highwater</mtext></math>{control}Ebb"
+        for markup in (made.html, made.heard_html):
+            assert written in markup, f"a formula with {number} is served otherwise"
+
+
+def test_a_long_formula_is_made_in_the_time_its_length_takes() -> None:
+    length, names_given = 40_000, 300_000
+    for said, parts in (
+        (length, "<x>y</x>" * length),
+        (length, "<mi>x</mi>" + "<x>y</x>" * length),
+        (length, "<svg></svg>y" * length),
+        (length, "<mtext>" + "<b>&#1;y</b>" * length + "</mtext>"),
+        (names_given, "".join(f"<x{number}>y</x{number}>" for number in range(names_given))),
+    ):
+        page = article_page(f"<p>The tides.</p><math>{parts}</math>").encode()
+        started = time.monotonic()
+        made = framed_page(page, "0" * 64, Link(url=SITE), [])
+        taken = time.monotonic() - started
+        assert taken < LONGEST_BUILDING_SECONDS, f"{parts[:20]} and so on took {taken:.1f} s"
+        assert "y" * said in made.html, f"the formula of {parts[:20]} and so on lost its words"
+
+
+def test_a_stylesheet_takes_no_more_room_than_its_length(app: App) -> None:
+    for sheet in ("a::before { content: '<b" + "x" * 200_000 + "' }", "/*<b" + "*x" * 100_000):
+        tracemalloc.start()
+        written = without_markup(sheet)
+        _, most = tracemalloc.get_traced_memory()
+        tracemalloc.stop()
+        assert len(written) >= len(sheet)
+        assert most < 20 * len(sheet), f"{sheet[:20]} and so on took {most / len(sheet):.0f} B each"
 
 
 def test_a_page_of_many_styles_is_made_in_the_time_its_length_takes(app: App) -> None:
@@ -1365,6 +1441,7 @@ INTERNATIONAL_HOSTS = {
     "אתר1.test": "xn--1-zhc6eh.test", "א.b1.test": "xn--4db.b1.test", "Ⴀ.test": "xn--rkj.test",
     "u:p@bücher.test:8080": "u:p@xn--bcher-kva.test:8080", "bü\tcher.test": "xn--bcher-kva.test",
     "bücher.test/a//bücher.test": "xn--bcher-kva.test/a//bücher.test",
+    "ΟΔΟΣ.1a.test": "xn--pxavbq.1a.test", "οδός.test": "xn--pxavk3b.test",
     "a_b.test": "a_b.test", "127.0.0.1": "127.0.0.1", "[2001:db8::1]": "[2001:db8::1]",
 }  # fmt: skip
 
@@ -1392,6 +1469,10 @@ def test_a_page_is_laid_out_at_the_first_address_of_its_site_that_it_names(app: 
     assert base_of(canonical("https://elsewhere.test/tides/") + canonical(own)) == own
     assert base_of(canonical("https://[x/") + canonical(f"  {own}  ")) == own
     assert base_of(canonical("//" + urlsplit(SITE).netloc + "/tides/")) == own
+    assert base_of(f"<base href='  {own}  '>") == own
+    # A page names its own address once or twice, and no more of what it names is read than that
+    # leaves room for.
+    assert base_of(canonical("https://elsewhere.test/") * 1_000 + canonical(own)) == asked
 
 
 def test_an_uploaded_page_is_laid_out_at_the_first_address_it_names_that_is_read(app: App) -> None:
@@ -1406,15 +1487,18 @@ def test_an_uploaded_page_is_laid_out_at_the_first_address_it_names_that_is_read
 
 def test_a_pages_own_site_is_told_whatever_form_its_name_is_written_in() -> None:
     # An address of a subscription is as its feed writes it.
-    page = article_page(
-        "<p>The tides.</p>", head="<link rel='canonical' href='https://www.bücher.test/tides/'>"
-    )
-    for host in ("bücher.test", "xn--bcher-kva.test", "BÜCHER.test"):
-        origin = Subscribed(url=f"https://{host}/a", called="Tides", subscription="s")
-        made = framed_page(page.encode(), "0" * 64, origin, [])
-        assert '<base href="https://www.xn--bcher-kva.test/tides/"' in made.html, (
-            f"a page of {host} is not laid out at the address of its site that it names"
-        )
+    for named, hosts in {
+        "xn--bcher-kva.test": ("bücher.test", "xn--bcher-kva.test", "BÜCHER.test"),
+        "xn--pxavbq.1a.test": ("ΟΔΟΣ.1a.test", "οδοσ.1a.test"),
+    }.items():
+        head = f"<link rel='canonical' href='https://www.{named}/tides/'>"
+        page = article_page("<p>The tides.</p>", head=head).encode()
+        for host in hosts:
+            origin = Subscribed(url=f"https://{host}/a", called="Tides", subscription="s")
+            made = framed_page(page, "0" * 64, origin, [])
+            assert f'<base href="https://www.{named}/tides/"' in made.html, (
+                f"a page of {host} is not laid out at the address of its site that it names"
+            )
 
 
 def test_a_base_on_the_pages_own_host_is_kept_whatever_the_host_is(app: App) -> None:
@@ -1426,6 +1510,19 @@ def test_a_base_on_the_pages_own_host_is_kept_whatever_the_host_is(app: App) -> 
         entry = app.settled(app.link(f"{own}/page/{name}").json()["id"])
         assert stand(entry) == "read/settled", f"the page was not read: {entry['reading']}"
         assert bases_of(served(app, entry["id"])) == [at], f"the base {base} is not kept"
+
+
+def test_a_page_of_a_host_that_the_rules_refuse_is_laid_out_at_the_address_asked_for(
+    app: App,
+) -> None:
+    # No rule for names allows the host of the page, which browsers read; it names another site.
+    asked = "https://www.xn--ls8h.test/page/"
+    name = next(names)
+    head = "<link rel='canonical' href='https://elsewhere.test/tides/'>"
+    app.site.pages[name] = article_page("<p>Tides.</p>", head=head).encode()
+    entry = app.settled(app.link(f"{asked}{name}").json()["id"])
+    assert stand(entry) == "read/settled", f"the page was not read: {entry['reading']}"
+    assert bases_of(served(app, entry["id"])) == [f"{asked}{name}"]
 
 
 def test_a_name_of_any_length_costs_a_page_no_time_to_speak_of(app: App) -> None:
@@ -1497,9 +1594,21 @@ JOINED = (
 )
 
 
+# What the parser's library can take, as it writes a page out, for the page's declaration of its
+# encoding, and leave out up to the next end of a tag, and what a browser then reads of the rest.
+DECLARING = (
+    """<p <meta http-equiv="Content-Type">onclick=x() <b>Ebb</b></p>""",
+    """<a href='/l' <meta http-equiv="Content-Type">target=_self <b>Ebb</b></a>""",
+    """<m<meta http-equiv="Content-Type">eta http-equiv=refresh content='1;url=/' <b></b>""",
+    """<i<meta http-equiv="Content-Type">frame src=/ <b>Ebb</b>""",
+    """<p title='&{<meta http-equiv="Content-Type"}'>Ebb</p>"""
+    """<b title="&{'><img src=x onerror=x()>}">Flow</b>""",
+)
+
+
 def test_no_attribute_is_served_that_the_page_does_not_have(app: App) -> None:
     said = """ x/=" title=" onload=x() \""""
-    for part in (*JOINED, ""):
+    for part in (*JOINED, *DECLARING, ""):
         page = article_page(f"<p>The tides.</p>{part}")
         for tag in () if part else ("<html", "<head", "<body"):
             page = page.replace(tag, tag + said, 1)
@@ -1515,7 +1624,7 @@ def test_no_attribute_is_served_that_the_page_does_not_have(app: App) -> None:
 
 
 # Characters that a page may name by their numbers and that its tree takes from the parser alone.
-CONTROLS = "\x01\x0b\x0c\x1f\uffff"
+CONTROLS = "\x01\x0b\x0c\x1f\ufffe\uffff"
 
 
 def test_a_page_is_served_whatever_the_characters_of_its_attributes_are(app: App) -> None:
@@ -2468,14 +2577,16 @@ REPARSED_PARTS = (
 
 
 def reads_nothing_that_runs_or_links(app: App, browser: Browser) -> None:
-    # Each odd part is served as it is and in a closed shadow root, and shown as it is without
-    # the service, where the engine reads of most of them what it must not read of a page served.
+    # Each odd part is served as it is and in a closed shadow root. Those that are odd before they
+    # are written out are also shown without the service, where the engine reads of most of them
+    # what it must not read of a page served.
     hidden = "<style><html onclick=x()><img src=x onerror=x()></style>"
     styles = [place.format(style=hidden) for place in STYLES_PLACES.values()]
     reparsed = [
         context.format(part=part) for context in REPARSED_CONTEXTS for part in REPARSED_PARTS
     ]
-    odd = [*LINKS_OF_FORMULAS, *styles, *reparsed, *JOINED]
+    read_at_once = [*LINKS_OF_FORMULAS, *styles, *reparsed]
+    odd = [*read_at_once, *JOINED, *DECLARING]
     in_shadow = "<div><template shadowrootmode='closed'>{}</template></div>"
     Pages.served = {}
     for number, part in enumerate([*odd, *map(in_shadow.format, odd)]):
@@ -2498,9 +2609,9 @@ def reads_nothing_that_runs_or_links(app: App, browser: Browser) -> None:
                 found = read(path)
                 assert "data-infonium-page" in tab.content(), f"the page at {path} did not come"
                 assert not found, f"the engine reads {found} of {page_html.decode()}"
-        told = [part for number, part in enumerate(odd) if read(f"/raw-{number}")]
+        told = [part for number, part in enumerate(read_at_once) if read(f"/raw-{number}")]
     tab.close()
-    assert len(told) > len(odd) / 2, f"the engine reads of {told} alone what the test is for"
+    assert len(told) > len(read_at_once) / 2, f"the engine reads of {told} alone what it is for"
 
 
 # The rules an engine reads of each stylesheet of a page. A value that names an attribute is told as

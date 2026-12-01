@@ -65,12 +65,13 @@ STYLE_ELEMENT = "style"
 # markup is written by its number. Before a word, as in a comparison of widths and the name of a
 # type, the word's first letter is. In a comment a space follows the sign. The sign that hid a
 # stylesheet from browsers that knew none is written as the one that ended it: where both may stand
-# they say nothing, and elsewhere both make the rule none. In a picture a browser reads a stylesheet
-# as elements in any case, and as its text what is marked there as no markup.
+# they say nothing, and elsewhere both make the rule none. A comment keeps it apart from the name
+# before it, which it would be a part of. In a picture a browser reads a stylesheet as elements in
+# any case, and as its text what is marked there as no markup.
 MARKUP = re.compile(r"<(?=[a-zA-Z/!?])")
 SIGN_BY_NUMBER = r"\3c "
 SIGN_APART = "< "
-HIDING_ENDS = "-->"
+HIDING_ENDS = "/**/-->"
 SAID_IN_STRING = re.compile(r"(?P<sign>\\?<(?=[a-zA-Z/!?]))|\\.", re.DOTALL)
 STYLESHEET_PARTS = re.compile(
     r"""(?P<comment>/\*(?:[^*]++|\*(?!/))*+(?:\*/)?)"""
@@ -138,6 +139,13 @@ FORMULA_ELEMENTS = frozenset(
     }
 )  # fmt: skip
 WORDLESS = frozenset({SCRIPT, STYLE_ELEMENT, PICTURE_DRAWN, "template"})
+# The one name that what is replaced is given first: the parser's library looks for each name that
+# it is told in each element.
+STRANGE = "strange"
+# What is taken out leaves the texts around it apart, and the parser's library counts its way to
+# each of them from the first, so they are joined, without the characters that a page gives by their
+# numbers and that the library does not take back, of which a browser shows nothing.
+NOT_TAKEN_BACK = re.compile("[\x00-\x08\x0b\x0c\x0e-\x1f\ufffe\uffff]")
 LINK_ADDRESSES = (REFERENCE_ADDRESS, "xlink:href")
 # The reader follows a link by the press it is told of, which names no element of a part of the
 # page that is closed to scripts, a closed shadow root. Such a part is opened.
@@ -224,7 +232,9 @@ BRACKET = "["
 # What a part of a name begins with that stands for one of other letters than a domain's, and the
 # directions, as Unicode names them, of the letters that are written from right to left.
 INTERNATIONAL = "xn--"
-RIGHT_TO_LEFT = frozenset({"R", "AL", "AN"})
+RIGHT_TO_LEFT = frozenset({"R", "AL"})
+# A capital that Python writes small in two ways, by whether it ends a word, and browsers in one.
+SIGMA, SMALL_SIGMA = "\N{GREEK CAPITAL LETTER SIGMA}", "\N{GREEK SMALL LETTER SIGMA}"
 # A page names its own address once or twice.
 NAMES_READ = 16
 WORLD_WIDE_WEB_PREFIX = "www."
@@ -306,14 +316,23 @@ def attributes_of(element: html.HtmlElement) -> dict[str, str]:
     return {name: value for name, value in element.attrib.items() if not name.startswith(BRACE)}
 
 
+def joined(text: str | None) -> str | None:
+    return text and NOT_TAKEN_BACK.sub("", text)
+
+
 def formulas_alone(page: html.HtmlElement) -> None:
     for formula in list(page.iter(FORMULA)):
         if next(formula.iterancestors(FORMULA), None) is not None:
             continue
         etree.strip_elements(formula, *WORDLESS, with_tail=False)
-        names = {str(element.tag) for element in formula.iter(etree.Element)}
-        etree.strip_tags(formula, *(names - FORMULA_ELEMENTS))
         for element in formula.iter(etree.Element):
+            if element.tag not in FORMULA_ELEMENTS:
+                element.tag = STRANGE
+        etree.strip_tags(formula, STRANGE)
+        for element in formula.iter(etree.Element):
+            element.text = joined(element.text)
+            if element is not formula:
+                element.tail = joined(element.tail)
             for name in LINK_ADDRESSES:
                 element.attrib.pop(name, None)
 
@@ -393,6 +412,10 @@ def kept_resource(link: html.HtmlElement) -> None:
         del link.attrib[MEDIA]
 
 
+def host_of(address: SplitResult) -> str:
+    return address._replace(netloc=address.netloc.replace(SIGMA, SMALL_SIGMA)).hostname or ""
+
+
 def domain_name(host: str) -> str:
     # A host's name as a domain's is written, whatever its letters. Where a part of it is written
     # from right to left, all its parts keep the rule for such names.
@@ -408,7 +431,7 @@ def place_read(address: SplitResult) -> str:
     # Where an address leads, its host and its port, as every browser reads it: a name of whatever
     # letters, written as a domain's, since not every browser knows every letter, or a number.
     # Raises ValueError unless every browser reads it.
-    host, _ = address.hostname or "", address.port
+    host, _ = host_of(address), address.port
     if UNREAD_IN_HOSTS.search(address.netloc) is not None:
         raise ValueError(f"not every browser reads the host of {address.geturl()}")
     name = host if host.isascii() and INTERNATIONAL not in host else domain_name(host)
@@ -419,7 +442,7 @@ def place_read(address: SplitResult) -> str:
 
 
 def site_of(address: str) -> str:
-    host = urlsplit(address).hostname or ""
+    host = host_of(urlsplit(address))
     with suppress(ValueError):
         host = domain_name(host)
     return host.removeprefix(WORLD_WIDE_WEB_PREFIX)
@@ -522,7 +545,9 @@ def framed_page(content: bytes, item_id: str, origin: Origin, blocks: list[Block
     start = (f"{doctype}\n" if doctype else "") + opening(page, item_id, base)
 
     def served() -> str:
-        return start + html.tostring(page, encoding="unicode")
+        # html.tostring would leave out of what it has written, wherever that stands, what reads as
+        # a declaration of the encoding, up to the next end of a tag.
+        return start + etree.tostring(page, encoding="unicode", method="html")
 
     unheard_html = served()
     shown_as_without_scripts(page)
