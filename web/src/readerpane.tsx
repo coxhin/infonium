@@ -40,9 +40,17 @@ function usePressedSaid(pane: RefObject<HTMLElement | null>): void {
   }, []);
 }
 
-// The keys that go on by a page, and where they do not, as they type there or move in what is typed.
-const BY_A_PAGE = [" ", "PageDown", "PageUp"];
+// Where no key goes on by a page, as it types there or moves in what is typed.
 const TYPED_IN = 'input, textarea, select, [contenteditable="true"]';
+
+// Whether a key goes on by a page, as on a Mac an arrow does with Option.
+function goesByAPage({ key, altKey, target }: KeyboardEvent): boolean {
+  return (
+    ([" ", "PageDown", "PageUp"].includes(key) ||
+      (altKey && ["ArrowDown", "ArrowUp"].includes(key))) &&
+    !(target instanceof Element && target.closest(TYPED_IN) !== null)
+  );
+}
 
 // A page is as much as is shown uncovered, wherever the keyboard is: while a key that goes on by one
 // is down, the room is set aside also where the keyboard is in what covers it. The key is heard once
@@ -55,13 +63,8 @@ function usePagesUncovered(pane: RefObject<HTMLElement | null>, oneColumn: boole
     }
     const own = new AbortController();
     const { signal } = own;
-    const keyed = ({ key, target, defaultPrevented }: KeyboardEvent) =>
-      setRoomAside(
-        scroller,
-        BY_A_PAGE.includes(key) &&
-          !defaultPrevented &&
-          (target as Element).closest(TYPED_IN) === null,
-      );
+    const keyed = (event: KeyboardEvent) =>
+      setRoomAside(scroller, goesByAPage(event) && !event.defaultPrevented);
     const over = () => setRoomAside(scroller, false);
     addEventListener("keydown", keyed, { signal });
     addEventListener("keyup", over, { capture: true, signal });

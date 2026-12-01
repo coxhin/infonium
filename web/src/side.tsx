@@ -14,11 +14,12 @@ import { ChatPanel, type ScopeKind } from "./chat";
 import { CitingNote, useCiting, type Pointer } from "./citing";
 import { DigestPanel } from "./digest";
 import { Announcer } from "./announce";
+import { openedFrom } from "./menu";
 import { ModelMenu, useModelChoice } from "./modelchoice";
 import { NotebookPanel, useNotebookAsked } from "./notebook";
-import { useOneColumn } from "./windowwidth";
+import { isOneColumn, useOneColumn, useWidthPassed } from "./windowwidth";
 import type { Seat, Unshown } from "./seat";
-import { SIDE_COLUMN_ID, useSideFold } from "./sidefold";
+import { SIDE_COLUMN_ID, SIDE_FOLD_CONTROL, useSideFold } from "./sidefold";
 import "./side.css";
 
 // What the reader tells of itself: its item, the document it shows, the document the item
@@ -229,19 +230,28 @@ export function SideColumn({
     }
   });
 
-  // A window made narrower or wider takes the column from no reader who has the keyboard in it, as
-  // in a question half asked: where its other layout would have it folded, it is unfolded.
+  // A window made narrower or wider takes the column from no reader who has the keyboard in it or in
+  // a popup of it, as in a question half asked: where its other layout would have it folded, it is
+  // unfolded.
   const inside = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => {
-    if (!inside.current?.contains(document.activeElement)) {
+  useWidthPassed(() => {
+    if (!inside.current?.contains(openedFrom(document.activeElement))) {
       return;
     }
-    if (oneColumn) {
+    if (isOneColumn()) {
       setFolded(false);
-    } else if (hidden) {
-      column.unfoldAsked();
+    } else {
+      column.stay();
     }
-  }, [oneColumn, hidden]);
+  });
+
+  // Folded with the keyboard in it, as by a finger on the press, which takes no keyboard, it hands it
+  // to the press that unfolds it.
+  useLayoutEffect(() => {
+    if (hidden && inside.current?.contains(document.activeElement)) {
+      document.querySelector<HTMLElement>(SIDE_FOLD_CONTROL)?.focus();
+    }
+  }, [hidden]);
 
   // What is to be told of the passage pointed at can be told nowhere else.
   const told = citing.lost ?? citing.said;

@@ -1,4 +1,4 @@
-import { useSyncExternalStore } from "react";
+import { useEffect, useSyncExternalStore } from "react";
 
 // Whoever is told that the window has become as wide as a condition here says, or is so no more.
 // Whichever condition it is, all of them are told at once, so that the whole app takes its other
@@ -19,9 +19,21 @@ function widthHook(condition: string): () => boolean {
   return () => useSyncExternalStore(onChange, () => asked.matches);
 }
 
+// Acts as the window passes one of the limits: what is set then is drawn together with the app's
+// other layout.
+export function useWidthPassed(act: () => void): void {
+  useEffect(() => onChange(act));
+}
+
 // Whether the app is one column, as the stylesheets tell it: there the page scrolls, and not the
 // reader, and the column beside the reader is a drawer at the foot of the window.
-export const useOneColumn = widthHook("(width <= 64rem)");
+const ONE_COLUMN = "(width <= 64rem)";
+export const useOneColumn = widthHook(ONE_COLUMN);
+
+// The same as it is now, also before the app has taken its other layout.
+export function isOneColumn(): boolean {
+  return matchMedia(ONE_COLUMN).matches;
+}
 
 // Whether the window has room for the four columns of the app, the sidebar unfolded, until the reader
 // chooses.

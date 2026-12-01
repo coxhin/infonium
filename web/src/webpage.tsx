@@ -13,7 +13,7 @@ import { FrameHighlights } from "./framehighlights";
 import { useFrameSelection } from "./frameselection";
 import { useLoaded } from "./loading";
 import type { Marked } from "./marking";
-import { standingInText, useStandingTold } from "./placekeeping";
+import { standingInText, standsHeld, useStandingTold } from "./placekeeping";
 import {
   FramedPage,
   guardLinks,
@@ -181,10 +181,13 @@ export function WebpageView({
   useStandingTold(onShow && framed !== undefined, () => {
     // The line at the top of what the frame shows is looked for in the article, not in what a page
     // keeps beside it or over it: in the first element that stands for a block to reach down into
-    // what is shown, or, as a figure may stand before it there or nothing but its foot be shown, in
-    // the nearest element around it that reaches above what is shown and has a line there.
+    // what is shown, but for one held there, as a heading may be, or, as a figure may stand before
+    // it there or nothing but its foot be shown, in the nearest element around it that reaches above
+    // what is shown and has a line there.
     let around: Element | null =
-      holders?.ordered.find((holder) => holder.getBoundingClientRect().bottom > 0) ?? null;
+      holders?.ordered.find(
+        (holder) => holder.getBoundingClientRect().bottom > 0 && !standsHeld(holder),
+      ) ?? null;
     for (; framed !== undefined && around !== null; around = around.parentElement) {
       const reachesAbove = around.getBoundingClientRect().top <= 0 || around.parentElement === null;
       const standing = reachesAbove ? standingInText(around, 0, framed.view) : undefined;

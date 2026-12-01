@@ -17,20 +17,35 @@ const SAME = 1;
 // A line of which no more than this many pixels are shown is not the line at the top.
 const SLIVER = 4;
 
-// What is held to what scrolls, as the menu of a web page kept as it was often is, stays where it is
-// while the text scrolls under it, and no line of it tells where the reader stands.
+// Whether the element is held to what scrolls, as the menu of a web page kept as it was often is. A
+// sticky one taller than the window that shows it is not: it scrolls, or its text could not be read.
 function isHeld(element: Element): boolean {
-  return ["fixed", "sticky"].includes(getComputedStyle(element).position);
+  const { position } = getComputedStyle(element);
+  const shown = element.ownerDocument.defaultView?.innerHeight ?? 0;
+  return (
+    position === "fixed" ||
+    (position === "sticky" && element.getBoundingClientRect().height <= shown)
+  );
 }
 
-// The first letter in the element, in its order, that is shown below a height of the window.
+// Whether the element, or one around it, is held to what scrolls: it stays where it is while the
+// text scrolls under it, and no line of it tells where the reader stands.
+export function standsHeld(element: Element): boolean {
+  return isHeld(element) || (element.parentElement !== null && standsHeld(element.parentElement));
+}
+
+function reachesBelow(element: Element, height: number): boolean {
+  return element.getBoundingClientRect().bottom > height + SLIVER;
+}
+
+// The first letter in the element, in its order, that is shown below a height of the window and
+// is not held there.
 function letterBelow(element: Element, height: number): Range | undefined {
-  if (element.getBoundingClientRect().bottom <= height + SLIVER || isHeld(element)) {
-    return undefined;
-  }
   for (const child of element.childNodes) {
     if (child.nodeType === Node.ELEMENT_NODE) {
-      const letter = letterBelow(child as Element, height);
+      const inner = child as Element;
+      const letter =
+        reachesBelow(inner, height) && !isHeld(inner) ? letterBelow(inner, height) : undefined;
       if (letter !== undefined) {
         return letter;
       }
@@ -66,21 +81,22 @@ function letterBelow(element: Element, height: number): Range | undefined {
 // letter it begins with, which what scrolls puts back where it stood in the window, or as near as
 // the text reaches: near its end a wider text ends sooner. The reader still stands there as long as
 // the letter is where it was last put. One that has left the page, as a letter of a block drawn anew
-// has, is put back nowhere.
+// has, or that has come to be held to what scrolls, is put back nowhere.
 export function standingInText(
   element: Element,
   height: number,
   scroller: Element | Window,
 ): Standing | undefined {
-  const letter = letterBelow(element, height);
-  if (letter === undefined) {
+  const letter = reachesBelow(element, height) ? letterBelow(element, height) : undefined;
+  const around = letter?.startContainer.parentElement ?? undefined;
+  if (letter === undefined || around === undefined) {
     return undefined;
   }
   const { top } = letter.getBoundingClientRect();
   // How far the letter is from where it stood.
   const moved = () => {
     const place = letter.getBoundingClientRect();
-    return place.height > 0 ? place.top - top : undefined;
+    return place.height > 0 && !standsHeld(around) ? place.top - top : undefined;
   };
   // How far from there it was last put.
   let left: number | undefined = 0;
