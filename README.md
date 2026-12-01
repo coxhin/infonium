@@ -375,7 +375,8 @@ The sidebar draws on three lists the page reads from infonium: the items, each w
 - Names are told only from words: what is told of the recording and what is said in it. Of the 96 speakers of 15 recordings of two to five speakers, each recording asked about twice, gpt-6-luna and the check named 73 and nobody wrongly, four of them by the spelling the recogniser gave the name (Rob Cook for Rob Koch, 小俊 for 张小珺). Read again, a recording is asked about again as long as one of its speakers is a number. A naming took 14 to 105 seconds, 28 at the median, 2,000 to 6,800 input tokens and 200 to 2,300 output tokens. Of 3,532 ways to give some of the right names to some of the speakers of these recordings the check let none that was wrong through; of 1,216 names of people who are only talked about, given to a speaker, it let 78 through.
 - A digest or an answer written before the names were there calls the speakers by their numbers until it is written again.
 - A speaker's name is changed in the document an item holds; those of an earlier revision keep theirs.
-- Where the speaker engine fails by itself, or takes more than half an hour, the recording is read without its speakers, and only the log says so. Where it is stopped by a signal, the reading fails.
+- Where the speaker engine fails by itself, or takes more than half an hour, the recording is read without its speakers, and only the log says so. Where it is stopped by a signal that is sent to it, the reading fails.
+- The speaker engine hears the sound as a WAV file in the work folder, 115 MB for an hour, which goes when it ends. Where the disk has no room for it, the reading fails.
 
 ### Digests
 

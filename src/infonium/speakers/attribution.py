@@ -34,6 +34,8 @@ CLAUSE_ENDS = re.compile(
     r"|[\N{FULLWIDTH COMMA}\N{FULLWIDTH SEMICOLON}\N{FULLWIDTH COLON}\N{IDEOGRAPHIC COMMA}]+\s*"
 )
 SPACES = re.compile(r"\s+")
+# The general categories of the marks that open what follows them, as a bracket or a quotation.
+OPENING_MARKS = {"Ps", "Pi"}
 SENTENCE_REACH = 0.30
 CLAUSE_REACH = 0.12
 WORD_REACH = 0.08
@@ -49,6 +51,7 @@ def cut_places(text: str) -> list[tuple[list[int], float]]:
         if is_unspaced(text[place - 1])
         and is_unspaced(text[place])
         and not category(text[place]).startswith(PUNCTUATION)
+        and category(text[place - 1]) not in OPENING_MARKS
         and not (is_full_width(text[place - 1]) and is_full_width(text[place]))
     ]
     marked = [

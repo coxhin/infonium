@@ -40,7 +40,9 @@ def failure_reason(error: BaseException) -> str:
     # the address and the answer. A reason is kept as one line of a length a person reads: a
     # service may answer with a whole page.
     if isinstance(error, subprocess.CalledProcessError) and error.stderr and error.stderr.strip():
-        written = error.stderr if isinstance(error.stderr, str) else error.stderr.decode()
+        written = (
+            error.stderr if isinstance(error.stderr, str) else error.stderr.decode(errors="replace")
+        )
         said = recording.COMPLAINER.sub("", written.strip().splitlines()[-1])
     elif isinstance(error, subprocess.CalledProcessError):
         said = f"{program_name(error.cmd)} ended with status {error.returncode}"

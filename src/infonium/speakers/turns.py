@@ -1,8 +1,8 @@
 from collections import defaultdict
 from itertools import groupby
-from typing import Self
+from typing import Annotated, Self
 
-from pydantic import BaseModel, model_validator
+from pydantic import BaseModel, Field, model_validator
 
 from infonium.document import Seconds, SpeakerId
 
@@ -22,13 +22,16 @@ SPEAKER_SHARE = 0.1
 MOMENT_SECONDS = 2.0
 # One voice speaking alone needs no telling apart.
 FEWEST_SPEAKERS = 2
+# No recording is as long as this, and no moment of one is as late.
+YEAR_SECONDS = 366 * 86400.0
+Moment = Annotated[Seconds, Field(le=YEAR_SECONDS)]
 
 
 class VoiceTurn(BaseModel):
     # A stretch of a recording in which one voice speaks. Voices may speak at once.
     speaker: SpeakerId
-    start: Seconds
-    end: Seconds
+    start: Moment
+    end: Moment
 
     @model_validator(mode="after")
     def ends_after_it_starts(self) -> Self:

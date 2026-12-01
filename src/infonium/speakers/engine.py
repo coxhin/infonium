@@ -1,6 +1,7 @@
 import logging
 import re
 import shutil
+import signal
 import subprocess
 from contextlib import suppress
 from pathlib import Path
@@ -41,6 +42,17 @@ ENGINE_GIVEN = {
 READY_LIMIT_SECONDS = 10.0
 # The longest the engine may take. An hour of sound takes it 43 seconds.
 ENGINE_LIMIT_SECONDS = 1800.0
+# The signals that end a program which fails by itself, as one does on a processor without what its
+# libraries compute with. Any other is sent by somebody, or by the system where memory runs out.
+CRASHES = {
+    signal.SIGILL,
+    signal.SIGTRAP,
+    signal.SIGABRT,
+    signal.SIGBUS,
+    signal.SIGFPE,
+    signal.SIGSEGV,
+    signal.SIGSYS,
+}
 NOT_INSTALLED = "the speaker engine %s is not installed: a recording is read without its speakers"
 WITHOUT_SPEAKERS = "the speaker engine failed, and a recording is read without its speakers: %s"
 STOPPED = "the speaker engine was stopped by {signal}"
@@ -57,14 +69,14 @@ def status_of(
     command: list[str | Path], limit: float, stdout: int | IO[bytes], stderr: int | IO[bytes]
 ) -> int:
     # How a run of the engine ends. It leads a session of its own, so that a signal to infonium's
-    # process group does not stop it, and ends when infonium is gone. Stopped by a signal all the
-    # same, it fails the reading: a recording read without its speakers because someone stopped
-    # the engine would look as if it had none.
+    # process group does not stop it, and ends when infonium is gone. Stopped by a signal that is
+    # sent to it all the same, it fails the reading: a recording read without its speakers because
+    # someone stopped the engine would look as if it had none.
     with lineage.started_in_own_session(
         command, ENGINE_TAKES, ENGINE_GIVEN, stdout=stdout, stderr=stderr
     ) as running:
         status = running.wait(timeout=limit)
-    if status < 0:
+    if status < 0 and -status not in CRASHES:
         raise UnreadableSource(STOPPED.format(signal=lineage.signal_name(-status)))
     return status
 
@@ -85,7 +97,7 @@ def engine_report(sound: Path, engine: Path, folder: Path) -> EngineReport:
     command: list[str | Path] = [engine, sound]
     with report.open("wb") as reporting, complaints.open("wb") as complaining:
         status = status_of(command, ENGINE_LIMIT_SECONDS, stdout=reporting, stderr=complaining)
-    if status > 0:
+    if status != 0:
         raise subprocess.CalledProcessError(status, command, stderr=complaints.read_bytes())
     return EngineReport.model_validate_json(report.read_bytes())
 
