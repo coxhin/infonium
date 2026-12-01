@@ -1,13 +1,36 @@
-import { useLayoutEffect, useRef, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, type ReactNode, type RefObject } from "react";
 import { SideFoldControl } from "./sidefold";
 import { StatusLine } from "./statusline";
 import { useOneColumn } from "./windowwidth";
 import "./reading.css";
 
 // How much of what scrolls the reader's head and its foot cover, in pixels, as the stylesheets read
-// it. In one column the foot is covered by the column beside the reader, which tells it (side.css).
+// it (reading.css). In one column the foot is covered by the column beside the reader, which tells it
+// (side.css).
 const HEAD_COVERS = "--head-covers";
 const FOOT_COVERS = "--foot-covers";
+
+// That what is read is pressed, as the stylesheet reads it (reading.css).
+const PRESSED = "data-pressed";
+const READ = "main > .view";
+
+// The pane says while what is read is pressed. Safari's own saying of it, the pseudo-class, ends once
+// the element that was pressed is drawn anew, as a block is when its formulas are.
+function usePressedSaid(pane: RefObject<HTMLElement | null>): void {
+  useEffect(() => {
+    const own = new AbortController();
+    const heard = { capture: true, signal: own.signal };
+    const pressed = ({ target }: Event) =>
+      pane.current?.toggleAttribute(PRESSED, (target as Element).closest(READ) !== null);
+    const letGo = ({ buttons }: PointerEvent) =>
+      buttons === 0 && pane.current?.removeAttribute(PRESSED);
+    pane.current?.addEventListener("pointerdown", pressed, heard);
+    addEventListener("pointerup", letGo, heard);
+    addEventListener("pointercancel", letGo, heard);
+    addEventListener("pointermove", letGo, heard);
+    return () => own.abort();
+  }, []);
+}
 
 // The reader: its bar, and with it what stands at the head of the pane while what is read scrolls
 // under it; what is read; and the status line, held at the pane's foot, where it stands under a
@@ -35,17 +58,25 @@ export function ReaderPane({
   const head = useRef<HTMLDivElement>(null);
   const foot = useRef<HTMLDivElement>(null);
 
-  // Measured as the pane is drawn, before a view brings anything into view.
+  usePressedSaid(pane);
+
+  // Told to what scrolls the reader, the pane or in one column the window, and measured as the pane
+  // is drawn, before a view brings anything into view.
   useLayoutEffect(() => {
-    const own = pane.current?.style;
-    const measure = () => {
-      own?.setProperty(HEAD_COVERS, `${head.current?.offsetHeight ?? 0}px`);
-      own?.setProperty(FOOT_COVERS, foot.current === null ? "" : `${foot.current.offsetHeight}px`);
-    };
+    const scroller = oneColumn ? document.documentElement.style : pane.current?.style;
+    const parts = [
+      { name: HEAD_COVERS, part: head.current },
+      { name: FOOT_COVERS, part: foot.current },
+    ].flatMap(({ name, part }) => (part === null ? [] : [{ name, part }]));
+    const measure = () =>
+      parts.forEach(({ name, part }) => scroller?.setProperty(name, `${part.offsetHeight}px`));
     measure();
     const resized = new ResizeObserver(measure);
-    [head.current, foot.current].forEach((part) => part !== null && resized.observe(part));
-    return () => resized.disconnect();
+    parts.forEach(({ part }) => resized.observe(part));
+    return () => {
+      resized.disconnect();
+      parts.forEach(({ name }) => scroller?.removeProperty(name));
+    };
   }, [oneColumn, bar === undefined]);
 
   return (

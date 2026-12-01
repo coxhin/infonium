@@ -40,6 +40,7 @@ export function ArrivedPages({ itemId }: { itemId: string }) {
         opening={opening}
         onTurned={turned}
         onLinks={undefined}
+        onCounted={undefined}
       />
     </ReaderPane>
   );

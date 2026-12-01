@@ -8,6 +8,7 @@ import {
   type ReactNode,
 } from "react";
 import { createPortal } from "react-dom";
+import { hearingAll } from "./hearing";
 import "./menu.css";
 
 // Where a popup opens: under the control that opened it, or, for one opened by a press of the
@@ -107,16 +108,19 @@ function tabbedInDialog(event: KeyboardEvent<HTMLElement>, own: HTMLElement): vo
   parts[(next + parts.length) % parts.length]?.focus();
 }
 
-// Tells of every press in the window, one in a frame among them, as in a web page kept as it was,
-// which the frame's own document alone is told; until what is returned is called.
+// The controls that opened the popups there are.
+const openers = new WeakMap<Element, HTMLElement>();
+
+// The control that opened the popup an element stands in, or, where it stands in none, the element.
+export function openedFrom(element: Element | null): Element | null {
+  const popup = element?.closest(".popup");
+  return (popup && openers.get(popup)) ?? element;
+}
+
+// Tells of every press in the window, one in a frame among them, until what is returned is called.
 export function onPresses(pressed: (target: EventTarget | null) => void): () => void {
   const told = (event: Event) => pressed(event.target);
-  const heard: EventTarget[] = [window];
-  for (const { contentDocument } of document.querySelectorAll("iframe")) {
-    if (contentDocument !== null) {
-      heard.push(contentDocument);
-    }
-  }
+  const heard = hearingAll();
   heard.forEach((each) => each.addEventListener("pointerdown", told, true));
   return () => heard.forEach((each) => each.removeEventListener("pointerdown", told, true));
 }
@@ -181,6 +185,7 @@ export function Popup({
     if (element === null) {
       return undefined;
     }
+    openers.set(element, opening.opener);
     // A part that took the keyboard as it opened, as a field, keeps it.
     if (!element.contains(document.activeElement)) {
       const first =
@@ -221,6 +226,11 @@ export function Popup({
       return;
     }
     const inField = event.target instanceof HTMLInputElement;
+    // Space presses an item that is a link, as it presses the others, which are buttons.
+    if (role === "menu" && event.key === " " && event.target instanceof HTMLAnchorElement) {
+      event.preventDefault();
+      event.target.click();
+    }
     if (
       role === "menu" &&
       !inField &&

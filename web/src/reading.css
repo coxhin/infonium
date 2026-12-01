@@ -11,13 +11,54 @@
   }
 }
 
-/* What a browser brings into view, as what takes the keyboard, a page's line pointed at or the line
-   of a recording being played, is put clear of what covers the head and the foot of the reader.
-   That room is set aside around what is brought, and not inside what scrolls: what stands in the
-   head and the foot themselves lies in that room, and the text would be scrolled each time one of
-   them took the keyboard. */
-:is(.view, .pages) :is(a, button, [tabindex], .page-box, .area, .line) {
-  scroll-margin-block: var(--head-covers, 0px) var(--foot-covers, 0px);
+/* What a browser scrolls to by itself, as what takes the keyboard, words it finds, the end of a
+   selection made longer by keys and the next page, it puts clear of what covers the head and the
+   foot of what scrolls: of the reader, or in one column of the window, where the reader's head and
+   the column beside the reader cover it. What stands in the head or at the foot lies in that room
+   itself, and the text would be scrolled each time it took the keyboard, so no room is set aside
+   there while it holds it. */
+@media (width > 64rem) {
+  main {
+    scroll-padding-block: var(--head-covers, 0px) var(--foot-covers, 0px);
+  }
+
+  main:has(> .reading-head :focus) {
+    scroll-padding-top: 0;
+  }
+
+  main:has(> .status-line :focus) {
+    scroll-padding-bottom: 0;
+  }
+}
+
+@media (max-width: 64rem) {
+  html {
+    scroll-padding-block: var(--head-covers, 0px) var(--foot-covers, 0px);
+  }
+
+  html:has(.reading-head :focus) {
+    scroll-padding-top: 0;
+  }
+
+  html:has(.app > .side :focus) {
+    scroll-padding-bottom: 0;
+  }
+}
+
+/* While the text is pressed, as where words are dragged over, what covers its head and its foot is
+   nothing to the pointer: the head is the first thing in the pane, the status line the last, and in
+   one column the column that covers the foot comes after them, and a selection let go on one of them
+   would take the text up to its beginning or down to its end. */
+main[data-pressed] > :is(.reading-head, .status-line),
+main[data-pressed] > :is(.reading-head, .status-line) * {
+  pointer-events: none;
+}
+
+@media (max-width: 64rem) {
+  main[data-pressed] ~ .side,
+  main[data-pressed] ~ .side * {
+    pointer-events: none;
+  }
 }
 
 /* The head of the reader: its bar; in one column the status line; what is told once of the item's

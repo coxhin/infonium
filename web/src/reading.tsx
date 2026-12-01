@@ -99,6 +99,7 @@ export function ReadItem({
   const [played, setPlayed] = useState<TimePlace[]>([]);
   const [clock] = useState(() => new Clock());
   const [length, setLength] = useState<number>();
+  const [pages, setPages] = useState<number>();
   const lose = useLosing();
   const playFrom = useCallback((place: TimePlace) => setPlayed([place]), []);
 
@@ -145,6 +146,7 @@ export function ReadItem({
     marking,
     playing: surface === "time" ? { clock, played, onPlay: playFrom } : undefined,
     onLost: lose,
+    onCounted: setPages,
   };
   const size = shown?.size;
   const tellsTranslation =
@@ -192,7 +194,13 @@ export function ReadItem({
         }
         told={told}
         extent={
-          <Extent entry={entry} blocks={itemDocument.blocks} length={length} size={size} />
+          <Extent
+            entry={entry}
+            blocks={itemDocument.blocks}
+            pages={pages}
+            length={length}
+            size={size}
+          />
         }
         underBar={
           <>

@@ -35,6 +35,8 @@ export type ViewContext = {
   playing: Playing | undefined;
   onShow: boolean;
   onLost: (reason: string) => void;
+  // How many pages there are, once the view that shows them knows.
+  onCounted: (pages: number) => void;
 };
 
 // A way the reader shows a source: named, called by its label, and drawn by its component, at a

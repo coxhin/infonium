@@ -181,12 +181,18 @@ export function WebpageView({
   useStandingTold(onShow && framed !== undefined, () => {
     // The line at the top of what the frame shows is looked for in the article, not in what a page
     // keeps beside it or over it: in the first element that stands for a block to reach down into
-    // what is shown, or, as a figure may stand before it there, in the element around both.
-    let around = holders?.ordered.find((holder) => holder.getBoundingClientRect().bottom > 0);
-    while (around?.parentElement && around.getBoundingClientRect().top > 0) {
-      around = around.parentElement;
+    // what is shown, or, as a figure may stand before it there or nothing but its foot be shown, in
+    // the nearest element around it that reaches above what is shown and has a line there.
+    let around: Element | null =
+      holders?.ordered.find((holder) => holder.getBoundingClientRect().bottom > 0) ?? null;
+    for (; framed !== undefined && around !== null; around = around.parentElement) {
+      const reachesAbove = around.getBoundingClientRect().top <= 0 || around.parentElement === null;
+      const standing = reachesAbove ? standingInText(around, 0, framed.view) : undefined;
+      if (standing !== undefined) {
+        return standing;
+      }
     }
-    return around && framed && standingInText(around, 0, framed.view);
+    return undefined;
   });
   const selection = useFrameSelection(
     frame,

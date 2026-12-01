@@ -11,8 +11,9 @@ export function Figure({ children }: { children: ReactNode }) {
   return <span className="figure">{children}</span>;
 }
 
-// The pages a PDF's text stands on, which the protocol does not count.
-function pageCount(blocks: Block[]): number {
+// The last page a PDF's text stands on, taken for how many pages there are until the view that
+// shows them knows: the protocol does not count them.
+function lastPage(blocks: Block[]): number {
   return blocks
     .flatMap((block) => pagePlaces(block.places))
     .reduce((count, { page }) => Math.max(count, page + 1), 0);
@@ -28,15 +29,17 @@ function Size({ kind }: { kind: ZoomKind }) {
 export function Extent({
   entry: { media },
   blocks,
+  pages,
   length,
   size,
 }: {
   entry: ItemEntry;
   blocks: Block[];
+  pages: number | undefined;
   length: number | undefined;
   size: ZoomKind | undefined;
 }) {
-  const pages = useMemo(() => pageCount(blocks), [blocks]);
+  const last = useMemo(() => lastPage(blocks), [blocks]);
   const isRecording = media === "recording";
   return (
     <span className="extent">
@@ -50,7 +53,7 @@ export function Extent({
       {!isRecording && (
         <>
           {" · "}
-          <Figure>{media === "pdf" ? pages : blocks.length}</Figure>
+          <Figure>{media === "pdf" ? (pages ?? last) : blocks.length}</Figure>
           {media === "pdf" ? " 页" : " 段"}
         </>
       )}

@@ -89,10 +89,11 @@
 /* In one column the column is a drawer held at the foot of the window, over the end of the
    reader, so that the chat and the digest stay at hand while the source is read. Open, it is half
    as high as the window; in a window as low as a phone's on its side it is higher, up to all but
-   the reader's bar, or what stands around the conversation would leave it no room. */
+   the reader's head and a few lines under it, or what stands around the conversation would leave it
+   no room. */
 @media (max-width: 64rem) {
   html {
-    --drawer-h: max(50vh, min(15.75rem, 100dvh - var(--bar-h)));
+    --drawer-h: max(50vh, min(15.75rem, 100dvh - var(--head-covers, var(--bar-h)) - 4rem));
   }
 
   .app > .side {
@@ -114,19 +115,13 @@
   }
 
   /* How much of the window's foot the drawer covers, open or folded to its bar, for what is brought
-     into view there and what floats over that foot. */
+     into view there (reading.css) and what floats over that foot. */
   html {
     --foot-covers: calc(var(--bar-h) + 1px);
   }
 
   html:has(.side[data-folded="false"]) {
     --foot-covers: var(--drawer-h);
-  }
-
-  /* So what takes the keyboard in the list column is put clear of it, and a posting brought into
-     view there, as what is brought into view in the reader is (reading.css). */
-  .library :is(a, button, input, [tabindex]) {
-    scroll-margin-bottom: var(--foot-covers);
   }
 
   .side[data-folded="true"] > .side-in > :not(.side-head) {

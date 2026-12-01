@@ -1,4 +1,6 @@
 import { useLayoutEffect } from "react";
+import { hearingAll, READER_MOVES } from "./hearing";
+import { READER } from "./scrolling";
 
 // The place the reader reads at, kept while the column beside the reader folds or unfolds: what is
 // read changes its width at every frame of that and its lines break elsewhere, but the line at the
@@ -7,8 +9,6 @@ import { useLayoutEffect } from "react";
 // Where the reader stands in a view: what puts them back there, and whether they stand there still.
 export type Standing = { putBack: () => void; holds: () => boolean };
 
-// What the reader does to move in what they read: after it, the place is theirs.
-const READER_INPUT = ["wheel", "touchmove", "keydown"];
 // How long the place is kept, in milliseconds: longer than the column takes to fold, and than a
 // view takes to lay itself out anew once it has.
 const KEPT_FOR = 1000;
@@ -57,8 +57,10 @@ function letterBelow(element: Element, height: number): Range | undefined {
 }
 
 // Where the reader stands in the text of the element: at the line at a height of the window, by the
-// letter it begins with, which what scrolls puts back where it stood in the window. A letter that
-// has left the page, as one of a block drawn anew, is put back nowhere.
+// letter it begins with, which what scrolls puts back where it stood in the window, or as near as
+// the text reaches: near its end, where a wider text ends sooner, the reader still stands there as
+// long as nothing else scrolls it. A letter that has left the page, as one of a block drawn anew, is
+// put back nowhere.
 export function standingInText(
   element: Element,
   height: number,
@@ -73,9 +75,15 @@ export function standingInText(
     const place = letter.getBoundingClientRect();
     return place.height > 0 ? place.top - top : undefined;
   };
+  const isBack = () => Math.abs(moved() ?? SAME) < SAME;
+  const scrolledTo = () => ("scrollY" in scroller ? scroller.scrollY : scroller.scrollTop);
+  let endedAt: number | undefined;
   return {
-    putBack: () => scroller.scrollBy({ top: moved() ?? 0, behavior: "instant" }),
-    holds: () => Math.abs(moved() ?? SAME) < SAME,
+    putBack: () => {
+      scroller.scrollBy({ top: moved() ?? 0, behavior: "instant" });
+      endedAt = isBack() ? undefined : scrolledTo();
+    },
+    holds: () => isBack() || scrolledTo() === endedAt,
   };
 }
 
@@ -98,21 +106,22 @@ export function useStandingTold(onShow: boolean, stand: () => Standing | undefin
       return undefined;
     }
     return () => {
+      keeping.abort();
       tell = undefined;
       kept = undefined;
     };
   }, [onShow]);
 }
 
-// Makes a change that changes the reader's width, and keeps the reader's place until it is over or
-// they move. A reader who has not moved since their place was last kept is kept at that very place,
-// so that a column folded and unfolded leaves the text where it was.
+// Makes a change that changes the reader's width, and keeps the reader's place until it is over,
+// they move, or another view comes on show. A reader who has not moved since their place was last
+// kept is kept at that very place, so that a column folded and unfolded leaves the text where it was.
 export function keepingStanding(change: () => void): void {
   keeping.abort();
   const standing = kept?.holds() ? kept : tell?.();
   kept = standing;
   change();
-  const reader = document.querySelector("main");
+  const reader = document.querySelector(READER);
   if (standing === undefined || reader === null) {
     return;
   }
@@ -127,6 +136,9 @@ export function keepingStanding(change: () => void): void {
   });
   [reader, ...reader.children].forEach((element) => resized.observe(element));
   signal.addEventListener("abort", () => resized.disconnect());
-  READER_INPUT.forEach((kind) => addEventListener(kind, over, { capture: true, signal }));
+  const heard = { capture: true, passive: true, signal };
+  hearingAll().forEach((target) =>
+    READER_MOVES.forEach((kind) => target.addEventListener(kind, over, heard)),
+  );
   setTimeout(over, KEPT_FOR);
 }

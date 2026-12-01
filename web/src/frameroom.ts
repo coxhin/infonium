@@ -1,8 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
-import { scrollerOf, scrolls, uncovered, viewOf } from "./scrolling";
+import { READER_MOVES } from "./hearing";
+import { READER, scrollerOf, scrolls, uncovered, viewOf } from "./scrolling";
 
-// The reader around the frame: what scrolls in one column, where the window scrolls itself.
-const READER = "main";
 // A frame never shorter than this, in pixels, however little of the window is left for it:
 // enough for a few lines of a page. A phone in one column, 390 by 844 pixels with the column
 // beside the reader open, leaves 316.
@@ -112,7 +111,8 @@ export function bringIntoFrame(frame: HTMLIFrameElement, view: Window, passage: 
 // The frame, its border included, as tall as what the reader has of the window below what stands
 // above the frame in the reader, and above what is held at the foot: the reader's status line, or
 // the column held at the foot of the window; measured again whenever any of it changes size, as
-// when that column is folded.
+// when that column is folded, and whenever something in the reader comes or goes, as a note over
+// the frame or, where the window takes another layout, the status line under it.
 export function useFrameHeight(
   frame: RefObject<HTMLIFrameElement | null>,
   onShow: boolean,
@@ -138,14 +138,18 @@ export function useFrameHeight(
     }
     measure();
     const resized = new ResizeObserver(measure);
-    resized.observe(document.documentElement);
-    resized.observe(reader);
-    for (const child of reader.children) {
-      resized.observe(child);
-    }
+    // What is observed anew is measured anew.
+    const observe = () =>
+      [document.documentElement, reader, ...reader.children].forEach((part) =>
+        resized.observe(part),
+      );
+    observe();
+    const changed = new MutationObserver(observe);
+    changed.observe(reader, { childList: true });
     addEventListener("resize", measure);
     return () => {
       resized.disconnect();
+      changed.disconnect();
       removeEventListener("resize", measure);
     };
   }, [frame, onShow]);
@@ -153,7 +157,7 @@ export function useFrameHeight(
 }
 
 // What the reader does to move the page or to point elsewhere: after it, the place is theirs.
-const READER_INPUT = ["wheel", "touchmove", "keydown", "pointerdown"];
+const READER_INPUT = [...READER_MOVES, "pointerdown"];
 // A scroll position this many pixels from the one infonium left is taken for another's.
 const MOVED = 1;
 

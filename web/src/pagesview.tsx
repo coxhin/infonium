@@ -52,6 +52,7 @@ export function PagesView({
   pointed,
   marking,
   onShow,
+  onCounted,
 }: ViewContext) {
   // A document's text and its places never change under its id: a reading that settles into
   // the document on show gives at most its figures the pictures they lacked, which the pages do
@@ -207,6 +208,7 @@ export function PagesView({
           opening={opening}
           onTurned={undefined}
           onLinks={shown ? linksRead : undefined}
+          onCounted={onCounted}
         />
       </Arriving>
     </>
