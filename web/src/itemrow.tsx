@@ -1,0 +1,165 @@
+import { memo, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
+import type { ItemEntry } from "./client";
+import { endDrag, startDrag } from "./dragging";
+import { itemLink } from "./links";
+import { MediaIcon, MediaTag, NO_MEDIA_NAME } from "./mediaicon";
+import { isMenuKey, openingAt, openingOfContextMenu, type Opening } from "./menu";
+import { NewDot, NewHeard } from "./newmarks";
+import { MEDIA_NAMES } from "./sidebarselection";
+import "./heard.css";
+
+const ATTEMPT_NOTES: Record<ItemEntry["reading"]["attempt"]["kind"], string> = {
+  underway: " · 读取中…",
+  settled: "",
+  failed: " · 读取失败",
+};
+
+// How long the pointer rests on a title, in milliseconds, before it is found whether the title's
+// end shows: less than a browser waits before it shows what is on hover, and longer than a title
+// is under the pointer while the list is scrolled, as finding it has the page laid out at once.
+const POINTER_RESTS_MS = 150;
+
+// Whether the end of a title is out of sight under the pointer: cut where its box ends, or under
+// its row's ⋯.
+function isEndHidden(box: HTMLElement): boolean {
+  const words = document.createRange();
+  words.selectNodeContents(box);
+  const menu = box.closest("li")?.querySelector(".row-menu")?.getBoundingClientRect();
+  return (
+    box.scrollWidth > box.clientWidth ||
+    box.scrollHeight > box.clientHeight ||
+    (menu !== undefined && words.getBoundingClientRect().right > menu.left)
+  );
+}
+
+// An item's title, cut where it is longer than its row. The whole of it is on hover where its end
+// is out of sight, with what the rest of the row tells on hover under it, which a title of the
+// words' own would hide.
+function ItemTitle({
+  whole,
+  rowTells,
+  children,
+}: {
+  whole: string;
+  rowTells: string | undefined;
+  children: ReactNode;
+}) {
+  const [endHidden, setEndHidden] = useState(false);
+  const resting = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const told = rowTells === undefined ? whole : `${whole}\n${rowTells}`;
+  return (
+    <span
+      className="item-title"
+      dir="auto"
+      title={endHidden ? told : undefined}
+      onPointerEnter={({ currentTarget: box }) => {
+        resting.current = setTimeout(() => setEndHidden(isEndHidden(box)), POINTER_RESTS_MS);
+      }}
+      onPointerLeave={() => clearTimeout(resting.current)}
+    >
+      {children}
+    </span>
+  );
+}
+
+// The row of an item: the sign of its media, its title, and under that where it came from, how a
+// reading of it stands where that is not done, and its media again as a tag. A hand-added item can
+// be moved between folders by the row's ⋯, by the pointer's other button on the row, or by dragging
+// it onto the sidebar; of any other the row says why it does not move. Drawn again only when its
+// own values change, so that what is typed over a list of thousands draws none of them.
+export const ItemRow = memo(function ItemRow({
+  entry,
+  title,
+  source,
+  fresh,
+  current,
+  unmovable,
+  describedId,
+  menuOpen,
+  onMenu,
+}: {
+  entry: ItemEntry;
+  title: string;
+  source: string;
+  fresh: boolean;
+  // Whether the item is the one open in the reader.
+  current: boolean;
+  // Why the item does not move by itself, where it does not.
+  unmovable: string | undefined;
+  describedId: string;
+  menuOpen: boolean;
+  onMenu: (entry: ItemEntry, opening: Opening) => void;
+}) {
+  const movable = unmovable === undefined;
+  const { attempt } = entry.reading;
+
+  function onKeyDown(event: KeyboardEvent<HTMLAnchorElement>) {
+    if (movable && isMenuKey(event)) {
+      event.preventDefault();
+      onMenu(entry, openingAt(event.currentTarget));
+    }
+  }
+
+  function onContextMenu(event: MouseEvent<HTMLAnchorElement>) {
+    if (movable) {
+      event.preventDefault();
+      onMenu(entry, openingOfContextMenu(event.currentTarget, event.clientX, event.clientY));
+    }
+  }
+
+  return (
+    <li data-item={entry.id} className={movable ? "movable" : undefined}>
+      <a
+        href={itemLink(entry.id)}
+        className={fresh ? "new" : undefined}
+        aria-current={current}
+        draggable={movable}
+        title={unmovable}
+        aria-describedby={movable ? undefined : describedId}
+        onDragStart={(event) =>
+          movable && startDrag(event, { kind: "item", id: entry.id, folder: entry.folder })
+        }
+        onDragEnd={endDrag}
+        onKeyDown={onKeyDown}
+        onContextMenu={onContextMenu}
+      >
+        <MediaIcon
+          media={entry.media ?? "none"}
+          heardAs={entry.media === null ? NO_MEDIA_NAME : MEDIA_NAMES[entry.media]}
+        />
+        <span className="item-text">
+          <ItemTitle whole={title} rowTells={unmovable}>
+            {fresh && <NewDot />}
+            {title}
+            {fresh && <NewHeard />}
+          </ItemTitle>
+          <small>
+            <span className="source" dir="auto" title={source}>
+              {source}
+            </span>
+            <span className={attempt.kind === "failed" ? "attempt failed" : "attempt"}>
+              {ATTEMPT_NOTES[attempt.kind]}
+            </span>
+            {entry.media !== null && <MediaTag media={entry.media} />}
+          </small>
+        </span>
+      </a>
+      {movable ? (
+        <button
+          className="row-menu icon"
+          aria-label={`移动“${title}”…`}
+          aria-haspopup="menu"
+          aria-expanded={menuOpen}
+          title="移到分类…"
+          onClick={(event) => onMenu(entry, openingAt(event.currentTarget))}
+        >
+          <span aria-hidden="true">⋯</span>
+        </button>
+      ) : (
+        <span id={describedId} className="heard">
+          {unmovable}
+        </span>
+      )}
+    </li>
+  );
+});

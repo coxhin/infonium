@@ -192,6 +192,8 @@
 
   /* The app's mark, which keeps its place as the sidebar folds to the rail. */
   --brand-mark: 1.25rem; /* 20px */
+  /* The smallest type of all, for what a row says again at its end in a few letters. */
+  --fs-tag: 0.625rem; /* 10px */
 
   /* The reader. */
 

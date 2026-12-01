@@ -111,6 +111,16 @@
   padding: 0;
 }
 
+/* A row is washed where the pointer is on what it opens, and more where that is open in the
+   reader. */
+.library li {
+  margin-top: 1px;
+  border-radius: var(--r-row);
+  transition:
+    background-color var(--t1),
+    transform var(--t2) var(--spring);
+}
+
 .library li a {
   display: block;
   padding: 0.4375rem var(--row-overhang);
@@ -120,12 +130,37 @@
   line-height: 1.4;
 }
 
-.library small {
+/* A row is two lines: its title, cut where it is longer than the row, and under it a line on it,
+   with its media at the right end. A title written from right to left starts where the others do,
+   as it did not fill its line. */
+.library :is(.item-title, .posting-title) {
   display: block;
+  overflow: hidden;
+  font-weight: 500;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.library small {
+  display: flex;
+  align-items: baseline;
   margin-top: 0.0625rem;
   color: var(--ink-3);
   font-size: var(--fs-s);
+  white-space: nowrap;
   transition: color var(--t1);
+}
+
+/* Under a finger nothing shows the rest of a title that is cut, so it takes two lines there. */
+@media (pointer: coarse) {
+  .library :is(.item-title, .posting-title) {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow-wrap: anywhere;
+    white-space: normal;
+  }
 }
 
 /* Reader */

@@ -1,0 +1,8 @@
+/* A media by three letters, at the right end of the line it stands in, in the line's colour. */
+.media-tag {
+  flex: none;
+  margin-left: auto;
+  padding-left: 0.5rem;
+  font: var(--fs-tag) / 1 var(--font-mono);
+  letter-spacing: 0.04em;
+}

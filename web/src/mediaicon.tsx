@@ -1,6 +1,8 @@
 import type { ReactNode } from "react";
+import type { Media } from "./client";
 import type { MediaChoice } from "./sidebarselection";
 import { Drawing } from "./signs";
+import "./mediaicon.css";
 
 const DRAWINGS: Record<MediaChoice | "none", ReactNode> = {
   any: (
@@ -34,4 +36,16 @@ export const NO_MEDIA_NAME = "类型不明";
 // stands alone, as before an item's title, it is heard by the name it is given.
 export function MediaIcon({ media, heardAs }: { media: MediaChoice | "none"; heardAs?: string }) {
   return <Drawing heardAs={heardAs}>{DRAWINGS[media]}</Drawing>;
+}
+
+const TAGS: Record<Media, string> = { web: "WEB", pdf: "PDF", recording: "REC" };
+
+// A media by three letters, at the end of a row's second line. It is not heard: its row says the
+// media by its name.
+export function MediaTag({ media }: { media: Media }) {
+  return (
+    <span className="media-tag" aria-hidden="true">
+      {TAGS[media]}
+    </span>
+  );
 }

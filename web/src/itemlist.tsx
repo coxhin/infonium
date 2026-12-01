@@ -1,4 +1,5 @@
 import {
+  useCallback,
   useEffect,
   useId,
   useLayoutEffect,
@@ -6,25 +7,19 @@ import {
   useState,
   type ChangeEvent,
   type FormEvent,
-  type KeyboardEvent,
-  type MouseEvent,
 } from "react";
 import { importLink, importUpload, requestReason, type ItemEntry } from "./client";
-import { endDrag, startDrag } from "./dragging";
 import { isNew, itemTitle, originLabel } from "./entry";
 import type { Placer } from "./folders";
 import { Interruption } from "./interruption";
+import { ItemRow } from "./itemrow";
 import { keyboardIsNowhere, useKeyboardHolder } from "./keyboarding";
-import { itemLink } from "./links";
 import { reasonOf, type Loaded } from "./loading";
-import { MediaIcon, NO_MEDIA_NAME } from "./mediaicon";
-import { isMenuKey, openingAt, openingOfContextMenu, type Opening } from "./menu";
-import { NewDot, NewHeard } from "./newmarks";
+import type { Opening } from "./menu";
 import { fetchRenderer } from "./pages";
 import { PlaceMenu } from "./placemenu";
-import { MEDIA_NAMES, followed } from "./sidebarselection";
+import { followed } from "./sidebarselection";
 import { PDF_MEDIA_TYPE } from "./views";
-import "./heard.css";
 
 // What came of the last import: nothing to tell, one under way, one refused, one not placed in
 // the folder selected because the service refused it, or one that the library held already in
@@ -36,11 +31,6 @@ type Importing =
   | { state: "unplaced"; reason: string }
   | { state: "elsewhere"; folderId: string };
 
-const ATTEMPT_NOTES: Record<ItemEntry["reading"]["attempt"]["kind"], string> = {
-  underway: " · 读取中…",
-  settled: "",
-  failed: " · 读取失败",
-};
 // Of an item a subscription brought, while the subscriptions are not read: whether it still
 // follows its subscription, and so whether the service would take a move of it, is not known.
 const FOLLOWING_UNKNOWN = "订阅还没有读到，不知道它是否还跟着订阅；读到以后才能移动它。";
@@ -115,14 +105,13 @@ function heldRowOf(element: Element): HeldRow | undefined {
     : { itemId, control: element.closest(".row-menu") === null ? "link" : "menu" };
 }
 
-// The items the selection lists, in the order the service gives them, each with the icon of its
-// media and where it came from, a subscription by its title. Above them, where the selection
-// takes them, adding by an address or a file. A hand-added item can be moved between folders by
-// its menu or by dragging it onto the sidebar; an item that follows its subscription says so. A
-// row that leaves the list with the keyboard in it, as one moved elsewhere or one of 新来源
-// seen, hands the keyboard to the row that stands in its place, or to the one before it at the
-// end of the list, on the same control where that row has it; to the list's head where none is
-// left.
+// The items the selection lists, in the order the service gives them, each by its title and where
+// it came from, a subscription by its title. Above them, where the selection takes them, adding
+// by an address or a file. A hand-added item can be moved between folders; an item that follows
+// its subscription says so. A row that leaves the list with the keyboard in it, as one moved
+// elsewhere or one of 新来源 seen, hands the keyboard to the row that stands in its place, or to
+// the one before it at the end of the list, on the same control where that row has it; to the
+// list's head where none is left.
 export function ItemList({
   entries,
   listed,
@@ -286,21 +275,10 @@ export function ItemList({
     return following === undefined ? undefined : followingText(following);
   }
 
-  function openMenu(entry: ItemEntry, opening: Opening) {
-    setMenu({ entry, opening });
-  }
-
-  function onRowKey(event: KeyboardEvent<HTMLAnchorElement>, entry: ItemEntry) {
-    if (isMenuKey(event)) {
-      event.preventDefault();
-      openMenu(entry, openingAt(event.currentTarget));
-    }
-  }
-
-  function onRowContextMenu(event: MouseEvent<HTMLAnchorElement>, entry: ItemEntry) {
-    event.preventDefault();
-    openMenu(entry, openingOfContextMenu(event.currentTarget, event.clientX, event.clientY));
-  }
+  const openMenu = useCallback(
+    (entry: ItemEntry, opening: Opening) => setMenu({ entry, opening }),
+    [],
+  );
 
   const loaded = entries.state === "ready";
   const shown = listed.slice(0, rows.count);
@@ -355,74 +333,20 @@ export function ItemList({
       {loaded && listed.length === 0 && <p className="status">{emptyText}</p>}
       {shown.length > 0 && (
         <ul ref={list} className="items">
-          {shown.map((entry) => {
-            const fresh = isNew(entry, seen);
-            const source = sourceName(entry);
-            const title = itemTitle(entry);
-            const unmovable = unmovableText(entry);
-            const describedId = `${describedPrefix}${entry.id}`;
-            return (
-              <li key={entry.id} data-item={entry.id}>
-                <a
-                  href={itemLink(entry.id)}
-                  className={fresh ? "new" : undefined}
-                  aria-current={entry.id === selected}
-                  draggable={unmovable === undefined}
-                  title={unmovable}
-                  aria-describedby={unmovable === undefined ? undefined : describedId}
-                  onDragStart={(event) =>
-                    unmovable === undefined &&
-                    startDrag(event, { kind: "item", id: entry.id, folder: entry.folder })
-                  }
-                  onDragEnd={endDrag}
-                  onKeyDown={(event) => unmovable === undefined && onRowKey(event, entry)}
-                  onContextMenu={(event) =>
-                    unmovable === undefined && onRowContextMenu(event, entry)
-                  }
-                >
-                  <MediaIcon
-                    media={entry.media ?? "none"}
-                    heardAs={entry.media === null ? NO_MEDIA_NAME : MEDIA_NAMES[entry.media]}
-                  />
-                  <span className="item-text">
-                    <span className="item-title" dir="auto">
-                      {fresh && <NewDot />}
-                      {title}
-                      {fresh && <NewHeard />}
-                    </span>
-                    <small>
-                      <span className="source" dir="auto" title={source}>
-                        {source}
-                      </span>
-                      <span
-                        className={
-                          entry.reading.attempt.kind === "failed" ? "attempt failed" : "attempt"
-                        }
-                      >
-                        {ATTEMPT_NOTES[entry.reading.attempt.kind]}
-                      </span>
-                    </small>
-                  </span>
-                </a>
-                {unmovable === undefined ? (
-                  <button
-                    className="row-menu icon"
-                    aria-label={`移动“${title}”…`}
-                    aria-haspopup="menu"
-                    aria-expanded={menu?.entry.id === entry.id}
-                    title="移到分类…"
-                    onClick={(event) => openMenu(entry, openingAt(event.currentTarget))}
-                  >
-                    <span aria-hidden="true">⋯</span>
-                  </button>
-                ) : (
-                  <span id={describedId} className="heard">
-                    {unmovable}
-                  </span>
-                )}
-              </li>
-            );
-          })}
+          {shown.map((entry) => (
+            <ItemRow
+              key={entry.id}
+              entry={entry}
+              title={itemTitle(entry)}
+              source={sourceName(entry)}
+              fresh={isNew(entry, seen)}
+              current={entry.id === selected}
+              unmovable={unmovableText(entry)}
+              describedId={`${describedPrefix}${entry.id}`}
+              menuOpen={menu?.entry.id === entry.id}
+              onMenu={openMenu}
+            />
+          ))}
           {rows.count < listed.length && (
             <li ref={rows.end} className="status more">
               还有 {listed.length - rows.count} 篇…

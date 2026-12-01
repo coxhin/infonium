@@ -161,12 +161,8 @@
 .postings li {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
-  align-items: start;
+  align-items: center;
   column-gap: 0.375rem;
-  border-radius: var(--r-row);
-  transition:
-    background-color var(--t1),
-    transform var(--t2) var(--spring);
 }
 
 .postings li > a {
@@ -209,21 +205,18 @@
   color: var(--ink-2);
 }
 
-.postings .posting-title {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 4;
-  overflow: hidden;
-  overflow-wrap: anywhere;
-  font-weight: 500;
-}
-
 .postings a.new .posting-title {
   font-weight: 650;
 }
 
+/* A posting whose line has nothing to say, or its media alone, as one with no date may, has the
+   line all the same. */
+.postings small::before {
+  content: "\200b";
+}
+
 .postings li > button {
-  margin: 0.375rem 0.5rem 0 0;
+  margin-right: 0.5rem;
 }
 
 .postings li > .status {
