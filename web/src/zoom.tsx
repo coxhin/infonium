@@ -24,7 +24,7 @@ const LINE_PIXELS = 16;
 // last turn left it, unrounded: turns too small to change the zoom by a whole percent add up.
 const GESTURE_GAP = 300;
 // A zoom is kept to whole percents.
-const PERCENT = 100;
+export const PERCENT = 100;
 // The shown zoom is near enough a step to count as on it.
 const NEAR_STEP = 0.005;
 
@@ -109,18 +109,26 @@ export function useWheelZoom(
   }, [element, kind, onZooming]);
 }
 
+const ZOOM_NAMES: Record<ZoomKind, string> = { pages: "页面", text: "文字" };
+
+// What the zoom of a view is called.
+export function zoomName(kind: ZoomKind): string {
+  return `${ZOOM_NAMES[kind]}大小`;
+}
+
 // The zoom of what the reader shows: smaller, the zoom itself, which returns to the natural
-// size when pressed, and larger.
+// size when pressed, and larger. A press that has come to its bound can be pressed no more but
+// keeps the keyboard, as a disabled button would not.
 export function ZoomControl({ kind }: { kind: ZoomKind }) {
   const zoom = useZoom(kind);
-  const label = kind === "pages" ? "页面" : "文字";
+  const label = ZOOM_NAMES[kind];
   return (
-    <div className="zoom-control" role="group" aria-label={`${label}大小`}>
+    <div className="zoom-control" role="group" aria-label={zoomName(kind)}>
       <button
         type="button"
         className="icon"
         onClick={() => chooseZoom(kind, stepped(zoom, false))}
-        disabled={zoom <= LEAST}
+        aria-disabled={zoom <= LEAST}
         aria-label={`缩小${label}`}
         title={`缩小${label}（也可按住 Ctrl 滚动滚轮，或双指捏合）`}
       >
@@ -139,7 +147,7 @@ export function ZoomControl({ kind }: { kind: ZoomKind }) {
         type="button"
         className="icon"
         onClick={() => chooseZoom(kind, stepped(zoom, true))}
-        disabled={zoom >= MOST}
+        aria-disabled={zoom >= MOST}
         aria-label={`放大${label}`}
         title={`放大${label}（也可按住 Ctrl 滚动滚轮，或双指张开）`}
       >

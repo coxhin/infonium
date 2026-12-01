@@ -21,8 +21,9 @@ import { LIST_INTERVAL_MS, reasonOf, useWatched, type Loaded, type Watched } fro
 import { isBeingRead } from "./entry";
 import { useRevisions } from "./itemrevisions";
 import { useBrowsing } from "./browsing";
+import { ReaderPane } from "./readerpane";
 import { ReadItem, type ReadEntry } from "./reading";
-import { EarlierLine, NOT_REREADING, RevisionHead, type Rereading } from "./revisions";
+import { EarlierLine, NOT_REREADING, type Rereading, type Revising } from "./revisions";
 import type { Seat } from "./seat";
 import { SeatingProvider, SideColumn, useCannotShow, useSeating } from "./side";
 import { Sidebar } from "./sidebar";
@@ -32,11 +33,12 @@ import { PDF_MEDIA_TYPE } from "./views";
 const STILL_READING = "这一篇还在读取，读完后才能打开这段引文。";
 const READING_FAILED = "这一篇读取失败，打不开这段引文。";
 
+// What the reader says where it has no item to show.
 function Notice({ failed, children }: { failed: boolean; children: ReactNode }) {
   return (
-    <main>
+    <ReaderPane>
       <p className={failed ? "status failed" : "status"}>{children}</p>
-    </main>
+    </ReaderPane>
   );
 }
 
@@ -74,7 +76,7 @@ function UnshownRevision({ itemId, reason }: { itemId: string; reason: string })
 // be shown; or nothing yet, while the revisions the link names a number of are read.
 type Shown =
   | { kind: "holding"; document: string; link: string }
-  | { kind: "earlier"; earlier: Revision; holding: Revision | undefined; link: string };
+  | { kind: "earlier"; earlier: Revision; link: string };
 type Wanted = Shown | { kind: "unshown"; reason: string } | { kind: "pending" };
 
 function wantedOf(
@@ -102,12 +104,7 @@ function wantedOf(
   if (named.document === entry.reading.document) {
     return holding;
   }
-  return {
-    kind: "earlier",
-    earlier: named,
-    holding: revisions.value.revisions.find((held) => held.document === entry.reading.document),
-    link,
-  };
+  return { kind: "earlier", earlier: named, link };
 }
 
 function shownKey(shown: Shown): string {
@@ -128,18 +125,18 @@ type Opened = { shown: Shown; itemDocument: ItemDocument; holding: string };
 // to hold after a new reading, the same one included, is loaded while the reader on show
 // stays, so that the column beside it never sees the reader gone: the seat changes its
 // document and the document the item holds together, when the new one is on show. Meanwhile
-// the head already lists the revisions there are now, and names the document on show by its
+// the reader already lists the revisions there are now, and names the document on show by its
 // place among them. A reader opened by one link and shown again by another link to the same
 // document, such as the plain link and that of the revision the item holds now, is seated
 // again with the link the window is at, for a passage awaited there.
 function DocumentPane({
   entry,
   wanted,
-  head,
+  revising,
 }: {
   entry: ReadEntry;
   wanted: Shown | undefined;
-  head: (shownDocument: string, earlier: boolean) => ReactNode;
+  revising: Omit<Revising, "shownDocument" | "earlier">;
 }) {
   const [opened, setOpened] = useState<Opened>();
   const [failed, setFailed] = useState<{ key: string; reason: string }>();
@@ -207,13 +204,15 @@ function DocumentPane({
           : {
               kind: "earlier",
               holding,
-              line: (
-                <EarlierLine itemId={entry.id} earlier={shown.earlier} holding={shown.holding} />
-              ),
+              line: <EarlierLine earlier={shown.earlier} />,
             }
       }
       link={link}
-      head={head(shownDocument(shown), shown.kind === "earlier")}
+      revising={{
+        ...revising,
+        shownDocument: shownDocument(shown),
+        earlier: shown.kind === "earlier",
+      }}
     />
   );
 }
@@ -288,22 +287,6 @@ function ReadPane({
     }
   }
 
-  function head(shown: string, earlier: boolean): ReactNode {
-    return (
-      <RevisionHead
-        itemId={entry.id}
-        revisions={revisions}
-        shownDocument={shown}
-        earlier={earlier}
-        underway={reading.attempt.kind === "underway"}
-        interrupted={interrupted}
-        rereading={rereading}
-        onReadAgain={() => void startReading()}
-        onTold={() => setRereading(NOT_REREADING)}
-      />
-    );
-  }
-
   const wanted = wantedOf(entry, revision, revisions);
   if (wanted.kind === "unshown") {
     return <UnshownRevision itemId={entry.id} reason={wanted.reason} />;
@@ -312,7 +295,15 @@ function ReadPane({
     <DocumentPane
       entry={entry}
       wanted={wanted.kind === "pending" ? undefined : wanted}
-      head={head}
+      revising={{
+        itemId: entry.id,
+        revisions,
+        underway: reading.attempt.kind === "underway",
+        interrupted,
+        rereading,
+        onReadAgain: () => void startReading(),
+        onTold: () => setRereading(NOT_REREADING),
+      }}
     />
   );
 }

@@ -7,7 +7,7 @@ import { originLabel } from "./entry";
 import type { Marking } from "./marking";
 import type { Clock } from "./player";
 import { endGlow, glowOver } from "./glowing";
-import { inView, scrollerOf, scrolls } from "./scrolling";
+import { inView, scrollerOf, scrolls, uncoveredFoot, uncoveredTop } from "./scrolling";
 import { translatedStretch } from "./sentences";
 import type { Setting } from "./setting";
 import { useTextMarks } from "./textmarks";
@@ -181,40 +181,41 @@ export function Reader({
   );
 }
 
-// A scroll padding in pixels, as the browser computes it; "auto" sets nothing aside.
-function paddingOf(computed: string): number {
-  const pixels = parseFloat(computed);
-  return Number.isNaN(pixels) ? 0 : pixels;
-}
-
 // Puts the passage in the middle of everything around it that has room to scroll, innermost
-// first: a table that scrolls sideways, then the column that holds the reader. A passage
-// larger than the view is put at its start. The jump is instant: an animated scroll aims at
-// where the passage was when it started, and misses once images on the way load and push the
-// passage down.
-function bringIntoView(passage: Range): void {
-  for (
-    let ancestor = passage.startContainer.parentElement;
-    ancestor !== null;
-    ancestor = ancestor.parentElement
-  ) {
+// first: a table that scrolls sideways, then the column that holds the reader. What is held over
+// the head and the foot of what scrolls, as the reader's own head and its status line, is no room
+// to put the passage in. A passage larger than the room is put at its start.
+function bringIntoRoom(passage: Range): void {
+  const start = passage.startContainer.parentElement;
+  for (let ancestor = start; ancestor !== null; ancestor = ancestor.parentElement) {
     const isPage = ancestor === document.scrollingElement;
     const style = getComputedStyle(ancestor);
-    const view = isPage ? new DOMRect(0, 0, 0, 0) : ancestor.getBoundingClientRect();
     const place = passage.getBoundingClientRect();
-    if ((isPage || scrolls(style.overflowY)) && ancestor.scrollHeight > ancestor.clientHeight) {
-      // What the scroll padding sets aside, such as the column held at the foot of the window
-      // in one column, is not room to put the passage in.
-      const above = paddingOf(style.scrollPaddingTop);
-      const room = ancestor.clientHeight - above - paddingOf(style.scrollPaddingBottom);
-      const margin = above + Math.max(0, (room - place.height) / 2);
-      ancestor.scrollBy({ top: place.top - view.top - margin });
+    if (
+      start !== null &&
+      (isPage || scrolls(style.overflowY)) &&
+      ancestor.scrollHeight > ancestor.clientHeight
+    ) {
+      const scroller = isPage ? null : ancestor;
+      const top = uncoveredTop(start, scroller);
+      const room = uncoveredFoot(start, scroller) - top;
+      ancestor.scrollBy({ top: place.top - top - Math.max(0, (room - place.height) / 2) });
     }
     if ((isPage || scrolls(style.overflowX)) && ancestor.scrollWidth > ancestor.clientWidth) {
+      const left = isPage ? 0 : ancestor.getBoundingClientRect().left;
       const margin = Math.max(0, (ancestor.clientWidth - place.width) / 2);
-      ancestor.scrollBy({ left: place.left - view.left - margin });
+      ancestor.scrollBy({ left: place.left - left - margin });
     }
   }
+}
+
+// Brings the passage into view. The jump is instant: an animated scroll aims at where the passage
+// was when it started, and misses once images on the way load and push the passage down. In one
+// column the head of the reader covers the passage only once the page has come to the reader, so
+// the passage is put in its room again once it is there.
+function bringIntoView(passage: Range): void {
+  bringIntoRoom(passage);
+  bringIntoRoom(passage);
 }
 
 function blockElementOf(anchor: Anchor): Element {

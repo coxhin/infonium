@@ -12,6 +12,7 @@ import { markPassage, openHighlight, openMarkedAgain } from "./highlights";
 import { reasonOf } from "./loading";
 import type { Selected } from "./marking";
 import { noteDown, showNote, type Noted } from "./notes";
+import { uncoveredFoot } from "./scrolling";
 import "./selectionactions.css";
 
 // What is offered on a passage the reader has selected in a view of the reader: to mark it, to
@@ -29,28 +30,12 @@ const HANDLES_ROOM = 32;
 const WINDOW_MARGIN = 8;
 const FINGER = "(pointer: coarse)";
 
-// How finely the foot of the reader's visible area is looked for, in pixels.
-const PROBE_STEP = 4;
-
 type Place = { left: number; top: number };
 
-// Where the area the actions are drawn in, the reader's, stops being on show at the foot of
-// the window: above whatever lies over its end there, as the column held at the foot of the
-// window in one column does, whether folded to its bar or open.
-function footOf(own: HTMLElement, x: number): number {
-  const area = own.parentElement;
-  for (let y = innerHeight - 1; y > 0 && area !== null; y -= PROBE_STEP) {
-    const top = document.elementsFromPoint(x, y).find((element) => !own.contains(element));
-    if (top === undefined || area.contains(top)) {
-      return y + 1;
-    }
-  }
-  return innerHeight;
-}
-
 // Where the actions stand: below the selection's last line, else beside its end, else above
-// it; always wholly inside the window, and clear of what covers the reader's foot. A last line
-// that is itself under such a cover has the actions just above the cover.
+// it; always wholly inside the window, and clear of what covers the reader's foot, its status line
+// or the column held at the foot of the window in one column. A last line that is itself under
+// such a cover has the actions just above the cover.
 function placeBy(at: DOMRect, width: number, height: number, foot: number): Place {
   const below = at.bottom + (matchMedia(FINGER).matches ? HANDLES_ROOM : GAP);
   const right = innerWidth - WINDOW_MARGIN - width;
@@ -82,8 +67,7 @@ function usePlaced(at: DOMRect | undefined): {
     if (at === undefined || element === null) {
       return;
     }
-    const x = Math.max(0, Math.min(at.right, innerWidth - 1));
-    const next = placeBy(at, element.offsetWidth, element.offsetHeight, footOf(element, x));
+    const next = placeBy(at, element.offsetWidth, element.offsetHeight, uncoveredFoot(element));
     if (next.left !== place?.left || next.top !== place.top) {
       setPlace(next);
     }

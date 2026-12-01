@@ -4,13 +4,16 @@ import {
   memo,
   useContext,
   useLayoutEffect,
+  useRef,
   useState,
+  type ReactNode,
   type RefObject,
 } from "react";
 import { BlockForm, MarkedText, SourceBlock } from "./blocks";
 import type { Anchor, Block, Segment, TranslatedBlock } from "./client";
 import { TRANSLATION_ARRIVING, useEntrance } from "./entrance";
 import type { Setting } from "./setting";
+import { Figure } from "./statusline";
 import type { Again, TranslationState } from "./translation";
 import "./translated.css";
 
@@ -227,10 +230,11 @@ function StoppedNote({
   return (
     <p className="translation-note failed">
       <span>
-        用 {progress.model} 的翻译停在了半路：{progress.total} 段中已译 {progress.translated}{" "}
-        段，其余 {left} 段先显示原文。在「文本」里，没译的段落旁有 ↻，可以单独翻译它。
+        用 {progress.model} 的翻译停在了半路：<Figure>{progress.total}</Figure> 段中已译{" "}
+        <Figure>{progress.translated}</Figure> 段，其余 <Figure>{left}</Figure>{" "}
+        段先显示原文。在「文本」里，没译的段落旁有 ↻，可以单独翻译它。
       </span>
-      <button className="quiet" onClick={onGoOn}>
+      <button className="bare" onClick={onGoOn}>
         {changed ? `改用 ${model} 继续翻译` : "继续翻译"}
       </button>
       <span className="stopped-reason">原因：{progress.reason}</span>
@@ -244,7 +248,19 @@ function modelsOf(blocks: ReadonlyMap<number, TranslatedBlock>): string {
   return [...new Set(Array.from(blocks.values(), (block) => block.model))].join("、");
 }
 
-// How far the translation has come, and what can be done about it from there.
+// What the translation on show cost, once it is finished.
+export function translationCost({ loaded }: TranslationState): ReactNode {
+  return loaded?.state === "ready" && loaded.value.progress.kind === "translated" ? (
+    <>
+      输入 <Figure>{loaded.value.input_tokens.toLocaleString()}</Figure> · 输出{" "}
+      <Figure>{loaded.value.output_tokens.toLocaleString()}</Figure> tokens
+    </>
+  ) : undefined;
+}
+
+// How far the translation has come, and what can be done about it from there, in the status line.
+// A line that is narrow, as on a phone, leaves out what a finished one cost, which the settings
+// tell (display.tsx), and cuts the names of the models that made it.
 export function TranslationNote({ translation }: { translation: TranslationState }) {
   const loaded = translation.loaded;
   if (loaded === undefined) {
@@ -257,13 +273,13 @@ export function TranslationNote({ translation }: { translation: TranslationState
     return (
       <p className="translation-note failed">
         译文取不到：{loaded.reason}
-        <button className="quiet" onClick={translation.readAgain}>
+        <button className="bare" onClick={translation.readAgain}>
           再试一次
         </button>
       </p>
     );
   }
-  const { progress, input_tokens: input, output_tokens: output, language } = loaded.value;
+  const { progress, language } = loaded.value;
   const interrupted = translation.interrupted && (
     <span className="interrupted">与服务的连接断了，正在重连…</span>
   );
@@ -272,7 +288,7 @@ export function TranslationNote({ translation }: { translation: TranslationState
       return (
         <p className="translation-note">
           还没有译文。
-          <button className="quiet" onClick={translation.goOn}>
+          <button className="bare" onClick={translation.goOn}>
             翻译
           </button>
           {interrupted}
@@ -291,7 +307,8 @@ export function TranslationNote({ translation }: { translation: TranslationState
       ) : (
         <p className="translation-note">
           <span>
-            正在用 {progress.model} 翻译：已译 {progress.translated} / {progress.total} 段
+            正在用 {progress.model} 翻译：已译 <Figure>{progress.translated}</Figure> /{" "}
+            <Figure>{progress.total}</Figure> 段
           </span>
           <progress value={progress.translated} max={Math.max(progress.total, 1)} />
           {interrupted}
@@ -307,17 +324,17 @@ export function TranslationNote({ translation }: { translation: TranslationState
       return (
         <p className="translation-note">
           原文已是{language}，不用翻译，下面是原文。
-          <button className="quiet" onClick={translation.anew}>
+          <button className="bare" onClick={translation.anew}>
             仍然翻译
           </button>
         </p>
       );
     case "translated":
       return (
-        <p className="translation-note">
-          <span>
-            已译完 · {modelsOf(translation.blocks)} · 输入 {input.toLocaleString()} · 输出{" "}
-            {output.toLocaleString()} tokens
+        <p className="translation-note finished">
+          <span className="made-by" title={modelsOf(translation.blocks)}>
+            已译完 · {modelsOf(translation.blocks)}
+            <span className="cost"> · {translationCost(translation)}</span>
           </span>
           <AnewControl translation={translation} kept={translation.blocks.size} />
         </p>
@@ -326,21 +343,42 @@ export function TranslationNote({ translation }: { translation: TranslationState
 }
 
 // Translating anew throws away every block translated so far, so it is asked for twice: the
-// first press says what is lost, and only the second translates anew.
+// first press says what is lost, and only the second translates anew. The question takes the
+// keyboard, and given up, hands it back to the press that asked.
 function AnewControl({ translation, kept }: { translation: TranslationState; kept: number }) {
   const [asking, setAsking] = useState(false);
+  const offer = useRef<HTMLButtonElement>(null);
+  const givenUp = useRef(false);
+
+  useLayoutEffect(() => {
+    if (!asking && givenUp.current) {
+      givenUp.current = false;
+      offer.current?.focus();
+    }
+  }, [asking]);
+
+  function giveUp() {
+    givenUp.current = true;
+    setAsking(false);
+  }
+
   if (!asking) {
     return (
-      <button className="quiet" onClick={() => setAsking(true)}>
+      <button ref={offer} className="bare" onClick={() => setAsking(true)}>
         全部重新翻译
       </button>
     );
   }
   return (
-    <span className="anew-asking" role="group" aria-label="确认全部重新翻译">
+    <span
+      className="anew-asking"
+      role="group"
+      aria-label="确认全部重新翻译"
+      onKeyDown={(event) => event.key === "Escape" && giveUp()}
+    >
       <span>
         {translation.model === undefined ? "" : `用 ${translation.model} `}重新翻译会丢掉现有的{" "}
-        {kept} 段译文，要等新的译文从头译出。
+        <Figure>{kept}</Figure> 段译文，要等新的译文从头译出。
       </span>
       <button
         className="primary"
@@ -351,7 +389,7 @@ function AnewControl({ translation, kept }: { translation: TranslationState; kep
       >
         丢掉并重新翻译
       </button>
-      <button className="quiet" autoFocus onClick={() => setAsking(false)}>
+      <button className="quiet" autoFocus onClick={giveUp}>
         取消
       </button>
     </span>

@@ -1,0 +1,36 @@
+/* The press in the reader's bar that opens how the source is shown, and what it opens. */
+.display-control {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 0.375rem;
+}
+
+.display-control .aa {
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+
+/* The size: its name, and the stepper at the end of the row. */
+.popup .size-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.625rem;
+  padding: 0.25rem 0.25rem 0.25rem 0.5625rem;
+}
+
+/* A sign before an entry stands in the room the ticks of the rows above it take, so that the words
+   of all of them stand in one line; the room is narrower than the sign's box. */
+.popup .entry:has(> .sign)::before {
+  content: none;
+}
+
+.popup .entry > .sign {
+  margin-inline: calc((0.8em - 1rem) / 2);
+  color: var(--ink-2);
+}
+
+.popup .entry[aria-disabled="true"] > .sign {
+  color: inherit;
+}

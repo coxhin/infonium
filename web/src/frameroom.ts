@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
-import { scrollerOf, scrolls } from "./scrolling";
+import { scrollerOf, scrolls, uncoveredFoot, viewOf } from "./scrolling";
 
 // The reader around the frame: what scrolls in one column, where the window scrolls itself.
 const READER = "main";
@@ -10,23 +10,6 @@ const SHORTEST_FRAME = 160;
 // A part of the frame in view smaller than this, in pixels, is no room to show a passage in;
 // the whole frame is taken instead.
 const LEAST_ROOM = 48;
-const HELD_POSITIONS = ["sticky", "fixed"];
-
-// How much of the foot of the window is covered by what is held there over the reader, such
-// as the column beside the reader in one column, open or folded to its tabs.
-function coveredAtFoot(frame: HTMLIFrameElement): number {
-  const place = frame.getBoundingClientRect();
-  const found = document.elementFromPoint(place.left + place.width / 2, innerHeight - 1);
-  if (found === null || frame.closest(READER)?.contains(found) === true) {
-    return 0;
-  }
-  for (let held: Element | null = found; held !== null; held = held.parentElement) {
-    if (HELD_POSITIONS.includes(getComputedStyle(held).position)) {
-      return Math.max(0, innerHeight - held.getBoundingClientRect().top);
-    }
-  }
-  return 0;
-}
 
 // An element and where it stands in what the frame shows.
 type Place = { element: Element; top: number; height: number };
@@ -77,14 +60,12 @@ export function keepingPlace(before: Place | undefined, view: Window, change: ()
 }
 
 // The part of the frame, in the frame's own coordinates, that the window shows the reader: not
-// what lies above the reader's top or under what is held at the foot of the window.
+// what lies above the reader's top or under what is held at the foot of the reader or the window.
 function roomInFrame(frame: HTMLIFrameElement): { top: number; bottom: number } {
-  const scroller = scrollerOf(frame);
-  const view = scroller?.getBoundingClientRect() ?? new DOMRect(0, 0, innerWidth, innerHeight);
   const top = frame.getBoundingClientRect().top + frame.clientTop;
   const room = {
-    top: Math.max(top, view.top) - top,
-    bottom: Math.min(top + frame.clientHeight, view.bottom - coveredAtFoot(frame)) - top,
+    top: Math.max(top, viewOf(frame).top) - top,
+    bottom: Math.min(top + frame.clientHeight, uncoveredFoot(frame)) - top,
   };
   return room.bottom - room.top < LEAST_ROOM ? { top: 0, bottom: frame.clientHeight } : room;
 }
@@ -128,9 +109,10 @@ export function bringIntoFrame(frame: HTMLIFrameElement, view: Window, passage: 
   }
 }
 
-// The frame as tall as what the reader has of the window below what stands above the frame in
-// the reader, and above what is held at the foot of the window; measured again whenever any
-// of it changes size, as when the column held there is folded.
+// The frame, its border included, as tall as what the reader has of the window below what stands
+// above the frame in the reader, and above what is held at the foot: the reader's status line, or
+// the column held at the foot of the window; measured again whenever any of it changes size, as
+// when that column is folded.
 export function useFrameHeight(
   frame: RefObject<HTMLIFrameElement | null>,
   onShow: boolean,
@@ -151,9 +133,8 @@ export function useFrameHeight(
         element.getBoundingClientRect().top -
         reader.getBoundingClientRect().top +
         (scrolled ? reader.scrollTop : 0);
-      const view = scrolled ? reader.clientHeight : innerHeight - coveredAtFoot(element);
-      const border = element.offsetHeight - element.clientHeight;
-      setHeight(Math.max(SHORTEST_FRAME, Math.floor(view - above - border)));
+      const view = uncoveredFoot(element) - viewOf(element).top;
+      setHeight(Math.max(SHORTEST_FRAME, Math.floor(view - above)));
     }
     measure();
     const resized = new ResizeObserver(measure);

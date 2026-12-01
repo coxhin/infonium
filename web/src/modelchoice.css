@@ -19,3 +19,11 @@
     padding-inline: 0.75rem;
   }
 }
+
+/* What is said in a popup of the entries it stands with, quietly. */
+.popup .menu-explanation {
+  margin: 0;
+  padding: 0 0.5625rem 0.25rem;
+  color: var(--ink-3);
+  font-size: var(--fs-xs);
+}

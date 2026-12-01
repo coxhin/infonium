@@ -1,5 +1,6 @@
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useId, useRef, useState, useSyncExternalStore, type KeyboardEvent } from "react";
 import { readModels, type ModelsOffered } from "./client";
+import { movedAmong } from "./menu";
 import "./modelchoice.css";
 
 // The models the reader has work done with, each one of those the service offers: one that
@@ -85,6 +86,78 @@ export function useModelChoice(purpose: Purpose): ModelChoice {
   };
 }
 
+// A choice of the model can be made where the service offers more than one.
+export function offersModels(choice: ModelChoice): boolean {
+  return choice.offered !== undefined && choice.offered.models.length > 1;
+}
+
+// A model the service cannot reach is offered, and says so, but cannot be chosen.
+function modelWords({ name, ready }: ModelsOffered["models"][number]): string {
+  return ready ? name : `${name}（没有填 key）`;
+}
+
+// The choice of a model among settings: under its name and what the model does, a row for each
+// model, the chosen one ticked. The arrows move the keyboard among the rows, as in a menu, and
+// Tab takes it to one of them, the last it was on or the chosen one; a model is chosen by a press.
+export function ModelRows({
+  choice,
+  label,
+  explanation,
+}: {
+  choice: ModelChoice;
+  label: string;
+  explanation: string;
+}) {
+  const { offered, chosen, choose } = choice;
+  const headingId = useId();
+  const explanationId = useId();
+  const rows = useRef<HTMLDivElement>(null);
+  const [visited, setVisited] = useState(chosen);
+  const models = offered?.models ?? [];
+
+  function onKeyDown(event: KeyboardEvent<HTMLElement>) {
+    const ready = rows.current?.querySelectorAll<HTMLElement>(
+      '[role="radio"]:not([aria-disabled="true"])',
+    );
+    if (movedAmong(event, [...(ready ?? [])])) {
+      event.preventDefault();
+    }
+  }
+
+  return (
+    <>
+      <p id={headingId} className="menu-heading">
+        {label}
+      </p>
+      <p id={explanationId} className="menu-explanation">
+        {explanation}
+      </p>
+      <div
+        ref={rows}
+        role="radiogroup"
+        aria-labelledby={headingId}
+        aria-describedby={explanationId}
+        onKeyDown={onKeyDown}
+      >
+        {models.map((model) => (
+          <button
+            key={model.name}
+            type="button"
+            role="radio"
+            aria-checked={model.name === chosen}
+            aria-disabled={!model.ready}
+            tabIndex={model.name === (visited ?? chosen) ? 0 : -1}
+            onFocus={() => setVisited(model.name)}
+            onClick={() => model.ready && choose(model.name)}
+          >
+            {modelWords(model)}
+          </button>
+        ))}
+      </div>
+    </>
+  );
+}
+
 // A choice of the model, where it can be made before the work starts. A model the service
 // cannot reach is offered but cannot be chosen.
 export function ModelChoiceSelect({
@@ -106,7 +179,7 @@ export function ModelChoiceSelect({
       <select value={chosen} onChange={(event) => choice.choose(event.target.value)}>
         {offered.models.map((model) => (
           <option key={model.name} value={model.name} disabled={!model.ready}>
-            {model.ready ? model.name : `${model.name}（没有填 key）`}
+            {modelWords(model)}
           </option>
         ))}
       </select>

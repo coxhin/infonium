@@ -102,9 +102,14 @@
     padding-block: 0.25rem;
   }
 
-  /* A passage brought into view is put in the part of the window the open drawer leaves. */
+  /* How much of the window's foot the drawer covers, open or folded to its bar, for what is brought
+     into view there and what floats over that foot. */
+  html {
+    --foot-covers: calc(var(--bar-h) + 1px);
+  }
+
   html:has(.side[data-folded="false"]) {
-    scroll-padding-bottom: 50vh;
+    --foot-covers: 50vh;
   }
 
   .side[data-folded="true"] > :not(.tabs, .fold, .announced) {

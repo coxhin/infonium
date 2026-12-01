@@ -1,6 +1,7 @@
 import { useCallback, useMemo, useState, type ReactNode } from "react";
 import { sourceLink, type ItemDocument, type ItemEntry, type TimePlace } from "./client";
 import type { Pointer } from "./citing";
+import { DisplayControl } from "./display";
 import { markedOf, openHighlight, useHighlights, useOpenedHighlight } from "./highlights";
 import { SelectionActions } from "./selectionactions";
 import { NO_MARKING, type Marking, type Selected } from "./marking";
@@ -8,14 +9,22 @@ import { placesOf, surfaceOf, timePlaces } from "./places";
 import { Clock, Player } from "./player";
 import { endGlow } from "./glowing";
 import { checkAnchor } from "./reader";
-import { ModelChoiceSelect, useModelChoice } from "./modelchoice";
+import { ReaderPane } from "./readerpane";
+import { useModelChoice } from "./modelchoice";
+import {
+  isRereading,
+  RevisionChoice,
+  RevisionLines,
+  tellsRevision,
+  type Revising,
+} from "./revisions";
 import { SettingSwitch, useSetting } from "./setting";
 import { SidePanel, useLosing } from "./side";
-import { TranslationNote } from "./translated";
+import { Extent } from "./statusline";
+import { TranslationNote, translationCost } from "./translated";
 import { useTranslation } from "./translation";
 import { viewsOf, type Pointed, type ViewContext, type ViewName } from "./views";
-import { ZoomControl } from "./zoom";
-import "./reading.css";
+import type { ZoomKind } from "./zoom";
 
 export type ReadEntry = ItemEntry & { reading: { kind: "read" } };
 
@@ -27,6 +36,12 @@ export type ReadEntry = ItemEntry & { reading: { kind: "read" } };
 export type ShownRevision =
   | { kind: "holding" }
   | { kind: "earlier"; holding: string; line: ReactNode };
+
+// The size a view is shown at, which the reader sets: that of the text, or of a PDF's pages. A web
+// page kept as it was is shown at the size it has.
+function sizeOf(view: ViewName | undefined): ZoomKind | undefined {
+  return view === "pages" || view === "text" ? view : undefined;
+}
 
 // What the latest attempt to read an item again has come to, above the document that is kept,
 // or above an earlier revision, which is not what the last reading gave.
@@ -55,20 +70,19 @@ function RereadingNote({ entry, earlier }: { entry: ReadEntry; earlier: boolean 
 // about it. A passage is shown through the pointer the reader hands the column, which says
 // itself when the passage cannot be found. The reader offers the views its source has, draws
 // each, and shows one; the translation is asked for only while a view that shows it is on show
-// with a translation set. The head holds what is said of the item's revisions; the link is the
-// one the reader was opened by.
+// with a translation set. The link is the one the reader was opened by.
 export function ReadItem({
   entry,
   itemDocument,
   revision,
   link,
-  head,
+  revising,
 }: {
   entry: ReadEntry;
   itemDocument: ItemDocument;
   revision: ShownRevision;
   link: string;
-  head: ReactNode;
+  revising: Revising;
 }) {
   const earlier = revision.kind === "earlier";
   const surface = earlier ? "flow" : surfaceOf(itemDocument.blocks);
@@ -97,6 +111,7 @@ export function ReadItem({
   const [pointed, setPointed] = useState<Pointed>();
   const [played, setPlayed] = useState<TimePlace[]>([]);
   const [clock] = useState(() => new Clock());
+  const [length, setLength] = useState<number>();
   const lose = useLosing();
   const playFrom = useCallback((place: TimePlace) => setPlayed([place]), []);
 
@@ -144,44 +159,68 @@ export function ReadItem({
     playing: surface === "time" ? { clock, played, onPlay: playFrom } : undefined,
     onLost: lose,
   };
+  const size = sizeOf(shown?.name);
+  const tellsTranslation =
+    setting !== "source" && shown?.showsTranslation === true && translation.loaded !== undefined;
+  // What the status line tells, if anything: how the translation on show stands, and which of the
+  // item's revisions is on show.
+  const told =
+    tellsTranslation || tellsRevision(revising) ? (
+      <>
+        {tellsTranslation && <TranslationNote translation={translation} />}
+        <RevisionChoice revising={revising} />
+      </>
+    ) : undefined;
   return (
     <>
-      <main>
-        <RereadingNote entry={entry} earlier={earlier} />
-        <div className="reading-head">
-          <div className="reading-bar">
-            {views.length > 1 && (
-              <div className="views seg" role="tablist">
-                {views.map((view) => (
-                  <button
-                    key={view.name}
-                    role="tab"
-                    aria-selected={view === shown}
-                    onClick={() => showView(view.name)}
-                  >
-                    {view.label}
-                  </button>
-                ))}
-              </div>
-            )}
-            {(shown?.name === "pages" || shown?.name === "text") && (
-              <ZoomControl kind={shown.name} />
-            )}
-            {!earlier && <SettingSwitch setting={setting} />}
-            {!earlier && (
-              <ModelChoiceSelect
-                choice={translationChoice}
-                label="翻译模型"
-                title="开始、继续或全部重新翻译时用这个模型"
+      <ReaderPane
+        bar={
+          <>
+            <div className="reading-choices">
+              {views.length > 1 && (
+                <div className="views seg" role="tablist">
+                  {views.map((view) => (
+                    <button
+                      key={view.name}
+                      role="tab"
+                      aria-selected={view === shown}
+                      onClick={() => showView(view.name)}
+                    >
+                      {view.label}
+                    </button>
+                  ))}
+                </div>
+              )}
+              {!earlier && <SettingSwitch setting={setting} />}
+            </div>
+            <DisplayControl
+              size={size}
+              models={earlier ? undefined : translationChoice}
+              cost={tellsTranslation ? translationCost(translation) : undefined}
+              rereading={isRereading(revising)}
+              onReadAgain={revising.onReadAgain}
+            />
+          </>
+        }
+        told={told}
+        extent={
+          <Extent entry={entry} blocks={itemDocument.blocks} length={length} size={size} />
+        }
+        underBar={
+          <>
+            <RevisionLines revising={revising} />
+            {surface === "time" && (
+              <Player
+                source={sourceLink(entry.id)}
+                pointed={played}
+                clock={clock}
+                onLength={setLength}
               />
             )}
-            {setting !== "source" && <TranslationNote translation={translation} />}
-            {head}
-          </div>
-          {surface === "time" && (
-            <Player source={sourceLink(entry.id)} pointed={played} clock={clock} />
-          )}
-        </div>
+          </>
+        }
+      >
+        <RereadingNote entry={entry} earlier={earlier} />
         {revision.kind === "earlier" && revision.line}
         {views
           .filter((view) => made.has(view.name))
@@ -191,7 +230,7 @@ export function ReadItem({
             </div>
           ))}
         {!earlier && <SelectionActions itemId={entry.id} selected={selected} />}
-      </main>
+      </ReaderPane>
       <SidePanel
         itemId={entry.id}
         documentId={itemDocument.id}
