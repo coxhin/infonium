@@ -54,25 +54,31 @@ export function openingOfContextMenu(opener: HTMLElement, x: number, y: number):
 }
 
 // Puts the popup under the place it opens at, or above it where the window has no room below,
-// never past an edge of the window. It is placed before it is first drawn, so that it is never
-// seen elsewhere, and is visible, and so can take the keyboard, from the start. It opens from its
-// corner nearest that place, downwards or upwards as it stands (menu.css); the stylesheet starts
-// its opening once it is told which, so that it is measured here at its own size.
+// never past an edge of the window. A control that toggles its popup is not covered by it: where
+// neither side has the room, the popup takes the roomier one, and scrolls inside itself. It is
+// placed before it is first drawn, so that it is never seen elsewhere, and is visible, and so can
+// take the keyboard, from the start. It opens from its corner nearest that place, downwards or
+// upwards as it stands (menu.css); the stylesheet starts its opening once it is told which, so that
+// it is measured here at its own size.
 function place(popup: HTMLElement, opening: Opening): void {
   popup.style.maxHeight = `${innerHeight - 2 * MARGIN}px`;
-  const size = popup.getBoundingClientRect();
+  const { width, height } = popup.getBoundingClientRect();
   const box = opening.opener.getBoundingClientRect();
   const { x, below, above } =
     opening.at === undefined
       ? { x: box[opening.edge], below: box.bottom + 2, above: box.top - 2 }
       : { x: opening.at.x, below: opening.at.y, above: opening.at.y };
-  const downwards = below + size.height <= innerHeight - MARGIN;
-  const top = downwards ? below : Math.max(MARGIN, above - size.height);
-  const wanted = opening.edge === "left" ? x : x - size.width;
-  const left = Math.max(MARGIN, Math.min(wanted, innerWidth - size.width - MARGIN));
+  const room = { below: innerHeight - MARGIN - below, above: above - MARGIN };
+  const downwards = height <= room.below || (opening.toggled && room.below >= room.above);
+  if (opening.toggled) {
+    popup.style.maxHeight = `${downwards ? room.below : room.above}px`;
+  }
+  const top = downwards ? below : above - Math.min(height, room.above);
+  const wanted = opening.edge === "left" ? x : x - width;
+  const left = Math.max(MARGIN, Math.min(wanted, innerWidth - width - MARGIN));
   popup.style.left = `${left}px`;
   popup.style.top = `${top}px`;
-  const fromRight = x - left > size.width / 2;
+  const fromRight = x - left > width / 2;
   popup.style.transformOrigin = `${downwards ? "top" : "bottom"} ${fromRight ? "right" : "left"}`;
   popup.dataset.opens = downwards ? "down" : "up";
 }
