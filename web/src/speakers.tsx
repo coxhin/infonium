@@ -18,8 +18,8 @@ const NONE: Speakers = { names: {}, awaited: false };
 const OTHER_VOICES = "其他声音";
 
 // The speakers of a document on show, as the document came with them, as the reader names them,
-// and, while a model is being asked who they are, as the service has them by then. A service
-// started before speakers were told apart sends none.
+// and, while a model is being asked who they are, as the service has them by then. The service
+// may be older than the page, and send none.
 export function useSpeakers(
   itemDocument: ItemDocument,
 ): [Speakers, (speaker: string, name: string) => void] {

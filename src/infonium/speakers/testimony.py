@@ -31,15 +31,19 @@ ROLE = (
     r"(?:(?:your|the|an?|also) )?(?:[\w'\N{RIGHT SINGLE QUOTATION MARK}-]+ ){0,3}"
     r"(?:co-?)?(?:host|anchor|reporter|producer|editor|correspondent|presenter|moderator),? "
 )
-OWN_NAME_FOLLOWS = re.compile(
+OWN_NAME_OPENS = (
     rf"(?:\b(?:I am|I{APOSTROPHE}m|call me)|\b[Mm]y name(?: is|{APOSTROPHE}s)) "
-    rf"(?:{ROLE}|[A-Z][\w.&-]*{APOSTROPHE}s )?$"
+    rf"(?:{ROLE}|[A-Z][\w.&-]*{APOSTROPHE}s )?"
+)
+OWN_NAME_FOLLOWS = re.compile(
+    rf"{OWN_NAME_OPENS}$"
     r"|(?:我是|我叫|我的名字是|我的名字叫)"
     r"(?:(?:本期|今天的|你们的|节目的)?(?:主持人|主播|记者))?\s*$"
 )
+OWN_NAME_GIVEN = re.compile(rf"{OWN_NAME_OPENS}([A-Z]\w+(?: [A-Z]\w+)+)")
 OWN_NAME_BEFORE = re.compile(r"^ (?:here|speaking)\b")
-# A name that owns what follows is that of another, whom it neither calls nor introduces: "I'm Ann
-# Lee's producer".
+# A name that owns what follows is that of another, whom it does not call: "I'm Ann Lee's
+# producer".
 OWNS = re.compile(rf"^(?:{APOSTROPHE}s\b|的)")
 # Where a name tells nothing of who says it: where it may be given as one's own or as another's,
 # and where it is part of a show's name.
@@ -96,21 +100,16 @@ class Mention(BaseModel):
 
 class Testimony(BaseModel):
     # What the turns of a recording tell of who its speakers are: for a speaker and a name, how
-    # often they give the name as their own, are called by it or answer to it; how often they
-    # speak next after it is said of someone; and how often they say it of someone else.
+    # often they give the name as their own or are called by it, and how often they say it of
+    # someone else. That someone speaks next after a name is said tells nothing: in 15 recordings
+    # it bore out 2 more names that were right, and nearly twice as many of people who are only
+    # talked about.
     answered: Counter[tuple[SpeakerId, SpeakerName]]
-    introduced: Counter[tuple[SpeakerId, SpeakerName]]
     said: Counter[tuple[SpeakerId, SpeakerName]]
 
     def weight(self, speaker: SpeakerId, name: SpeakerName) -> int:
         key = (speaker, name)
-        return self.answered[key] + self.introduced[key] - self.said[key]
-
-    def bears_out(self, speaker: SpeakerId, name: SpeakerName, is_announced: bool) -> bool:
-        # Who is introduced by a name, and says it of someone, is introducing that person.
-        key = (speaker, name)
-        introduced = self.introduced[key] > (0 if is_announced else 1)
-        return self.answered[key] > 0 or (introduced and self.said[key] == 0)
+        return self.answered[key] - self.said[key]
 
 
 def in_one_word(before: str, after: str) -> bool:
@@ -225,11 +224,10 @@ def is_near(mention: Mention, turn: Said) -> tuple[bool, bool]:
 
 
 def testimony(turns: list[Said], people: list[Person]) -> Testimony:
-    # What the turns tell of who bears which name. A name said near the end of a turn, and no
-    # other with it, is that of who speaks next, who answers to it where the turn calls them by
-    # it; a name that a turn calls near its start is that of who spoke before. Who says but a few
-    # words there is nobody.
-    told = Testimony(answered=Counter(), introduced=Counter(), said=Counter())
+    # What the turns tell of who bears which name. Who is called by a name near the end of a turn
+    # that says no other there speaks next, and who is called by one near its start spoke before,
+    # but for who says only a few words there.
+    told = Testimony(answered=Counter(), said=Counter())
     called = called_by(people)
     speaking = [turn.speaker if reach(turn.said) >= LEAST_SAID else None for turn in turns]
     around = [None, *speaking, None]
@@ -245,18 +243,25 @@ def testimony(turns: list[Said], people: list[Person]) -> Testimony:
                 continue
             if turn.speaker is not None:
                 told.said[turn.speaker, mention.name] += 1
-            if OWNS.match(mention.after):
-                continue
             near_start, near_end = is_near(mention, turn)
             if before is not None and near_start and calls(mention):
                 told.answered[before, mention.name] += 1
             if near_end:
                 at_end[mention.name] = at_end.get(mention.name, False) or calls(mention)
         match list(at_end.items()):
-            case [(name, is_called)] if after is not None:
-                following = told.answered if is_called else told.introduced
-                following[after, name] += 1
+            case [(name, True)] if after is not None:
+                told.answered[after, name] += 1
     return told
+
+
+def own_names(turns: list[Said], speaker: SpeakerId) -> list[str]:
+    # The names that a speaker gives as their own, in a script that has capitals.
+    return [
+        given
+        for turn in turns
+        if turn.speaker == speaker
+        for given in OWN_NAME_GIVEN.findall(turn.said)
+    ]
 
 
 def best_matches(

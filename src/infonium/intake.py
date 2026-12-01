@@ -26,7 +26,6 @@ from infonium.document import (
     OVERSIZE_SOURCE,
     PAGE_MEDIA_TYPES,
     PDF_MEDIA_TYPE,
-    RECORDING_MEDIA_TYPES,
     UNDECLARED,
     UNKNOWN_MEDIA_TYPE,
     USER_AGENT,
@@ -38,6 +37,7 @@ from infonium.document import (
     declared_media_type,
     document_of,
     error_status,
+    is_recording,
     turned_away,
     word_count,
 )
@@ -69,6 +69,7 @@ from infonium.library import (
 from infonium.reasons import failure_reason
 from infonium.speakers.attribution import with_speakers
 from infonium.speakers.engine import heard_turns
+from infonium.speakers.given import GivenNames
 from infonium.speakers.namer import AwaitedNaming, Namer
 from infonium.speakers.turns import speaker_turns
 from infonium.subscriptions.subscription import Subscriptions
@@ -339,7 +340,7 @@ def readout_of(source: Source, directory: Path, engines: Engines) -> Readout:
             file=source.file,
             media_type=source.media_type,
         )
-    if source.media_type.startswith(RECORDING_MEDIA_TYPES):
+    if is_recording(source.media_type):
         title = recording.own_title(source.file) or title_of(source.reference)
         return recognised_readout(
             Announcement(title=title, channel="", description=""),
@@ -582,7 +583,8 @@ class Intake:
                             self.store.keep_picture(picture)
                     if isinstance(readout, SpokenReadout):
                         told = told_of(transaction, current.origin, readout.announcement)
-                        awaited = self.namer.awaited(transaction, item.id, document.id, told)
+                        GivenNames(transaction).carry(item.id, document.id)
+                        awaited = self.namer.awaited(transaction, document.id, told)
                     library.keep_item(item_with(current, settled))
                 self.drop_upload(current)
                 self.drop_arrival(current.reading, [snapshot.name] if new_document else [])

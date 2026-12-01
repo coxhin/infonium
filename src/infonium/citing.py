@@ -4,13 +4,13 @@ from pydantic import BaseModel, Field
 
 from infonium.anchor import Anchor, Citation, anchors_of
 from infonium.document import (
-    RECORDING_MEDIA_TYPES,
     Block,
     BlockKind,
     Document,
     Paragraph,
     Speaker,
     SpeakerId,
+    is_recording,
 )
 
 BLOCKS_EXPLAINED = """\
@@ -78,10 +78,6 @@ class GivenDocument(BaseModel):
     title: str
     recording: bool = False
     blocks: list[GivenBlock]
-
-
-def is_recording(media_type: str) -> bool:
-    return media_type.startswith(RECORDING_MEDIA_TYPES)
 
 
 def given_block(

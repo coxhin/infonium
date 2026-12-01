@@ -14,7 +14,6 @@ from transformers import AutoModelForAudioFrameClassification, AutoProcessor
 WEIGHTS = Path(__file__).parent / "weights"
 SAMPLE_RATE = 16000
 SAMPLE_WIDTH = 2
-THREADS = 8
 MIN_SAMPLES = 400
 
 
@@ -26,7 +25,6 @@ def end_when_abandoned() -> None:
 
 
 def diarize(file: Path) -> list[dict[str, str | float]]:
-    torch.set_num_threads(THREADS)
     processor = AutoProcessor.from_pretrained(WEIGHTS, local_files_only=True)
     model = AutoModelForAudioFrameClassification.from_pretrained(
         WEIGHTS, local_files_only=True, dtype=torch.float32

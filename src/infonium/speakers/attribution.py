@@ -19,8 +19,7 @@ FRAME_SECONDS = 0.01
 # as in 3.7 and 10:30: a space follows it, or the marks that close a quotation and a space. Of
 # the places of one kind the one is taken that lies nearest to where the change of speakers
 # falls, by how much of the utterance's time has passed; one that lies further from there than
-# this part of the utterance is left to the next kind, and no place is further than so many
-# characters are.
+# this part of the utterance, and than so many characters, is left to the next kind.
 SENTENCE_ENDS = re.compile(
     r"[.?!\N{HORIZONTAL ELLIPSIS}]+"
     r"[\"'\N{RIGHT DOUBLE QUOTATION MARK}\N{RIGHT SINGLE QUOTATION MARK})\]]*\s+"

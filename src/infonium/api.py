@@ -43,7 +43,6 @@ from infonium.digest import (
 from infonium.document import (
     HTML_MEDIA_TYPE,
     PDF_MEDIA_TYPE,
-    RECORDING_MEDIA_TYPES,
     Block,
     BlockNumber,
     Document,
@@ -52,6 +51,7 @@ from infonium.document import (
     SpeakerName,
     Tagged,
     error_text,
+    is_recording,
 )
 from infonium.embedding import EmbeddingEngine
 from infonium.folder import (
@@ -335,8 +335,8 @@ async def running(service: FastAPI) -> AsyncIterator[None]:
     # The openai client says at INFO when it sends a request again; a slow answer is
     # explained by that beside the times of each request.
     logging.getLogger(OPENAI_LOGGER).setLevel(logging.INFO)
-    intake().resume()
     namer().resume()
+    intake().resume()
     translator().resume()
     block_index().resume()
     poller().start()
@@ -389,7 +389,7 @@ def media_of(media_type: str | None) -> Media | None:
     # What an item is read as, by the media type of the file kept of its source; none where
     # no file is kept, or where the file is of another kind.
     match media_type:
-        case str() if media_type.startswith(RECORDING_MEDIA_TYPES):
+        case str() if is_recording(media_type):
             return Media.RECORDING
         case str():
             return MEDIA_OF_TYPES.get(media_type)

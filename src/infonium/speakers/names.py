@@ -19,6 +19,7 @@ from infonium.speakers.spoken import Said, turns_of
 from infonium.speakers.testimony import (
     Person,
     best_matches,
+    own_names,
     own_words,
     places_of,
     testimony,
@@ -68,6 +69,7 @@ name, and null for all three where nothing given here tells who a speaker is.
 # How much of two names is the same where a recogniser heard one for the other, as "Widlor
 # Meranku" for "Widlore Mérancourt".
 LIKENESS = 0.7
+MARKS = ".,"
 SPEAKER_NAME = TypeAdapter(SpeakerName)
 
 
@@ -166,7 +168,7 @@ def naming_material(utterances: list[Utterance], announcement: Announcement) -> 
 
 
 def named_by_model(
-    voices: VoiceNames, speakers: list[SpeakerId], announced: str
+    voices: VoiceNames, speakers: list[SpeakerId], heard: str, announced: str
 ) -> dict[SpeakerId, Person]:
     # Whom a model says the speakers are, each by a name of their own: one that it names twice,
     # and a name that it gives two, tell nothing.
@@ -174,7 +176,7 @@ def named_by_model(
         (voice.speaker, person)
         for voice in voices.voices
         if voice.speaker in speakers
-        for person in named_person(voice, announced)
+        for person in named_person(voice, heard, announced)
     ]
     speaker_counts = Counter(speaker for speaker, _ in named)
     name_counts = Counter(person.name for _, person in named)
@@ -185,14 +187,32 @@ def named_by_model(
     }
 
 
-def named_person(voice: NamedVoice, announced: str) -> list[Person]:
-    # Whom a model says a speaker is, unless what it gives is no name. They go by the name as it
-    # is written where the recording is announced, if it stands there and can be the same name.
-    written = [name for name in checked_name(voice.written) if any(places_of([name], announced))]
-    return [
-        Person(name=next((name for name in written if can_be(name, said)), said), said=said)
-        for said in checked_name(voice.who) or written
+def named_person(voice: NamedVoice, heard: str, announced: str) -> list[Person]:
+    # Whom a model says a speaker is, unless what it gives is no name, or holds a word that is
+    # neither heard nor told: a model completes a first name from what it knows of a show. They go
+    # by the name as it is written where the recording is announced, if it stands there and can be
+    # the same name.
+    written = [name for name in checked_name(voice.written) if stands_in(name, announced)]
+    said = [
+        name
+        for name in checked_name(voice.who)
+        if all(stands_in(word, heard) or stands_in(word, announced) for word in parts_of(name))
     ]
+    return [
+        Person(
+            name=next((name for name in written if can_be(name, name_said)), name_said),
+            said=name_said,
+        )
+        for name_said in said or written
+    ]
+
+
+def parts_of(name: SpeakerName) -> list[str]:
+    return [word.strip(MARKS) for word in name.split() if word.strip(MARKS)]
+
+
+def stands_in(name: str, text: str) -> bool:
+    return any(places_of([name], text))
 
 
 def checked_name(given: str | None) -> list[SpeakerName]:
@@ -206,11 +226,14 @@ def can_be(written: SpeakerName, said: SpeakerName) -> bool:
     # Whether a name as it is written can be one as it is said, and no shorter: they share a word
     # or are spelled much alike.
     alike = SequenceMatcher(None, written.casefold(), said.casefold()).ratio() >= LIKENESS
-    share_a_word = not words_of(written).isdisjoint(words_of(said))
-    return words_in(written) >= words_in(said) and (share_a_word or alike)
+    return words_in(written) >= words_in(said) and (share_a_word(written, said) or alike)
 
 
-def words_of(name: SpeakerName) -> set[str]:
+def share_a_word(name: str, other: str) -> bool:
+    return not words_of(name).isdisjoint(words_of(other))
+
+
+def words_of(name: str) -> set[str]:
     return {word.casefold() for word in (name, *own_words(name))}
 
 
@@ -219,14 +242,14 @@ def recognised(
 ) -> dict[SpeakerId, SpeakerName]:
     # The names a model gives a recording's speakers, those of them that what is said bears out.
     # A name stands where every best way of giving out the names gives it to the speaker the
-    # model does, and the speaker gives it as their own or answers to it, more often than they
-    # say it of someone, or is introduced by it and never says it: once for a name that the
-    # recording is announced with, twice for any other. Where that way names every speaker, a
-    # name that the recording is announced with, and that they do not say, is theirs too.
+    # model does, and the speaker gives it as their own or is called by it, more often than they
+    # say it of someone. Where that way names every speaker, a name that the recording is
+    # announced with is its speaker's too, if they do not say it and give no other as their own.
     turns = unbracketed(turns_of(utterances))
     speakers = sorted({turn.speaker for turn in turns if turn.speaker is not None})
     announced = announcement.text()
-    proposed = named_by_model(voices, speakers, announced)
+    heard = WORD_GAP.join(turn.said for turn in turns)
+    proposed = named_by_model(voices, speakers, heard, announced)
     if not proposed:
         return {}
     told = testimony(turns, list(proposed.values()))
@@ -236,12 +259,16 @@ def recognised(
         for speaker, person in proposed.items()
         if all(match.get(speaker) == person.name for match in matches)
     }
-    written = {name for name in agreed.values() if any(places_of([name], announced))}
     return {
         speaker: name
         for speaker, name in agreed.items()
-        if (told.weight(speaker, name) > 0 and told.bears_out(speaker, name, name in written))
-        or (len(agreed) == len(speakers) and name in written and told.weight(speaker, name) >= 0)
+        if told.weight(speaker, name) > 0
+        or (
+            len(agreed) == len(speakers)
+            and stands_in(name, announced)
+            and told.said[speaker, name] == 0
+            and all(share_a_word(name, given) for given in own_names(turns, speaker))
+        )
     }
 
 

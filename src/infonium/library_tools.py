@@ -2,8 +2,8 @@ from typing import Annotated, Any, Self
 
 from pydantic import BaseModel, Field, StringConstraints, model_validator
 
-from infonium.citing import GivenBlock, given_block, given_json, is_recording
-from infonium.document import Document
+from infonium.citing import GivenBlock, given_block, given_json
+from infonium.document import Document, is_recording
 from infonium.language_model import MOST_CALLS_PER_ROUND, Tool
 from infonium.library import Library, LibraryStore, Read
 from infonium.search import BlockIndex, FoundBy

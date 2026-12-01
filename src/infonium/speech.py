@@ -33,8 +33,8 @@ SLIVER_BYTES = BYTES_PER_SECOND // SLIVERS_PER_SECOND
 # recording is cut here into pieces the length of an utterance, and each piece is one
 # request: no piece is longer than 16 seconds, and where a recogniser returns a piece as
 # one segment, that is how long an utterance gets. A piece also ends where the speakers change.
-# No cut leaves less than a second on either side of it: a recogniser makes nothing of so short
-# a sound, and some refuse it.
+# No cut leaves less than a second on either side of it: a recogniser makes little of so short a
+# sound, and some refuse the shortest.
 LONGEST_PIECE_BYTES = 16 * BYTES_PER_SECOND
 SHORTEST_PIECE_BYTES = BYTES_PER_SECOND
 

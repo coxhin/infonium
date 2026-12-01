@@ -21,7 +21,6 @@ from infonium.library import (
 )
 from infonium.model_connection import Ending
 from infonium.reasons import failure_reason
-from infonium.speakers.given import GivenNames
 from infonium.speakers.names import (
     INSTRUCTIONS,
     VoiceNames,
@@ -130,12 +129,11 @@ class Namer:
         self.turn = Lock()
 
     def awaited(
-        self, transaction: OwnerTransaction, item_id: str, document_id: str, told: Announcement
+        self, transaction: OwnerTransaction, document_id: str, told: Announcement
     ) -> list[AwaitedNaming]:
-        # A recording was read into a document, in the transaction that keeps it: the names the
-        # reader gave its speakers before are theirs again, and where others of them are to be
-        # named, that is awaited from now on, and is to begin once the transaction has ended.
-        GivenNames(transaction).carry(item_id, document_id)
+        # A recording was read into a document, in the transaction that keeps it: where speakers
+        # of it are to be named, that is awaited from now on, and is to begin once the transaction
+        # has ended.
         if not may_be_named(Library(transaction).owned_document(document_id)):
             return []
         naming = AwaitedNaming(id=uuid4().hex, document=document_id, told=told)

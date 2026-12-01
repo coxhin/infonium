@@ -1,54 +1,61 @@
-from collections import defaultdict
+import re
+from collections import Counter
 
-from infonium.document import Document, SpeakerId
+from infonium.document import WORD_GAP, Document, SpeakerId, is_unspaced
 from infonium.speakers.spoken import utterances_of
-from infonium.transcript import Utterance
+
+# So many words in a row tell a place in a recording, where they stand in this row once. Two
+# readings of one recording have most such rows in common, though one was recognised or cut
+# otherwise, or its sound begins with another advertisement; two recordings have hardly any.
+ROW = 4
+WORD = re.compile(r"\w+")
 
 
-def common_seconds(
-    earlier: list[Utterance], later: list[Utterance]
-) -> dict[tuple[SpeakerId, SpeakerId], float]:
-    # For how long a speaker of one transcript of a recording and a speaker of another speak at
-    # the same time. Both transcripts are in the order they are spoken.
-    common: defaultdict[tuple[SpeakerId, SpeakerId], float] = defaultdict(float)
-    first = 0
-    for utterance in later:
-        while first < len(earlier) and is_over(earlier[first], utterance.moment):
-            first += 1
-        over = utterance.moment + utterance.duration
-        for before in earlier[first:]:
-            if before.moment >= over:
-                break
-            start = max(before.moment, utterance.moment)
-            end = min(before.moment + before.duration, over)
-            if before.speaker is not None and utterance.speaker is not None:
-                common[before.speaker, utterance.speaker] += max(0.0, end - start)
-    return common
+def words_of(text: str) -> list[str]:
+    # Each character of a script written without spaces is a word.
+    parted = "".join(
+        f"{WORD_GAP}{character}{WORD_GAP}" if is_unspaced(character) else character
+        for character in text.casefold()
+    )
+    return WORD.findall(parted)
 
 
-def is_over(utterance: Utterance, moment: float) -> bool:
-    return utterance.moment + utterance.duration <= moment
+def rows_of(document: Document) -> dict[tuple[str, ...], SpeakerId]:
+    # The rows of words that a recording's document holds once and that one speaker says, with
+    # that speaker.
+    said = [
+        (word, utterance.speaker)
+        for utterance in utterances_of(document)
+        for word in words_of(utterance.text)
+    ]
+    stretches = [said[start : start + ROW] for start in range(len(said) - ROW + 1)]
+    rows = [(tuple(word for word, _ in row), {speaker for _, speaker in row}) for row in stretches]
+    times = Counter(row for row, _ in rows)
+    return {
+        row: speaker
+        for row, speakers in rows
+        if times[row] == 1 and len(speakers) == 1
+        for speaker in speakers
+        if speaker is not None
+    }
 
 
 def same_speakers(earlier: Document, later: Document) -> dict[SpeakerId, SpeakerId]:
     # The speakers of a document of a recording, each with the speaker of another document of it
-    # who is the same: each speaks at the same time as the other for longer than as anyone else,
-    # and for more than half of the time the earlier one speaks.
+    # who is the same: each says more of the same rows of words as the other than as anyone else,
+    # and more than half of those the earlier one says.
     if earlier.id == later.id:
         return {speaker: speaker for speaker in later.speakers}
-    said = utterances_of(earlier)
-    spoken: defaultdict[SpeakerId, float] = defaultdict(float)
-    for utterance in said:
-        if utterance.speaker is not None:
-            spoken[utterance.speaker] += utterance.duration
-    common = common_seconds(said, utterances_of(later))
+    before, after = rows_of(earlier), rows_of(later)
+    common = Counter((before[row], after[row]) for row in before.keys() & after.keys())
+    said = Counter(before.values())
     return {
-        before: after
-        for (before, after), seconds in common.items()
-        if seconds > spoken[before] / 2
+        one: other
+        for (one, other), count in common.items()
+        if count > said[one] / 2
         and all(
-            seconds > other
-            for pair, other in common.items()
-            if (pair[0] == before) != (pair[1] == after)
+            count > others
+            for pair, others in common.items()
+            if (pair[0] == one) != (pair[1] == other)
         )
     }

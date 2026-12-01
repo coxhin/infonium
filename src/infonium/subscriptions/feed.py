@@ -242,8 +242,7 @@ class Posting(BaseModel):
     # the feed's other postings and is the same each time the feed is read. The address is what
     # is fetched and read when the posting is admitted to a library: its recording where it
     # carries one, its page otherwise. The description is what the feed tells of a recording,
-    # which its file does not; a page tells it itself, and a posting listed before descriptions
-    # were kept has none.
+    # which its file does not; a page tells it itself. One listed without it has none.
     key: PostingKey
     title: Title
     address: WebAddress

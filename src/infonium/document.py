@@ -397,6 +397,10 @@ def declared_media_type(declared: str) -> str:
     return named if re.fullmatch(MEDIA_TYPE_PATTERN, named) else UNKNOWN_MEDIA_TYPE
 
 
+def is_recording(media_type: str) -> bool:
+    return media_type.startswith(RECORDING_MEDIA_TYPES)
+
+
 def error_status(source: str, status: int) -> str:
     # A status is told by its number and the name HTTP gives it; a number that HTTP leaves
     # unnamed, such as one a single service made up, is told by itself.
@@ -460,14 +464,24 @@ class Document(BaseModel):
     blocks: DocumentBlocks
     speakers: dict[SpeakerId, Speaker] = {}
 
+    @model_validator(mode="after")
+    def lists_its_speakers(self) -> Self:
+        if self.speakers.keys() != set(speakers_of(self.blocks)):
+            raise ValueError("a document's speakers are those its paragraphs name")
+        return self
+
+
+def speakers_of(blocks: list[Block]) -> list[SpeakerId]:
+    # Who speaks the paragraphs, in the order in which they first do.
+    speaking = [block.speaker for block in blocks if isinstance(block, Paragraph)]
+    return list(dict.fromkeys(speaker for speaker in speaking if speaker is not None))
+
 
 def numbered_speakers(blocks: list[Block]) -> dict[SpeakerId, Speaker]:
     # The speakers of a document's paragraphs, numbered in the order in which they first speak.
-    speaking = [block.speaker for block in blocks if isinstance(block, Paragraph)]
-    first_heard = dict.fromkeys(speaker for speaker in speaking if speaker is not None)
     return {
         speaker: Speaker(name=NUMBERED_SPEAKER.format(number=number), naming=Naming.NUMBERED)
-        for number, speaker in enumerate(first_heard, start=1)
+        for number, speaker in enumerate(speakers_of(blocks), start=1)
     }
 
 
@@ -475,10 +489,10 @@ def document_of(
     item_id: str, extractor: str, snapshot: str, media_type: str, blocks: list[Block]
 ) -> Document:
     # A block without places is hashed as blocks were before they had any, and a paragraph that
-    # names no speaker as paragraphs were before they named one, so a source that was kept then
-    # is the same document when it is read again. A figure's picture is no part of what a
-    # document is, as its snapshot is not: a page whose pictures arrive in other bytes is the
-    # same document, and one kept before pictures were kept is the same too.
+    # names no speaker without one, so a source that was kept then is the same document when it is
+    # read again. A figure's picture is no part of what a document is, as its snapshot is not: a
+    # page whose pictures arrive in other bytes is the same document, and one kept before pictures
+    # were kept is the same too.
     left_out: dict[int, set[str]] = {}
     for number, block in enumerate(blocks):
         fields = set() if block.places else {PLACES_FIELD}
