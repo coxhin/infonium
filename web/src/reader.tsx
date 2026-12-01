@@ -114,8 +114,8 @@ export function Reader({
   const watched = useWatching(onShow);
   useSelectionHandedOver(article, show, marking, onShow);
   const pressed = useTextMarks(article, show, marking);
-  // The text is zoomed as a whole, by the control in the reader's head, or by a pinch or the
-  // wheel with Ctrl held over it; the browser keeps the words at the top where they were.
+  // The text is zoomed as a whole, by the control under Aa in the reader's bar, or by a pinch or
+  // the wheel with Ctrl held over it; the browser keeps the words at the top where they were.
   const zoom = useZoom("text");
   useWheelZoom(article, "text", undefined);
   // The passage glowing in this document goes when the document leaves the page. React runs
