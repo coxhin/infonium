@@ -49,7 +49,7 @@
   padding: 0 0.5rem 0 var(--brand-left);
 }
 
-.sidebar-head :has(> .brand) {
+.sidebar-brand {
   display: flex;
   margin: 0;
 }

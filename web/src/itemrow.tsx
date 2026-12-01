@@ -66,7 +66,7 @@ function ItemTitle({
 // reading of it stands where that is not done, and its media again as a tag. A hand-added item can
 // be moved between folders by the row's ⋯, by the pointer's other button on the row, or by dragging
 // it onto the sidebar; of any other the row says why it does not move. Drawn again only when its
-// own values change, so that what is typed over a list of thousands draws none of them.
+// own values change, so that a list of thousands is not drawn again as more of it is.
 export const ItemRow = memo(function ItemRow({
   entry,
   title,

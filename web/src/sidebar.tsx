@@ -59,11 +59,11 @@ function ListFailures({
 // in one column, where it covers the list column's, both.
 function SidebarBrand({ overlaid, layout }: { overlaid: boolean; layout: SidebarLayout }) {
   return overlaid ? (
-    <div aria-hidden="true">
+    <div className="sidebar-brand" aria-hidden="true">
       <Brand shown={layout.width === "narrow" ? "both" : "name"} />
     </div>
   ) : (
-    <h1>
+    <h1 className="sidebar-brand">
       <Brand />
     </h1>
   );
