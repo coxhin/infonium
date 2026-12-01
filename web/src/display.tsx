@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { Popup, useToggled, type Opening } from "./menu";
 import { ModelRows, offersModels, type ModelChoice } from "./modelchoice";
-import { Sign } from "./sign";
+import { Chevron, Sign } from "./signs";
 import { ZoomControl, type ZoomKind } from "./zoom";
 import "./display.css";
 
@@ -50,7 +50,7 @@ export function DisplayControl({
         {...control}
       >
         <span className="aa">Aa</span>
-        <Sign name="chevron" />
+        <Chevron />
       </button>
       {opening !== undefined && (
         <Popup
@@ -100,7 +100,7 @@ export function DisplayControl({
                 data-autofocus={to === "settings" ? "" : undefined}
                 onClick={() => !rereading && turn("question")}
               >
-                <Sign name="again" />
+                <Sign of="again" />
                 {rereading ? "正在重新读取…" : "重新读取"}
               </button>
             </>

@@ -1,7 +1,7 @@
 import { createContext, useContext, useState, type ReactNode } from "react";
 import { keepingStanding } from "./placekeeping";
 import { useRememberedSideFolding } from "./remembered";
-import { Sign } from "./sign";
+import { Sign } from "./signs";
 import { useRoomBeside } from "./windowwidth";
 
 // The column beside the reader folds to nothing and back in the wide layout. In one column it is a
@@ -59,7 +59,7 @@ export function SideFoldControl() {
       title={name}
       onClick={toggle}
     >
-      <Sign name="panel" />
+      <Sign of="panel" />
     </button>
   );
 }

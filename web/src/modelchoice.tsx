@@ -1,7 +1,7 @@
 import { useEffect, useId, useState, useSyncExternalStore, type KeyboardEvent } from "react";
 import { readModels, type ModelsOffered } from "./client";
 import { movedAmong, Popup, useToggled } from "./menu";
-import { Sign } from "./sign";
+import { Chevron } from "./signs";
 import "./modelchoice.css";
 
 // The models the reader has work done with, each one of those the service offers: one that
@@ -174,7 +174,7 @@ export function ModelMenu({ choice, label, explanation }: Named) {
         {...control}
       >
         <span>{choice.chosen}</span>
-        <Sign name="chevron" />
+        <Chevron />
       </button>
       {opening !== undefined && (
         <Popup opening={opening} role="menu" label={label} onLeave={leave}>

@@ -24,7 +24,7 @@ import {
 import { useLoaded } from "./loading";
 import { MenuItem, Popup, useToggled } from "./menu";
 import { NOTE_GUTTER, NoteDown, statementTaking } from "./notedown";
-import { Sign } from "./sign";
+import { Sign } from "./signs";
 import { boldPieces, StatementWords } from "./statementwords";
 import "./digest.css";
 
@@ -508,7 +508,7 @@ function Digests({
               )
             }
           >
-            <Sign name="again" />
+            <Sign of="again" />
           </button>
         )}
       </div>

@@ -94,7 +94,7 @@
   }
 
   @container reading-head (max-width: 22rem) {
-    .reading-bar .sign-chevron {
+    .reading-bar .chevron {
       display: none;
     }
   }

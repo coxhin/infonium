@@ -4,7 +4,7 @@ import { itemLink, revisionLink } from "./links";
 import type { Loaded } from "./loading";
 import { Popup, useToggled } from "./menu";
 import { revisionName, revisionTold, whenRead } from "./revisionwords";
-import { Sign } from "./sign";
+import { Chevron } from "./signs";
 import "./revisions.css";
 
 // Where a reading of the item that the reader started, or found under way, stands as the head
@@ -87,7 +87,7 @@ function RevisionPicker({
         {name}
         <span className="when"> · {when}</span>
         {shown.number !== revisions.current && <span className="earlier-mark">较早</span>}
-        <Sign name="chevron" />
+        <Chevron />
       </button>
       {opening !== undefined && (
         <Popup opening={opening} role="menu" label="这一篇的各次读取" onLeave={leave}>

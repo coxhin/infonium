@@ -1,5 +1,4 @@
-import { useRef, useState } from "react";
-import { MenuItem, Popup, openingAt, type Opening } from "./menu";
+import { MenuItem, Popup, useToggled } from "./menu";
 import type { Order } from "./sidebarselection";
 import { Sign } from "./signs";
 
@@ -16,30 +15,12 @@ export function OrderMenu({
   order: Order;
   onChoose: (order: Order) => void;
 }) {
-  const [opening, setOpening] = useState<Opening>();
-  const opener = useRef<HTMLButtonElement>(null);
+  const { control, opening, leave } = useToggled("left");
   const told = `${TITLE}：${ORDER_NAMES[order]}`;
-
-  function leave(refocus: boolean) {
-    setOpening(undefined);
-    if (refocus) {
-      opener.current?.focus({ preventScroll: true });
-    }
-  }
 
   return (
     <>
-      <button
-        ref={opener}
-        className="icon"
-        aria-label={told}
-        aria-haspopup="menu"
-        aria-expanded={opening !== undefined}
-        title={told}
-        onClick={(event) =>
-          setOpening(opening === undefined ? openingAt(event.currentTarget) : undefined)
-        }
-      >
+      <button className="icon" aria-label={told} aria-haspopup="menu" title={told} {...control}>
         <Sign of="sort" />
       </button>
       {opening !== undefined && (

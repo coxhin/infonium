@@ -9,3 +9,10 @@
   stroke-linecap: round;
   stroke-linejoin: round;
 }
+
+/* Smaller and quieter than the words it stands after. */
+.sign.chevron {
+  width: 0.75rem;
+  height: 0.75rem;
+  opacity: 0.7;
+}
