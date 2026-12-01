@@ -137,46 +137,52 @@
   font-weight: 650;
 }
 
-/* A row's ⋯ stands at the right end of its title, in the middle of the title's line, and takes no
-   room of it: while it shows, it lies over the title's end, on the ground the row has there, the
-   column's with the row's wash on it, into which the words before it fade by a shadow of that
-   ground, so that nothing moves as it comes. It shows where the pointer is on the row, where the
-   keyboard is in it, and while its menu is open. It is hidden by its colour, and what shows with
-   it is drawn only: a change that the layout waits for, as one of its opacity is, would be made
-   at each row that passes under the pointer, and a long list would not scroll smoothly. Its ring
-   is drawn inside it, as around it the ring would cross the words. */
+/* A row's ⋯ stands at the right end of its title, in the middle of the title's line. Its ring is
+   drawn inside it, as around it the ring would cross the words. */
 .library ul.items .row-menu {
   position: absolute;
   top: 0.25rem;
   right: 0.25rem;
-  clip-path: inset(0 0 0 -1rem);
-  color: transparent;
   outline-offset: -2px;
-  transition-property: color, transform;
 }
 
-.library ul.items li:hover > .row-menu {
-  --wash: var(--hover);
-}
+/* Where there is a pointer to hover, it takes no room of the title: while it shows, it lies over
+   the title's end, on the ground the row has there, the column's with the row's wash on it, into
+   which the words before it fade by a shadow of that ground, so that nothing moves as it comes.
+   It shows where the pointer is on the row, where the keyboard is in it, and while its menu is
+   open. It is hidden by its colour, and what shows with it is drawn only: a change that the
+   layout waits for, as one of its opacity is, would be made at each row that passes under the
+   pointer, and a long list would not scroll smoothly. */
+@media (hover: hover) and (pointer: fine) {
+  .library ul.items .row-menu {
+    clip-path: inset(0 0 0 -1rem);
+    color: transparent;
+    transition-property: color, transform;
+  }
 
-.library ul.items li:has(> a[aria-current="true"]) > .row-menu {
-  --wash: var(--active);
-}
+  .library ul.items li:hover > .row-menu {
+    --wash: var(--hover);
+  }
 
-.library ul.items li:is(:hover, :has(:focus-visible)) > .row-menu,
-.library ul.items .row-menu[aria-expanded="true"] {
-  background: linear-gradient(var(--wash, transparent) 0 0) var(--surface-2);
-  box-shadow:
-    -0.25rem 0 0.375rem 0.25rem var(--wash, transparent),
-    -0.25rem 0 0.375rem 0.25rem var(--surface-2);
-  color: var(--ink-2);
-}
+  .library ul.items li:has(> a[aria-current="true"]) > .row-menu {
+    --wash: var(--active);
+  }
 
-.library ul.items li > .row-menu:is(:hover, [aria-expanded="true"]) {
-  background:
-    linear-gradient(var(--hover) 0 0),
-    linear-gradient(var(--wash, transparent) 0 0) var(--surface-2);
-  color: var(--ink);
+  .library ul.items li:is(:hover, :has(:focus-visible)) > .row-menu,
+  .library ul.items .row-menu[aria-expanded="true"] {
+    background: linear-gradient(var(--wash, transparent) 0 0) var(--surface-2);
+    box-shadow:
+      -0.25rem 0 0.375rem 0.25rem var(--wash, transparent),
+      -0.25rem 0 0.375rem 0.25rem var(--surface-2);
+    color: var(--ink-2);
+  }
+
+  .library ul.items li > .row-menu:is(:hover, [aria-expanded="true"]) {
+    background:
+      linear-gradient(var(--hover) 0 0),
+      linear-gradient(var(--wash, transparent) 0 0) var(--surface-2);
+    color: var(--ink);
+  }
 }
 
 /* Under a finger an item is a taller target, with more room above and below its words. Its ⋯ is
@@ -187,11 +193,8 @@
     padding-block: 0.8125rem; /* 13px */
   }
 
-  .library ul.items li > .row-menu {
+  .library ul.items .row-menu {
     right: 0.125rem;
-    background: none;
-    box-shadow: none;
-    color: var(--ink-2);
   }
 
   .library ul.items .movable .item-title {
