@@ -14,7 +14,7 @@ from itertools import chain, count
 from pathlib import Path
 from threading import Thread
 from typing import ClassVar
-from urllib.parse import urljoin, urlsplit
+from urllib.parse import unquote, urljoin, urlsplit
 
 import pytest
 from hypothesis import HealthCheck, assume, example, given, settings
@@ -1213,13 +1213,15 @@ def test_an_uploaded_pages_relative_addresses_do_not_lead_to_infonium(app: App) 
         )
 
 
-# Addresses that begin as one of the web and that no browser reads as one: without a host, with
-# one that holds what no host does, that is no name or no number it would have to be, or a port
-# that is none.
+# Addresses that begin as one of the web and that not every browser reads as one, or as the one
+# they are here: without a host, with one that holds what no host does, that is no name or no
+# number it would have to be or is of letters no name is of, or a port that is none.
 UNREADABLE_ADDRESSES = (
     "https://", "http://[x", "http://[x]/", "http://[::1", "https://a b/", "https://a%zz.test/",
     "https://a<b.test/", "http://1.2.3.4.5/", "http://256.1.1.1/", "http://a.0x1/",
-    "https://xn--a/", "https://site.test:99999/", "https://site.test:x/",
+    "https://xn--a/", "https://xn--a.test/", "https://\u0378.test/", "https://a.\u200d.test/",
+    "https://[v1.x]/", "https://[fe80::1%25eth0]/", "https://u\\v@site.test/",
+    "https://site.test:99999/", "https://site.test:x/",
 )  # fmt: skip
 NAMED_AS = (
     "<base href='{address}'>",
@@ -1228,7 +1230,7 @@ NAMED_AS = (
 )
 
 
-def test_a_page_is_not_laid_out_at_an_address_that_no_browser_reads(app: App) -> None:
+def test_a_page_is_not_laid_out_at_an_address_that_a_browser_does_not_read(app: App) -> None:
     # A browser takes such a base for none, and resolves the page's addresses against the page's
     # own, infonium's.
     for address in UNREADABLE_ADDRESSES:
@@ -1241,9 +1243,43 @@ def test_a_page_is_not_laid_out_at_an_address_that_no_browser_reads(app: App) ->
                 (uploaded, "about:invalid"),
                 (app.read_page(name, page), f"{SITE}/page/{name}"),
             ):
-                served_page = served(app, item_id)
-                bases = [base.get("href") for base in served_page.root().iter("base")]
+                bases = bases_of(served(app, item_id))
                 assert bases == [at], f"{head} lays the page out at {bases} and not at {at}"
+
+
+def bases_of(page: ServedPage) -> list[str | None]:
+    return [base.get("href") for base in page.root().iter("base")]
+
+
+# Names of sites that every browser reads, in other letters than a domain's and as they are
+# written in a domain's: some only since the names of sites were given their rules anew in 2008.
+INTERNATIONAL_HOSTS = (
+    "bücher.test", "xn--bcher-kva.test", "straße.test", "xn--strae-oqa.test", "日本語.test",
+    "xn--wgv71a119e.test", "пример.test", "xn--hqbpi0jcw.test", "xn--1-zhc1ap.test",
+    "a_b.test", "127.0.0.1", "[2001:db8::1]",
+)  # fmt: skip
+# A page's building takes some milliseconds; this leaves a machine under load its time.
+LONGEST_BUILDING_SECONDS = 5
+
+
+def test_an_uploaded_page_is_laid_out_at_the_site_it_names_whatever_its_letters(app: App) -> None:
+    for host in INTERNATIONAL_HOSTS:
+        address = f"https://{host}/tides/"
+        for named in NAMED_AS:
+            page = article_page("<p>The tides.</p>", head=named.format(address=address)).encode()
+            item_id = app.settled(app.upload(f"{next(names)}.html", page).json()["id"])["id"]
+            [base] = bases_of(served(app, item_id))
+            assert unquote(base or "") == address, f"a page that names {address} is at {base}"
+
+
+def test_a_name_of_any_length_costs_a_page_no_time_to_speak_of(app: App) -> None:
+    host = "".join(map(chr, range(0x4E00, 0x4E00 + 20_000)))
+    page = article_page("<p>The tides.</p>", head=f"<base href='https://{host}.test/'>").encode()
+    item_id = app.read_page(next(names), page)
+    started = time.monotonic()
+    served(app, item_id)
+    taken = time.monotonic() - started
+    assert taken < LONGEST_BUILDING_SECONDS, f"a page that names a long host took {taken:.1f} s"
 
 
 def test_the_pages_root_and_head_keep_what_they_say(app: App) -> None:
@@ -1281,6 +1317,26 @@ def test_a_page_is_served_whatever_the_names_of_its_attributes_are(app: App) -> 
                 assert "The tides." in markup, f"a page with {said} is served without its words"
                 [head, *_] = re.findall(r"<head[^>]*>", markup)
                 assert 'class="c"' in head, f"with {said}, the first head says {head}"
+
+
+# Characters that a page may name by their numbers and that its tree takes from the parser alone.
+CONTROLS = "\x01\x0b\x0c\x1f\uffff"
+
+
+def test_a_page_is_served_whatever_the_characters_of_its_attributes_are(app: App) -> None:
+    for control in CONTROLS:
+        number = f"&#{ord(control)};"
+        page = article_page("<p>The tides.</p>", head=f"<base href='https://a.test/b{number}/'>")
+        for tag in ("<html", "<head", "<body"):
+            page = page.replace(tag, f"{tag} title='a{number}b' class='c'", 1)
+        served_page = served(app, app.read_page(next(names), page.encode()))
+        for markup in served_page.forms:
+            for tag in ("html", "head", "body"):
+                [said, *_] = re.findall(rf"<{tag}\b[^>]*>", markup)
+                assert 'class="c"' in said, f"with {number}, the first {tag} says {said}"
+            assert f'<base href="https://a.test/b{control}/"' in markup, (
+                f"with {number}, the page is not laid out at the base it gives"
+            )
 
 
 def test_a_fragments_dialogs_are_left_out_as_a_pages_are(app: App) -> None:
@@ -2198,6 +2254,21 @@ READ_BY_THE_ENGINE = """() => {
   return found;
 }"""
 
+# Where a browser reads a page as it is written out otherwise than the parser read it: after a
+# column, a template takes no style, and what stands in one is read; and a list item without its
+# end tag keeps open the formula in whose words it stands, to which a later style then belongs.
+REPARSED_CONTEXTS = (
+    "<template><col><style></template>{part}</style></template>",
+    "<template><link><col><div><style></template>{part}</style></div></template>",
+    "<math><mtext><li></li></mtext></math><li>x</li><mglyph><style>{part}</style></mglyph>",
+)
+REPARSED_PARTS = (
+    "<img src=x onerror=x()>",
+    "<a href='/l' target='_self'>Tides</a>",
+    "<meta http-equiv=refresh content='9;url=/r'>",
+    "<div><template shadowrootmode=closed><math><mtext href='/m'>x</mtext></math></template></div>",
+)
+
 
 def reads_nothing_that_runs_or_links(app: App, browser: Browser) -> None:
     # Each odd part is served as it is and in a closed shadow root, and shown as it is without
@@ -2254,21 +2325,6 @@ def test_safaris_engine_reads_nothing_in_a_served_page_that_runs_or_is_a_formula
     app: App, webkit: Browser
 ) -> None:
     reads_nothing_that_runs_or_links(app, webkit)
-
-# Where a browser reads a page as it is written out otherwise than the parser read it: after a
-# column, a template takes no style, and what stands in one is read; and a list item without its
-# end tag keeps open the formula in whose words it stands, to which a later style then belongs.
-REPARSED_CONTEXTS = (
-    "<template><col><style></template>{part}</style></template>",
-    "<template><link><col><div><style></template>{part}</style></div></template>",
-    "<math><mtext><li></li></mtext></math><li>x</li><mglyph><style>{part}</style></mglyph>",
-)
-REPARSED_PARTS = (
-    "<img src=x onerror=x()>",
-    "<a href='/l' target='_self'>Tides</a>",
-    "<meta http-equiv=refresh content='9;url=/r'>",
-    "<div><template shadowrootmode=closed><math><mtext href='/m'>x</mtext></math></template></div>",
-)
 
 
 class Told(BaseModel):

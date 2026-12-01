@@ -1,10 +1,12 @@
 import re
 from collections import OrderedDict
+from html import escape
 from ipaddress import ip_address
 from pathlib import Path
 from threading import Lock
-from urllib.parse import urljoin, urlsplit
+from urllib.parse import SplitResult, urljoin, urlsplit
 
+import idna
 import trafilatura
 from lxml import etree, html
 from pydantic import BaseModel
@@ -179,11 +181,14 @@ LIST_ITEM = "li"
 # that the browser cannot read, and in Safari a blank page.
 BASE = "base"
 NOWHERE = "about:invalid"
-# The hosts a browser reads, as its domain names are written: a name whose last part is no
-# number, which would make all of it an address of IPv4.
+# The hosts that every browser reads, as a domain's names are written: a name whose last part is
+# no number, which would make all of it an address of IPv4. No site's name is longer than this.
 HOST_NAME = re.compile(r"(?:[a-z0-9_-]+\.)*(?!(?:[0-9]+|0x[0-9a-f]*)\.?$)[a-z0-9_-]+\.?")
+LONGEST_HOST = 253
 UNREAD_IN_HOSTS = re.compile(r"[\x00-\x20%\\]")
-INTERNATIONAL = "idna"
+# What a part of a name begins with that stands for one of other letters than a domain's.
+INTERNATIONAL = "xn--"
+BRACKET = "["
 WORLD_WIDE_WEB_PREFIX = "www."
 NAMED_ADDRESSES = etree.XPath(
     "//link[@rel = 'canonical']/@href | //meta[@property = 'og:url']/@content"
@@ -344,22 +349,29 @@ def site_of(address: str) -> str:
     return (urlsplit(address).hostname or "").removeprefix(WORLD_WIDE_WEB_PREFIX)
 
 
+def check_host(address: SplitResult) -> None:
+    # Raises ValueError unless every browser reads an address's host, and as it is read here: a
+    # name of whatever letters or a number, and a port, if any, that is one.
+    host, _ = address.hostname or "", address.port
+    if len(host) > LONGEST_HOST or UNREAD_IN_HOSTS.search(address.netloc) is not None:
+        raise ValueError(f"no browser need read the host of {address.geturl()}")
+    if not host.isascii() or INTERNATIONAL in host:
+        host = idna.encode(host, uts46=True).decode()
+    if BRACKET in address.netloc or HOST_NAME.fullmatch(host) is None:
+        ip_address(host)
+
+
 def web_address(written: str, beside: str) -> str | None:
-    # Where an address leads from another, if that is an address of the web that a browser reads:
-    # its host a name or a number, and its port, if any, one. What browsers refuse of names in
-    # other letters than a domain's, and the codec takes, is not told.
+    # Where an address leads from another, if that is an address of the web that every browser
+    # reads: one on the other's own host, or on a host of which it is certain.
     try:
         address = urljoin(beside, written)
-        parts = urlsplit(address)
-        host, _ = parts.hostname or "", parts.port
-        domain = host.encode(INTERNATIONAL)
-        domain.decode(INTERNATIONAL)
-        if not HOST_NAME.fullmatch(domain.decode()):
-            ip_address(host)
+        host, own_host = urlsplit(address), urlsplit(beside)
+        if not host.netloc or host.netloc != own_host.netloc:
+            check_host(host)
     except ValueError:
         return None
-    readable = UNREAD_IN_HOSTS.search(parts.netloc) is None
-    return address if readable and address.lower().startswith(WEB_SCHEMES) else None
+    return address if address.lower().startswith(WEB_SCHEMES) else None
 
 
 def base_address(page: html.HtmlElement, origin: Origin) -> str:
@@ -392,8 +404,10 @@ def heading_address(origin: Origin) -> str:
 
 
 def start_tag(name: str, attributes: dict[str, str]) -> str:
-    element = html.Element(name, attributes)
-    return html.tostring(element, encoding="unicode").removesuffix(f"</{name}>")
+    # The parser's library does not take back every character that it reads in an attribute, such
+    # as one that a page gives by its number.
+    said = "".join(f' {attribute}="{escape(value)}"' for attribute, value in attributes.items())
+    return f"<{name}{said}>"
 
 
 def opening(page: html.HtmlElement, item_id: str, base: str) -> str:
