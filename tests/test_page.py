@@ -801,6 +801,8 @@ STYLES_READ_AS_ELEMENTS = {
     "page before its frameset": "{style}<frameset><frame></frameset>",
     "template's columns": "<template><col>{style}</template>",
     "part of a template's columns": "<template><col><div>{style}</div></template>",
+    # A bgsound holds nothing in a browser, and what follows it in the parser.
+    "template's columns after a sound": "<template><bgsound><col>{style}</bgsound></template>",
 }
 
 
@@ -815,6 +817,14 @@ def test_a_style_that_a_browser_reads_as_text_is_kept_as_it_is(app: App) -> None
     page = article_page(f"<p>The tides.</p><div>{sheet}</div><div>{part}</div>", head=sheet)
     for markup in served(app, app.read_page(next(names), page.encode())).forms:
         assert markup.count(sheet) == 3, f"a style that holds a sign of markup is lost: {markup}"
+
+
+def test_a_list_item_that_holds_nothing_is_written_with_its_end_tag(app: App) -> None:
+    items = "<ul><li><li class='a'> <li><b></b></ul><math><mtext><li></li></mtext></math>"
+    page = article_page(f"<p>The tides.</p>{items}")
+    for markup in served(app, app.read_page(next(names), page.encode())).forms:
+        written = markup.count("<li"), markup.count("</li>")
+        assert written == (4, 4), f"of 4 list items, {written} start and end: {markup}"
 
 
 def no_element_is_left_in_a_style(app: App, where: str, place: str) -> None:
@@ -1272,6 +1282,17 @@ def test_an_uploaded_page_is_laid_out_at_the_site_it_names_whatever_its_letters(
             assert unquote(base or "") == address, f"a page that names {address} is at {base}"
 
 
+def test_a_base_on_the_pages_own_host_is_kept_whatever_the_host_is(app: App) -> None:
+    # The name of an emoji, which the rules for names refuse, and browsers do not.
+    own = "https://www.xn--ls8h.test"
+    for base, at in (("/tides/", f"{own}/tides/"), (f"{own}/ebb/", f"{own}/ebb/")):
+        name = next(names)
+        app.site.pages[name] = article_page("<p>Tides.</p>", head=f"<base href='{base}'>").encode()
+        entry = app.settled(app.link(f"{own}/page/{name}").json()["id"])
+        assert stand(entry) == "read/settled", f"the page was not read: {entry['reading']}"
+        assert bases_of(served(app, entry["id"])) == [at], f"the base {base} is not kept"
+
+
 def test_a_name_of_any_length_costs_a_page_no_time_to_speak_of(app: App) -> None:
     host = "".join(map(chr, range(0x4E00, 0x4E00 + 20_000)))
     page = article_page("<p>The tides.</p>", head=f"<base href='https://{host}.test/'>").encode()
@@ -1283,7 +1304,8 @@ def test_a_name_of_any_length_costs_a_page_no_time_to_speak_of(app: App) -> None
 
 
 def test_the_pages_root_and_head_keep_what_they_say(app: App) -> None:
-    root, head = {"lang": "en", "class": "a & b"}, {"profile": "https://x.test/?a&b", "class": "c"}
+    root = {"lang": "en", "class": "a & b", "title": "\"'<b>&lt;i&gt;</b>"}
+    head = {"profile": "https://x.test/?a&b", "class": "c", "title": '" onclick="x()'}
 
     def tag(name: str, attributes: dict[str, str]) -> str:
         said = "".join(f' {name}="{escape(value)}"' for name, value in attributes.items())
@@ -2260,6 +2282,7 @@ READ_BY_THE_ENGINE = """() => {
 REPARSED_CONTEXTS = (
     "<template><col><style></template>{part}</style></template>",
     "<template><link><col><div><style></template>{part}</style></div></template>",
+    "<template><bgsound><col><style></template>{part}</style></bgsound></template>",
     "<math><mtext><li></li></mtext></math><li>x</li><mglyph><style>{part}</style></mglyph>",
 )
 REPARSED_PARTS = (

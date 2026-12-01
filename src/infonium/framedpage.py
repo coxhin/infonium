@@ -182,9 +182,8 @@ LIST_ITEM = "li"
 BASE = "base"
 NOWHERE = "about:invalid"
 # The hosts that every browser reads, as a domain's names are written: a name whose last part is
-# no number, which would make all of it an address of IPv4. No site's name is longer than this.
+# no number, which would make all of it an address of IPv4.
 HOST_NAME = re.compile(r"(?:[a-z0-9_-]+\.)*(?!(?:[0-9]+|0x[0-9a-f]*)\.?$)[a-z0-9_-]+\.?")
-LONGEST_HOST = 253
 UNREAD_IN_HOSTS = re.compile(r"[\x00-\x20%\\]")
 # What a part of a name begins with that stands for one of other letters than a domain's.
 INTERNATIONAL = "xn--"
@@ -353,8 +352,8 @@ def check_host(address: SplitResult) -> None:
     # Raises ValueError unless every browser reads an address's host, and as it is read here: a
     # name of whatever letters or a number, and a port, if any, that is one.
     host, _ = address.hostname or "", address.port
-    if len(host) > LONGEST_HOST or UNREAD_IN_HOSTS.search(address.netloc) is not None:
-        raise ValueError(f"no browser need read the host of {address.geturl()}")
+    if UNREAD_IN_HOSTS.search(address.netloc) is not None:
+        raise ValueError(f"not every browser reads the host of {address.geturl()}")
     if not host.isascii() or INTERNATIONAL in host:
         host = idna.encode(host, uts46=True).decode()
     if BRACKET in address.netloc or HOST_NAME.fullmatch(host) is None:
