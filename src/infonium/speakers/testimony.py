@@ -5,7 +5,7 @@ from itertools import groupby, permutations
 
 from pydantic import BaseModel
 
-from infonium.document import WORD_GAP, SpeakerId, SpeakerName, is_unspaced, on_one_line
+from infonium.document import WORD_GAP, SpeakerId, SpeakerName, is_unspaced
 from infonium.speakers.spoken import Said
 
 # What a name is called by besides the whole of it: each of its words, but those that are no
@@ -20,9 +20,9 @@ NOBODYS_OWN = re.compile(
 CHINESE_NAME_CHARACTERS = 3
 # What captions put in brackets, as "(Ann chuckles)", is not said.
 BRACKETED = re.compile(
-    r"\([^()]*\)|\[[^\[\]]*\]|"
+    r"\s*(?:(?:\([^()]*\)|\[[^\[\]]*\]|"
     r"\N{FULLWIDTH LEFT PARENTHESIS}[^\N{FULLWIDTH LEFT PARENTHESIS}"
-    r"\N{FULLWIDTH RIGHT PARENTHESIS}]*\N{FULLWIDTH RIGHT PARENTHESIS}"
+    r"\N{FULLWIDTH RIGHT PARENTHESIS}]*\N{FULLWIDTH RIGHT PARENTHESIS})\s*)+"
 )
 APOSTROPHE = "['\N{RIGHT SINGLE QUOTATION MARK}]"
 # How speakers give their own names: what comes before the name, with what they are in between,
@@ -160,11 +160,18 @@ def called_by(people: list[Person]) -> dict[SpeakerName, list[str]]:
     }
 
 
+def closed(bracketed: re.Match[str]) -> str:
+    # What stands between the words on either side of what is put in brackets: nothing between
+    # characters of a script written without spaces.
+    text = bracketed.string
+    beside = text[: bracketed.start()][-1:] + text[bracketed.end() :][:1]
+    return "" if all(map(is_unspaced, beside)) else WORD_GAP
+
+
 def unbracketed(turns: list[Said]) -> list[Said]:
     # The turns without what captions put in brackets; one that says nothing else is none.
     spoken = [
-        turn.model_copy(update={"said": on_one_line(BRACKETED.sub("\n", turn.said))})
-        for turn in turns
+        turn.model_copy(update={"said": BRACKETED.sub(closed, turn.said).strip()}) for turn in turns
     ]
     heard = [turn for turn in spoken if any(map(str.isalnum, turn.said))]
     return [
