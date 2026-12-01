@@ -60,6 +60,14 @@
   }
 }
 
+/* Under a finger what can be done about a translation is pressed as far past its words as the bar's
+   controls over the line leave room. */
+@media (pointer: coarse) {
+  .translation-note > button.bare {
+    --reach: -0.5rem -0.3125rem -0.75rem;
+  }
+}
+
 /* At the foot of the pane, held there while the text scrolls under it. */
 main > .status-line {
   position: sticky;

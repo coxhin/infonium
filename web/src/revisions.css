@@ -17,6 +17,7 @@
 
 /* The way back from an earlier revision, a link that looks as the presses beside it do. */
 .back-to-holding {
+  border-radius: var(--r-ctl);
   text-decoration: underline 1px transparent;
   text-underline-offset: 3px;
   transition:
@@ -34,6 +35,20 @@
 .back-to-holding:active {
   transform: scale(var(--press));
   transition-duration: var(--t1);
+}
+
+/* Under a finger it is pressed past its words, as a press is (shared.css), and not over the picker,
+   which may stand in the row above it. */
+@media (pointer: coarse) {
+  .back-to-holding {
+    position: relative;
+  }
+
+  .back-to-holding::before {
+    content: "";
+    position: absolute;
+    inset: -0.125rem -0.3125rem -0.5rem;
+  }
 }
 
 /* The item's readings in their menu: each a link that looks and gives as an item of a menu does,
