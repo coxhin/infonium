@@ -28,16 +28,8 @@ const MARGIN = 8;
 const MENU_ITEM = '[role^="menuitem"]:not([aria-disabled="true"])';
 // What Tab moves to in a dialog: its fields and presses, in the order they stand, but for those
 // that the arrows reach.
-const TABBABLE = [
-  "button:not(:disabled)",
-  "input:not(:disabled)",
-  "select:not(:disabled)",
-  "textarea:not(:disabled)",
-  "a[href]",
-  "[tabindex]",
-]
-  .map((part) => `${part}:not([tabindex="-1"])`)
-  .join(", ");
+const TABBABLE =
+  ':is(button, input, select, textarea, a[href], [tabindex]):not(:disabled, [tabindex="-1"])';
 
 export function openingAt(opener: HTMLElement): Opening {
   return { opener, at: undefined, edge: "left", toggled: false };
