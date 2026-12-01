@@ -68,7 +68,7 @@ export function Reader({
   onShow: boolean;
 }) {
   const blocks = itemDocument.blocks;
-  const [speakers, setSpeakers] = useSpeakers(itemDocument);
+  const [speakers, named] = useSpeakers(itemDocument);
   const asLines = playing !== undefined && setting !== "source";
   // The anchors of the passage pointed at in this document, by block, so that each row is
   // given its own and the others are not drawn again.
@@ -139,7 +139,7 @@ export function Reader({
         {blocks[0]?.kind !== "heading" && <h1>{title}</h1>}
       </header>
       {!earlier && (
-        <SpeakerNames documentId={itemDocument.id} speakers={speakers} onNamed={setSpeakers} />
+        <SpeakerNames documentId={itemDocument.id} speakers={speakers} onNamed={named} />
       )}
       {asLines ? (
         <>

@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from "react";
 import {
   nameSpeaker,
   readSpeakers,
@@ -22,7 +22,7 @@ const OTHER_VOICES = "其他声音";
 // started before speakers were told apart sends none.
 export function useSpeakers(
   itemDocument: ItemDocument,
-): [Speakers, (speakers: Speakers) => void] {
+): [Speakers, (speaker: string, name: string) => void] {
   const [speakers, setSpeakers] = useState<Speakers>(itemDocument.speakers ?? NONE);
   useEffect(() => setSpeakers(itemDocument.speakers ?? NONE), [itemDocument]);
   useEffect(() => {
@@ -43,7 +43,12 @@ export function useSpeakers(
       clearTimeout(timer);
     };
   }, [itemDocument.id, speakers]);
-  return [speakers, setSpeakers];
+  const named = useCallback(
+    (speaker: string, name: string) =>
+      setSpeakers((before) => ({ ...before, names: { ...before.names, [speaker]: name } })),
+    [],
+  );
+  return [speakers, named];
 }
 
 function speakerOf(block: Block | undefined): string | undefined {
@@ -73,12 +78,13 @@ export function speakerFrom(
 // none of it, and read out once, as a note.
 export function SpeakerLabel({ name }: { name: string | undefined }) {
   return name === undefined ? null : (
-    <span className="speaker-label" role="note" aria-label={`说话人：${name}`} data-name={name} />
+    <span className="speaker-label" role="note" aria-label={name} data-name={name} />
   );
 }
 
 // A field for a speaker's name, which starts from the one they go by. The keyboard stays in it
-// while the name is sent, and after.
+// while the name is sent, and after. Of the answer only this speaker's name is taken: names sent
+// one after another may be answered the other way round.
 function SpeakerName({
   documentId,
   speaker,
@@ -88,7 +94,7 @@ function SpeakerName({
   documentId: string;
   speaker: string;
   name: string;
-  onNamed: (speakers: Speakers) => void;
+  onNamed: (speaker: string, name: string) => void;
 }) {
   const [typed, setTyped] = useState(name);
   const { press, ask } = usePress();
@@ -109,7 +115,10 @@ function SpeakerName({
   function submit(event: FormEvent) {
     event.preventDefault();
     if (!asking && !nothingToSend) {
-      ask(() => nameSpeaker(documentId, speaker, wanted), onNamed);
+      ask(
+        () => nameSpeaker(documentId, speaker, wanted),
+        (speakers) => onNamed(speaker, speakers.names[speaker] ?? wanted),
+      );
     }
   }
 
@@ -143,7 +152,7 @@ export function SpeakerNames({
 }: {
   documentId: string;
   speakers: Speakers;
-  onNamed: (speakers: Speakers) => void;
+  onNamed: (speaker: string, name: string) => void;
 }) {
   const names = Object.entries(speakers.names);
   if (names.length === 0) {

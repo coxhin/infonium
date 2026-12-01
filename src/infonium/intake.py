@@ -369,7 +369,9 @@ def told_of(transaction: OwnerTransaction, origin: Origin, told: Announcement) -
     # recording's own file tells no more than its title, and often not that.
     match origin:
         case Subscribed(url=url, called=called, subscription=subscription):
-            listed = Subscriptions(transaction).announcements(subscription, url)
+            # Of several postings at one address, the one that brought the recording goes first.
+            announced = Subscriptions(transaction).announcements(subscription, url)
+            listed = sorted(announced, key=lambda each: each.title != called)
             return Announcement(
                 title=called,
                 channel=told.channel or next((each.channel for each in listed), ""),

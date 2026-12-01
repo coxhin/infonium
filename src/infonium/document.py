@@ -347,7 +347,7 @@ def shown_name(name: str) -> str:
         for character in name
     ):
         raise ValueError(NO_NAME)
-    return name
+    return WORD_GAP.join(name.split())
 
 
 SpeakerName = Annotated[
