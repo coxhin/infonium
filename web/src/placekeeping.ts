@@ -109,20 +109,24 @@ export function useStandingTold(onShow: boolean, stand: () => Standing | undefin
 // so that a column folded and unfolded leaves the text where it was.
 export function keepingStanding(change: () => void): void {
   keeping.abort();
-  kept = kept?.holds() ? kept : tell?.();
+  const standing = kept?.holds() ? kept : tell?.();
+  kept = standing;
   change();
   const reader = document.querySelector("main");
-  if (kept === undefined || reader === null) {
+  if (standing === undefined || reader === null) {
     return;
   }
   const own = new AbortController();
   keeping = own;
-  const resized = new ResizeObserver(kept.putBack);
-  [reader, ...reader.children].forEach((element) => resized.observe(element));
+  const { signal } = own;
   const over = () => own.abort();
-  own.signal.addEventListener("abort", () => resized.disconnect());
-  READER_INPUT.forEach((kind) =>
-    addEventListener(kind, over, { capture: true, passive: true, signal: own.signal }),
-  );
+  // Safari lays a kept page out after the frame it stands in, so the reader is put back once more.
+  const resized = new ResizeObserver(() => {
+    standing.putBack();
+    requestAnimationFrame(() => signal.aborted || standing.putBack());
+  });
+  [reader, ...reader.children].forEach((element) => resized.observe(element));
+  signal.addEventListener("abort", () => resized.disconnect());
+  READER_INPUT.forEach((kind) => addEventListener(kind, over, { capture: true, signal }));
   setTimeout(over, KEPT_FOR);
 }
