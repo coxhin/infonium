@@ -92,7 +92,7 @@
    the reader's bar, or what stands around the conversation would leave it no room. */
 @media (max-width: 64rem) {
   html {
-    --drawer-h: max(50vh, min(17.25rem, 100dvh - var(--bar-h)));
+    --drawer-h: max(50vh, min(15.75rem, 100dvh - var(--bar-h)));
   }
 
   .app > .side {
@@ -158,14 +158,42 @@
   }
 }
 
-/* In a window as low as a phone's on its side, the end of the conversation leaves little room under
-   its last words, so that more of them are on show above the box that asks. */
-@media (max-width: 64rem) and (max-height: 30rem) {
+/* In a window as low as a phone's on its side, what stands around the conversation takes less: what
+   clears it stands beside the box that asks, before it, and in a row of its own only while it asks
+   whether to; and the conversation ends close to them, on a ruled edge. */
+@media (max-width: 64rem) and (max-height: 36rem) {
+  .side .chat-scope:not([hidden]) {
+    display: grid;
+    grid-template: minmax(0, 1fr) / auto minmax(0, 1fr);
+    row-gap: 0.25rem;
+  }
+
   .side .thread {
+    grid-column: 1 / -1;
     padding-bottom: 0.25rem;
+    border-bottom: 1px solid var(--line);
   }
 
   .side .thread > article:last-child {
     margin-bottom: 0.25rem;
+  }
+
+  .side .chat .forget {
+    align-self: center;
+    padding: 0 0 0.5rem 0.5rem;
+    border: 0;
+  }
+
+  .side .chat .composer {
+    margin-bottom: 0.5rem;
+  }
+
+  .side .chat-scope:has(.confirm) > :is(.forget, .composer) {
+    grid-column: 1 / -1;
+  }
+
+  .side .chat .forget:has(.confirm) {
+    justify-self: end;
+    padding: 0 var(--pad);
   }
 }
