@@ -118,6 +118,7 @@
 /* A row gives when it is pressed, but not when the press is on its ⋯, its twisty or its field,
    which give or take it themselves. */
 .sidebar-tree .row {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 0.375rem;
@@ -130,10 +131,6 @@
     background-color var(--t1),
     color var(--t1),
     transform var(--t2) var(--spring);
-}
-
-.sidebar-tree li.folder > .row {
-  position: relative;
 }
 
 .sidebar-tree li[aria-level="2"] > .row {
@@ -255,6 +252,7 @@
    of it goes under the row, after the count and the ⋯, which keep their line. */
 .sidebar-tree .row:has(> .folder-name) {
   flex-wrap: wrap;
+  padding-right: 0.125rem;
 }
 
 .sidebar-tree .folder-name {
@@ -268,21 +266,10 @@
   white-space: normal;
 }
 
-/* A row's ⋯, in the tree and in the list column's lists: a sign alone, smaller than one in a
-   bar. */
-.row-menu {
-  flex: none;
-  width: 1.5rem;
-  height: 1.5rem;
-  min-height: 0;
-  font-weight: 400;
-  line-height: 1;
-}
-
-/* In the tree it shows where the pointer is on the row, where the keyboard is, and while its menu
-   is open; on a touch screen always. Its room is kept, so that nothing moves when it shows, and a
-   row without one keeps as much, so that the counts stand in one line. It stands nearer what is
-   before it than the row's other parts do, as the sign leaves room around it. */
+/* Under a finger, and beside the field that changes a folder's name, a row's ⋯ is always on show,
+   in room of its own, and under a finger a row without one keeps as much, so that the counts
+   stand in one line. It stands nearer what is before it than the row's other parts do, as the
+   sign leaves room around it. */
 .row-menu-room {
   flex: none;
   width: 1.5rem;
@@ -292,35 +279,37 @@
   margin-left: -0.25rem;
 }
 
-.sidebar-tree .row-menu {
-  opacity: 0;
-}
-
-.sidebar-tree :is(.row, li):hover > .row-menu,
-.sidebar-tree li:hover > .row .row-menu,
-.sidebar-tree li:focus-within > .row .row-menu,
-.sidebar-tree .row-menu[aria-expanded="true"],
-.sidebar-tree .row-menu:focus-visible {
-  opacity: 1;
-}
-
-@media (hover: none) {
-  .sidebar-tree .row-menu {
-    opacity: 1;
-  }
-}
-
-/* Under a finger, rows and their ⋯ are as tall as a finger is wide. */
 @media (pointer: coarse) {
   .sidebar-tree {
     --row-h: 2.75rem; /* 44px */
     --twisty: 1.25rem; /* 20px */
   }
 
-  .row-menu,
   .row-menu-room {
     width: 2.25rem;
-    height: 2.25rem;
+  }
+}
+
+/* Where there is a pointer to hover, it lies over the row's end (rowmenu.css), in the row's one
+   line, and the counts stand at the rows' ends. A count is not drawn while the ⋯ shows over it, as
+   it may be wider than that. */
+@media (hover: hover) and (pointer: fine) {
+  .sidebar-tree .row {
+    padding-right: 0.5rem;
+  }
+
+  .sidebar-tree .has-menu > .row-menu {
+    top: calc((var(--row-h) - 1.5rem) / 2);
+    right: 0.125rem;
+  }
+
+  .sidebar-tree .has-menu:is(:hover, :has(:focus-visible, [aria-expanded="true"])) > .new-count,
+  .sidebar-tree li:focus-visible > .has-menu > .new-count {
+    visibility: hidden;
+  }
+
+  .row-menu-room {
+    display: none;
   }
 }
 

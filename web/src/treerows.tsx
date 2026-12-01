@@ -3,6 +3,7 @@ import type { Folder, Subscription } from "./client";
 import { endDrag, startDrag } from "./dragging";
 import { FolderNameField, type NameDone } from "./foldername";
 import { openingAt, openingOfContextMenu, type Opening } from "./menu";
+import { RowMenu } from "./rowmenu";
 import { FIXED_NAMES, keyOf } from "./sidebarselection";
 import { Sign } from "./signs";
 import { stateWord } from "./subscriptions";
@@ -56,21 +57,16 @@ function RowMenuButton({
   actions: RowActions;
 }) {
   return (
-    <button
-      type="button"
-      className="row-menu icon"
-      tabIndex={active ? 0 : -1}
-      aria-label={label}
-      aria-haspopup="menu"
-      aria-expanded={open}
+    <RowMenu
+      label={label}
       title={label}
-      onClick={(event) => {
+      tabIndex={active ? 0 : -1}
+      open={open}
+      onPress={(event) => {
         event.stopPropagation();
         actions.openMenu(rowKey, openingAt(event.currentTarget));
       }}
-    >
-      ⋯
-    </button>
+    />
   );
 }
 
@@ -96,6 +92,7 @@ function TreeRow({
   expanded,
   className,
   menu,
+  renaming = false,
   dragging,
   under,
   actions,
@@ -109,6 +106,8 @@ function TreeRow({
   expanded?: boolean;
   className: string;
   menu: boolean;
+  // Whether the row holds the field that changes its name, beside which its ⋯ keeps its room.
+  renaming?: boolean;
   dragging?: (event: DragEvent<HTMLLIElement>) => void;
   under?: ReactNode;
   actions: RowActions;
@@ -142,7 +141,7 @@ function TreeRow({
       }
     >
       <div
-        className="row"
+        className={menu && !renaming ? "row has-menu" : "row"}
         onClick={(event) => {
           event.stopPropagation();
           actions.select(rowKey);
@@ -293,6 +292,7 @@ export const FolderRow = memo(function FolderRow({
       expanded={!folded}
       className={dropping ? "folder dropping" : "folder"}
       menu
+      renaming={renaming}
       actions={actions}
       under={
         !folded &&

@@ -5,6 +5,7 @@ import { itemLink } from "./links";
 import { MediaIcon, MediaTag, NO_MEDIA_NAME } from "./mediaicon";
 import { isMenuKey, openingAt, openingOfContextMenu, type Opening } from "./menu";
 import { NewDot, NewHeard } from "./newmarks";
+import { RowMenu } from "./rowmenu";
 import { MEDIA_NAMES } from "./sidebarselection";
 import "./heard.css";
 
@@ -108,7 +109,7 @@ export const ItemRow = memo(function ItemRow({
   }
 
   return (
-    <li data-item={entry.id} className={movable ? "movable" : undefined}>
+    <li data-item={entry.id} className={movable ? "has-menu" : undefined}>
       <a
         href={itemLink(entry.id)}
         className={fresh ? "new" : undefined}
@@ -145,16 +146,12 @@ export const ItemRow = memo(function ItemRow({
         </span>
       </a>
       {movable ? (
-        <button
-          className="row-menu icon"
-          aria-label={`移动“${title}”…`}
-          aria-haspopup="menu"
-          aria-expanded={menuOpen}
+        <RowMenu
+          label={`移动“${title}”…`}
           title="移到分类…"
-          onClick={(event) => onMenu(entry, openingAt(event.currentTarget))}
-        >
-          <span aria-hidden="true">⋯</span>
-        </button>
+          open={menuOpen}
+          onPress={(event) => onMenu(entry, openingAt(event.currentTarget))}
+        />
       ) : (
         <span id={describedId} className="heard">
           {unmovable}

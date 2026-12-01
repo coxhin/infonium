@@ -152,47 +152,6 @@
   outline-offset: -2px;
 }
 
-/* Where there is a pointer to hover, it takes no room of the title: while it shows, it lies over
-   the title's end, on the ground the row has there, the column's with the row's wash on it, into
-   which the words before it fade by a shadow of that ground, so that nothing moves as it comes.
-   It shows where the pointer is on the row, where the keyboard is in it, and while its menu is
-   open; it fades in, and goes at once, as the words under it come back at once. It is hidden by
-   its colour, and what shows with it is drawn only: a change that the layout waits for, as one of
-   its opacity is, would be made at each row that passes under the pointer, and a long list would
-   not scroll smoothly. */
-@media (hover: hover) and (pointer: fine) {
-  .library ul.items .row-menu {
-    clip-path: inset(0 0 0 -1rem);
-    color: transparent;
-    transition-property: transform;
-  }
-
-  .library ul.items li:hover > .row-menu {
-    --wash: var(--hover);
-  }
-
-  .library ul.items li:has(> a[aria-current="true"]) > .row-menu {
-    --wash: var(--active);
-  }
-
-  .library ul.items li:is(:hover, :has(:focus-visible)) > .row-menu,
-  .library ul.items .row-menu[aria-expanded="true"] {
-    background: linear-gradient(var(--wash, transparent) 0 0) var(--surface-2);
-    box-shadow:
-      -0.25rem 0 0.375rem 0.25rem var(--wash, transparent),
-      -0.25rem 0 0.375rem 0.25rem var(--surface-2);
-    color: var(--ink-2);
-    transition-property: color, transform;
-  }
-
-  .library ul.items li > .row-menu:is(:hover, [aria-expanded="true"]) {
-    background:
-      linear-gradient(var(--hover) 0 0),
-      linear-gradient(var(--wash, transparent) 0 0) var(--surface-2);
-    color: var(--ink);
-  }
-}
-
 /* Under a finger an item is a taller target, with more room above and below its words. Its ⋯ is
    always on show there, so it has room of its own beside the title, nearer the row's edge, and
    lies over nothing; the line under the title has the row's whole width. */
@@ -205,7 +164,7 @@
     right: 0.125rem;
   }
 
-  .library ul.items .movable .item-title {
+  .library ul.items .has-menu .item-title {
     margin-right: 1.875rem; /* 30px, as far as the ⋯ reaches into the title's line */
   }
 }
