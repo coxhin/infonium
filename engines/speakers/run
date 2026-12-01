@@ -1,4 +1,11 @@
 #!/bin/sh
+# Hears who speaks when in the WAV file it is given. Given none, it says whether it can.
 set -eu
 engine_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
-exec "$engine_dir/.venv/bin/python" "$engine_dir/diarize.py" "$@"
+python="$engine_dir/.venv/bin/python"
+if [ ! -x "$python" ] || [ ! -f "$engine_dir/weights/model.safetensors" ]; then
+    echo "the speaker engine is not installed: see $engine_dir/README.md" >&2
+    exit 1
+fi
+[ $# -gt 0 ] || exit 0
+exec "$python" "$engine_dir/diarize.py" "$@"

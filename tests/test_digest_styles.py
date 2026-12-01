@@ -912,6 +912,16 @@ def as_answered_before(entry: dict[str, Any]) -> dict[str, Any]:
     return {field: value for field, value in entry.items() if field not in LATER_FIELDS}
 
 
+def without_speakers(document: dict[str, Any]) -> dict[str, Any]:
+    # A document's answer as it was before documents told who speaks, as it is answered now: of
+    # a document kept before, nobody is known to speak it, and no names are awaited.
+    blocks = [
+        {**block, "speaker": None} if block["kind"] == "paragraph" else block
+        for block in document["blocks"]
+    ]
+    return {**document, "blocks": blocks, "speakers": {"names": {}, "awaited": False}}
+
+
 def test_a_library_kept_before_digest_styles_opens_with_all_else_it_held_as_it_was(
     start_app: Callable[..., App], tmp_path: Path
 ) -> None:
@@ -923,18 +933,12 @@ def test_a_library_kept_before_digest_styles_opens_with_all_else_it_held_as_it_w
     for item, kept in answers.item_answers.items():
         for what, path, before in (
             (ENTRY_PART, f"/api/items/{item}", kept.entry),
-            ("document", f"/api/items/{item}/document", kept.document),
+            ("document", f"/api/items/{item}/document", without_speakers(kept.document)),
             ("revisions", f"/api/items/{item}/revisions", kept.revisions),
             ("highlights", f"/api/items/{item}/highlights", kept.highlights),
             ("translation", f"/api/items/{item}/translation", kept.translation),
         ):
             now = answered(app, path)
-            if what == "document":
-                # Older recordings carry no voices; the new metadata does not change
-                # the source text, locations or identity kept in this fixture.
-                before = api.DocumentView.model_validate(
-                    {**kept.document, "speakers": {}}
-                ).model_dump(mode="json")
             assert (as_answered_before(now) if what == ENTRY_PART else now) == before, (
                 f"what is answered of an item's {what} in a library kept before digest styles is "
                 "not what was answered before"

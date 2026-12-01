@@ -35,6 +35,7 @@ ENGINES = intake.Engines(
         base_url="http://127.0.0.1:1/v1", api_key=SecretStr("unused"), model="none"
     ),
     browser=Path("google-chrome"),
+    speakers=Path("no-such-speaker-engine"),
 )
 VOCABULARY = ("river", "sleeper", "ledger", "harbour", "window", "morning", "letter", "valley")
 # What a stand-in browser may fail with besides UnreadableSource: what Python, Playwright and

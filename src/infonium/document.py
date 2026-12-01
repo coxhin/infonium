@@ -5,6 +5,7 @@ from hashlib import sha256
 from http import HTTPStatus
 from pathlib import Path
 from typing import Annotated, Literal, Self
+from unicodedata import category
 from urllib.parse import urlsplit
 
 from pydantic import (
@@ -45,8 +46,8 @@ Seconds = Annotated[
         description="A length of time. A moment is the time from the start of its recording.",
     ),
 ]
+# A speaker of a recording by the voice the speaker engine tells them by: it tells eight apart.
 SpeakerId = Annotated[str, StringConstraints(pattern=r"^speaker_[0-7]$")]
-SpeakerName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
 # A media type as it is registered: a type and a subtype in lower case, with no parameters.
 MEDIA_TYPE_PATTERN = r"^[a-z0-9][a-z0-9!#$&^_.+-]*/[a-z0-9][a-z0-9!#$&^_.+-]*$"
 MediaType = Annotated[str, StringConstraints(pattern=MEDIA_TYPE_PATTERN)]
@@ -115,7 +116,19 @@ LITTLE_TEXT_WORDS = 200
 TEXT_FIELD = "text"
 PLACES_FIELD = "places"
 PICTURE_FIELD = "picture"
+SPEAKER_FIELD = "speaker"
 NO_WORDS = "a part of a text holds at least one word"
+# The general categories of the characters that show something: letters, numbers, punctuation and
+# symbols; and the letters and symbols among them that are blank.
+SHOWN_CATEGORIES = frozenset("LNPS")
+BLANK_CHARACTERS = frozenset(
+    "\N{HANGUL CHOSEONG FILLER}\N{HANGUL JUNGSEONG FILLER}\N{HANGUL FILLER}"
+    "\N{HALFWIDTH HANGUL FILLER}\N{BRAILLE PATTERN BLANK}"
+)
+NO_NAME = "a speaker's name shows at least one character"
+SPEAKER_NAME_LENGTH = 120
+# What a speaker whose name nobody has told goes by.
+NUMBERED_SPEAKER = "说话人 {number}"
 
 
 class Style(StrEnum):
@@ -242,6 +255,8 @@ class Heading(Tagged):
 
 
 class Paragraph(Tagged):
+    # A paragraph of a recording whose speakers are told apart is spoken by one of them, or by
+    # none.
     kind: Literal[BlockKind.PARAGRAPH] = BlockKind.PARAGRAPH
     text: str
     marks: list[Mark]
@@ -326,6 +341,35 @@ def of_one_place_kind(blocks: list[Block]) -> list[Block]:
 DocumentBlocks = Annotated[list[Block], Field(min_length=1), AfterValidator(of_one_place_kind)]
 
 
+def shown_name(name: str) -> str:
+    if not any(
+        category(character)[0] in SHOWN_CATEGORIES and character not in BLANK_CHARACTERS
+        for character in name
+    ):
+        raise ValueError(NO_NAME)
+    return name
+
+
+SpeakerName = Annotated[
+    str,
+    StringConstraints(strip_whitespace=True, min_length=1, max_length=SPEAKER_NAME_LENGTH),
+    AfterValidator(shown_name),
+]
+
+
+class Naming(StrEnum):
+    # How a speaker came by the name they go by: they are numbered while nobody has told it; a
+    # model recognised it in what is said; or the reader gave it.
+    NUMBERED = "numbered"
+    RECOGNISED = "recognised"
+    GIVEN = "given"
+
+
+class Speaker(BaseModel):
+    name: SpeakerName
+    naming: Naming
+
+
 class UnreadableSource(Exception):
     pass
 
@@ -393,7 +437,6 @@ class Extracted(BaseModel):
     title: str
     blocks: DocumentBlocks
     pictures: list[ExtractedPicture] = []
-    speakers: dict[SpeakerId, SpeakerName] = {}
 
     @model_validator(mode="after")
     def of_its_figures(self) -> Self:
@@ -407,34 +450,42 @@ class Extracted(BaseModel):
 
 
 class Document(BaseModel):
+    # The speakers are those its paragraphs name, with the names they go by, which may change:
+    # they are no part of what the document is.
     id: str
     item_id: str
     extractor: str
     snapshot: str
     media_type: MediaType
     blocks: DocumentBlocks
-    speakers: dict[SpeakerId, SpeakerName] = {}
+    speakers: dict[SpeakerId, Speaker] = {}
+
+
+def numbered_speakers(blocks: list[Block]) -> dict[SpeakerId, Speaker]:
+    # The speakers of a document's paragraphs, numbered in the order in which they first speak.
+    speaking = [block.speaker for block in blocks if isinstance(block, Paragraph)]
+    first_heard = dict.fromkeys(speaker for speaker in speaking if speaker is not None)
+    return {
+        speaker: Speaker(name=NUMBERED_SPEAKER.format(number=number), naming=Naming.NUMBERED)
+        for number, speaker in enumerate(first_heard, start=1)
+    }
 
 
 def document_of(
-    item_id: str,
-    extractor: str,
-    snapshot: str,
-    media_type: str,
-    blocks: list[Block],
-    speakers: dict[SpeakerId, SpeakerName] | None = None,
+    item_id: str, extractor: str, snapshot: str, media_type: str, blocks: list[Block]
 ) -> Document:
-    # A block without places is hashed as blocks were before they had any, so a source that
-    # was kept then is the same document when it is read again. A figure's picture is no part
-    # of what a document is, as its snapshot is not: a page whose pictures arrive in other
-    # bytes is the same document, and one kept before pictures were kept is the same too.
+    # A block without places is hashed as blocks were before they had any, and a paragraph that
+    # names no speaker as paragraphs were before they named one, so a source that was kept then
+    # is the same document when it is read again. A figure's picture is no part of what a
+    # document is, as its snapshot is not: a page whose pictures arrive in other bytes is the
+    # same document, and one kept before pictures were kept is the same too.
     left_out: dict[int, set[str]] = {}
     for number, block in enumerate(blocks):
         fields = set() if block.places else {PLACES_FIELD}
         if isinstance(block, Figure):
             fields.add(PICTURE_FIELD)
         if isinstance(block, Paragraph) and block.speaker is None:
-            fields.add("speaker")
+            fields.add(SPEAKER_FIELD)
         if fields:
             left_out[number] = fields
     hashed = BLOCKS.dump_json(blocks, exclude=left_out)
@@ -445,7 +496,7 @@ def document_of(
         snapshot=snapshot,
         media_type=media_type,
         blocks=blocks,
-        speakers=speakers or {},
+        speakers=numbered_speakers(blocks),
     )
 
 

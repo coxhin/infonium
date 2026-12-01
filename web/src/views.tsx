@@ -20,13 +20,14 @@ export type Pointed = { anchors: Anchors };
 // The views there are. A view to come is named here, given an entry, and offered in viewsOf.
 export type ViewName = "pages" | "text" | "webpage";
 
-// What the reader tells every view: the item and its document, what the switch is set to, the
-// translation as far as it has come, the passage pointed at, the reader's highlights and how a
-// selection is handed over, the recording's playing where there is one, and whether this view
-// is the one on show.
+// What the reader tells every view: the item and its document, whether that is an earlier
+// reading of it, what the switch is set to, the translation as far as it has come, the passage
+// pointed at, the reader's highlights and how a selection is handed over, the recording's
+// playing where there is one, and whether this view is the one on show.
 export type ViewContext = {
   entry: ItemEntry;
   itemDocument: ItemDocument;
+  earlier: boolean;
   setting: Setting;
   translation: TranslationState;
   pointed: Pointed | undefined;
@@ -52,6 +53,7 @@ export type View = {
 function TextView({
   entry,
   itemDocument,
+  earlier,
   setting,
   translation,
   pointed,
@@ -76,6 +78,7 @@ function TextView({
       entry={entry}
       title={itemTitle(entry)}
       itemDocument={itemDocument}
+      earlier={earlier}
       setting={setting}
       translation={translation}
       pointed={pointed?.anchors}

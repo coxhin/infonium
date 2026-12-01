@@ -1,8 +1,11 @@
 import argparse
 import json
+import os
+import stat
 import sys
 import wave
 from pathlib import Path
+from threading import Thread
 
 import numpy as np
 import torch
@@ -13,6 +16,13 @@ SAMPLE_RATE = 16000
 SAMPLE_WIDTH = 2
 THREADS = 8
 MIN_SAMPLES = 400
+
+
+def end_when_abandoned() -> None:
+    # infonium holds the other end of the standard input open and writes nothing to it. When that
+    # end closes, infonium is gone, and nobody waits for the report.
+    os.read(sys.stdin.fileno(), 1)
+    os._exit(1)
 
 
 def diarize(file: Path) -> list[dict[str, str | float]]:
@@ -85,4 +95,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Identify who speaks when, using local weights.")
     parser.add_argument("wav", type=Path)
     arguments = parser.parse_args()
+    if stat.S_ISFIFO(os.fstat(sys.stdin.fileno()).st_mode):
+        Thread(target=end_when_abandoned, daemon=True).start()
     json.dump({"turns": diarize(arguments.wav)}, sys.stdout)

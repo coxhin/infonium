@@ -1,90 +1,161 @@
-import { useState, type FormEvent } from "react";
-import { nameSpeaker, type Block } from "./client";
-import { reasonOf } from "./loading";
+import { useEffect, useId, useState, type FormEvent } from "react";
+import {
+  nameSpeaker,
+  readSpeakers,
+  type Block,
+  type ItemDocument,
+  type Speakers,
+} from "./client";
+import { WATCH_INTERVAL_MS } from "./loading";
+import { usePress } from "./pressing";
+import "./speakers.css";
 
-export type SpeakerNames = Readonly<Record<string, string>>;
+// How long a name may be, as the service holds it to.
+const NAME_LENGTH = 120;
+const NONE: Speakers = { names: {}, awaited: false };
+// What a paragraph of a recording goes by that none of its speakers speaks: an announcer, a
+// sponsor, a clip that is played, a question from the hall.
+const OTHER_VOICES = "其他声音";
 
-export function speakerAt(blocks: Block[], number: number, names: SpeakerNames): string | undefined {
-  const block = blocks[number];
-  const previous = blocks[number - 1];
-  return block?.kind === "paragraph" && block.speaker && Object.keys(names).length > 1 &&
-    !(previous?.kind === "paragraph" && previous.speaker === block.speaker)
-    ? names[block.speaker]
-    : undefined;
+// The speakers of a document on show, as the document came with them, as the reader names them,
+// and, while a model is being asked who they are, as the service has them by then. A service
+// started before speakers were told apart sends none.
+export function useSpeakers(
+  itemDocument: ItemDocument,
+): [Speakers, (speakers: Speakers) => void] {
+  const [speakers, setSpeakers] = useState<Speakers>(itemDocument.speakers ?? NONE);
+  useEffect(() => setSpeakers(itemDocument.speakers ?? NONE), [itemDocument]);
+  useEffect(() => {
+    if (!speakers.awaited) {
+      return;
+    }
+    let current = true;
+    const timer = setTimeout(() => {
+      readSpeakers(itemDocument.id).then(
+        (now) => current && setSpeakers(now),
+        // The service may be on its way back: the same speakers, put on show anew, are asked
+        // after again.
+        () => current && setSpeakers((before) => ({ ...before })),
+      );
+    }, WATCH_INTERVAL_MS);
+    return () => {
+      current = false;
+      clearTimeout(timer);
+    };
+  }, [itemDocument.id, speakers]);
+  return [speakers, setSpeakers];
 }
 
-function VoiceName({ documentId, speakerId, name, onNamed }: {
+function speakerOf(block: Block | undefined): string | undefined {
+  return block?.kind === "paragraph" ? (block.speaker ?? undefined) : undefined;
+}
+
+// Who speaks from a block on, where the block before it is spoken by someone else or by nobody:
+// the name of a speaker, or that it is none of them. Nothing where no speakers are told apart.
+export function speakerFrom(
+  blocks: Block[],
+  number: number,
+  names: Speakers["names"],
+): string | undefined {
+  const block = blocks[number];
+  const before = blocks[number - 1];
+  if (block?.kind !== "paragraph" || Object.keys(names).length === 0) {
+    return undefined;
+  }
+  const speaker = speakerOf(block);
+  if (before?.kind === "paragraph" && speakerOf(before) === speaker) {
+    return undefined;
+  }
+  return speaker === undefined ? OTHER_VOICES : names[speaker];
+}
+
+// The name above what a speaker says. It is drawn by the stylesheet, so that a selection copies
+// none of it, and read out once, as a note.
+export function SpeakerLabel({ name }: { name: string | undefined }) {
+  return name === undefined ? null : (
+    <span className="speaker-label" role="note" aria-label={`说话人：${name}`} data-name={name} />
+  );
+}
+
+// A field for a speaker's name, which starts from the one they go by. The keyboard stays in it
+// while the name is sent, and after.
+function SpeakerName({
+  documentId,
+  speaker,
+  name,
+  onNamed,
+}: {
   documentId: string;
-  speakerId: string;
+  speaker: string;
   name: string;
-  onNamed: (names: SpeakerNames) => void;
+  onNamed: (speakers: Speakers) => void;
 }) {
-  const [draft, setDraft] = useState(name);
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string>();
-  async function save(event: FormEvent) {
+  const [typed, setTyped] = useState(name);
+  const { press, ask } = usePress();
+  const fieldId = useId();
+  const asking = press.state === "asking";
+  const wanted = typed.trim();
+  const nothingToSend = wanted === "" || wanted === name;
+
+  // A name that comes to be recognised takes the place of the number in a field left as it was.
+  useEffect(() => setTyped(name), [name]);
+
+  function submit(event: FormEvent) {
     event.preventDefault();
-    if (saving || !draft.trim()) return;
-    setSaving(true);
-    setError(undefined);
-    try {
-      const document = await nameSpeaker(documentId, speakerId, draft.trim());
-      // Only this voice changed; merging keeps another form's newer local name.
-      const saved = document.speakers[speakerId];
-      if (saved === undefined) throw new Error("保存的说话人不在文稿中");
-      onNamed({ [speakerId]: saved });
-    } catch (failure) {
-      setError(reasonOf(failure));
-    } finally {
-      setSaving(false);
+    if (!asking && !nothingToSend) {
+      ask(() => nameSpeaker(documentId, speaker, wanted), onNamed);
     }
   }
+
   return (
-    <form onSubmit={save}>
-      <label>
-        <span>{name}</span>
-        <input
-          aria-label={`修改 ${name} 的名字`}
-          value={draft}
-          maxLength={120}
-          required
-          disabled={saving}
-          onChange={(event) => setDraft(event.target.value)}
-        />
-      </label>
-      <button disabled={saving || !draft.trim() || draft.trim() === name}>
-        {saving ? "保存中…" : "保存"}
-      </button>
-      {error && <span role="alert">{error}</span>}
+    <form onSubmit={submit}>
+      <label htmlFor={fieldId}>{name}</label>
+      <input
+        id={fieldId}
+        maxLength={NAME_LENGTH}
+        autoComplete="off"
+        spellCheck={false}
+        readOnly={asking}
+        value={typed}
+        onChange={(event) => setTyped(event.target.value)}
+      />
+      <button aria-disabled={asking || nothingToSend}>{asking ? "保存中…" : "保存"}</button>
+      {press.state === "refused" && (
+        <p className="status failed" role="alert">
+          没有改名：{press.reason}
+        </p>
+      )}
     </form>
   );
 }
 
-export function SpeakerEditor({ documentId, names, onNamed }: {
+// Where the reader names the speakers of the document on show.
+export function SpeakerNames({
+  documentId,
+  speakers,
+  onNamed,
+}: {
   documentId: string;
-  names: SpeakerNames;
-  onNamed: (names: SpeakerNames) => void;
+  speakers: Speakers;
+  onNamed: (speakers: Speakers) => void;
 }) {
-  if (Object.keys(names).length < 2) return null;
+  const names = Object.entries(speakers.names);
+  if (names.length === 0) {
+    return null;
+  }
   return (
-    <details className="speaker-editor">
-      <summary>说话人 · 修改名字</summary>
-      <p>修改会用于整份文稿和之后生成的摘要、回答。</p>
-      {Object.entries(names).map(([speakerId, name]) => (
-        <VoiceName
-          key={`${documentId}:${speakerId}`}
+    <details className="speaker-names">
+      <summary>说话人 · 修改名字{speakers.awaited && "（正在辨认名字…）"}</summary>
+      <p className="hint">改后用于整份文稿，以及之后写的摘要和回答；重新读取后也保留。</p>
+      {names.map(([speaker, name]) => (
+        <SpeakerName
+          key={`${documentId}:${speaker}`}
           documentId={documentId}
-          speakerId={speakerId}
+          speaker={speaker}
           name={name}
           onNamed={onNamed}
         />
       ))}
     </details>
-  );
-}
-
-export function SpeakerLabel({ name }: { name: string | undefined }) {
-  return name === undefined ? null : (
-    <span className="speaker-label" role="note" aria-label={`说话人：${name}`} data-speaker-label={name} />
   );
 }

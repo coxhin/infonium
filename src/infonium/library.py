@@ -18,10 +18,14 @@ from sqlalchemy.dialects import sqlite
 from infonium.digest import Digest, EarlierDigest, RecipeChoice, Section, SectionForm
 from infonium.document import (
     HTML_MEDIA_TYPE,
+    RECORDING_MEDIA_TYPES,
     Document,
     Figure,
     KeptPicture,
     MediaType,
+    Naming,
+    Paragraph,
+    Speaker,
     SpeakerId,
     SpeakerName,
     Tagged,
@@ -79,6 +83,7 @@ AWAIT_WRITER = f"PRAGMA busy_timeout = {WRITER_PATIENCE_MILLISECONDS}"
 # says how.
 PRIMARY_CODE = 0xFF
 TIMESTAMP = TypeAdapter(AwareDatetime)
+SPEAKERS = TypeAdapter(dict[SpeakerId, Speaker])
 
 metadata = sqlalchemy.MetaData()
 item_table = sqlalchemy.Table(
@@ -359,6 +364,14 @@ def item_with(item: Item, reading: Reading) -> Item:
     return Item(id=item.id, origin=item.origin, added=item.added, reading=reading)
 
 
+def holds_document(item: Item, document_id: str) -> bool:
+    match item.reading:
+        case Read(document=held):
+            return held == document_id
+        case _:
+            return False
+
+
 class SeenItem(BaseModel):
     # An item, and when its reader first had its document on show; none, if never. The media
     # type is that of the file kept of its source: beside the document it holds, or, while it
@@ -380,6 +393,12 @@ class Holding(BaseModel):
     # The document the library keeps for an item, and what the item is called by it.
     title: str
     document: Document
+
+
+class EarlierSpeakers(BaseModel):
+    # The speakers of a document an item was read into before.
+    document: str
+    speakers: dict[SpeakerId, Speaker]
 
 
 class StagedSnapshot(BaseModel):
@@ -430,8 +449,12 @@ kept_title = sqlalchemy.func.json_extract(
 )
 SNAPSHOT_PATH = field_path((Document, "snapshot"))
 MEDIA_TYPE_PATH = field_path((Document, "media_type"))
+SPEAKERS_PATH = field_path((Document, "speakers"))
+BLOCKS_PATH = field_path((Document, "blocks"))
+SPEAKER_PATH = field_path((Paragraph, "speaker"))
 document_snapshot = sqlalchemy.func.json_extract(document_table.c.body, SNAPSHOT_PATH)
 document_media_type = sqlalchemy.func.json_extract(document_table.c.body, MEDIA_TYPE_PATH)
+document_speakers = sqlalchemy.func.json_extract(document_table.c.body, SPEAKERS_PATH)
 arrival_snapshot = sqlalchemy.func.json_extract(
     item_table.c.body,
     field_path(
@@ -890,37 +913,75 @@ class Library:
             raise NotInLibrary(f"document {document_id} is not in the library")
         return Document.model_validate_json(body)
 
-    def owned_documents(self, document_ids: set[str]) -> dict[str, Document]:
-        bodies = self.connection.execute(
-            sqlalchemy.select(document_table.c.body).where(
+    def earlier_speakers(self, item: Item, document_id: str) -> list[EarlierSpeakers]:
+        # The speakers of the documents the item was read into besides the one given: first of
+        # the one it holds, then of the others, the one read last before the one read first.
+        rows = self.connection.execute(
+            sqlalchemy.select(document_table.c.id, document_speakers)
+            .join(revision_table, revision_table.c.document_id == document_table.c.id)
+            .where(
                 document_table.c.owner == self.owner,
-                document_table.c.id.in_(document_ids),
+                document_table.c.item_id == item.id,
+                document_table.c.id != document_id,
             )
-        ).scalars()
-        documents = [Document.model_validate_json(body) for body in bodies]
-        return {document.id: document for document in documents}
+            .order_by(revision_table.c.number.desc())
+        ).all()
+        read = [
+            EarlierSpeakers(document=document, speakers=SPEAKERS.validate_json(speakers))
+            for document, speakers in rows
+        ]
+        return sorted(read, key=lambda earlier: not holds_document(item, earlier.document))
+
+    def keep_speakers(self, document_id: str, speakers: dict[SpeakerId, Speaker]) -> None:
+        # In place of the speakers of the document, which are the same by other names.
+        kept = sqlalchemy.func.json(SPEAKERS.dump_json(speakers).decode())
+        self.connection.execute(
+            sqlalchemy.update(document_table)
+            .where(document_table.c.owner == self.owner, document_table.c.id == document_id)
+            .values(body=sqlalchemy.func.json_set(document_table.c.body, SPEAKERS_PATH, kept))
+        )
 
     def name_speaker(self, document_id: str, speaker: SpeakerId, name: SpeakerName) -> Document:
+        # The reader gives a speaker of the document an item holds a name, whatever they went by.
+        # One of an earlier reading keeps the name it has.
         document = self.owned_document(document_id)
         if speaker not in document.speakers:
             raise NotInLibrary(f"document {document_id} has no speaker {speaker}")
-        # Names are editable labels, outside the document's identity and quoted text.
-        # Updating one JSON path preserves concurrent renames of other voices.
-        self.connection.execute(
-            sqlalchemy.update(document_table)
+        if not holds_document(self.item(document.item_id), document_id):
+            raise NotInLibrary(f"document {document_id} is an earlier reading of its item")
+        given = Speaker(name=name, naming=Naming.GIVEN)
+        self.keep_speakers(document_id, {**document.speakers, speaker: given})
+        return self.owned_document(document_id)
+
+    def spoken_blocks(self, places: list[tuple[str, int]]) -> dict[tuple[str, int], str | None]:
+        # Of the blocks given by their documents and numbers, those of recordings, each with the
+        # name of the speaker who speaks it, if one does.
+        block = sqlalchemy.func.json_each(document_table.c.body, BLOCKS_PATH).table_valued(
+            "key", "value", joins_implicitly=True
+        )
+        rows = self.connection.execute(
+            sqlalchemy.select(
+                document_table.c.id,
+                block.c.key,
+                sqlalchemy.func.json_extract(block.c.value, SPEAKER_PATH),
+                document_speakers,
+            )
+            .join(media_type_table, media_type_table.c.document_id == document_table.c.id)
             .where(
                 document_table.c.owner == self.owner,
-                document_table.c.id == document_id,
+                sqlalchemy.or_(
+                    *(
+                        media_type_table.c.media_type.startswith(kind)
+                        for kind in RECORDING_MEDIA_TYPES
+                    )
+                ),
+                sqlalchemy.tuple_(document_table.c.id, block.c.key).in_(places),
             )
-            .values(
-                body=sqlalchemy.func.json_set(
-                    document_table.c.body,
-                    f'$.speakers."{speaker}"',
-                    name,
-                )
-            )
-        )
-        return self.owned_document(document_id)
+        ).all()
+        return {
+            (document, number): SPEAKERS.validate_json(speakers)[speaker].name if speaker else None
+            for document, number, speaker, speakers in rows
+        }
 
     def kept_picture(self, document_id: str, name: str) -> KeptPicture:
         # A picture that a figure of the owner's document carries, by its name. A picture that

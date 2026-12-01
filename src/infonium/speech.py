@@ -1,10 +1,11 @@
 import subprocess
 import sys
 import wave
-from collections.abc import Generator, Iterable, Iterator
+from collections import deque
+from collections.abc import Generator, Iterable, Iterator, Sequence
 from contextlib import closing
 from io import BytesIO
-from math import exp, sumprod
+from math import exp, inf, sumprod
 from typing import Annotated, Final, Self
 
 from openai import OpenAI
@@ -12,7 +13,6 @@ from pydantic import BaseModel, Field, SecretStr, model_validator
 
 from infonium.document import Seconds, UnreadableSource, has_words
 from infonium.recording import COMPLAINER, FFMPEG, AudioTrack, output_of
-from infonium.speakers import SpeakerTurn
 from infonium.transcript import Transcript, Utterance
 
 EXTRACTOR = "speech/1"
@@ -32,8 +32,11 @@ SLIVER_BYTES = BYTES_PER_SECOND // SLIVERS_PER_SECOND
 # itself, and there it repeats itself, drops speech and gives times past the end. So a
 # recording is cut here into pieces the length of an utterance, and each piece is one
 # request: no piece is longer than 16 seconds, and where a recogniser returns a piece as
-# one segment, that is how long an utterance gets.
-PIECE_SLIVERS = 16 * SLIVERS_PER_SECOND
+# one segment, that is how long an utterance gets. A piece also ends where the speakers change,
+# but for a change that would leave less than a second on either side of it: a recogniser makes
+# nothing of so short a sound, and some refuse it.
+LONGEST_PIECE_BYTES = 16 * BYTES_PER_SECOND
+SHORTEST_PIECE_BYTES = BYTES_PER_SECOND
 
 PIECE_NAME = "piece.wav"
 WAVE_MEDIA_TYPE = "audio/wav"
@@ -131,42 +134,59 @@ def decoded(audio: AudioTrack) -> Generator[bytes]:
         yield sliver
 
 
-def pieces(slivers: Iterable[bytes], turns: list[SpeakerTurn] | None = None) -> Iterator[Piece]:
-    # Sound that arrives a sliver at a time, cut into pieces.
+def quiet_place(sound: bytearray, slivers: int) -> int:
+    # Where a piece that has reached its limit is cut, of the first slivers of the sound.
+    loudness: list[float] = []
+    for sliver in range(slivers):
+        heard = bytes(sound[sliver * SLIVER_BYTES : (sliver + 1) * SLIVER_BYTES])
+        samples = memoryview(heard).cast(SAMPLE_TYPE_CODE)
+        loudness.append(sumprod(samples, samples))
+    return cut_sliver(loudness) * SLIVER_BYTES
+
+
+def next_cut(sound: bytearray, changes: deque[int], ended: bool) -> int:
+    # How much of the sound the next piece holds, by the changes of speakers awaited in it and
+    # after it, counted from its start; nothing while more sound is needed to tell, or where what
+    # is left of an ended sound is the last piece.
+    while changes and (
+        changes[0] < SHORTEST_PIECE_BYTES
+        or (ended and len(sound) - changes[0] < SHORTEST_PIECE_BYTES)
+    ):
+        changes.popleft()
+    until_change = changes[0] if changes else len(sound) if ended else inf
+    if changes and until_change <= LONGEST_PIECE_BYTES:
+        return changes[0] if len(sound) - changes[0] >= SHORTEST_PIECE_BYTES else 0
+    if len(sound) < LONGEST_PIECE_BYTES:
+        return 0
+    limit = min(LONGEST_PIECE_BYTES, until_change - SHORTEST_PIECE_BYTES)
+    return quiet_place(sound, int(limit) // SLIVER_BYTES)
+
+
+def pieces(slivers: Iterable[bytes], changes: Sequence[Seconds]) -> Iterator[Piece]:
+    # Sound that arrives a sliver at a time, cut into pieces where the speakers change, and where
+    # they do not for longer than a piece may be, in a quiet place.
     sound = bytearray()
-    before = 0
-    boundaries = iter(round(turn.start * SAMPLE_RATE) * SAMPLE_BYTES for turn in (turns or [])[1:])
-    boundary = next(boundaries, None)
-    for sliver in slivers:
+    start = 0
+    awaited = deque(round(change * SAMPLE_RATE) * SAMPLE_BYTES for change in changes)
+    arriving = iter(slivers)
+    ended = False
+    while not ended:
+        sliver = next(arriving, b"")
+        ended = not sliver
         sound += sliver
-        while True:
-            while boundary is not None and boundary <= before:
-                boundary = next(boundaries, None)
-            cut = (
-                boundary - before if boundary is not None and boundary <= before + len(sound) else 0
-            )
-            if not cut and len(sound) >= PIECE_SLIVERS * SLIVER_BYTES:
-                loudness = []
-                for start in range(0, PIECE_SLIVERS * SLIVER_BYTES, SLIVER_BYTES):
-                    samples = memoryview(sound)[start : start + SLIVER_BYTES].cast(SAMPLE_TYPE_CODE)
-                    loudness.append(sumprod(samples, samples))
-                    samples.release()
-                cut = cut_sliver(loudness) * SLIVER_BYTES
-            if not cut:
-                break
-            yield Piece(
-                moment=before / BYTES_PER_SECOND,
-                duration=cut / BYTES_PER_SECOND,
-                sound=bytes(sound[:cut]),
-            )
-            before += cut
+        while cut := next_cut(sound, awaited, ended):
+            yield piece_at(start, bytes(sound[:cut]))
+            start += cut
             del sound[:cut]
+            awaited = deque(change - cut for change in awaited)
     if sound:
-        yield Piece(
-            moment=before / BYTES_PER_SECOND,
-            duration=len(sound) / BYTES_PER_SECOND,
-            sound=bytes(sound),
-        )
+        yield piece_at(start, bytes(sound))
+
+
+def piece_at(start: int, sound: bytes) -> Piece:
+    return Piece(
+        moment=start / BYTES_PER_SECOND, duration=len(sound) / BYTES_PER_SECOND, sound=sound
+    )
 
 
 def wave_file(sound: bytes) -> bytes:
@@ -199,12 +219,11 @@ def utterances_of(recognition: Recognition, piece: Piece) -> list[Utterance]:
     ]
 
 
-def transcribe(
-    audio: AudioTrack, recogniser: Recogniser, turns: list[SpeakerTurn] | None = None
-) -> Transcript:
+def transcribe(audio: AudioTrack, recogniser: Recogniser, changes: Sequence[Seconds]) -> Transcript:
     # What is spoken in the kept sound of a recording, as a recogniser behind OpenAI's
-    # transcription API hears it. The recogniser detects the language, piece by piece. A
-    # recording without speech has no utterances.
+    # transcription API hears it, in which the speakers change at the moments given. The
+    # recogniser detects the language, piece by piece. A recording without speech has no
+    # utterances.
     utterances: list[Utterance] = []
     # The connection to the recogniser and the decoder are ended with the reading, however
     # the reading ends.
@@ -217,7 +236,7 @@ def transcribe(
         ) as endpoint,
         closing(decoded(audio)) as slivers,
     ):
-        for piece in pieces(slivers, turns):
+        for piece in pieces(slivers, changes):
             reply = endpoint.audio.transcriptions.with_raw_response.create(
                 file=(PIECE_NAME, wave_file(piece.sound), WAVE_MEDIA_TYPE),
                 model=recogniser.model,

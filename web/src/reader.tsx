@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import type { Anchor, Anchors, ItemDocument, ItemEntry, TimePlace } from "./client";
 import { BLOCK_ATTRIBUTE, SourceBlock } from "./blocks";
 import { unitOffset, unitOffsets } from "./blocktext";
@@ -10,11 +10,11 @@ import { endGlow, glowOver } from "./glowing";
 import { inView, scrollerOf, scrolls } from "./scrolling";
 import { translatedStretch } from "./sentences";
 import type { Setting } from "./setting";
+import { SpeakerLabel, SpeakerNames, speakerFrom, useSpeakers } from "./speakers";
 import { useTextMarks } from "./textmarks";
 import { useSelectionHandedOver, type TextOnShow } from "./textselection";
 import { rangeIn, rangesThrough, textOf } from "./textpieces";
 import { Transcript, LINES_ATTRIBUTE } from "./transcript";
-import { SpeakerEditor, SpeakerLabel, speakerAt, type SpeakerNames } from "./speakers";
 import {
   POINTED_CLASS,
   Row,
@@ -47,6 +47,7 @@ export function Reader({
   entry,
   title,
   itemDocument,
+  earlier,
   setting,
   translation,
   pointed,
@@ -57,6 +58,8 @@ export function Reader({
   entry: ItemEntry;
   title: string;
   itemDocument: ItemDocument;
+  // Whether the document is an earlier reading of the item, whose speakers keep their names.
+  earlier: boolean;
   setting: Setting;
   translation: TranslationState;
   pointed: Anchors | undefined;
@@ -65,11 +68,7 @@ export function Reader({
   onShow: boolean;
 }) {
   const blocks = itemDocument.blocks;
-  const [names, setNames] = useState<SpeakerNames>(itemDocument.speakers);
-  useEffect(() => setNames(itemDocument.speakers), [itemDocument.id, itemDocument.speakers]);
-  const named = useCallback(
-    (changed: SpeakerNames) => setNames((before) => ({ ...before, ...changed })), [],
-  );
+  const [speakers, setSpeakers] = useSpeakers(itemDocument);
   const asLines = playing !== undefined && setting !== "source";
   // The anchors of the passage pointed at in this document, by block, so that each row is
   // given its own and the others are not drawn again.
@@ -139,7 +138,9 @@ export function Reader({
         )}
         {blocks[0]?.kind !== "heading" && <h1>{title}</h1>}
       </header>
-      <SpeakerEditor documentId={itemDocument.id} names={names} onNamed={named} />
+      {!earlier && (
+        <SpeakerNames documentId={itemDocument.id} speakers={speakers} onNamed={setSpeakers} />
+      )}
       {asLines ? (
         <>
           {/* The source blocks stay in the page, out of sight, so that citations resolve. */}
@@ -155,7 +156,7 @@ export function Reader({
           <Transcript
             documentId={itemDocument.id}
             blocks={blocks}
-            speakers={names}
+            names={speakers.names}
             translations={translation.blocks}
             setting={setting}
             again={translation.again}
@@ -171,7 +172,7 @@ export function Reader({
         <Watched value={watched}>
           {blocks.map((block, number) => (
             <Fragment key={number}>
-              <SpeakerLabel name={speakerAt(blocks, number, names)} />
+              <SpeakerLabel name={speakerFrom(blocks, number, speakers.names)} />
               <Row
                 block={block}
                 documentId={itemDocument.id}

@@ -1,10 +1,11 @@
 import { Fragment, memo, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { MarkedText } from "./blocks";
 import { unitOffset, unitOffsets } from "./blocktext";
-import type { Anchor, Block, Segment, TimePlace, TranslatedBlock } from "./client";
+import type { Anchor, Block, Segment, Speakers, TimePlace, TranslatedBlock } from "./client";
 import type { Clock } from "./player";
 import { inView, scrollerOf } from "./scrolling";
 import type { Setting } from "./setting";
+import { SpeakerLabel, speakerFrom } from "./speakers";
 import {
   AgainControl,
   MARK_ATTRIBUTE,
@@ -13,7 +14,6 @@ import {
   type TextRange,
 } from "./translated";
 import type { Again } from "./translation";
-import { SpeakerLabel, speakerAt, type SpeakerNames } from "./speakers";
 import "./transcript.css";
 
 // The element that holds the lines of one block carries the block's number in this
@@ -222,7 +222,7 @@ const BlockLines = memo(function BlockLines({
 export function Transcript({
   documentId,
   blocks,
-  speakers,
+  names,
   translations,
   setting,
   again,
@@ -235,7 +235,8 @@ export function Transcript({
 }: {
   documentId: string;
   blocks: Block[];
-  speakers: SpeakerNames;
+  // The names its speakers go by.
+  names: Speakers["names"];
   translations: ReadonlyMap<number, TranslatedBlock>;
   setting: Setting;
   again: ReadonlyMap<number, Again>;
@@ -338,7 +339,7 @@ export function Transcript({
         const pointedHere = pointed.get(number);
         return (
           <Fragment key={number}>
-            <SpeakerLabel name={speakerAt(blocks, number, speakers)} />
+            <SpeakerLabel name={speakerFrom(blocks, number, names)} />
             <BlockLines
               number={number}
               lines={lines}

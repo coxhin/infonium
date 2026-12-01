@@ -43,6 +43,9 @@ PR_SET_CHILD_SUBREAPER = 36
 PR_SET_PDEATHSIG = 1
 # A look at whether a process has ended that does not wait, and leaves it unreaped.
 ENDED_UNREAPED = os.WEXITED | os.WNOHANG | os.WNOWAIT
+# The signals that have a name, by their numbers. A system has more signals than names, and
+# one without a name goes by its number.
+SIGNAL_NAMES = {int(named): named.name for named in signal.Signals}
 # The status a held program ends with when the process that holds it is gone.
 ABANDONED_STATUS = 1
 # How long the ending of a process and all it started may take, and how long passes between
@@ -114,22 +117,37 @@ def started(
 
 @contextmanager
 def started_in_own_session(
-    command: Sequence[str], taken: re.Pattern[str], given: Mapping[str, str]
+    command: Sequence[str | Path],
+    taken: re.Pattern[str],
+    given: Mapping[str, str],
+    *,
+    stdout: IO[bytes] | None = None,
+    stderr: IO[bytes] | None = None,
 ) -> Iterator[subprocess.Popen[bytes]]:
     # A program started with the environment built for it by its rule and what infonium gives
     # it, as the leader of a session of its own, so that all it starts is ended with it, and
     # with a standard input that this process holds open and writes nothing to, which closes
-    # when this process is gone. A program still running when its user is done with it is
-    # ended with all its session.
+    # when this process is gone. What it writes goes to the files given, or where this process
+    # writes. A program still running when its user is done with it is ended with all its
+    # session.
     environment = program_environment(os.environ, taken, given)
     with subprocess.Popen(
-        command, stdin=subprocess.PIPE, start_new_session=True, env=environment
+        command,
+        stdin=subprocess.PIPE,
+        stdout=stdout,
+        stderr=stderr,
+        start_new_session=True,
+        env=environment,
     ) as program:
         try:
             yield program
         finally:
             if program.returncode is None:
                 os.killpg(program.pid, signal.SIGKILL)
+
+
+def signal_name(number: int) -> str:
+    return SIGNAL_NAMES.get(number, str(number))
 
 
 def hold_data_to(limit: int) -> None:

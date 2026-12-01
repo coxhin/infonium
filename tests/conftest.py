@@ -16,6 +16,7 @@ from infonium import api, embedding, intake, search, speech, webpictures
 from infonium.language_model import WireApi
 from infonium.library import LibraryStore
 from infonium.settings import Settings
+from infonium.speakers.namer import Namer
 from infonium.subscriptions import discovery, fetcher
 from infonium.subscriptions.poller import Poller
 from tests import pdf_engine_standin
@@ -219,8 +220,10 @@ def start_app(
         folder: str = DATA_FOLDER,
     ) -> App:
         store = LibraryStore(tmp_path / folder)
-        reader = intake.Intake(store=store, readers=api.READERS, engines=engines)
+        naming = Namer(store=store, model=lambda: api.answering_model(TRANSLATION_MODEL))
+        reader = intake.Intake(store=store, readers=api.READERS, engines=engines, namer=naming)
         monkeypatch.setattr(api, "library_store", lambda: store)
+        monkeypatch.setattr(api, "namer", lambda: naming)
         monkeypatch.setattr(api, "intake", lambda: reader)
         index = search.BlockIndex(
             store=store,

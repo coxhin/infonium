@@ -137,6 +137,7 @@ export function ReadItem({
   const context: Omit<ViewContext, "onShow"> = {
     entry,
     itemDocument,
+    earlier,
     setting,
     translation,
     pointed,

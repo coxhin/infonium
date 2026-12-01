@@ -5,6 +5,7 @@ import { reasonOf } from "./loading";
 type Schemas = components["schemas"];
 export type ItemEntry = Schemas["ItemEntry"];
 export type ItemDocument = Schemas["DocumentView"];
+export type Speakers = Schemas["SpeakersView"];
 export type Block = ItemDocument["blocks"][number];
 export type Mark = Schemas["Paragraph"]["marks"][number];
 export type Place = Block["places"][number];
@@ -66,17 +67,6 @@ const DOCUMENT_PLACE = "{document_id}";
 const NAME_PLACE = "{name}";
 
 const api = createClient<paths>();
-
-export function nameSpeaker(
-  documentId: string, speakerId: string, name: string,
-): Promise<ItemDocument> {
-  return settled(
-    api.PATCH("/api/documents/{document_id}/speakers/{speaker_id}", {
-      params: { path: { document_id: documentId, speaker_id: speakerId } },
-      body: { name },
-    }),
-  );
-}
 
 // Where the file an item's document was read from is served: the PDF, or the recording.
 export function sourceLink(itemId: string): string {
@@ -249,6 +239,24 @@ export function readEntry(itemId: string): Promise<ItemEntry> {
 export function readDocument(itemId: string): Promise<ItemDocument> {
   return settled(
     api.GET("/api/items/{item_id}/document", { params: { path: { item_id: itemId } } }),
+  );
+}
+
+// The speakers of a document, for a reader who waits for their names.
+export function readSpeakers(documentId: string): Promise<Speakers> {
+  return settled(
+    api.GET("/api/documents/{document_id}/speakers", {
+      params: { path: { document_id: documentId } },
+    }),
+  );
+}
+
+export function nameSpeaker(documentId: string, speaker: string, name: string): Promise<Speakers> {
+  return settled(
+    api.PATCH("/api/documents/{document_id}/speakers/{speaker_id}", {
+      params: { path: { document_id: documentId, speaker_id: speaker } },
+      body: { name },
+    }),
   );
 }
 
