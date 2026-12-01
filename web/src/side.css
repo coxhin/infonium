@@ -123,6 +123,12 @@
     --foot-covers: var(--drawer-h);
   }
 
+  /* So what takes the keyboard in the list column is put clear of it, and a posting brought into
+     view there, as what is brought into view in the reader is (reading.css). */
+  .library :is(a, button, input, [tabindex]) {
+    scroll-margin-bottom: var(--foot-covers);
+  }
+
   .side[data-folded="true"] > .side-in > :not(.side-head) {
     display: none;
   }
