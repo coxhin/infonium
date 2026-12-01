@@ -8,6 +8,7 @@ import { Interruption } from "./interruption";
 import { isOverruled, keyboardIsNowhere, useOnLanding, type Landing } from "./keyboarding";
 import type { Watched } from "./loading";
 import { MediaIcon } from "./mediaicon";
+import { OrderMenu } from "./ordermenu";
 import { useSidebarDrop } from "./sidebardrop";
 import { SHORTCUT_NAME, type SidebarLayout } from "./sidebarlayout";
 import {
@@ -15,15 +16,12 @@ import {
   MEDIA_NAMES,
   keyOf,
   type MediaChoice,
-  type Order,
   type Selection,
 } from "./sidebarselection";
 import { SidebarTree } from "./sidebartree";
 import { Sign } from "./signs";
 import "./heard.css";
 import "./sidebar.css";
-
-const ORDER_NAMES: Record<Order, string> = { name: "按名称排列", new: "按新来源数排列" };
 
 // The sidebar's own failures: a list it could not read, with why and a way to try again, and a
 // service that does not answer.
@@ -72,7 +70,7 @@ function SidebarBrand({ overlaid, layout }: { overlaid: boolean; layout: Sidebar
 }
 
 // The whole sidebar: the app's name and the press that folds it in the bar at its head, the media,
-// the tree, and at its foot the presses that make a folder and subscribe, and the order. Shown as
+// the tree, and at its foot the presses that subscribe and make a folder, and the order. Shown as
 // a column, or over the page, where a selection, Escape, a press outside it or the keyboard
 // leaving it closes it. Dragged onto it outside the folders, a subscription or an item leaves its
 // folder.
@@ -253,25 +251,13 @@ function SidebarBody({
           <FolderNameField asked={{ kind: "new" }} onSend={browsing.placer.make} onDone={named} />
         )}
         <div className="foot-row">
-          <button ref={makeButton} className="quiet" onClick={startNaming}>
-            ＋ 分类
-          </button>
           <button className="quiet" onClick={subscribe}>
             ＋ 订阅
           </button>
-        </div>
-        <div className="foot-row">
-          <select
-            aria-label="分类和订阅的排列"
-            value={order}
-            onChange={(event) => browsing.chooseOrder(event.target.value as Order)}
-          >
-            {(Object.keys(ORDER_NAMES) as Order[]).map((each) => (
-              <option key={each} value={each}>
-                {ORDER_NAMES[each]}
-              </option>
-            ))}
-          </select>
+          <button ref={makeButton} className="quiet" onClick={startNaming}>
+            ＋ 分类
+          </button>
+          <OrderMenu order={order} onChoose={browsing.chooseOrder} />
         </div>
       </div>
     </nav>
