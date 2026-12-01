@@ -1,9 +1,10 @@
 import re
 from bisect import bisect_right
+from collections import defaultdict
 from itertools import islice, zip_longest
 from unicodedata import category, normalize
 
-from infonium.document import is_unspaced
+from infonium.document import SpeakerId, is_unspaced
 from infonium.speakers.turns import MOMENT_SECONDS, SpeakerTurn
 from infonium.transcript import PUNCTUATION, Transcript, Utterance
 
@@ -92,12 +93,13 @@ def cut_near(text: str, after: int, target: float) -> list[int]:
     return []
 
 
-def longest(turns: list[SpeakerTurn]) -> SpeakerTurn:
-    return max(turns, key=lambda turn: turn.end - turn.start)
-
-
 def given_whole(utterance: Utterance, turns: list[SpeakerTurn]) -> list[Utterance]:
-    return [utterance.model_copy(update={"speaker": longest(turns).speaker})]
+    # An utterance that is the one's who speaks most of it.
+    spoken: defaultdict[SpeakerId | None, float] = defaultdict(float)
+    for turn in turns:
+        spoken[turn.speaker] += turn.end - turn.start
+    most = max(spoken, key=lambda speaker: spoken[speaker])
+    return [utterance.model_copy(update={"speaker": most})]
 
 
 def divided(utterance: Utterance, turns: list[SpeakerTurn]) -> list[Utterance]:

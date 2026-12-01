@@ -33,15 +33,17 @@ ROLE = (
     r"(?:co-?)?(?:host|anchor|reporter|producer|editor|correspondent|presenter|moderator),? "
 )
 OWN_NAME_OPENS = (
-    rf"(?:\b(?:I am|I{APOSTROPHE}m|call me)|\b[Mm]y name(?: is|{APOSTROPHE}s)) "
+    rf"(?:(?:\b(?:I am|I{APOSTROPHE}m|call me)|\b[Mm]y name(?: is|{APOSTROPHE}s)) "
     rf"(?:{ROLE}|[A-Z][\w.&-]*{APOSTROPHE}s )?"
+    rf"|\b{GREETING}[,.!]? (?:it{APOSTROPHE}s|[Tt]his is) )"
 )
 OWN_NAME_FOLLOWS = re.compile(
-    rf"{OWN_NAME_OPENS}$|\b{GREETING}[,.!]? (?:it{APOSTROPHE}s|[Tt]his is) $"
+    rf"{OWN_NAME_OPENS}$"
     r"|(?:我是|我叫|我的名字是|我的名字叫)"
     r"(?:(?:本期|今天的|你们的|节目的)?(?:主持人|主播|记者))?\s*$"
 )
-OWN_NAME_GIVEN = re.compile(rf"{OWN_NAME_OPENS}([A-Z]\w+(?: [A-Z]\w+)+)")
+OWN_NAME_GIVEN = re.compile(rf"{OWN_NAME_OPENS}((?:\S+ ){{0,3}}\S+)")
+WORD_ENDS = re.compile(r"\w{2,}[^\w\s]+$")
 OWN_NAME_BEFORE = re.compile(r"^ (?:here|speaking)\b")
 # A name that owns what follows is that of another, whom it does not call: "I'm Ann Lee's
 # producer".
@@ -255,13 +257,27 @@ def testimony(turns: list[Said], people: list[Person]) -> Testimony:
 
 
 def own_names(turns: list[Said], speaker: SpeakerId) -> list[str]:
-    # The names that a speaker gives as their own, in a script that has capitals.
-    return [
-        given
+    # The names of several words that a speaker gives as their own, in a script that has capitals.
+    followed = [
+        words
         for turn in turns
         if turn.speaker == speaker
-        for given in OWN_NAME_GIVEN.findall(turn.said)
+        for words in OWN_NAME_GIVEN.findall(turn.said)
     ]
+    names = [capitalised(words.split()) for words in followed]
+    return [WORD_GAP.join(name) for name in names if len(name) > 1]
+
+
+def capitalised(words: list[str]) -> list[str]:
+    # The words that begin with a capital letter, up to one that does not or that a mark follows.
+    name: list[str] = []
+    for word in words:
+        if not word[0].isupper():
+            break
+        name.append(word.strip(".,!?;:"))
+        if WORD_ENDS.search(word):
+            break
+    return name
 
 
 def best_matches(
