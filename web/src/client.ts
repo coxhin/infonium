@@ -58,6 +58,9 @@ type Refusal = Schemas["Failure"] | Schemas["HTTPValidationError"];
 const SOURCE_PATH = "/api/items/{item_id}/source" satisfies keyof paths;
 const PAGE_PATH = "/api/items/{item_id}/page" satisfies keyof paths;
 const PICTURE_PATH = "/api/documents/{document_id}/pictures/{name}" satisfies keyof paths;
+const HEARD = "heard" satisfies keyof NonNullable<
+  paths[typeof PAGE_PATH]["get"]["parameters"]["query"]
+>;
 const ITEM_PLACE = "{item_id}";
 const DOCUMENT_PLACE = "{document_id}";
 const NAME_PLACE = "{name}";
@@ -69,9 +72,12 @@ export function sourceLink(itemId: string): string {
   return SOURCE_PATH.replace(ITEM_PLACE, itemId);
 }
 
-// Where the web page an item was read from is served, inert, for a frame to show.
-export function pageLink(itemId: string): string {
-  return PAGE_PATH.replace(ITEM_PLACE, itemId);
+// Where the web page an item was read from is served, inert, for a frame to show; heard, it is
+// served with leave to run scripts, though none of its own runs, for an engine that lets the app
+// listen to no page without it.
+export function pageLink(itemId: string, heard: boolean): string {
+  const link = PAGE_PATH.replace(ITEM_PLACE, itemId);
+  return heard ? `${link}?${HEARD}=true` : link;
 }
 
 // Where the picture the library keeps of a figure of a document is served, by its name.

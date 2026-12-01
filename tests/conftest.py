@@ -9,6 +9,7 @@ import pytest
 import yt_dlp
 from fastapi.testclient import TestClient
 from hypothesis import settings
+from playwright.sync_api import Browser, sync_playwright
 from pydantic import SecretStr
 
 from infonium import api, embedding, intake, search, speech, webpictures
@@ -98,6 +99,17 @@ def chrome() -> Path:
     if found is None:
         pytest.fail("a test that needs Chrome is marked chrome")
     return found
+
+
+@pytest.fixture
+def webkit() -> Iterator[Browser]:
+    with sync_playwright() as playwright:
+        engine = playwright.webkit
+        if not Path(engine.executable_path).exists():
+            pytest.skip("Playwright's WebKit not found: run uv run playwright install webkit")
+        browser = engine.launch()
+        yield browser
+        browser.close()
 
 
 @pytest.fixture
