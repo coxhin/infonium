@@ -14,7 +14,7 @@ from itertools import chain, count
 from pathlib import Path
 from threading import Thread
 from typing import ClassVar
-from urllib.parse import unquote, urljoin, urlsplit
+from urllib.parse import urljoin, urlsplit
 
 import pytest
 from hypothesis import HealthCheck, assume, example, given, settings
@@ -786,55 +786,103 @@ def test_nothing_of_the_page_begins_by_itself(app: App) -> None:
         assert not found, f"the served page still begins by itself: {found}"
 
 
-# Where a browser reads what stands in a style element as elements: in a picture and a formula
-# every browser, in a select one that does not yet take a style element there, and in a page of
-# frames and after a template's column every one again, which takes nothing there but frames and
-# nothing but columns.
-STYLES_READ_AS_ELEMENTS = {
+# A page's building takes some milliseconds; this leaves a machine under load its time.
+LONGEST_BUILDING_SECONDS = 5
+# Where a style may stand: in the text, where every browser reads what stands in it as text, and
+# where a browser, or one of them, reads it as elements, or would if it ended a formula later than
+# the parser does.
+STYLES_PLACES = {
+    "page's text": "<div>{style}</div>",
     "picture": "<svg>{style}</svg>",
     "group of a picture": "<svg><g>{style}<text>Tides</text></g></svg>",
-    "formula": "<math><mrow>{style}<mi>x</mi></mrow></math>",
     "select": "<select><option>Tides</option>{style}</select>",
     "option": "<select><optgroup><option>{style}Tides</option></optgroup></select>",
     "frameset": "<frameset>{style}<frame></frameset>",
     "page after its frameset": "<frameset><frame></frameset>{style}",
     "page before its frameset": "{style}<frameset><frame></frameset>",
     "template's columns": "<template><col>{style}</template>",
-    "part of a template's columns": "<template><col><div>{style}</div></template>",
-    # A bgsound holds nothing in a browser, and what follows it in the parser.
-    "template's columns after a sound": "<template><bgsound><col>{style}</bgsound></template>",
+    "shadow root": "<div><template shadowrootmode='open'>{style}<p>Ebb</p></template></div>",
+    "formula left open": "<math><mtext><li></li></mtext></math><li>x</li><mglyph>{style}</mglyph>",
+}
+STYLE_TEXT = re.compile(r"<style>(.*?)</style>", re.DOTALL)
+# What a browser's tokenizer takes for the beginning of markup.
+MARKUP = re.compile(r"<[a-zA-Z/!?]")
+# Stylesheets that hold it, and what they are served as: the same stylesheets, without.
+STYLESHEETS = {
+    "a::before { content: '<b>' }": "a::before { content: '\\3c b>' }",
+    'a::before { content: "\\"</b>" }': 'a::before { content: "\\"\\3c /b>" }',
+    "a::before { content: '\\<b' }": "a::before { content: '\\3c b' }",
+    "a::before { content: '\\\\<b' }": "a::before { content: '\\\\\\3c b' }",
+    "a { background: url(data:image/svg+xml,<svg/>) }": (
+        "a { background: url(data:image/svg+xml,\\3c svg/>) }"
+    ),
+    "@property --a { syntax: '<color>'; inherits: false; initial-value: teal }": (
+        "@property --a { syntax: '\\3c color>'; inherits: false; initial-value: teal }"
+    ),
+    "@media (9px<width) { a { color: teal } }": "@media (9px< width) { a { color: teal } }",
+    "@media (width <= 9px) { a { color: teal } }": "@media (width <= 9px) { a { color: teal } }",
+    ".a\\<b { color: teal }": ".a\\3c b { color: teal }",
+    ".a/* it's <b> */.b { content: '<i>' }": ".a/* it's < b> */.b { content: '\\3c i>' }",
+    "<!-- a { color: teal } -->": "  a { color: teal } -->",
+    "a { color: teal }": "a { color: teal }",
 }
 
 
-def test_no_element_is_left_in_a_style_that_a_browser_reads_as_elements(app: App) -> None:
-    for where, place in STYLES_READ_AS_ELEMENTS.items():
-        no_element_is_left_in_a_style(app, where, place)
+def test_no_style_is_served_with_what_a_browser_could_take_for_markup(app: App) -> None:
+    hidden = "<input><img src=x onerror=x()></b><!-- <? a<b '</i>' \"<!x\" /* <p> */ \\<q url(<s"
+    for where, place in STYLES_PLACES.items():
+        sheets = f"<style>.tide {{ fill: teal }}</style><style>{hidden}</style>"
+        page = f"<html><head><title>Tides</title></head>{place.format(style=sheets)}"
+        page += f"<article><p>The tides.</p>{FILLER}</article></html>"
+        for markup in served(app, app.read_page(next(names), page.encode())).forms:
+            styles = STYLE_TEXT.findall(markup)
+            assert styles[:1] == [".tide { fill: teal }"], f"a {where} lost its style: {markup}"
+            left = [style for style in styles if MARKUP.search(style)]
+            assert len(styles) == 2 and not left, f"a style of a {where} holds markup: {left}"
 
 
-def test_a_style_that_a_browser_reads_as_text_is_kept_as_it_is(app: App) -> None:
-    sheet = "<style>/* <p> */ .tide::before { content: '<' }</style>"
-    part = f"<template shadowrootmode='open'>{sheet}<p>Ebb</p></template>"
-    page = article_page(f"<p>The tides.</p><div>{sheet}</div><div>{part}</div>", head=sheet)
+def test_a_stylesheet_is_served_as_what_says_the_same_without_markup(app: App) -> None:
+    written = "".join(f"<style>{stylesheet}</style>" for stylesheet in STYLESHEETS)
+    page = article_page("<p>The tides.</p>", head=written)
     for markup in served(app, app.read_page(next(names), page.encode())).forms:
-        assert markup.count(sheet) == 3, f"a style that holds a sign of markup is lost: {markup}"
+        assert STYLE_TEXT.findall(markup) == list(STYLESHEETS.values())
 
 
 def test_a_list_item_that_holds_nothing_is_written_with_its_end_tag(app: App) -> None:
-    items = "<ul><li><li class='a'> <li><b></b></ul><math><mtext><li></li></mtext></math>"
+    items = "<ul><li><li class='a'> <li><b></b></ul><ul><li></li>x</ul>"
     page = article_page(f"<p>The tides.</p>{items}")
     for markup in served(app, app.read_page(next(names), page.encode())).forms:
         written = markup.count("<li"), markup.count("</li>")
         assert written == (4, 4), f"of 4 list items, {written} start and end: {markup}"
 
 
-def no_element_is_left_in_a_style(app: App, where: str, place: str) -> None:
-    sheet = "<style>.tide { fill: teal }</style>"
-    hidden = "<style><input><img src=x onerror=x()></style>"
-    page = f"<html><head><title>Tides</title></head>{place.format(style=sheet + hidden)}"
-    page += f"<article><p>The tides.</p>{FILLER}</article></html>"
+def test_a_formula_is_served_with_the_elements_of_a_formula_alone(app: App) -> None:
+    words = "<mtext>High <b>water</b> <a href='/l'>at</a></mtext><mi><mglyph>Ebb</mglyph></mi>"
+    held = f"{words}<mrow><form><table><tr><td>Flow</td></tr></table></form><ul><li>Slack</ul>"
+    gone = "<svg><text>Lost</text></svg><template>Lost</template><style>.lost {}</style></mrow>"
+    page = article_page(f"<p>The tides.</p><math><semantics>{held}{gone}</semantics></math>")
     for markup in served(app, app.read_page(next(names), page.encode())).forms:
-        assert "onerror" not in markup, f"a style in a {where} is left whose content may run"
-        assert ".tide { fill: teal }" in markup, f"a {where} lost a style without elements"
+        [formula] = html.document_fromstring(markup).iter("math")
+        written = html.tostring(formula, encoding="unicode", with_tail=False)
+        assert {element.tag for element in formula.iter()} == {
+            "math", "semantics", "mtext", "mi", "mrow",
+        }, f"the formula is served as {written}"  # fmt: skip
+        assert "lost" not in written.lower(), f"the formula keeps what holds no words: {written}"
+        for word in ("High water at", "Ebb", "Flow", "Slack"):
+            assert word in formula.text_content(), f"{word!r} is lost with what held it: {written}"
+
+
+def test_a_page_of_many_styles_is_made_in_the_time_its_length_takes(app: App) -> None:
+    sheets = "<style>a::before { content: '<b>' }</style>" * 20_000
+    long = "<style>" + "a::before { content: '<b>' } " * 20_000 + "</style>"
+    open_ended = f"<style>{'url(<b ' * 20_000}</style><style>{'/*<b ' * 20_000}</style>"
+    parts = "<template>" * 10 + sheets + long + open_ended + "</template>" * 10
+    item_id = app.read_page(next(names), article_page(f"<p>The tides.</p>{parts}").encode())
+    started = time.monotonic()
+    markup = served(app, item_id).markup
+    taken = time.monotonic() - started
+    assert taken < LONGEST_BUILDING_SECONDS, f"a page of 20,000 styles took {taken:.1f} s"
+    assert markup.count("\\3c b>") == 40_000
 
 
 def untrue_marks(page: ServedPage, element: html.HtmlElement) -> list[str]:
@@ -1143,6 +1191,8 @@ PAGE_BASES = (
     "/x/",
     "sub/",
     "//other.test/y/",
+    "HTTPS://loud.test/z/",
+    "ftp://files.test/dir/",
 )
 
 
@@ -1230,6 +1280,7 @@ UNREADABLE_ADDRESSES = (
     "https://", "http://[x", "http://[x]/", "http://[::1", "https://a b/", "https://a%zz.test/",
     "https://a<b.test/", "http://1.2.3.4.5/", "http://256.1.1.1/", "http://a.0x1/",
     "https://xn--a/", "https://xn--a.test/", "https://\u0378.test/", "https://a.\u200d.test/",
+    "https://א.1.test/", "https://xn--4db.1.test/", "https://א1a.test/", "https://1א.test/",
     "https://[v1.x]/", "https://[fe80::1%25eth0]/", "https://u\\v@site.test/",
     "https://site.test:99999/", "https://site.test:x/",
 )  # fmt: skip
@@ -1261,25 +1312,53 @@ def bases_of(page: ServedPage) -> list[str | None]:
     return [base.get("href") for base in page.root().iter("base")]
 
 
-# Names of sites that every browser reads, in other letters than a domain's and as they are
-# written in a domain's: some only since the names of sites were given their rules anew in 2008.
-INTERNATIONAL_HOSTS = (
-    "bücher.test", "xn--bcher-kva.test", "straße.test", "xn--strae-oqa.test", "日本語.test",
-    "xn--wgv71a119e.test", "пример.test", "xn--hqbpi0jcw.test", "xn--1-zhc1ap.test",
-    "a_b.test", "127.0.0.1", "[2001:db8::1]",
-)  # fmt: skip
-# A page's building takes some milliseconds; this leaves a machine under load its time.
-LONGEST_BUILDING_SECONDS = 5
+# Names of sites that every browser reads, whatever letters they are written in, with what they are
+# as a domain's are written: some only since the names of sites were given new rules in 2008. The
+# last letter is a capital that not every browser knows.
+INTERNATIONAL_HOSTS = {
+    "bücher.test": "xn--bcher-kva.test", "xn--bcher-kva.test": "xn--bcher-kva.test",
+    "BÜCHER.test": "xn--bcher-kva.test", "straße.test": "xn--strae-oqa.test",
+    "xn--strae-oqa.test": "xn--strae-oqa.test", "日本語。test": "xn--wgv71a119e.test",
+    "пример.test": "xn--e1afmkfd.test", "xn--hqbpi0jcw.test": "xn--hqbpi0jcw.test",
+    "אתר1.test": "xn--1-zhc6eh.test", "א.b1.test": "xn--4db.b1.test", "Ⴀ.test": "xn--rkj.test",
+    "u:p@bücher.test:8080": "u:p@xn--bcher-kva.test:8080",
+    "a_b.test": "a_b.test", "127.0.0.1": "127.0.0.1", "[2001:db8::1]": "[2001:db8::1]",
+}  # fmt: skip
 
 
 def test_an_uploaded_page_is_laid_out_at_the_site_it_names_whatever_its_letters(app: App) -> None:
-    for host in INTERNATIONAL_HOSTS:
-        address = f"https://{host}/tides/"
+    for host, domain in INTERNATIONAL_HOSTS.items():
         for named in NAMED_AS:
-            page = article_page("<p>The tides.</p>", head=named.format(address=address)).encode()
+            head = named.format(address=f"https://{host}/tides/")
+            page = article_page("<p>The tides.</p>", head=head).encode()
             item_id = app.settled(app.upload(f"{next(names)}.html", page).json()["id"])["id"]
-            [base] = bases_of(served(app, item_id))
-            assert unquote(base or "") == address, f"a page that names {address} is at {base}"
+            bases = bases_of(served(app, item_id))
+            assert bases == [f"https://{domain}/tides/"], f"a page with {head} is at {bases}"
+
+
+def test_a_page_is_laid_out_at_the_first_address_of_its_site_that_it_names(app: App) -> None:
+    def base_of(head: str) -> str | None:
+        name = next(names)
+        page = article_page("<p>The tides.</p>", head=head.format(name=name)).encode()
+        [base] = bases_of(served(app, app.read_page(name, page)))
+        return (base or "").replace(name, "name")
+
+    canonical = "<link rel='canonical' href='{}'>".format
+    asked, own = f"{SITE}/page/name", f"{SITE}/tides/"
+    assert base_of(canonical("https://elsewhere.test/tides/")) == asked
+    assert base_of(canonical("https://elsewhere.test/tides/") + canonical(own)) == own
+    assert base_of(canonical("https://[x/") + canonical(f"  {own}  ")) == own
+    assert base_of(canonical("//" + urlsplit(SITE).netloc + "/tides/")) == own
+
+
+def test_an_uploaded_page_is_laid_out_at_the_first_address_it_names_that_is_read(app: App) -> None:
+    page = article_page(
+        "<p>The tides.</p>",
+        head="<link rel='canonical' href='/tides/'><link rel='canonical' href='https://[x/'>"
+        "<meta property='og:url' content='https://site.test/tides/'>",
+    ).encode()
+    item_id = app.settled(app.upload(f"{next(names)}.html", page).json()["id"])["id"]
+    assert bases_of(served(app, item_id)) == ["https://site.test/tides/"]
 
 
 def test_a_base_on_the_pages_own_host_is_kept_whatever_the_host_is(app: App) -> None:
@@ -1339,6 +1418,34 @@ def test_a_page_is_served_whatever_the_names_of_its_attributes_are(app: App) -> 
                 assert "The tides." in markup, f"a page with {said} is served without its words"
                 [head, *_] = re.findall(r"<head[^>]*>", markup)
                 assert 'class="c"' in head, f"with {said}, the first head says {head}"
+
+
+# What a browser reads as two attributes, the second named by what begins with the sign of a
+# value, and the parser's library writes as one whose value ends where the third one's begins.
+JOINED = (
+    """<img src='/a.png' x/=" alt=" onerror=x() ">""",
+    """<input checked=1 =" title=" onclick=x() ">""",
+    """<a href='/l' x/=" title=" target=_self ">Ebb</a>""",
+    """<meta x/=" name=" http-equiv=refresh content='1;url=/' ">""",
+    """<iframe x/=" title=" src=/ "></iframe>""",
+)
+
+
+def test_no_attribute_is_served_that_the_page_does_not_have(app: App) -> None:
+    said = """ x/=" title=" onload=x() \""""
+    for part in (*JOINED, ""):
+        page = article_page(f"<p>The tides.</p>{part}")
+        for tag in () if part else ("<html", "<head", "<body"):
+            page = page.replace(tag, tag + said, 1)
+        for markup in served(app, app.read_page(next(names), page.encode())).forms:
+            tags = Tokens()
+            tags.feed(markup)
+            for tag, attributes in tags.tags:
+                odd = [name for name, _ in attributes if name.startswith(("on", "="))]
+                assert not odd, f"{part or said} is served with a {tag} that says {odd}"
+            assert "refresh" not in [dict(said).get("http-equiv") for _, said in tags.tags]
+            assert all(dict(said).get("target") != "_self" for _, said in tags.tags)
+            assert all("src" not in dict(said) for tag, said in tags.tags if tag == "iframe")
 
 
 # Characters that a page may name by their numbers and that its tree takes from the parser alone.
@@ -2282,8 +2389,9 @@ READ_BY_THE_ENGINE = """() => {
 REPARSED_CONTEXTS = (
     "<template><col><style></template>{part}</style></template>",
     "<template><link><col><div><style></template>{part}</style></div></template>",
-    "<template><bgsound><col><style></template>{part}</style></bgsound></template>",
     "<math><mtext><li></li></mtext></math><li>x</li><mglyph><style>{part}</style></mglyph>",
+    "<math><mi><form><svg><desc><form></form></desc></svg></form></mi></math><form>x</form>"
+    "<mglyph><style>{part}</style></mglyph>",
 )
 REPARSED_PARTS = (
     "<img src=x onerror=x()>",
@@ -2297,11 +2405,11 @@ def reads_nothing_that_runs_or_links(app: App, browser: Browser) -> None:
     # Each odd part is served as it is and in a closed shadow root, and shown as it is without
     # the service, where the engine reads of most of them what it must not read of a page served.
     hidden = "<style><html onclick=x()><img src=x onerror=x()></style>"
-    styles = [place.format(style=hidden) for place in STYLES_READ_AS_ELEMENTS.values()]
+    styles = [place.format(style=hidden) for place in STYLES_PLACES.values()]
     reparsed = [
         context.format(part=part) for context in REPARSED_CONTEXTS for part in REPARSED_PARTS
     ]
-    odd = [*LINKS_OF_FORMULAS, *styles, *reparsed]
+    odd = [*LINKS_OF_FORMULAS, *styles, *reparsed, *JOINED]
     in_shadow = "<div><template shadowrootmode='closed'>{}</template></div>"
     Pages.served = {}
     for number, part in enumerate([*odd, *map(in_shadow.format, odd)]):
@@ -2327,6 +2435,47 @@ def reads_nothing_that_runs_or_links(app: App, browser: Browser) -> None:
         told = [part for number, part in enumerate(odd) if read(f"/raw-{number}")]
     tab.close()
     assert len(told) > len(odd) / 2, f"the engine reads of {told} alone what the test is for"
+
+
+RULES_READ = """() => [...document.styleSheets].map(
+  (sheet) => [...sheet.cssRules].map((rule) => rule.cssText).join(" "),
+)"""
+
+
+def reads_the_same_of_each_stylesheet(app: App, browser: Browser) -> None:
+    head = "".join(f"<style>{stylesheet}</style>" for stylesheet in STYLESHEETS)
+    page = article_page("<p>The tides.</p>", head=head)
+    answer = app.client.get(HEARD_PATH.format(item_id=app.read_page(next(names), page.encode())))
+    plain = {"content-type": answer.headers["content-type"]}
+    Pages.served = {"/raw": (page.encode(), plain), "/served": (answer.content, plain)}
+    tab = browser.new_page()
+    with listening(Pages, PAGES_PORT):
+        rules: list[list[str]] = []
+        for path in Pages.served:
+            tab.goto(f"http://{LOOPBACK}:{PAGES_PORT}{path}")
+            rules.append(tab.evaluate(RULES_READ))
+    tab.close()
+    assert all(rules[0]), f"the engine reads no rule of a stylesheet: {rules[0]}"
+    assert rules[0] == rules[1]
+
+
+@pytest.mark.chrome
+@pytest.mark.enable_socket
+def test_chrome_reads_the_same_of_a_stylesheet_without_markup(app: App, chrome: Path) -> None:
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch(executable_path=chrome, chromium_sandbox=True)
+        try:
+            reads_the_same_of_each_stylesheet(app, browser)
+        finally:
+            browser.close()
+
+
+@pytest.mark.webkit
+@pytest.mark.enable_socket
+def test_safaris_engine_reads_the_same_of_a_stylesheet_without_markup(
+    app: App, webkit: Browser
+) -> None:
+    reads_the_same_of_each_stylesheet(app, webkit)
 
 
 @pytest.mark.chrome
