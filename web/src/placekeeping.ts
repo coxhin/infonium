@@ -4,8 +4,7 @@ import { useLayoutEffect } from "react";
 // read changes its width at every frame of that and its lines break elsewhere, but the line at the
 // top of what is shown stays the line at the top.
 
-// Where the reader stands in a view: what puts them back there, and whether they stand there still,
-// with the view on show.
+// Where the reader stands in a view: what puts them back there, and whether they stand there still.
 export type Standing = { putBack: () => void; holds: () => boolean };
 
 // What the reader does to move in what they read: after it, the place is theirs.
@@ -82,7 +81,7 @@ export function standingInText(
 
 // How the view on show tells where the reader stands in it.
 let tell: (() => Standing | undefined) | undefined;
-// Where the reader was last kept, in whichever view was on show then.
+// Where the reader was last kept in that view.
 let kept: Standing | undefined;
 // Ends the keeping under way.
 let keeping = new AbortController();
@@ -90,16 +89,19 @@ let keeping = new AbortController();
 // A view tells, while it is on show, where the reader stands in it.
 export function useStandingTold(onShow: boolean, stand: () => Standing | undefined): void {
   useLayoutEffect(() => {
+    if (onShow) {
+      tell = stand;
+    }
+  });
+  useLayoutEffect(() => {
     if (!onShow) {
       return undefined;
     }
-    tell = stand;
     return () => {
-      if (tell === stand) {
-        tell = undefined;
-      }
+      tell = undefined;
+      kept = undefined;
     };
-  });
+  }, [onShow]);
 }
 
 // Makes a change that changes the reader's width, and keeps the reader's place until it is over or

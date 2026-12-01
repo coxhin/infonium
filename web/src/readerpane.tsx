@@ -56,7 +56,7 @@ export function ReaderPane({
             {bar}
             {!oneColumn && <SideFoldControl />}
           </div>
-          {oneColumn && told !== undefined && <StatusLine told={told} extent={undefined} />}
+          {oneColumn && told !== undefined && <StatusLine told={told} />}
           {underBar}
         </div>
       )}

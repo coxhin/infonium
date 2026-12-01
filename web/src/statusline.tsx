@@ -73,7 +73,7 @@ export function StatusLine({
 }: {
   ref?: Ref<HTMLDivElement>;
   told: ReactNode;
-  extent: ReactNode;
+  extent?: ReactNode;
 }) {
   return (
     <div ref={ref} className="status-line">
