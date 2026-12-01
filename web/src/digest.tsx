@@ -22,7 +22,9 @@ import {
   type Citing,
 } from "./citing";
 import { useLoaded } from "./loading";
+import { MenuItem, Popup, useToggled } from "./menu";
 import { NOTE_GUTTER, NoteDown, statementTaking } from "./notedown";
+import { Sign } from "./sign";
 import { boldPieces, StatementWords } from "./statementwords";
 import "./digest.css";
 
@@ -238,7 +240,7 @@ function KeptInstructions({
 
 // One style in the panel: its digest when one is kept, or what it holds and the way to write
 // it; while it is written, that it is. A digest that lands while the panel is on show has its
-// numbers appear.
+// numbers appear. What writes a kept digest again stands in the row of styles.
 function StylePane({
   itemId,
   offer,
@@ -272,26 +274,13 @@ function StylePane({
     writing?.state === "failed" && writing.asked.style === CUSTOM
       ? writing.asked.instructions
       : undefined;
-  const writeCustom = (instructions: string) => {
-    localStorage.setItem(INSTRUCTIONS_KEY, instructions);
-    onWrite({ style: CUSTOM, instructions });
-  };
   // Writing the draft in the box sends it, so the box holds it no longer.
   const writeDraft = (instructions: string) => {
     onDraft(undefined);
-    writeCustom(instructions);
+    onWrite({ style: CUSTOM, instructions });
   };
-  const rewrite = () =>
-    style === CUSTOM ? writeCustom(digest?.instructions ?? "") : onWrite({ style });
   return (
     <>
-      {digest !== undefined && (
-        <div className="digest-tools">
-          <button className="quiet" disabled={busy} onClick={rewrite}>
-            重新生成
-          </button>
-        </div>
-      )}
       {writing?.state === "failed" && <p className="status failed">生成失败：{writing.reason}</p>}
       {busy ? (
         <p className="status">正在生成「{offer.name}」摘要…</p>
@@ -331,10 +320,55 @@ function StylePane({
   );
 }
 
+// The styles that are not in the row, behind a press at its end: each a name over what its digest
+// holds. Choosing one puts it on show and writes nothing.
+function MoreStyles({
+  styles,
+  onChoose,
+}: {
+  styles: StyleOffer[];
+  onChoose: (style: DigestStyle) => void;
+}) {
+  const { control, opening, leave } = useToggled("left");
+  return (
+    <>
+      <button className="more-styles chip" aria-haspopup="menu" {...control}>
+        ＋ 风格
+      </button>
+      {opening !== undefined && (
+        <Popup opening={opening} role="menu" label="其他风格" onLeave={leave}>
+          <p className="menu-heading" aria-hidden="true">
+            其他风格
+          </p>
+          {styles.map((style) => (
+            <MenuItem
+              key={style.id}
+              onChoose={() => {
+                leave(true);
+                // With the last of these styles in the row the press goes, and the keyboard to the
+                // first of the row.
+                if (styles.length === 1) {
+                  opening.opener.parentElement?.querySelector("button")?.focus();
+                }
+                onChoose(style.id);
+              }}
+            >
+              <span className="style-offer">
+                <span className="name">{style.name}</span>
+                <span className="description">{style.description}</span>
+              </span>
+            </MenuItem>
+          ))}
+        </Popup>
+      )}
+    </>
+  );
+}
+
 // The digests of the open item. Nothing is written until the reader chooses a style: with none
 // kept, being written or failed, the styles are offered, and a press of one writes it.
 // Otherwise the style chosen last is on show if it is one of those, or else the one written
-// last, or else one being written or failed, under a row of every style.
+// last, or else one being written or failed, under a row of those styles and the one on show.
 function Digests({
   itemId,
   model,
@@ -394,6 +428,9 @@ function Digests({
   // The chips of the digest that is written anew are gone, so the passage one of them showed
   // is taken off show with them.
   function write(asked: ChosenStyle) {
+    if (asked.style === CUSTOM) {
+      localStorage.setItem(INSTRUCTIONS_KEY, asked.instructions);
+    }
     citing.hide();
     choose(asked.style);
     const writing = writeDigest(itemId, asked, model);
@@ -434,28 +471,52 @@ function Digests({
       </div>
     );
   }
+  const digest = kept.get(offer.id);
+  const busy = writings.get(offer.id)?.state === "writing";
+  const inRow = styles.filter((style) => style === offer || present.includes(style.id));
+  const others = styles.filter((style) => !inRow.includes(style));
   return (
     <>
-      <div className="digest-styles" role="group" aria-label="摘要风格">
-        {styles.map((style) => (
+      <div className="digest-bar">
+        <div className="digest-styles" role="group" aria-label="摘要风格">
+          {inRow.map((style) => (
+            <button
+              key={style.id}
+              className="chip"
+              aria-pressed={style === offer}
+              data-writing={writings.get(style.id)?.state === "writing"}
+              title={kept.has(style.id) ? `${style.description}（已生成）` : style.description}
+              onClick={() => choose(style.id)}
+            >
+              {style.name}
+            </button>
+          ))}
+          {others.length > 0 && <MoreStyles styles={others} onChoose={choose} />}
+        </div>
+        {digest !== undefined && (
           <button
-            key={style.id}
-            className="chip"
-            aria-pressed={style.id === offer.id}
-            data-kept={kept.has(style.id)}
-            data-writing={writings.get(style.id)?.state === "writing"}
-            title={kept.has(style.id) ? `${style.description}（已生成）` : style.description}
-            onClick={() => choose(style.id)}
+            className="icon"
+            aria-label="重新生成"
+            aria-disabled={busy}
+            title="重新生成"
+            onClick={() =>
+              !busy &&
+              write(
+                offer.id === CUSTOM
+                  ? { style: CUSTOM, instructions: digest.instructions ?? "" }
+                  : { style: offer.id },
+              )
+            }
           >
-            {style.name}
+            <Sign name="again" />
           </button>
-        ))}
+        )}
       </div>
       <StylePane
         key={offer.id}
         itemId={itemId}
         offer={offer}
-        digest={kept.get(offer.id)}
+        digest={digest}
         writing={writings.get(offer.id)}
         draft={draft}
         citing={citing}
