@@ -2,8 +2,10 @@ import { useRef, type KeyboardEvent, type ReactNode } from "react";
 import { readPosting, type Posting, type Subscription } from "./client";
 import { isNew } from "./entry";
 import { itemLink } from "./links";
+import { MediaTag } from "./mediaicon";
 import { NewDot, NewHeard } from "./newmarks";
 import { usePress } from "./pressing";
+import { MEDIA_NAMES } from "./sidebarselection";
 import { POSTINGS_AT_A_TIME, type OlderReading } from "./subscriptionstate";
 import { Moment, toldDay, useNow } from "./when";
 import "./heard.css";
@@ -16,10 +18,10 @@ function actOnEnter(event: KeyboardEvent<HTMLLIElement>) {
   }
 }
 
-// A posting the list shows, and what has come of it: its item, read, as a link to the reader;
-// its item being read, or failed with the reason and a press to try again; waiting its turn; or
-// only listed, with a press that has it read now. The posting whose item is open in the reader
-// is marked, whatever its reading.
+// A posting the list shows, its title over a line of when it was published and what has come of
+// it: its item, read, as a link to the reader, with its media; its item being read, or failed with
+// the reason and a press to try again; waiting its turn; or only listed, with a press that has it
+// read now. The posting whose item is open in the reader is marked, whatever its reading.
 function PostingRow({
   subscriptionId,
   posting,
@@ -58,7 +60,15 @@ function PostingRow({
             {posting.title}
             {fresh && <NewHeard />}
           </span>
-          {published !== false && <small>{published}</small>}
+          <small>
+            {published}
+            {item.media !== null && (
+              <>
+                <MediaTag media={item.media} />
+                <span className="heard">，{MEDIA_NAMES[item.media]}</span>
+              </>
+            )}
+          </small>
         </a>
       </li>
     );
@@ -114,9 +124,11 @@ function PostingRow({
           {posting.title}
         </span>
         <small>
-          {published}
-          {published !== false && state !== undefined && " · "}
-          {state}
+          <span>
+            {published}
+            {published !== false && state !== undefined && " · "}
+            {state}
+          </span>
         </small>
       </div>
       {action}

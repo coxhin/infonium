@@ -190,6 +190,12 @@
 
   /* The sidebar, the list column and menus. */
 
+  /* How far from the window's edge the app's mark stands at the sidebar's head, and in the middle
+     of the rail's. */
+  --brand-left: 0.875rem; /* 14px */
+  /* The smallest type of all, for what a row says again at its end in a few letters. */
+  --fs-tag: 0.625rem; /* 10px */
+
   /* The reader. */
 
   /* The colour a passage pointed at glows in, at its strongest: a soft honey yellow, apart from

@@ -1,9 +1,5 @@
 /* Subscribing to an address, and one subscription open with its postings, whose rows are laid
    out as an item of the list of items is. */
-.library .subscribe {
-  display: block;
-}
-
 .subscribe .status:empty {
   margin: 0;
 }
@@ -11,6 +7,11 @@
 .subscribe-row {
   display: flex;
   gap: 0.375rem;
+}
+
+.subscribe-row input {
+  flex: 1;
+  min-width: 0;
 }
 
 .subscribe .hint {
@@ -161,29 +162,31 @@
 .postings li {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
-  align-items: start;
+  align-items: center;
   column-gap: 0.375rem;
-  border-radius: var(--r-row);
-  transition:
-    background-color var(--t1),
-    transform var(--t2) var(--spring);
 }
 
 .postings li > a {
   grid-column: 1 / -1;
 }
 
-.postings li:has(> a):hover {
-  background: var(--hover);
+@media (hover: hover) {
+  .postings li:has(> a):hover {
+    background: var(--hover);
+  }
+
+  .postings li:has(> a):hover small {
+    color: var(--ink-2);
+  }
 }
 
 .postings li:has(> a[aria-current="true"], > div[aria-current="true"]) {
   background: var(--active);
 }
 
-/* On a washed row the line under the title is a step stronger, as the faintest words would fall
-   short of their contrast there. */
-.postings li:is(:has(> a):hover, :has(> a[aria-current="true"], > div[aria-current="true"])) small {
+/* On a washed row, here and under the pointer, the line under the title is a step stronger, as the
+   faintest words would fall short of their contrast there. */
+.postings li:has(> a[aria-current="true"], > div[aria-current="true"]) small {
   color: var(--ink-2);
 }
 
@@ -209,21 +212,18 @@
   color: var(--ink-2);
 }
 
-.postings .posting-title {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 4;
-  overflow: hidden;
-  overflow-wrap: anywhere;
-  font-weight: 500;
-}
-
 .postings a.new .posting-title {
   font-weight: 650;
 }
 
+/* A posting whose line has nothing to say, or its media alone, as one with no date may, has the
+   line all the same. */
+.postings small::before {
+  content: "\200b";
+}
+
 .postings li > button {
-  margin: 0.375rem 0.5rem 0 0;
+  margin-right: 0.5rem;
 }
 
 .postings li > .status {

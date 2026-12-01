@@ -1,12 +1,12 @@
-/* The sidebar: the media in a bar at its head, the tree, which scrolls, and the presses at its
-   foot; as a column of the app, as a rail, or over the page. Its rows are laid out as the list
-   column's, on one line each, a name cut where it is long with the whole of it on hover. Each
-   part has a row of its own, so that the tree takes what room is left whether or not a refusal
-   stands over it. */
+/* The sidebar: the app's name and the press that folds it in the bar at its head, the media, the
+   tree, which scrolls, and the presses at its foot; as a column of the app, as a rail, or over
+   the page. Its rows are one line each, a name cut where it is long with the whole of it on
+   hover. Each part has a row of its own, so that the tree takes what room is left whether or not
+   a refusal stands over it. */
 .sidebar {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: auto auto minmax(0, 1fr) auto;
+  grid-template-rows: auto auto auto minmax(0, 1fr) auto;
   overflow: hidden;
   background: var(--ruled-ground);
   border-right: 1px solid var(--line);
@@ -36,23 +36,33 @@
   margin-left: 0.375rem;
 }
 
-/* The media, a choice of four in the head's bar that the arrow keys move through: each part its
-   sign alone, its name heard and on hover. Its track, as tall as a choice's, stands in the
-   middle of the bar above the bar's rule, and the room under it takes in the rule, so that the
-   tree scrolls from under the rule and not across it. */
-.media-choice {
+/* The bar at the head: the mark and the name, and at its end the press that folds the sidebar; its
+   rule is drawn on the sidebar's ground. The mark stands in it where it stands in the rail's, so
+   that it keeps its place as the sidebar folds and unfolds. */
+.sidebar-head {
   grid-row: 1;
-  margin: calc((var(--bar-h) - 1px - var(--seg-h)) / 2) 0.5rem
-    calc((var(--bar-h) + 1px - var(--seg-h)) / 2);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  height: var(--bar-h);
+  padding: 0 0.5rem 0 var(--brand-left);
+}
+
+.sidebar-brand {
+  display: flex;
+  margin: 0;
+}
+
+/* The media, a choice of four that the arrow keys move through: each part its sign alone, its
+   name heard and on hover. */
+.media-choice {
+  grid-row: 2;
+  margin: 0.625rem 0.5rem 0.5rem;
 }
 
 .media-choice label {
   padding: 0;
-}
-
-.media-choice .media-icon {
-  width: 1rem;
-  height: 1rem;
 }
 
 /* The field of a part holds the keyboard, out of sight; the part wears the ring. */
@@ -69,21 +79,26 @@
 }
 
 .sidebar .sidebar-said {
-  grid-row: 2;
-  margin: 0.5rem 0.75rem 0;
+  grid-row: 3;
+  margin: 0 0.75rem 0.5rem;
   font-size: var(--fs-s);
 }
 
 .sidebar-scroll {
-  grid-row: 3;
+  grid-row: 4;
   position: relative;
   min-height: 0;
   overflow-y: auto;
-  padding: 0.375rem 0.5rem 0.625rem;
+  padding: 0.125rem 0.5rem 0.625rem;
 }
 
 /* The tree. A row is drawn on the row element of its item, so that a folder's wash leaves the
-   subscriptions under it as they are. */
+   subscriptions under it as they are. Every row keeps the room a folder's twisty takes before
+   its sign, so that at each depth the signs stand in one line, and so do the words. */
+.sidebar-tree {
+  --twisty: 0.875rem; /* 14px */
+}
+
 .sidebar-tree,
 .sidebar-tree ul {
   list-style: none;
@@ -103,11 +118,12 @@
 /* A row gives when it is pressed, but not when the press is on its ⋯, its twisty or its field,
    which give or take it themselves. */
 .sidebar-tree .row {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 0.375rem;
   min-height: var(--row-h);
-  padding: 0 0.125rem 0 0.5rem;
+  padding: 0 0.125rem 0 var(--twisty);
   border-radius: var(--r-row);
   color: var(--ink-2);
   cursor: pointer;
@@ -117,17 +133,19 @@
     transform var(--t2) var(--spring);
 }
 
-.sidebar-tree li.folder > .row {
-  padding-left: 0.125rem;
-}
-
 .sidebar-tree li[aria-level="2"] > .row {
-  padding-left: 1.5rem;
+  padding-left: calc(2 * var(--twisty));
 }
 
-.sidebar-tree .row:hover {
-  background: var(--hover);
-  color: var(--ink);
+@media (hover: hover) {
+  .sidebar-tree .row:hover {
+    background: var(--hover);
+    color: var(--ink);
+  }
+
+  .sidebar-tree .row:hover small:not(.failed) {
+    color: var(--ink-2);
+  }
 }
 
 .sidebar-tree .row:active:not(:has(:is(button, input, .twisty):active)) {
@@ -155,34 +173,45 @@
   white-space: nowrap;
 }
 
-/* A folder's twisty points at its name, and turns to point down at the subscriptions under it
-   as they show. It folds the folder rather than choosing it, so it answers the pointer and gives
-   when pressed on its own, at whichever way it points. */
+/* A folder's twisty points at its sign, and turns to point down at the subscriptions under it as
+   they show. It stands in the room the row keeps for it, as tall as the row's one line. It folds
+   the folder rather than choosing it, so it answers the pointer and gives when pressed on its
+   own, at whichever way it points; what it shows turns and gives, and not the box that is
+   pressed. */
 .sidebar-tree .twisty {
-  flex: none;
-  width: 1rem;
-  text-align: center;
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: grid;
+  place-items: center;
+  width: var(--twisty);
+  height: var(--row-h);
   color: var(--ink-3);
   font-size: var(--fs-xs);
-  transition:
-    color var(--t1),
-    transform var(--t2) var(--spring);
+  transition: color var(--t1);
 }
 
-.sidebar-tree .twisty:hover {
-  color: var(--ink);
+.sidebar-tree .twisty::before {
+  content: "▸";
+  transition: transform var(--t2) var(--spring);
 }
 
-.sidebar-tree .twisty:active {
+@media (hover: hover) {
+  .sidebar-tree .twisty:hover {
+    color: var(--ink);
+  }
+}
+
+.sidebar-tree .twisty:active::before {
   transform: scale(var(--press));
   transition-duration: var(--t1);
 }
 
-.sidebar-tree li[aria-expanded="true"] > .row .twisty {
+.sidebar-tree li[aria-expanded="true"] > .row .twisty::before {
   transform: rotate(90deg);
 }
 
-.sidebar-tree li[aria-expanded="true"] > .row .twisty:active {
+.sidebar-tree li[aria-expanded="true"] > .row .twisty:active::before {
   transform: rotate(90deg) scale(var(--press));
 }
 
@@ -194,9 +223,10 @@
   transition: color var(--t1);
 }
 
-/* On a washed row the word beside a name is a step stronger, as the faintest words would fall
-   short of their contrast there; it turns as the wash comes. A failure keeps its colour. */
-.sidebar-tree :is(.row:hover, li[aria-selected="true"] > .row) small:not(.failed) {
+/* On a washed row, chosen or under the pointer, the word beside a name is a step stronger, as the
+   faintest words would fall short of their contrast there; it turns as the wash comes. A failure
+   keeps its colour. */
+.sidebar-tree li[aria-selected="true"] > .row small:not(.failed) {
   color: var(--ink-2);
 }
 
@@ -222,6 +252,7 @@
    of it goes under the row, after the count and the ⋯, which keep their line. */
 .sidebar-tree .row:has(> .folder-name) {
   flex-wrap: wrap;
+  padding-right: 0.125rem;
 }
 
 .sidebar-tree .folder-name {
@@ -235,55 +266,55 @@
   white-space: normal;
 }
 
-/* A row's ⋯ shows where the pointer is on the row, where the keyboard is, and while its menu is
-   open; on a touch screen always. Its room is kept, so that nothing moves when it shows, and a
-   row without one keeps as much, so that the counts stand in one line. It is a sign alone,
-   smaller than one in a bar. */
+/* Under a finger, and beside the field that changes a folder's name, a row's ⋯ is always on show,
+   in room of its own, and under a finger a row without one keeps as much, so that the counts
+   stand in one line. It stands nearer what is before it than the row's other parts do, as the
+   sign leaves room around it. */
 .row-menu-room {
   flex: none;
   width: 1.5rem;
 }
 
-.row-menu {
-  flex: none;
-  width: 1.5rem;
-  height: 1.5rem;
-  min-height: 0;
-  font-weight: 400;
-  line-height: 1;
-  opacity: 0;
+.sidebar-tree :is(.row-menu, .row-menu-room) {
+  margin-left: -0.25rem;
 }
 
-:is(.row, li):hover > .row-menu,
-:is(.row, li):hover > .row .row-menu,
-li:focus-within > .row .row-menu,
-li:focus-within > .row-menu,
-.row-menu[aria-expanded="true"],
-.row-menu:focus-visible {
-  opacity: 1;
-}
-
-@media (hover: none) {
-  .row-menu {
-    opacity: 1;
-  }
-}
-
-/* Under a finger, rows and their ⋯ are as tall as a finger is wide. */
 @media (pointer: coarse) {
-  .sidebar-tree .row {
-    min-height: 2.75rem;
+  .sidebar-tree {
+    --row-h: 2.75rem; /* 44px */
+    --twisty: 1.25rem; /* 20px */
   }
 
-  .row-menu,
   .row-menu-room {
     width: 2.25rem;
-    height: 2.25rem;
+  }
+}
+
+/* Where there is a pointer to hover, it lies over the row's end (rowmenu.css), in the row's one
+   line, and the counts stand at the rows' ends. A count is not drawn while the ⋯ shows over it, as
+   it may be wider than that. */
+@media (hover: hover) and (pointer: fine) {
+  .sidebar-tree .row {
+    padding-right: 0.5rem;
+  }
+
+  .sidebar-tree .has-menu > .row-menu {
+    top: calc((var(--row-h) - 1.5rem) / 2);
+    right: 0.125rem;
+  }
+
+  .sidebar-tree .has-menu:is(:hover, :has(:focus-visible, [aria-expanded="true"])) > .new-count,
+  .sidebar-tree li:focus-visible > .has-menu > .new-count {
+    visibility: hidden;
+  }
+
+  .row-menu-room {
+    display: none;
   }
 }
 
 .sidebar-foot {
-  grid-row: 4;
+  grid-row: 5;
   position: relative;
   display: flex;
   flex-direction: column;
@@ -320,26 +351,21 @@ li:focus-within > .row-menu,
 }
 
 /* A quiet press hugs its words, at the left, so that its wash under the pointer is no wider than
-   what it washes. Under a finger the two share the row, each half of it wide, a target a
-   finger finds. */
+   what it washes; the order's sign stands at the right. Under a finger the two share what the
+   sign leaves of the row, targets a finger finds. */
 .foot-row button {
   white-space: nowrap;
 }
 
+.foot-row .icon {
+  flex: none;
+  margin-left: auto;
+}
+
 @media (pointer: coarse) {
-  .foot-row button {
+  .foot-row .quiet {
     flex: 1;
   }
-}
-
-.foot-row select {
-  flex: 1;
-  min-width: 0;
-  font-size: var(--fs-s);
-}
-
-.foot-row .sidebar-fold {
-  flex: none;
 }
 
 /* Under a finger the tree reaches nearer the sidebar's edges, so that its rows are wider
@@ -379,10 +405,10 @@ li:focus-within > .row-menu,
   animation: var(--fade);
 }
 
-/* The rail: one press that opens the sidebar, which shows the media chosen and the count of
-   new items, and under it the press that unfolds it. Its head's sign stands in the bar where
-   every pane's first rule stands. The rail keeps its own width while the column narrows to it
-   as the sidebar folds. */
+/* The rail: the app's mark in its bar, where every pane's first rule stands under it; the press
+   that unfolds the sidebar; and one press, as tall as what is left, that opens it over the page,
+   which shows the media chosen and the count of new items. The rail keeps its own width while the
+   column narrows to it as the sidebar folds. */
 .app > .sidebar-place {
   display: flex;
   flex-direction: column;
@@ -400,18 +426,21 @@ li:focus-within > .row-menu,
   width: calc(var(--w-rail) - 1px);
 }
 
-/* The rule over the press that unfolds the rail, which stands at its foot. */
-.rail::after {
-  content: "";
-  order: 1;
+.rail h1 {
+  flex: none;
   align-self: stretch;
-  height: 1px;
-  background: var(--line);
+  display: flex;
+  align-items: center;
+  height: var(--bar-h);
+  margin: 0;
+  padding-left: var(--brand-left);
 }
 
-/* The room over the sign sets the sign's middle at the middle of the bar above its rule: half of
-   what the bar leaves around the sign, less the press's margin and its border, which stand
-   above that room. */
+.rail .rail-unfold {
+  flex: none;
+  margin: 0.5rem 0 0.25rem;
+}
+
 .rail .rail-open {
   flex: 1;
   display: flex;
@@ -422,19 +451,12 @@ li:focus-within > .row-menu,
   width: auto;
   height: auto;
   align-self: stretch;
-  margin: 0.25rem 0.25rem 0.5rem;
-  padding: calc((var(--bar-h) - 1px - 1rem) / 2 - 0.25rem - 1px) 0 0.75rem;
+  margin: 0 0.25rem 0.5rem;
+  padding: 0.375rem 0 0.75rem;
 }
 
-.rail-mark {
-  flex: none;
-  width: 1rem;
-  height: 1rem;
-  margin-bottom: 0.875rem;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.5;
-  stroke-linecap: round;
+.rail .rail-open > .sign {
+  margin-bottom: 0.5rem;
 }
 
 .rail-media {
@@ -442,19 +464,8 @@ li:focus-within > .row-menu,
   color: var(--ink-3);
 }
 
-.rail-media .media-icon {
-  width: 1rem;
-  height: 1rem;
-}
-
 .rail-media[data-chosen="true"] {
   color: var(--ink);
-}
-
-.rail .rail-unfold {
-  flex: none;
-  order: 2;
-  margin: 0.5rem 0;
 }
 
 @media (width <= 64rem) {

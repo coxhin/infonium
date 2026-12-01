@@ -1,0 +1,65 @@
+/* A row's ⋯, in the sidebar's tree and in the list of items: a sign alone, smaller than one in a
+   bar, and under a finger as tall as a finger is wide. Where it stands is its row's to say. */
+.row-menu {
+  flex: none;
+  width: 1.5rem;
+  height: 1.5rem;
+  min-height: 0;
+  font-weight: 400;
+  line-height: 1;
+}
+
+@media (pointer: coarse) {
+  .row-menu {
+    width: 2.25rem;
+    height: 2.25rem;
+  }
+}
+
+/* Where there is a pointer to hover, the ⋯ of a row (.has-menu) takes no room of it: while it
+   shows, it lies over the row's end, on the ground the row has there, the pane's with the row's
+   wash on it, into which the words before it fade by a shadow of that ground, so that nothing
+   moves as it comes. It shows where the pointer is on the row, where the keyboard is in it, and
+   while its menu is open; it fades in, and goes at once, as what lies under it comes back at
+   once. It is hidden by its colour, and what shows with it is drawn only: a change that the
+   layout waits for, as one of its opacity is, would be made at each row that passes under the
+   pointer, and a long list would not scroll smoothly. */
+@media (hover: hover) and (pointer: fine) {
+  .has-menu > .row-menu {
+    position: absolute;
+    clip-path: inset(0 0 0 -1rem);
+    color: transparent;
+    transition-property: transform;
+  }
+
+  .has-menu:hover > .row-menu {
+    --wash: var(--hover);
+  }
+
+  .has-menu:has(> a[aria-current="true"]) > .row-menu,
+  li[aria-selected="true"] > .has-menu > .row-menu {
+    --wash: var(--active);
+  }
+
+  li.dropping > .has-menu > .row-menu {
+    --wash: var(--accent-tint);
+  }
+
+  .has-menu:is(:hover, :has(:focus-visible)) > .row-menu,
+  li:focus-visible > .has-menu > .row-menu,
+  .has-menu > .row-menu[aria-expanded="true"] {
+    background: linear-gradient(var(--wash, transparent) 0 0) var(--surface-2);
+    box-shadow:
+      -0.25rem 0 0.375rem 0.25rem var(--wash, transparent),
+      -0.25rem 0 0.375rem 0.25rem var(--surface-2);
+    color: var(--ink-2);
+    transition-property: color, transform;
+  }
+
+  .has-menu > .row-menu:is(:hover, [aria-expanded="true"]) {
+    background:
+      linear-gradient(var(--hover) 0 0),
+      linear-gradient(var(--wash, transparent) 0 0) var(--surface-2);
+    color: var(--ink);
+  }
+}
