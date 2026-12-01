@@ -36,12 +36,19 @@
   transition-duration: var(--t1);
 }
 
-/* The item's readings in their menu: each a link that looks as an item of a menu does, the one on
-   show ticked, and what stands after its name quieter. */
+/* The item's readings in their menu: each a link that looks and gives as an item of a menu does,
+   the one on show ticked, and what stands after its name quieter. */
 .popup .revision {
   flex-wrap: wrap;
   color: var(--ink);
   text-decoration: none;
+  transition:
+    background-color var(--t1),
+    transform var(--t2) var(--spring);
+}
+
+.popup .revision:active {
+  transition-duration: var(--t1);
 }
 
 .popup .revision[aria-current]::before {
@@ -49,7 +56,7 @@
   color: var(--accent-ink);
 }
 
-.popup .revision :is(time, .holding-mark) {
+.popup .revision > :is(time, .holding-mark) {
   color: var(--ink-2);
   font-size: var(--fs-s);
   font-variant-numeric: tabular-nums;

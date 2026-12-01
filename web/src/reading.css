@@ -74,8 +74,9 @@
   }
 }
 
-/* Where the bar is narrower than what it holds, beside the open column in a window of some 1100
-   pixels, what it holds stands closer, and the press that opens the settings leaves its sign out. */
+/* Where the bar is narrower than what it holds, as beside the open column in a window of some 1100
+   pixels, what it holds stands closer, and where that is too little, the press that opens the
+   settings leaves its sign out. */
 @media (width > 64rem) {
   @container reading-head (max-width: 26.5rem) {
     .reading-bar {
@@ -90,7 +91,9 @@
     .reading-bar .seg > :is(button, label) {
       padding-inline: 0.5rem;
     }
+  }
 
+  @container reading-head (max-width: 22rem) {
     .reading-bar .sign-chevron {
       display: none;
     }
