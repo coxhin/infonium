@@ -3,6 +3,7 @@ import { sourceLink, type PagePlace } from "./client";
 import { PageText } from "./pagelines";
 import { PageViewer, type PageMarks } from "./pages";
 import type { PagePosition } from "./pageturning";
+import { ReaderPane } from "./readerpane";
 
 const NO_PLACES: PagePlace[] = [];
 
@@ -24,7 +25,7 @@ export function ArrivedPages({ itemId }: { itemId: string }) {
     [itemId],
   );
   return (
-    <main>
+    <ReaderPane>
       <p className="pages-note">
         正在识别文字，PDF 可能需要几分钟。识别完后可以看文本、高亮、翻译和提问。
       </p>
@@ -40,7 +41,7 @@ export function ArrivedPages({ itemId }: { itemId: string }) {
         onTurned={turned}
         onLinks={undefined}
       />
-    </main>
+    </ReaderPane>
   );
 }
 

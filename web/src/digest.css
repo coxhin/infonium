@@ -2,48 +2,67 @@
   padding: 0.75rem var(--pad) 2.5rem;
 }
 
-/* The row of every style, the one on show chosen; a style that has a digest kept is marked
-   with a dot after its name, and one being written with an ellipsis. The marks are in the
-   colour of what is new and keep their contrast on the wash of the chosen style. A screen
-   reader reads each mark in its chip's name, as " ●" or " …"; the first `content` of each is
-   for a browser that cannot give a mark words, and draws the mark alone. */
-.digest-styles {
+/* The row of the styles that have something to show, the one on show chosen, with the press that
+   opens the others after them; and at its end the sign that writes the digest on show again, beside
+   the first of the rows the styles take. A style being written is marked with an ellipsis, in the
+   colour of what is new. A screen reader reads the mark in its chip's name, as " …"; the first
+   `content` is for a browser that cannot give a mark words, and draws the mark alone. */
+.digest-bar {
   display: flex;
-  flex-wrap: wrap;
-  gap: 0.375rem;
+  align-items: flex-start;
+  gap: 0.5rem;
   margin-bottom: 0.5rem;
 }
 
-.digest-styles button[data-kept="true"] {
-  color: var(--ink);
-}
-
-.digest-styles button[data-kept="true"]::after {
-  content: "";
-  content: "" / " ●";
-  display: inline-block;
-  width: 0.3125rem;
-  height: 0.3125rem;
-  margin-left: 0.3125rem;
-  border-radius: 50%;
-  background: var(--accent);
-  vertical-align: 0.1em;
+.digest-styles {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  gap: 0.375rem;
+  min-width: 0;
 }
 
 .digest-styles button[data-writing="true"]::after {
   content: "…";
   content: "…" / " …";
-  width: auto;
-  height: auto;
   margin-left: 0.125rem;
-  border-radius: 0;
-  background: none;
   color: var(--accent);
 }
 
-.digest-tools {
-  display: flex;
-  justify-content: flex-end;
+.digest-styles .more-styles {
+  border-style: dashed;
+}
+
+/* A chip that has opened its menu looks as it does under the pointer, as any opener does. */
+.digest-styles .more-styles[aria-expanded="true"] {
+  background: var(--hover);
+  color: var(--ink);
+}
+
+/* The sign is as tall as a control, and stands in the middle of the first row of chips. */
+.digest-bar > button {
+  flex: none;
+  margin-block: calc((1.5rem - var(--ctl-h)) / 2);
+}
+
+/* The other styles in their menu: each its name over what its digest holds, with no room for a
+   tick, as none of them is chosen. */
+.popup [role="menuitem"]:has(> .style-offer)::before {
+  content: none;
+}
+
+.style-offer {
+  display: grid;
+  gap: 0.0625rem;
+}
+
+.style-offer .name {
+  font-weight: 600;
+}
+
+.style-offer .description {
+  color: var(--ink-2);
+  font-size: var(--fs-xs);
 }
 
 /* The styles offered while the item has no digest: each an entry, its name over what its

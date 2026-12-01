@@ -230,6 +230,8 @@
     "Noto Serif CJK SC", "Source Han Serif SC", "Songti SC", "Noto Sans CJK SC", serif;
   /* The mark at the foot of a flow cut short: a part of its flow's size, never too small to see. */
   --fs-cut-mark: max(0.7em, 9px);
+  /* The height of the status line, its rule included, while it says no more than one row holds. */
+  --status-h: 1.625rem; /* 26px */
 
   /* The column beside the reader. */
 }

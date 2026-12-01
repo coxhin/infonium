@@ -29,15 +29,18 @@ export class Clock {
 
 // Plays a recording, and starts from the first of the stretches that were pointed at. The
 // stretches are given anew at every act of pointing, so pointing at one again plays it again.
-// The clock is told where the playing has come to.
+// The clock is told where the playing has come to, and how long the recording is told once the
+// browser knows it.
 export function Player({
   source,
   pointed,
   clock,
+  onLength,
 }: {
   source: string;
   pointed: TimePlace[];
   clock: Clock;
+  onLength: (seconds: number | undefined) => void;
 }) {
   const audio = useRef<HTMLAudioElement>(null);
   const [failure, setFailure] = useState<string>();
@@ -92,7 +95,15 @@ export function Player({
 
   return (
     <div className="player">
-      <audio ref={audio} controls preload="metadata" src={source} />
+      <audio
+        ref={audio}
+        controls
+        preload="metadata"
+        src={source}
+        onDurationChange={({ currentTarget: { duration } }) =>
+          onLength(Number.isFinite(duration) ? duration : undefined)
+        }
+      />
       {failure !== undefined && <p className="status failed">播放不了：{failure}</p>}
     </div>
   );

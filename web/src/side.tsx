@@ -14,9 +14,11 @@ import { ChatPanel, type ScopeKind } from "./chat";
 import { CitingNote, useCiting, type Pointer } from "./citing";
 import { DigestPanel } from "./digest";
 import { Announcer } from "./announce";
-import { ModelChoiceSelect, useModelChoice } from "./modelchoice";
+import { ModelMenu, useModelChoice } from "./modelchoice";
 import { NotebookPanel, useNotebookAsked } from "./notebook";
+import { useOneColumn } from "./windowwidth";
 import type { Seat, Unshown } from "./seat";
+import { SIDE_COLUMN_ID, SIDE_FOLD_CONTROL, useSideFold } from "./sidefold";
 import "./side.css";
 
 // What the reader tells of itself: its item, the document it shows, the document the item
@@ -203,100 +205,135 @@ export function SideColumn({
 
   // Where the app is one column, the column is a drawer at the foot of the window, which folds
   // to its tabs; choosing a tab opens it, and choosing the open tab again folds it. It starts
-  // folded, so that the first screen of a source shows the source, not the drawer over it.
+  // folded, so that the first screen of a source shows the source, not the drawer over it. In the
+  // wide layout the column folds to nothing, by the press in the reader's bar, and goes on working
+  // while it is folded, out of reach of the keyboard and unheard. Neither folding touches the other.
+  const oneColumn = useOneColumn();
   const [folded, setFolded] = useState(true);
+  const column = useSideFold();
+  const hidden = column.folded && !oneColumn;
   function choose(name: Tab) {
-    setFolded(name === tab && !folded);
+    if (oneColumn) {
+      setFolded(name === tab && !folded);
+    }
     setChosen(name);
   }
 
   // The notebook asked for from elsewhere comes on show, unfolded.
   useNotebookAsked(() => {
     setChosen("notes");
-    setFolded(false);
+    if (oneColumn) {
+      setFolded(false);
+    } else {
+      column.unfoldAsked();
+    }
   });
+
+  // A column that folds with the keyboard in it, as by the window made narrower, hands it to the
+  // press that unfolds it.
+  const inside = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (hidden && inside.current?.contains(document.activeElement)) {
+      document.querySelector<HTMLElement>(SIDE_FOLD_CONTROL)?.focus();
+    }
+  }, [hidden]);
+
+  // What is to be told of the passage pointed at can be told nowhere else.
+  const told = citing.lost ?? citing.said;
+  useEffect(() => {
+    if (told !== undefined && !oneColumn) {
+      column.unfoldAsked();
+    }
+  }, [told]);
 
   // The model the column's work is asked of: digests, answers, and a block translated again.
   const answeringChoice = useModelChoice("answering");
 
   return (
-    <aside className="side" data-folded={folded}>
-      <div className="tabs seg" role="tablist">
-        {(Object.keys(TAB_NAMES) as Tab[]).map((name) => (
-          <button
-            key={name}
-            id={tabId(name)}
-            role="tab"
-            aria-selected={tab === name}
-            aria-controls={panelId(name)}
-            disabled={selected === undefined && ITEM_TABS.has(name)}
-            onClick={() => choose(name)}
-          >
-            {TAB_NAMES[name]}
-          </button>
-        ))}
-      </div>
-      <button className="fold icon" aria-expanded={!folded} onClick={() => setFolded(!folded)}>
-        {folded ? "展开" : "收起"}
-      </button>
-      <div className="side-model">
-        <ModelChoiceSelect
-          choice={answeringChoice}
-          label="摘要和对话的模型"
-          title="生成摘要、回答问题和单段重译（↻）时用这个模型；已有的摘要不会重写"
-        />
-      </div>
-      <CitingNote citing={citing} />
-      <div
-        id={panelId("digest")}
-        role="tabpanel"
-        aria-labelledby={tabId("digest")}
-        className="panel scrolled"
-        hidden={tab !== "digest"}
-      >
-        {seat !== undefined ? (
-          <DigestPanel
-            key={seat.holding}
-            itemId={seat.itemId}
-            model={answeringChoice.chosen}
-            citing={citing}
+    <aside
+      id={SIDE_COLUMN_ID}
+      className="side"
+      data-folded={folded}
+      data-column={column.folded ? "folded" : "unfolded"}
+    >
+      <div ref={inside} className="side-in" inert={hidden}>
+        <div className="side-head">
+          <div className="tabs seg" role="tablist">
+            {(Object.keys(TAB_NAMES) as Tab[]).map((name) => (
+              <button
+                key={name}
+                id={tabId(name)}
+                role="tab"
+                aria-selected={tab === name}
+                aria-controls={panelId(name)}
+                disabled={selected === undefined && ITEM_TABS.has(name)}
+                onClick={() => choose(name)}
+              >
+                {TAB_NAMES[name]}
+              </button>
+            ))}
+          </div>
+          <ModelMenu
+            choice={answeringChoice}
+            label="摘要和对话的模型"
+            explanation="生成摘要、回答问题和单段重译（↻）时用这个模型；已有的摘要不会重写"
           />
-        ) : (
-          <p className="status">原文打开后，这里显示它的摘要。</p>
-        )}
-      </div>
-      <div
-        id={panelId("chat")}
-        role="tabpanel"
-        aria-labelledby={tabId("chat")}
-        className="panel"
-        hidden={tab !== "chat"}
-      >
-        <ChatPanel
-          model={answeringChoice.chosen}
-          itemId={selected}
-          seat={seat}
-          scope={chosenScope}
-          onScope={setChosenScope}
-          shown={tab === "chat"}
-          citing={citing}
-          onOpen={openFromChat}
-        />
-      </div>
-      <div
-        id={panelId("notes")}
-        role="tabpanel"
-        aria-labelledby={tabId("notes")}
-        className="panel"
-        hidden={tab !== "notes"}
-      >
-        <NotebookPanel
-          selected={selected}
-          seat={seat}
-          shown={tab === "notes"}
-          citing={citing}
-          onOpen={openAt}
-        />
+          <button className="fold icon" aria-expanded={!folded} onClick={() => setFolded(!folded)}>
+            {folded ? "展开" : "收起"}
+          </button>
+        </div>
+        <CitingNote citing={citing} />
+        <div
+          id={panelId("digest")}
+          role="tabpanel"
+          aria-labelledby={tabId("digest")}
+          className="panel scrolled"
+          hidden={tab !== "digest"}
+        >
+          {seat !== undefined ? (
+            <DigestPanel
+              key={seat.holding}
+              itemId={seat.itemId}
+              model={answeringChoice.chosen}
+              citing={citing}
+            />
+          ) : (
+            <p className="status">原文打开后，这里显示它的摘要。</p>
+          )}
+        </div>
+        <div
+          id={panelId("chat")}
+          role="tabpanel"
+          aria-labelledby={tabId("chat")}
+          className="panel"
+          hidden={tab !== "chat"}
+        >
+          <ChatPanel
+            model={answeringChoice.chosen}
+            itemId={selected}
+            seat={seat}
+            scope={chosenScope}
+            onScope={setChosenScope}
+            shown={tab === "chat"}
+            citing={citing}
+            onOpen={openFromChat}
+          />
+        </div>
+        <div
+          id={panelId("notes")}
+          role="tabpanel"
+          aria-labelledby={tabId("notes")}
+          className="panel"
+          hidden={tab !== "notes"}
+        >
+          <NotebookPanel
+            selected={selected}
+            seat={seat}
+            shown={tab === "notes"}
+            citing={citing}
+            onOpen={openAt}
+          />
+        </div>
       </div>
       <Announcer />
     </aside>

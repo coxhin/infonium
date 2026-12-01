@@ -1,16 +1,21 @@
 /* The sidebar, folded to a rail or unfolded to a column of its own; the list column; the reader;
-   and the column beside the reader. Folding and unfolding the sidebar changes the width of the
-   first column over a while, eased and never sprung: a column that bounces shakes the text
-   beside it. */
+   and the column beside the reader, which folds to nothing (--beside). Folding and unfolding the
+   first or the last changes its width over a while, eased and never sprung: a column that bounces
+   shakes the text beside it. */
 .app {
+  --beside: var(--w-panel);
   display: grid;
-  grid-template-columns: var(--w-rail) var(--w-list) minmax(0, 1fr) var(--w-panel);
+  grid-template-columns: var(--w-rail) var(--w-list) minmax(0, 1fr) var(--beside);
   height: 100vh;
   transition: grid-template-columns var(--t3) var(--ease);
 }
 
 .app:has(> .sidebar) {
-  grid-template-columns: var(--w-side) var(--w-list) minmax(0, 1fr) var(--w-panel);
+  grid-template-columns: var(--w-side) var(--w-list) minmax(0, 1fr) var(--beside);
+}
+
+.app:has(> .side[data-column="folded"]) {
+  --beside: 0px;
 }
 
 .app > * {
@@ -372,7 +377,7 @@ main > .status:not(.failed) {
 
 /* The player of a recording, under the bar, ruled off from the text as the bar is. */
 .player {
-  padding: 0 var(--pad) 0.5rem;
+  padding: 0.5rem var(--pad);
   border-bottom: 1px solid var(--line);
 }
 

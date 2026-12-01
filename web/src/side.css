@@ -1,27 +1,47 @@
 /* The column beside the reader lies on the ground of the panes beside the text, ruled off from
    the reader. It is as tall as the window; each tab scrolls inside it, and the chat keeps its
-   box at the foot.
+   box at the foot. The rule under its head, which is a bar as high as every pane's, is drawn on the
+   column's ground, where the rules of the other panes run.
 
-   Its head is a bar as high as every pane's, holding the choice of tab. The bar has no element
-   of its own besides the choice, so its rule is drawn on the column's ground, one pixel high
-   at the bar's foot, where the rules of the other panes run. */
+   What the column holds is laid out at the width it has unfolded, its rule included, and cut at the
+   edge while the column folds and unfolds, so that nothing in it wraps or moves on the way. It is
+   cut rather than hidden: a column that hides what overflows it can be scrolled, and a field in it
+   that takes the keyboard as it unfolds would scroll it sideways to show itself. What is heard and
+   not seen is placed by the column, or it would stand past its edge, where the page would be a
+   little wider for it. */
 .app > .side {
-  /* How far the track of the tabs stands from the top of the bar: as far as from the bar's
-     rule under it. */
-  --tabs-inset: calc((var(--bar-h) - 1px - var(--seg-h)) / 2);
+  position: relative;
+  overflow: clip;
+  background: var(--ruled-ground);
+}
+
+.side-in {
   display: flex;
   flex-direction: column;
-  overflow: hidden;
-  background: var(--ruled-ground);
+  width: var(--w-panel);
+  height: 100%;
   border-left: 1px solid var(--line);
   overflow-wrap: anywhere;
 }
 
-/* The choice of tab, centred in the bar, with the bar's rule under it and nothing else. */
+/* The head: the choice of tab at its left, and at its right the model the column's work is asked
+   of. It leaves the bar's rule uncovered. */
+.side-head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 0.5rem;
+  height: calc(var(--bar-h) - 1px);
+  margin-bottom: 1px;
+  padding: 0 0.625rem 0 var(--pad);
+}
+
 .side .tabs {
-  align-self: flex-start;
-  height: var(--seg-h);
-  margin: var(--tabs-inset) var(--pad) calc(var(--tabs-inset) + 1px);
+  flex: none;
+}
+
+.side-head > .model-choice {
+  margin-left: auto;
 }
 
 /* Under a finger the tabs leave more room at the sides of their words, wider targets. */
@@ -29,21 +49,6 @@
   .side .tabs > button {
     padding-inline: 0.9375rem; /* 15px */
   }
-}
-
-/* The choice of the model the column's work is asked of: quiet words under the bar. Its
-   label's own look is the reader's (modelchoice.css); in this row its words are the column's. */
-.side .side-model {
-  padding: 0.5rem var(--pad);
-}
-
-.side .side-model > .model-choice {
-  font-size: var(--fs-s);
-  color: var(--ink-3);
-}
-
-.side .side-model:empty {
-  display: none;
 }
 
 /* What the column says of the passage it points at: why it could not be shown, ruled off from
@@ -82,45 +87,67 @@
 }
 
 /* In one column the column is a drawer held at the foot of the window, over the end of the
-   reader, so that the chat and the digest stay at hand while the source is read. */
+   reader, so that the chat and the digest stay at hand while the source is read. Open, it is half
+   as high as the window; in a window as low as a phone's on its side it is higher, up to all but
+   the reader's bar, or what stands around the conversation would leave it no room. */
 @media (max-width: 64rem) {
+  html {
+    --drawer-h: max(50vh, min(15.75rem, 100dvh - var(--bar-h)));
+  }
+
   .app > .side {
     position: sticky;
     bottom: 0;
     z-index: 2;
-    height: 50vh;
-    border-left: 0;
+    height: var(--drawer-h);
     border-top: 1px solid var(--line);
     box-shadow: var(--shadow-drawer);
+  }
+
+  .side-in {
+    width: auto;
+    border-left: 0;
   }
 
   .app > .side[data-folded="true"] {
     height: auto;
   }
 
-  .side .side-model {
-    padding-block: 0.25rem;
+  /* How much of the window's foot the drawer covers, open or folded to its bar, for what is brought
+     into view there and what floats over that foot. */
+  html {
+    --foot-covers: calc(var(--bar-h) + 1px);
   }
 
-  /* A passage brought into view is put in the part of the window the open drawer leaves. */
   html:has(.side[data-folded="false"]) {
-    scroll-padding-bottom: 50vh;
+    --foot-covers: var(--drawer-h);
   }
 
-  .side[data-folded="true"] > :not(.tabs, .fold, .announced) {
+  /* So what takes the keyboard in the list column is put clear of it, and a posting brought into
+     view there, as what is brought into view in the reader is (reading.css). */
+  .library :is(a, button, input, [tabindex]) {
+    scroll-margin-bottom: var(--foot-covers);
+  }
+
+  .side[data-folded="true"] > .side-in > :not(.side-head) {
     display: none;
   }
 
-  /* The fold has the look of a sign alone, though it says its two words: it is as wide as
-     they are, and stands in the bar beside the tabs. It is a control's height, which under a
-     finger is less than the tabs' track, and is centred in the bar by that height. */
+  .side-head {
+    padding-right: var(--pad);
+  }
+
+  /* The fold has the look of a sign alone, though it says its two words: it is as wide as they
+     are, and stands at the end of the bar, the model before it. */
   .side .fold {
     display: inline-grid;
-    position: absolute;
-    top: calc((var(--bar-h) - 1px - var(--ctl-h)) / 2);
-    right: var(--pad);
+    flex: none;
     width: auto;
     padding: 0 0.375rem;
+  }
+
+  .side-head > .fold:nth-child(2) {
+    margin-left: auto;
   }
 }
 
@@ -128,5 +155,45 @@
 @media (max-width: 64rem) and (pointer: coarse) {
   .side .fold {
     padding-inline: 0.625rem;
+  }
+}
+
+/* In a window as low as a phone's on its side, what stands around the conversation takes less: what
+   clears it stands beside the box that asks, before it, and in a row of its own only while it asks
+   whether to; and the conversation ends close to them, on a ruled edge. */
+@media (max-width: 64rem) and (max-height: 36rem) {
+  .side .chat-scope:not([hidden]) {
+    display: grid;
+    grid-template: minmax(0, 1fr) / auto minmax(0, 1fr);
+    row-gap: 0.25rem;
+  }
+
+  .side .thread {
+    grid-column: 1 / -1;
+    padding-bottom: 0.25rem;
+    border-bottom: 1px solid var(--line);
+  }
+
+  .side .thread > article:last-child {
+    margin-bottom: 0.25rem;
+  }
+
+  .side .chat .forget {
+    align-self: center;
+    padding: 0 0 0.5rem 0.5rem;
+    border: 0;
+  }
+
+  .side .chat .composer {
+    margin-bottom: 0.5rem;
+  }
+
+  .side .chat-scope:has(.confirm) > :is(.forget, .composer) {
+    grid-column: 1 / -1;
+  }
+
+  .side .chat .forget:has(.confirm) {
+    justify-self: end;
+    padding: 0 var(--pad);
   }
 }
