@@ -192,6 +192,25 @@ def test_who_has_the_first_name_of_a_speaker_and_another_after_it_is_someone_els
     )
 
 
+@given(
+    data=st.data(),
+    talk=talks(
+        names=("Ann Lee", "Boris Lee", "Celia Lee", "Zoë Lee"), languages=st.just(Script.SPACED)
+    ).flatmap(lambda talk: introducing(talk, list(talk.names))),
+    often=st.integers(1, 12),
+)
+def test_a_word_that_speakers_names_share_is_none_of_theirs(
+    data: st.DataObject, talk: Talk, often: int
+) -> None:
+    for line in talk.lines:
+        line.said.insert(data.draw(st.integers(0, len(line.said))), "And so Lee agreed. " * often)
+    found = names_found(talk, talk.names)
+    assert found == talk.names, (
+        f"N6: speakers who say that they are {talk.names}, and often say the word that their "
+        f"names share, are recognised as {found}"
+    )
+
+
 # What a fresh interpreter runs: the recordings it is given, recognised.
 RECOGNISER = """
 import json, sys

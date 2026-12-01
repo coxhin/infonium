@@ -357,17 +357,11 @@ SpeakerName = Annotated[
 ]
 
 
-class Naming(StrEnum):
-    # How a speaker came by the name they go by: they are numbered while nobody has told it; a
-    # model recognised it in what is said; or the reader gave it.
-    NUMBERED = "numbered"
-    RECOGNISED = "recognised"
-    GIVEN = "given"
-
-
 class Speaker(BaseModel):
+    # A speaker goes by a number until a name is recognised of them in what is said, or the reader
+    # gives them one.
     name: SpeakerName
-    naming: Naming
+    numbered: bool
 
 
 class UnreadableSource(Exception):
@@ -480,7 +474,7 @@ def speakers_of(blocks: list[Block]) -> list[SpeakerId]:
 def numbered_speakers(blocks: list[Block]) -> dict[SpeakerId, Speaker]:
     # The speakers of a document's paragraphs, numbered in the order in which they first speak.
     return {
-        speaker: Speaker(name=NUMBERED_SPEAKER.format(number=number), naming=Naming.NUMBERED)
+        speaker: Speaker(name=NUMBERED_SPEAKER.format(number=number), numbered=True)
         for number, speaker in enumerate(speakers_of(blocks), start=1)
     }
 

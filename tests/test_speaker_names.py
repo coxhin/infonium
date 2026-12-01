@@ -259,6 +259,22 @@ def test_the_one_speaker_left_is_recognised_by_an_announced_name(
     )
 
 
+@given(data=st.data(), spoken=talks().flatmap(all_but_one))
+def test_the_one_speaker_left_who_says_what_they_are_is_recognised_by_an_announced_name(
+    data: st.DataObject, spoken: tuple[Talk, SpeakerId]
+) -> None:
+    talk, last = spoken
+    told = talk.model_copy(deep=True)
+    line = data.draw(st.sampled_from([line for line in told.lines if line.speaker == last]))
+    remark = data.draw(st.sampled_from(["I'm Irish.", "I am American and proud of it.", "I'm so."]))
+    line.said.insert(data.draw(st.integers(0, len(line.said))), remark)
+    found = names_found(told, talk.names, data.draw(announced_with(talk.names.values())))
+    assert found == talk.names, (
+        f"N2: {last}, who says {remark!r}, and no name, is left over, the recording is announced "
+        f"with every name, and not all are recognised: {found}"
+    )
+
+
 class Left(StrEnum):
     UNANNOUNCED = "the name is only said of someone, and the recording not announced with it"
     SAYING_IT = "who is left says the name of someone"

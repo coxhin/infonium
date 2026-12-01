@@ -1,7 +1,7 @@
 import sqlalchemy
 from pydantic import BaseModel
 
-from infonium.document import Document, Naming, Speaker, SpeakerId, SpeakerName
+from infonium.document import Document, Speaker, SpeakerId, SpeakerName
 from infonium.library import (
     Library,
     NotInLibrary,
@@ -73,7 +73,7 @@ class GivenNames:
                 body=given.model_dump_json(),
             )
         )
-        named = Speaker(name=name, naming=Naming.GIVEN)
+        named = Speaker(name=name, numbered=False)
         self.library.keep_speakers(document_id, {**document.speakers, speaker: named})
         return self.library.owned_document(document_id)
 
@@ -90,7 +90,7 @@ class GivenNames:
             for earlier in {name.document for name in given}
         }
         carried = {
-            same[name.document][name.speaker]: Speaker(name=name.name, naming=Naming.GIVEN)
+            same[name.document][name.speaker]: Speaker(name=name.name, numbered=False)
             for name in given
             if name.speaker in same[name.document]
         }

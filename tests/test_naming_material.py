@@ -1,12 +1,12 @@
 from random import Random
 
 import pytest
-from hypothesis import given, settings
+from hypothesis import example, given, settings
 from hypothesis import strategies as st
 from pydantic import BaseModel
 
 from infonium.announcement import Announcement
-from infonium.document import Naming, Paragraph, Speaker, document_of
+from infonium.document import Paragraph, Speaker, document_of
 from infonium.speakers.names import NamingMaterial, may_be_named, naming_material
 from infonium.transcript import Utterance
 from tests.voices import VOICES
@@ -21,26 +21,30 @@ WORDS = ("river", "ledger", "harbour", "window", "morning", "letter", "valley", 
 
 
 @given(
-    namings=st.lists(st.sampled_from(Naming), max_size=len(VOICES)),
+    numbered=st.lists(st.booleans(), max_size=len(VOICES)),
     unspoken=st.integers(1, 3),
     first=st.permutations(VOICES),
 )
+@example(numbered=[True] * 5, unspoken=1, first=list(VOICES))
+@example(numbered=[True] * 6, unspoken=1, first=list(VOICES))
+@example(numbered=[True] * 2, unspoken=1, first=list(VOICES))
 def test_a_document_of_two_to_five_speakers_may_be_named_while_one_is_numbered(
-    namings: list[Naming], unspoken: int, first: list[str]
+    numbered: list[bool], unspoken: int, first: list[str]
 ) -> None:
-    speakers = first[: len(namings)]
+    speakers = first[: len(numbered)]
     blocks = [
         Paragraph(text=f"Said by {speaker}.", marks=[], speaker=speaker)
         for speaker in [*speakers, *[None] * unspoken]
     ]
     document = document_of("item", "captions/1", "snapshot", "audio/mp4", list(blocks))
     named = {
-        speaker: Speaker(name=f"Name of {speaker}", naming=naming)
-        for speaker, naming in zip(speakers, namings, strict=True)
+        speaker: Speaker(name=f"Name of {speaker}", numbered=by_number)
+        for speaker, by_number in zip(speakers, numbered, strict=True)
     }
-    expected = 2 <= len(namings) <= 5 and Naming.NUMBERED in namings
+    expected = 2 <= len(numbered) <= 5 and any(numbered)
     assert may_be_named(document.model_copy(update={"speakers": named})) == expected, (
-        f"N8: a document whose speakers are {namings} {'may not' if expected else 'may'} be named"
+        f"N8: a document with speakers that go by numbers, {numbered}, "
+        f"{'may not' if expected else 'may'} be named"
     )
 
 
@@ -157,6 +161,15 @@ def test_the_first_utterances_are_among_the_excerpts(recording: Recording) -> No
     )
 
 
+@given(recording=recordings(st.integers(1, 500), 12, []))
+def test_the_last_utterances_are_among_the_excerpts(recording: Recording) -> None:
+    closing = recording.model_copy(update={"utterances": recording.utterances[-5:]}).words()
+    last = excerpted(recording.material())[-1][-len(closing) :]
+    assert last == closing, (
+        f"N9: the excerpts of a recording do not end with its last utterances, but with {last}"
+    )
+
+
 @given(recording=any_recording)
 def test_the_words_of_an_excerpt_are_as_they_were_said_and_by_whom_in_order(
     recording: Recording,
@@ -220,10 +233,12 @@ def test_where_an_announced_person_is_called_by_name_the_place_is_excerpted(
         announcement=recording.announcement.model_copy(update={text: announced}),
     )
     words = [word for _, word in excerpted_words(calling.material())]
-    expected = utterances[middle].text.split()
+    around = utterances[middle - 2 : middle + 3]
+    expected = [word for spoken in around for word in spoken.text.split()]
     assert any(words[at : at + len(expected)] == expected for at in range(len(words))), (
         f"N9: {name}, whom {text} {announced!r} announces, is called by name in the utterance "
-        f"{middle} of {len(utterances)}, and the place is not excerpted"
+        f"{middle} of {len(utterances)}, and the place, with the two utterances before it and "
+        "after it, is not excerpted"
     )
 
 

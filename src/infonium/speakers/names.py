@@ -9,7 +9,6 @@ from infonium.announcement import Announcement
 from infonium.document import (
     WORD_GAP,
     Document,
-    Naming,
     Speaker,
     SpeakerId,
     SpeakerName,
@@ -101,7 +100,7 @@ def may_be_named(document: Document) -> bool:
     # Whether a document has speakers, few enough to be named, and one of them is not.
     speakers = document.speakers.values()
     return FEWEST_SPEAKERS <= len(speakers) <= MOST_NAMED and any(
-        speaker.naming is Naming.NUMBERED for speaker in speakers
+        speaker.numbered for speaker in speakers
     )
 
 
@@ -277,8 +276,6 @@ def recognised_speakers(
 ) -> dict[SpeakerId, Speaker]:
     # A document's speakers with the names recognised given to those that have none yet.
     return {
-        id: Speaker(name=names[id], naming=Naming.RECOGNISED)
-        if speaker.naming is Naming.NUMBERED and id in names
-        else speaker
+        id: Speaker(name=names[id], numbered=False) if speaker.numbered and id in names else speaker
         for id, speaker in document.speakers.items()
     }

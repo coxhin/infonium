@@ -15,7 +15,6 @@ from infonium.document import (
     Figure,
     Heading,
     ListItem,
-    Naming,
     Paragraph,
     Quotation,
     Speaker,
@@ -101,7 +100,7 @@ def recorded_documents(draw: st.DrawFn) -> Document:
         blocks=draw(st.lists(spoken_blocks, min_size=1, max_size=6)),
     )
     speakers = {
-        id: Speaker(name=draw(st.sampled_from(NAMES)), naming=draw(st.sampled_from(Naming)))
+        id: Speaker(name=draw(st.sampled_from(NAMES)), numbered=draw(st.booleans()))
         for id in document.speakers
     }
     return document.model_copy(update={"speakers": speakers})

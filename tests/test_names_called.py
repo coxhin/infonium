@@ -49,6 +49,22 @@ def test_who_speaks_next_after_being_called_at_the_end_of_a_turn_is_recognised(
 
 
 @given(data=st.data(), talk=talks().filter(changes))
+def test_who_speaks_next_after_being_called_far_from_the_end_of_a_turn_is_not_recognised(
+    data: st.DataObject, talk: Talk
+) -> None:
+    place = data.draw(st.sampled_from(changes(talk)))
+    called = str(talk.lines[place + 1].speaker)
+    told = data.draw(called_at_the_end(talk, talk.names[called], place))
+    far = AT_LENGTH[talk.script] * 8
+    told.lines[place].said = [*far, *told.lines[place].said, *far]
+    found = names_found(told, {called: talk.names[called]})
+    assert found == {}, (
+        f"N4: {called} speaks next after a turn that calls {talk.names[called]} long before it "
+        f"ends, and is recognised by it: {found}"
+    )
+
+
+@given(data=st.data(), talk=talks().filter(changes))
 def test_who_spoke_just_before_being_called_at_the_start_of_a_turn_is_recognised(
     data: st.DataObject, talk: Talk
 ) -> None:
