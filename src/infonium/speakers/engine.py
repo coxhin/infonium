@@ -70,10 +70,10 @@ def status_of(
 
 
 def is_installed(engine: Path) -> bool:
-    # An engine that does not say so in time is taken for one that is not.
+    # An engine that cannot be started, or does not say so in time, is taken for one that is not.
     if shutil.which(engine) is None:
         return False
-    with suppress(subprocess.TimeoutExpired):
+    with suppress(OSError, subprocess.TimeoutExpired):
         silent = subprocess.DEVNULL
         return status_of([engine], READY_LIMIT_SECONDS, stdout=silent, stderr=silent) == 0
     return False

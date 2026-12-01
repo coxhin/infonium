@@ -1,7 +1,7 @@
 from collections import defaultdict
 
 from infonium.document import Document, Naming, Speaker, SpeakerId
-from infonium.speakers.names import utterances_of
+from infonium.speakers.spoken import utterances_of
 from infonium.transcript import Utterance
 
 

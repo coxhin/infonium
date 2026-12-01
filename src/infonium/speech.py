@@ -32,9 +32,9 @@ SLIVER_BYTES = BYTES_PER_SECOND // SLIVERS_PER_SECOND
 # itself, and there it repeats itself, drops speech and gives times past the end. So a
 # recording is cut here into pieces the length of an utterance, and each piece is one
 # request: no piece is longer than 16 seconds, and where a recogniser returns a piece as
-# one segment, that is how long an utterance gets. A piece also ends where the speakers change,
-# but for a change that would leave less than a second on either side of it: a recogniser makes
-# nothing of so short a sound, and some refuse it.
+# one segment, that is how long an utterance gets. A piece also ends where the speakers change.
+# No cut leaves less than a second on either side of it: a recogniser makes nothing of so short
+# a sound, and some refuse it.
 LONGEST_PIECE_BYTES = 16 * BYTES_PER_SECOND
 SHORTEST_PIECE_BYTES = BYTES_PER_SECOND
 
@@ -156,7 +156,8 @@ def next_cut(sound: bytearray, changes: deque[int], ended: bool) -> int:
     until_change = changes[0] if changes else len(sound) if ended else inf
     if changes and until_change <= LONGEST_PIECE_BYTES:
         return changes[0] if len(sound) - changes[0] >= SHORTEST_PIECE_BYTES else 0
-    if len(sound) < LONGEST_PIECE_BYTES:
+    needed = LONGEST_PIECE_BYTES if ended else LONGEST_PIECE_BYTES + SHORTEST_PIECE_BYTES - 1
+    if len(sound) <= needed:
         return 0
     limit = min(LONGEST_PIECE_BYTES, until_change - SHORTEST_PIECE_BYTES)
     return quiet_place(sound, int(limit) // SLIVER_BYTES)

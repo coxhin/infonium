@@ -28,8 +28,8 @@ from infonium.speakers.names import (
     naming_material,
     recognised,
     recognised_speakers,
-    utterances_of,
 )
+from infonium.speakers.spoken import utterances_of
 
 AWAITED_NAMES_FORMAT = 1
 NAMED = "document %s: %d names are recognised of its %d speakers"

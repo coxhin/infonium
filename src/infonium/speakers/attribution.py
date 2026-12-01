@@ -1,7 +1,7 @@
 import re
 from bisect import bisect_right
-from itertools import islice
-from unicodedata import category
+from itertools import islice, zip_longest
+from unicodedata import category, normalize
 
 from infonium.document import is_unspaced
 from infonium.speakers.turns import MOMENT_SECONDS, SpeakerTurn
@@ -49,6 +49,7 @@ def cut_places(text: str) -> list[tuple[list[int], float]]:
         if is_unspaced(text[place - 1])
         and is_unspaced(text[place])
         and not category(text[place]).startswith(PUNCTUATION)
+        and not (is_full_width(text[place - 1]) and is_full_width(text[place]))
     ]
     marked = [
         ([mark.end() for mark in marks.finditer(text) if mark.end() < len(text)], reach)
@@ -59,6 +60,12 @@ def cut_places(text: str) -> list[tuple[list[int], float]]:
         )
     ]
     return [*marked, (between, WORD_REACH)]
+
+
+def is_full_width(character: str) -> bool:
+    # Whether a character is a letter or a digit of Latin script as wide as a Chinese one, which
+    # makes words and numbers with those beside it.
+    return character.isalnum() and normalize("NFKC", character).isascii()
 
 
 def has_letters(text: str) -> bool:
@@ -149,8 +156,7 @@ def with_speakers(transcript: Transcript, turns: list[SpeakerTurn]) -> Transcrip
     # whose turn is beside it, and one that lies apart from every turn is nobody's.
     starts = [turn.start for turn in turns]
     spoken: list[Utterance] = []
-    following = [*transcript.utterances[1:], None]
-    for utterance, later in zip(transcript.utterances, following, strict=True):
+    for utterance, later in zip_longest(transcript.utterances, transcript.utterances[1:]):
         first = max(0, bisect_right(starts, utterance.moment) - 1)
         parts = covering(utterance, turns, first)
         beside = [
