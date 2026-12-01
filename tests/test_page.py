@@ -788,7 +788,8 @@ def test_nothing_of_the_page_begins_by_itself(app: App) -> None:
 
 # Where a browser reads what stands in a style element as elements: in a picture and a formula
 # every browser, in a select one that does not yet take a style element there, and in a page of
-# frames every one again, which takes nothing but frames there.
+# frames and after a template's column every one again, which takes nothing there but frames and
+# nothing but columns.
 STYLES_READ_AS_ELEMENTS = {
     "picture": "<svg>{style}</svg>",
     "group of a picture": "<svg><g>{style}<text>Tides</text></g></svg>",
@@ -798,6 +799,8 @@ STYLES_READ_AS_ELEMENTS = {
     "frameset": "<frameset>{style}<frame></frameset>",
     "page after its frameset": "<frameset><frame></frameset>{style}",
     "page before its frameset": "{style}<frameset><frame></frameset>",
+    "template's columns": "<template><col>{style}</template>",
+    "part of a template's columns": "<template><col><div>{style}</div></template>",
 }
 
 
@@ -808,9 +811,10 @@ def test_no_element_is_left_in_a_style_that_a_browser_reads_as_elements(app: App
 
 def test_a_style_that_a_browser_reads_as_text_is_kept_as_it_is(app: App) -> None:
     sheet = "<style>/* <p> */ .tide::before { content: '<' }</style>"
-    page = article_page(f"<p>The tides.</p><div>{sheet}</div>", head=sheet)
+    part = f"<template shadowrootmode='open'>{sheet}<p>Ebb</p></template>"
+    page = article_page(f"<p>The tides.</p><div>{sheet}</div><div>{part}</div>", head=sheet)
     for markup in served(app, app.read_page(next(names), page.encode())).forms:
-        assert markup.count(sheet) == 2, f"a style that holds a sign of markup is lost: {markup}"
+        assert markup.count(sheet) == 3, f"a style that holds a sign of markup is lost: {markup}"
 
 
 def no_element_is_left_in_a_style(app: App, where: str, place: str) -> None:
@@ -2176,7 +2180,13 @@ READ_BY_THE_ENGINE = """() => {
       const { attributes, namespaceURI } = element;
       const links = [...attributes].some(({ localName }) => localName === "href");
       const handled = [...attributes].some(({ name }) => name.startsWith("on"));
-      if (handled || (links && namespaceURI === "http://www.w3.org/1998/Math/MathML")) {
+      const navigates = ["a", "area"].includes(element.localName) &&
+        element.getAttribute("target") !== "_blank";
+      const closed = element.getAttribute("shadowrootmode")?.toLowerCase() === "closed";
+      const refresh = element.localName === "meta" &&
+        element.getAttribute("http-equiv")?.toLowerCase() === "refresh";
+      if (handled || navigates || closed || refresh ||
+          (links && namespaceURI === "http://www.w3.org/1998/Math/MathML")) {
         found.push(element.cloneNode().outerHTML);
       }
       for (const inner of [element.content, element.shadowRoot]) {
@@ -2194,7 +2204,10 @@ def reads_nothing_that_runs_or_links(app: App, browser: Browser) -> None:
     # the service, where the engine reads of most of them what it must not read of a page served.
     hidden = "<style><html onclick=x()><img src=x onerror=x()></style>"
     styles = [place.format(style=hidden) for place in STYLES_READ_AS_ELEMENTS.values()]
-    odd = [*LINKS_OF_FORMULAS, *styles]
+    reparsed = [
+        context.format(part=part) for context in REPARSED_CONTEXTS for part in REPARSED_PARTS
+    ]
+    odd = [*LINKS_OF_FORMULAS, *styles, *reparsed]
     in_shadow = "<div><template shadowrootmode='closed'>{}</template></div>"
     Pages.served = {}
     for number, part in enumerate([*odd, *map(in_shadow.format, odd)]):
@@ -2241,6 +2254,21 @@ def test_safaris_engine_reads_nothing_in_a_served_page_that_runs_or_is_a_formula
     app: App, webkit: Browser
 ) -> None:
     reads_nothing_that_runs_or_links(app, webkit)
+
+# Where a browser reads a page as it is written out otherwise than the parser read it: after a
+# column, a template takes no style, and what stands in one is read; and a list item without its
+# end tag keeps open the formula in whose words it stands, to which a later style then belongs.
+REPARSED_CONTEXTS = (
+    "<template><col><style></template>{part}</style></template>",
+    "<template><link><col><div><style></template>{part}</style></div></template>",
+    "<math><mtext><li></li></mtext></math><li>x</li><mglyph><style>{part}</style></mglyph>",
+)
+REPARSED_PARTS = (
+    "<img src=x onerror=x()>",
+    "<a href='/l' target='_self'>Tides</a>",
+    "<meta http-equiv=refresh content='9;url=/r'>",
+    "<div><template shadowrootmode=closed><math><mtext href='/m'>x</mtext></math></template></div>",
+)
 
 
 class Told(BaseModel):

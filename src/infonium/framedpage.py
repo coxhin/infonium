@@ -55,10 +55,13 @@ CONTENT_POLICY = "Content-Security-Policy"
 SCRIPT = "script"
 STYLE_ELEMENT = "style"
 # Where a browser reads what stands in a style element as elements: in a picture and a formula;
-# in a select, where the browser does not yet take a style element there; and in a page of
-# frames, in the frameset and after it, where it takes nothing but frames.
+# in a select, where the browser does not yet take a style element there; in a page of frames, in
+# the frameset and after it, where it takes nothing but frames; and in a template after a column,
+# where it takes nothing but columns.
 STYLE_READ_AS_ELEMENTS = ("svg", "math", "select")
 FRAMESET = "frameset"
+TEMPLATE = "template"
+COLUMN = "col"
 ANIMATIONS = frozenset({"animate", "animatecolor", "animatemotion", "animatetransform", "set"})
 # Safari is given a page as one that may run scripts, though none of its own does
 # (api.HEARD_PAGE_HEADERS), and would show it as a browser with scripts does: of a noscript, which
@@ -168,6 +171,7 @@ PRINT_MEDIA = "print"
 ON_LOAD = "onload"
 
 ROOT = "html"
+LIST_ITEM = "li"
 # Where the page's relative addresses lead. A base that leads nowhere makes the browser fail
 # to resolve them, so a page with no address of its own loads nothing from infonium's origin;
 # a base of the page's own is kept only where it is a web address, since any other, such as a
@@ -304,8 +308,14 @@ def is_markup_in_style(element: html.HtmlElement, in_page_of_frames: bool) -> bo
     if element.tag != STYLE_ELEMENT or "<" not in (element.text or ""):
         return False
     return (
-        in_page_of_frames or next(element.iterancestors(*STYLE_READ_AS_ELEMENTS), None) is not None
+        in_page_of_frames
+        or next(element.iterancestors(*STYLE_READ_AS_ELEMENTS), None) is not None
+        or any(map(has_columns, element.iterancestors(TEMPLATE)))
     )
+
+
+def has_columns(element: html.HtmlElement) -> bool:
+    return next(element.iter(COLUMN), None) is not None
 
 
 def is_page_instruction(element: html.HtmlElement) -> bool:
@@ -407,6 +417,16 @@ def opening(page: html.HtmlElement, item_id: str, base: str) -> str:
     )
 
 
+def end_list_items(page: html.HtmlElement) -> None:
+    # The parser's library writes a list item that holds nothing without its end tag. A browser
+    # that reads one among the words of a formula takes the formula's end tags for none, and what
+    # comes after the formula for part of it. A list item that holds a text, if an empty one, is
+    # written with its end tag.
+    for item in page.iter(LIST_ITEM):
+        if item.text is None:
+            item.text = ""
+
+
 def framed_page(content: bytes, item_id: str, origin: Origin, blocks: list[Block]) -> FramedPage:
     # The page an item was read from, made ready to be shown with none of its scripts run,
     # with the elements that hold the blocks' text marked. Its dialogs are left out, as the
@@ -422,6 +442,7 @@ def framed_page(content: bytes, item_id: str, origin: Origin, blocks: list[Block
     drop_visit_counters(page)
     drop_dialogs(page)
     placed = placed_blocks(page, unread_parts(page, heading_address(origin)), blocks)
+    end_list_items(page)
     start = (f"{doctype}\n" if doctype else "") + opening(page, item_id, base)
 
     def served() -> str:
