@@ -1,4 +1,12 @@
-import { useEffect, useLayoutEffect, useRef, type KeyboardEvent, type ReactNode } from "react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type MouseEvent,
+  type ReactNode,
+} from "react";
 import { createPortal } from "react-dom";
 import "./menu.css";
 
@@ -113,6 +121,32 @@ export function onPresses(pressed: (target: EventTarget | null) => void): () => 
   }
   heard.forEach((each) => each.addEventListener("pointerdown", told, true));
   return () => heard.forEach((each) => each.removeEventListener("pointerdown", told, true));
+}
+
+// A popup a control opens under itself and closes again by another press: what the control takes as
+// its own, where the popup opens, while it is open, and what leaves it, with the keyboard back to
+// the control or not.
+export function useToggled(edge: Opening["edge"]): {
+  control: { "aria-expanded": boolean; onClick: (event: MouseEvent<HTMLElement>) => void };
+  opening: Opening | undefined;
+  leave: (refocus: boolean) => void;
+} {
+  const [opening, setOpening] = useState<Opening>();
+  function leave(refocus: boolean) {
+    setOpening(undefined);
+    if (refocus) {
+      opening?.opener.focus();
+    }
+  }
+  return {
+    control: {
+      "aria-expanded": opening !== undefined,
+      onClick: ({ currentTarget }) =>
+        opening === undefined ? setOpening(togglingAt(currentTarget, edge)) : leave(true),
+    },
+    opening,
+    leave,
+  };
 }
 
 // A popup over the page, beside what opened it: a menu; a question asked before a press is sent;
