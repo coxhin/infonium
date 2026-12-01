@@ -1,4 +1,4 @@
-import { createContext, useContext, useMemo, useState, type ReactNode } from "react";
+import { createContext, useContext, useState, type ReactNode } from "react";
 import { keepingPlace } from "./placekeeping";
 import { useRememberedSideFolding } from "./remembered";
 import { Sign } from "./sign";
@@ -34,18 +34,15 @@ export function SideFoldProvider({ children }: { children: ReactNode }) {
   const [asked, setAsked] = useState(false);
   const roomy = useRoomBeside();
   const folded = !asked && (chosen === undefined ? !roomy : chosen === "folded");
-  const fold = useMemo<SideFold>(
-    () => ({
-      folded,
-      toggle: () =>
-        keepingPlace(() => {
-          setAsked(false);
-          setChosen(folded ? "unfolded" : "folded");
-        }),
-      unfoldAsked: () => folded && keepingPlace(() => setAsked(true)),
-    }),
-    [folded],
-  );
+  const fold: SideFold = {
+    folded,
+    toggle: () =>
+      keepingPlace(() => {
+        setAsked(false);
+        setChosen(folded ? "unfolded" : "folded");
+      }),
+    unfoldAsked: () => folded && keepingPlace(() => setAsked(true)),
+  };
   return <SideFoldContext value={fold}>{children}</SideFoldContext>;
 }
 

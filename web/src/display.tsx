@@ -2,7 +2,7 @@ import { useState, type ReactNode } from "react";
 import { Popup, useToggled, type Opening } from "./menu";
 import { ModelRows, offersModels, type ModelChoice } from "./modelchoice";
 import { Sign } from "./sign";
-import { ZoomControl, zoomName, type ZoomKind } from "./zoom";
+import { ZoomControl, type ZoomKind } from "./zoom";
 import "./display.css";
 
 const NAME = "显示与翻译";
@@ -37,6 +37,7 @@ export function DisplayControl({
   const to = turned?.in === opening ? turned?.to : undefined;
   const turn = (next: "question" | "settings") =>
     opening !== undefined && setTurned({ in: opening, to: next });
+  const asking = to === "question" && !rereading;
 
   const choice = models !== undefined && offersModels(models) ? models : undefined;
   return (
@@ -51,61 +52,59 @@ export function DisplayControl({
         <span className="aa">Aa</span>
         <Sign name="chevron" />
       </button>
-      {opening !== undefined && to === "question" && !rereading && (
+      {opening !== undefined && (
         <Popup
+          key={String(asking)}
           opening={opening}
           role="dialog"
-          label="确认重新读取"
-          onLeave={(byKey) => (byKey ? turn("settings") : leave(false))}
+          label={asking ? "确认重新读取" : NAME}
+          asks={asking}
+          onLeave={(byKey) => (asking && byKey ? turn("settings") : leave(byKey))}
         >
-          <p>{WHAT_HAPPENS}</p>
-          <div className="choices">
-            <button
-              className="primary"
-              data-autofocus
-              onClick={() => {
-                leave(true);
-                onReadAgain();
-              }}
-            >
-              开始重新读取
-            </button>
-            <button className="quiet" onClick={() => turn("settings")}>
-              取消
-            </button>
-          </div>
-        </Popup>
-      )}
-      {opening !== undefined && (to !== "question" || rereading) && (
-        <Popup opening={opening} role="dialog" label={NAME} asks={false} onLeave={leave}>
-          {size !== undefined && (
+          {asking ? (
             <>
-              <div className="size-row">
-                <span aria-hidden="true">{zoomName(size)}</span>
-                <ZoomControl kind={size} />
+              <p>{WHAT_HAPPENS}</p>
+              <div className="choices">
+                <button
+                  className="primary"
+                  data-autofocus
+                  onClick={() => {
+                    leave(true);
+                    onReadAgain();
+                  }}
+                >
+                  开始重新读取
+                </button>
+                <button className="quiet" onClick={() => turn("settings")}>
+                  取消
+                </button>
               </div>
-              <div role="separator" />
             </>
-          )}
-          {(choice !== undefined || cost !== undefined) && (
+          ) : (
             <>
+              {size !== undefined && (
+                <>
+                  <ZoomControl kind={size} />
+                  <div role="separator" />
+                </>
+              )}
               {choice !== undefined && (
                 <ModelRows choice={choice} label="翻译模型" explanation={MODEL_DOES} />
               )}
               {cost !== undefined && <p className="menu-explanation">这一篇的译文：{cost}</p>}
-              <div role="separator" />
+              {(choice !== undefined || cost !== undefined) && <div role="separator" />}
+              <button
+                type="button"
+                className="entry"
+                aria-disabled={rereading}
+                data-autofocus={to === "settings" ? "" : undefined}
+                onClick={() => !rereading && turn("question")}
+              >
+                <Sign name="again" />
+                {rereading ? "正在重新读取…" : "重新读取"}
+              </button>
             </>
           )}
-          <button
-            type="button"
-            className="entry"
-            aria-disabled={rereading}
-            data-autofocus={to === "settings" ? "" : undefined}
-            onClick={() => !rereading && turn("question")}
-          >
-            <Sign name="again" />
-            {rereading ? "正在重新读取…" : "重新读取"}
-          </button>
         </Popup>
       )}
     </>

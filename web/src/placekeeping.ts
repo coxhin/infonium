@@ -79,15 +79,15 @@ export function standingInText(
   };
 }
 
-type Tell = () => Standing | undefined;
 // How the view on show tells where the reader stands in it.
-let tell: Tell | undefined;
-// Where the reader was last kept, by the view that told it.
-let kept: { by: Tell; standing: Standing } | undefined;
-let release: (() => void) | undefined;
+let tell: (() => Standing | undefined) | undefined;
+// Where the reader was last kept in that view.
+let kept: Standing | undefined;
+// Ends the keeping under way.
+let keeping = new AbortController();
 
 // A view tells, while it is on show, where the reader stands in it.
-export function useStandingTold(onShow: boolean, stand: Tell): void {
+export function useStandingTold(onShow: boolean, stand: () => Standing | undefined): void {
   const latest = useRef(stand);
   useLayoutEffect(() => {
     latest.current = stand;
@@ -98,9 +98,12 @@ export function useStandingTold(onShow: boolean, stand: Tell): void {
     }
     const told = () => latest.current();
     tell = told;
+    kept = undefined;
     return () => {
-      tell = tell === told ? undefined : tell;
-      kept = kept?.by === told ? undefined : kept;
+      if (tell === told) {
+        tell = undefined;
+        kept = undefined;
+      }
     };
   }, [onShow]);
 }
@@ -109,24 +112,21 @@ export function useStandingTold(onShow: boolean, stand: Tell): void {
 // they move. A reader who has not moved since their place was last kept is kept at that very place,
 // so that a column folded and unfolded leaves the text where it was.
 export function keepingPlace(change: () => void): void {
-  release?.();
-  const by = tell;
-  const standing = kept !== undefined && kept.by === by && kept.standing.holds() ? kept.standing : by?.();
-  kept = by === undefined || standing === undefined ? undefined : { by, standing };
+  keeping.abort();
+  kept = kept?.holds() ? kept : tell?.();
   change();
   const reader = document.querySelector("main");
-  if (standing === undefined || reader === null) {
+  if (kept === undefined || reader === null) {
     return;
   }
-  const resized = new ResizeObserver(standing.putBack);
+  const own = new AbortController();
+  keeping = own;
+  const resized = new ResizeObserver(kept.putBack);
   [reader, ...reader.children].forEach((element) => resized.observe(element));
-  const done = () => {
-    resized.disconnect();
-    clearTimeout(timer);
-    READER_INPUT.forEach((kind) => removeEventListener(kind, done, true));
-    release = undefined;
-  };
-  const timer = setTimeout(done, KEPT_FOR);
-  READER_INPUT.forEach((kind) => addEventListener(kind, done, { capture: true, passive: true }));
-  release = done;
+  const over = () => own.abort();
+  own.signal.addEventListener("abort", () => resized.disconnect());
+  READER_INPUT.forEach((kind) =>
+    addEventListener(kind, over, { capture: true, passive: true, signal: own.signal }),
+  );
+  setTimeout(over, KEPT_FOR);
 }

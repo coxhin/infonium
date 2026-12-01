@@ -163,22 +163,21 @@ export function RevisionLines({ revising }: { revising: Revising }) {
     revising.shownDocument === rereading.after
       ? settledText(rereading, revisions)
       : undefined;
+  const failures = [
+    rereading.state === "refused" && `没能开始重新读取：${rereading.reason}`,
+    loaded.state === "failed" &&
+      `读不到这一篇的各次读取，不知道还有没有别的版本：${loaded.reason}`,
+    revising.interrupted && "连接不上服务，正在重试…",
+  ];
   return (
     <>
-      {rereading.state === "refused" && (
-        <p className="reading-line failed" role="alert">
-          没能开始重新读取：{rereading.reason}
-        </p>
-      )}
-      {loaded.state === "failed" && (
-        <p className="reading-line failed" role="alert">
-          读不到这一篇的各次读取，不知道还有没有别的版本：{loaded.reason}
-        </p>
-      )}
-      {revising.interrupted && (
-        <p className="reading-line failed" role="alert">
-          连接不上服务，正在重试…
-        </p>
+      {failures.map(
+        (failure, index) =>
+          failure && (
+            <p key={index} className="reading-line failed" role="alert">
+              {failure}
+            </p>
+          ),
       )}
       {/* Stays in the page while it says nothing, so that what it comes to say is read out. */}
       <p className="reading-line told" role="status">
