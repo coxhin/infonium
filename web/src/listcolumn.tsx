@@ -67,12 +67,12 @@ function failure(read: Read): string {
   return read.loaded.state === "failed" ? read.loaded.reason : "";
 }
 
-// The list column: under a head that names the selection and the media, the items the sidebar
-// selected, with adding by an address or a file where the selection takes it; or the
-// subscription selected, as its panel shows it, whatever the media; or the form that subscribes.
-// A list that rests on a list that cannot be read says so, and why, in place of a wrong list.
-// In one column, where no sidebar stands beside it, it has a bar at its head with the app's mark
-// and name and the press that opens the sidebar over the page.
+// The list column: under a head that names the selection and the media and counts the items
+// listed, the items the sidebar selected, with adding by an address or a file where the selection
+// takes it; or the subscription selected, as its panel shows it, whatever the media; or the form
+// that subscribes. A list that rests on a list that cannot be read says so, and why, in place of
+// a wrong list. In one column, where no sidebar stands beside it, it has a bar at its head with
+// the app's mark and name and the press that opens the sidebar over the page.
 export function ListColumn({
   entries,
   interrupted,
@@ -170,6 +170,10 @@ export function ListColumn({
   const waiting =
     unread.length === 0 &&
     (!browsing.opened || restsOn.some((list) => lists[list].loaded.state === "loading"));
+  // What the column lists is a selection's items, but while the form that subscribes is open, or
+  // a subscription's panel, which names and counts what it holds itself.
+  const listsItems = !subscribing && selection.kind !== "subscription";
+  const isRead = !waiting && unread.length === 0 && entries.state === "ready";
 
   function onSubscribed(subscription: Subscription) {
     setUnplaced(undefined);
@@ -203,8 +207,11 @@ export function ListColumn({
         <h2 ref={heading} tabIndex={-1} dir="auto" title={name}>
           {name}
         </h2>
-        {!subscribing && selection.kind !== "subscription" && media !== "any" && (
+        {listsItems && media !== "any" && (
           <span className="list-media">{MEDIA_NAMES[media]}</span>
+        )}
+        {listsItems && isRead && listedEntries.length > 0 && (
+          <span className="list-count">{listedEntries.length} 篇</span>
         )}
         {subscribing && (
           <button className="quiet" onClick={browsing.stopSubscribing}>

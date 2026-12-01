@@ -37,12 +37,11 @@
   align-items: center;
   gap: 0.5rem;
   min-height: var(--bar-h);
-  padding: 0 0.5rem 0 var(--pad);
+  padding: 0 var(--pad);
   border-bottom: 1px solid var(--line);
 }
 
 .library .list-head h2 {
-  flex: 1;
   min-width: 0;
   margin: 0;
   font-size: var(--fs-title);
@@ -59,8 +58,20 @@
   font-size: var(--fs-xs);
 }
 
+/* How many items the list holds, at the head's right end. */
+.library .list-count {
+  flex: none;
+  margin-left: auto;
+  color: var(--ink-3);
+  font: var(--fs-xs) / 1 var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+/* The press that closes the form that subscribes; the words in it stand nearer the column's edge
+   than its box, which shows only under the pointer. */
 .library .list-head .quiet {
   flex: none;
+  margin: 0 -0.5rem 0 auto;
 }
 
 .library > .status {
