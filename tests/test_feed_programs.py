@@ -63,10 +63,14 @@ GROWTH_FILES = 4
 POLLS_FOR_GROWTH = 25
 # More than a feed may hold in the fetcher program, which keeps its own bounds.
 BEYOND_A_FEED_BYTES = 21 * 1024**2
+# A feed of a page and of a recording, which is kept with what the feed tells of it.
 FEED = (
     b'<?xml version="1.0" encoding="utf-8"?><rss version="2.0"><channel><title>Night trains'
     b"</title><link>/</link><item><title>The north line</title><link>/p/1</link>"
-    b'<guid isPermaLink="false">tag:nighttrains.test,2026:1</guid></item></channel></rss>'
+    b'<guid isPermaLink="false">tag:nighttrains.test,2026:1</guid></item>'
+    b"<item><title>The south line</title><description>The guard who rode it tells of it."
+    b'</description><enclosure url="/2.mp3" length="1024" type="audio/mpeg"/>'
+    b'<guid isPermaLink="false">tag:nighttrains.test,2026:2</guid></item></channel></rss>'
 )
 FEED_OPENING = FEED.removesuffix(b"</channel></rss>")
 ETAG = '"night-1"'
