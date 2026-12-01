@@ -1,4 +1,4 @@
-import { Fragment, useMemo, type ReactNode, type Ref } from "react";
+import { useMemo, type ReactNode, type Ref } from "react";
 import type { Block, ItemEntry } from "./client";
 import { clockTime } from "./clocktime";
 import { pagePlaces } from "./places";
@@ -18,14 +18,13 @@ function pageCount(blocks: Block[]): number {
     .reduce((count, { page }) => Math.max(count, page + 1), 0);
 }
 
-// The size of the view on show.
 function Size({ kind }: { kind: ZoomKind }) {
   return <Figure>{Math.round(useZoom(kind) * PERCENT)}%</Figure>;
 }
 
 // What the item on show is, at the end of the status line: its medium; how much there is of it, a
 // PDF's pages, a web page's blocks, or a recording's length, once its player has told it; and the
-// size of the view on show, where that view has one.
+// size of the view on show, where the reader sets one.
 export function Extent({
   entry: { media },
   blocks,
@@ -37,39 +36,30 @@ export function Extent({
   length: number | undefined;
   size: ZoomKind | undefined;
 }) {
-  const pages = useMemo(() => (media === "pdf" ? pageCount(blocks) : 0), [media, blocks]);
-  const parts: ReactNode[] = [];
-  if (media !== null) {
-    parts.push(MEDIA_NAMES[media]);
-  }
-  if (media === "pdf") {
-    parts.push(
-      <>
-        <Figure>{pages}</Figure> 页
-      </>,
-    );
-  } else if (media === "recording") {
-    if (length !== undefined) {
-      parts.push(<Figure>{clockTime(length)}</Figure>);
-    }
-  } else {
-    parts.push(
-      <>
-        <Figure>{blocks.length}</Figure> 段
-      </>,
-    );
-  }
-  if (size !== undefined) {
-    parts.push(<Size kind={size} />);
-  }
+  const pages = useMemo(() => pageCount(blocks), [blocks]);
+  const isRecording = media === "recording";
   return (
     <span className="extent">
-      {parts.map((part, index) => (
-        <Fragment key={index}>
-          {index > 0 && " · "}
-          {part}
-        </Fragment>
-      ))}
+      {media !== null && MEDIA_NAMES[media]}
+      {isRecording && length !== undefined && (
+        <>
+          {" · "}
+          <Figure>{clockTime(length)}</Figure>
+        </>
+      )}
+      {!isRecording && (
+        <>
+          {" · "}
+          <Figure>{media === "pdf" ? pages : blocks.length}</Figure>
+          {media === "pdf" ? " 页" : " 段"}
+        </>
+      )}
+      {size !== undefined && (
+        <>
+          {" · "}
+          <Size kind={size} />
+        </>
+      )}
     </span>
   );
 }

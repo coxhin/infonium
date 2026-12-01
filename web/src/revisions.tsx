@@ -1,8 +1,8 @@
-import { useState } from "react";
+import type { ReactNode } from "react";
 import type { ItemRevisions, Revision } from "./client";
 import { itemLink, revisionLink } from "./links";
 import type { Loaded } from "./loading";
-import { Popup, togglingAt, type Opening } from "./menu";
+import { Popup, useToggled } from "./menu";
 import { revisionName, revisionTold, whenRead } from "./revisionwords";
 import { Sign } from "./sign";
 import "./revisions.css";
@@ -72,14 +72,7 @@ function RevisionPicker({
   revisions: ItemRevisions;
   shown: Revision;
 }) {
-  const [opening, setOpening] = useState<Opening>();
-  function leave(refocus: boolean) {
-    setOpening(undefined);
-    if (refocus) {
-      opening?.opener.focus();
-    }
-  }
-
+  const { control, opening, leave } = useToggled("left");
   const name = revisionName(shown);
   const when = whenRead(shown);
   const which = shown.number === revisions.current ? "现在的版本" : "较早的版本";
@@ -88,11 +81,8 @@ function RevisionPicker({
       <button
         className="revision-picker bare"
         aria-haspopup="menu"
-        aria-expanded={opening !== undefined}
         aria-label={`版本：${name} · ${when}，${which}。共 ${revisions.revisions.length} 个版本`}
-        onClick={({ currentTarget }) =>
-          opening === undefined ? setOpening(togglingAt(currentTarget, "left")) : leave(true)
-        }
+        {...control}
       >
         {name}
         <span className="when"> · {when}</span>
@@ -133,44 +123,25 @@ function revisionsRead({ revisions }: Revising): ItemRevisions | undefined {
   return revisions.state === "ready" ? revisions.value : undefined;
 }
 
-// The revisions to choose among, where there are more than one, and the one of them on show.
-function choiceOf(
-  revising: Revising,
-): { revisions: ItemRevisions; shown: Revision } | undefined {
+// What the status line tells of the revisions, if anything: which one is on show and the others,
+// where there are others; and of an earlier one, that it can be read and not marked, and the way
+// back, which so stay on show while the line above its text scrolls away.
+export function toldOfRevision(revising: Revising): ReactNode {
+  const { itemId, earlier, shownDocument } = revising;
   const revisions = revisionsRead(revising);
-  const shown = revisions?.revisions.find(
-    (revision) => revision.document === revising.shownDocument,
-  );
-  return revisions !== undefined && revisions.revisions.length > 1 && shown !== undefined
-    ? { revisions, shown }
-    : undefined;
-}
-
-// Whether the status line has anything to say of the revisions.
-export function tellsRevision(revising: Revising): boolean {
-  return revising.earlier || choiceOf(revising) !== undefined;
-}
-
-// What the status line says of the revisions: which one is on show and the others, where there
-// are others; and of an earlier one, that it can be read and not marked, and the way back, which
-// so stay on show while the line above its text scrolls away.
-export function RevisionChoice({ revising }: { revising: Revising }) {
-  const choice = choiceOf(revising);
-  const revisions = revisionsRead(revising);
+  const shown = revisions?.revisions.find((revision) => revision.document === shownDocument);
   const holding = revisions?.revisions.find((revision) => revision.number === revisions.current);
+  const several = revisions !== undefined && revisions.revisions.length > 1 && shown !== undefined;
+  if (!several && !earlier) {
+    return undefined;
+  }
   return (
     <>
-      {choice !== undefined && (
-        <RevisionPicker
-          itemId={revising.itemId}
-          revisions={choice.revisions}
-          shown={choice.shown}
-        />
-      )}
-      {revising.earlier && (
+      {several && <RevisionPicker itemId={itemId} revisions={revisions} shown={shown} />}
+      {earlier && (
         <>
           <span className="read-only">只能阅读，不能标注</span>
-          <a className="back-to-holding" href={itemLink(revising.itemId)}>
+          <a className="back-to-holding" href={itemLink(itemId)}>
             回到现在的版本{holding === undefined ? "" : `（${revisionName(holding)}）`}
           </a>
         </>

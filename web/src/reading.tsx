@@ -11,20 +11,13 @@ import { endGlow } from "./glowing";
 import { checkAnchor } from "./reader";
 import { ReaderPane } from "./readerpane";
 import { useModelChoice } from "./modelchoice";
-import {
-  isRereading,
-  RevisionChoice,
-  RevisionLines,
-  tellsRevision,
-  type Revising,
-} from "./revisions";
+import { isRereading, RevisionLines, toldOfRevision, type Revising } from "./revisions";
 import { SettingSwitch, useSetting } from "./setting";
 import { SidePanel, useLosing } from "./side";
 import { Extent } from "./statusline";
 import { TranslationNote, translationCost } from "./translated";
 import { useTranslation } from "./translation";
 import { viewsOf, type Pointed, type ViewContext, type ViewName } from "./views";
-import type { ZoomKind } from "./zoom";
 
 export type ReadEntry = ItemEntry & { reading: { kind: "read" } };
 
@@ -36,12 +29,6 @@ export type ReadEntry = ItemEntry & { reading: { kind: "read" } };
 export type ShownRevision =
   | { kind: "holding" }
   | { kind: "earlier"; holding: string; line: ReactNode };
-
-// The size a view is shown at, which the reader sets: that of the text, or of a PDF's pages. A web
-// page kept as it was is shown at the size it has.
-function sizeOf(view: ViewName | undefined): ZoomKind | undefined {
-  return view === "pages" || view === "text" ? view : undefined;
-}
 
 // What the latest attempt to read an item again has come to, above the document that is kept,
 // or above an earlier revision, which is not what the last reading gave.
@@ -159,16 +146,17 @@ export function ReadItem({
     playing: surface === "time" ? { clock, played, onPlay: playFrom } : undefined,
     onLost: lose,
   };
-  const size = sizeOf(shown?.name);
+  const size = shown?.size;
   const tellsTranslation =
     setting !== "source" && shown?.showsTranslation === true && translation.loaded !== undefined;
   // What the status line tells, if anything: how the translation on show stands, and which of the
   // item's revisions is on show.
+  const revisionTold = toldOfRevision(revising);
   const told =
-    tellsTranslation || tellsRevision(revising) ? (
+    tellsTranslation || revisionTold !== undefined ? (
       <>
         {tellsTranslation && <TranslationNote translation={translation} />}
-        <RevisionChoice revising={revising} />
+        {revisionTold}
       </>
     ) : undefined;
   return (

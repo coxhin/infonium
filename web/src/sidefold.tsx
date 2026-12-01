@@ -1,27 +1,13 @@
-import {
-  createContext,
-  useContext,
-  useMemo,
-  useState,
-  useSyncExternalStore,
-  type ReactNode,
-} from "react";
+import { createContext, useContext, useMemo, useState, type ReactNode } from "react";
 import { keepingPlace } from "./placekeeping";
 import { useRememberedSideFolding } from "./remembered";
 import { Sign } from "./sign";
+import { useRoomBeside } from "./windowwidth";
 
 // The column beside the reader folds to nothing and back in the wide layout. In one column it is a
 // drawer, whose own folding is another matter (side.tsx).
 export const SIDE_COLUMN_ID = "side-column";
 export const SIDE_FOLD_CONTROL = ".side-fold";
-
-// Until the reader chooses, the column is folded in a window narrower than this.
-const ROOM_FOR_IT = matchMedia("(width >= 75rem)");
-
-function onRoomChange(notify: () => void): () => void {
-  ROOM_FOR_IT.addEventListener("change", notify);
-  return () => ROOM_FOR_IT.removeEventListener("change", notify);
-}
 
 export type SideFold = {
   folded: boolean;
@@ -46,7 +32,7 @@ export function useSideFold(): SideFold {
 export function SideFoldProvider({ children }: { children: ReactNode }) {
   const [chosen, setChosen] = useRememberedSideFolding();
   const [asked, setAsked] = useState(false);
-  const roomy = useSyncExternalStore(onRoomChange, () => ROOM_FOR_IT.matches);
+  const roomy = useRoomBeside();
   const folded = !asked && (chosen === undefined ? !roomy : chosen === "folded");
   const fold = useMemo<SideFold>(
     () => ({

@@ -4,7 +4,6 @@ import {
   memo,
   useContext,
   useLayoutEffect,
-  useRef,
   useState,
   type ReactNode,
   type RefObject,
@@ -346,25 +345,11 @@ export function TranslationNote({ translation }: { translation: TranslationState
 // first press says what is lost, and only the second translates anew. The question takes the
 // keyboard, and given up, hands it back to the press that asked.
 function AnewControl({ translation, kept }: { translation: TranslationState; kept: number }) {
-  const [asking, setAsking] = useState(false);
-  const offer = useRef<HTMLButtonElement>(null);
-  const givenUp = useRef(false);
-
-  useLayoutEffect(() => {
-    if (!asking && givenUp.current) {
-      givenUp.current = false;
-      offer.current?.focus();
-    }
-  }, [asking]);
-
-  function giveUp() {
-    givenUp.current = true;
-    setAsking(false);
-  }
-
-  if (!asking) {
+  const [asking, setAsking] = useState<"not yet" | "now" | "given up">("not yet");
+  const giveUp = () => setAsking("given up");
+  if (asking !== "now") {
     return (
-      <button ref={offer} className="bare" onClick={() => setAsking(true)}>
+      <button className="bare" autoFocus={asking === "given up"} onClick={() => setAsking("now")}>
         全部重新翻译
       </button>
     );
@@ -383,7 +368,7 @@ function AnewControl({ translation, kept }: { translation: TranslationState; kep
       <button
         className="primary"
         onClick={() => {
-          setAsking(false);
+          giveUp();
           translation.anew();
         }}
       >

@@ -16,7 +16,7 @@ import { DigestPanel } from "./digest";
 import { Announcer } from "./announce";
 import { ModelChoiceSelect, useModelChoice } from "./modelchoice";
 import { NotebookPanel, useNotebookAsked } from "./notebook";
-import { useOneColumn } from "./onecolumn";
+import { useOneColumn } from "./windowwidth";
 import type { Seat, Unshown } from "./seat";
 import { SIDE_COLUMN_ID, SIDE_FOLD_CONTROL, useSideFold } from "./sidefold";
 import "./side.css";

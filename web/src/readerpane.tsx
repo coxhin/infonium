@@ -1,12 +1,11 @@
 import { useLayoutEffect, useRef, type ReactNode } from "react";
-import { useOneColumn } from "./onecolumn";
 import { SideFoldControl } from "./sidefold";
 import { StatusLine } from "./statusline";
+import { useOneColumn } from "./windowwidth";
 import "./reading.css";
 
-// How much of the reader its head and its foot cover, in pixels, as the stylesheets read it: on the
-// reader or, in one column, where the page scrolls, on the page, whose foot the column beside the
-// reader covers (side.css).
+// How much of what scrolls the reader's head and its foot cover, in pixels, as the stylesheets read
+// it. In one column the foot is covered by the column beside the reader, which tells it (side.css).
 const HEAD_COVERS = "--head-covers";
 const FOOT_COVERS = "--foot-covers";
 
@@ -38,22 +37,15 @@ export function ReaderPane({
 
   // Measured as the pane is drawn, before a view brings anything into view.
   useLayoutEffect(() => {
-    const scroller = oneColumn ? document.documentElement : pane.current;
-    const covering = [
-      { name: HEAD_COVERS, element: head.current },
-      { name: FOOT_COVERS, element: foot.current },
-    ].filter(({ element }) => element !== null);
-    const measure = () =>
-      covering.forEach(({ name, element }) =>
-        scroller?.style.setProperty(name, `${element?.offsetHeight ?? 0}px`),
-      );
+    const own = pane.current?.style;
+    const measure = () => {
+      own?.setProperty(HEAD_COVERS, `${head.current?.offsetHeight ?? 0}px`);
+      own?.setProperty(FOOT_COVERS, foot.current === null ? "" : `${foot.current.offsetHeight}px`);
+    };
     measure();
     const resized = new ResizeObserver(measure);
-    covering.forEach(({ element }) => element !== null && resized.observe(element));
-    return () => {
-      resized.disconnect();
-      covering.forEach(({ name }) => scroller?.style.removeProperty(name));
-    };
+    [head.current, foot.current].forEach((part) => part !== null && resized.observe(part));
+    return () => resized.disconnect();
   }, [oneColumn, bar === undefined]);
 
   return (
