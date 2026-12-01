@@ -26,7 +26,8 @@ BRACKETED = re.compile(
 )
 APOSTROPHE = "['\N{RIGHT SINGLE QUOTATION MARK}]"
 # How speakers give their own names: what comes before the name, with what they are in between,
-# as in "I'm your host, Ann Lee" and "I'm NPR's Ann Lee".
+# as in "I'm your host, Ann Lee" and "I'm NPR's Ann Lee", or a greeting, as in "Hey, it's Ann Lee".
+GREETING = r"(?i:hello|hi|hey|good (?:morning|afternoon|evening))(?: \w+){0,2}"
 ROLE = (
     r"(?:(?:your|the|an?|also) )?(?:[\w'\N{RIGHT SINGLE QUOTATION MARK}-]+ ){0,3}"
     r"(?:co-?)?(?:host|anchor|reporter|producer|editor|correspondent|presenter|moderator),? "
@@ -36,7 +37,7 @@ OWN_NAME_OPENS = (
     rf"(?:{ROLE}|[A-Z][\w.&-]*{APOSTROPHE}s )?"
 )
 OWN_NAME_FOLLOWS = re.compile(
-    rf"{OWN_NAME_OPENS}$"
+    rf"{OWN_NAME_OPENS}$|\b{GREETING}[,.!]? (?:it{APOSTROPHE}s|[Tt]his is) $"
     r"|(?:我是|我叫|我的名字是|我的名字叫)"
     r"(?:(?:本期|今天的|你们的|节目的)?(?:主持人|主播|记者))?\s*$"
 )
@@ -55,8 +56,7 @@ SHOW_FOLLOWS = re.compile(
 SENTENCE_BEGINS = re.compile(
     r"(?:^|[.?!\N{HORIZONTAL ELLIPSIS}\N{IDEOGRAPHIC FULL STOP}\N{FULLWIDTH QUESTION MARK}"
     r"\N{FULLWIDTH EXCLAMATION MARK}][\"'\N{RIGHT DOUBLE QUOTATION MARK}]*)\s*"
-    r"(?:(?:hello|hi|hey|good (?:morning|afternoon|evening))(?: \w+){0,2},? )?$",
-    re.IGNORECASE,
+    rf"(?:{GREETING},? )?$"
 )
 # How a person is called by name: set apart from what is said to them by a mark after it, and by
 # a mark, a greeting or a word that takes up the talk before it.
