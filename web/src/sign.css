@@ -11,7 +11,7 @@
 }
 
 /* That a press opens something is said quietly, after its words. */
-.sign-chevron {
+.sign.sign-chevron {
   width: 0.75rem;
   height: 0.75rem;
   opacity: 0.7;
