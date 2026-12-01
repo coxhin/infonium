@@ -4,30 +4,45 @@ import "./menu.css";
 
 // Where a popup opens: under the control that opened it, or, for one opened by a press of the
 // pointer's other button, where that press was. The keyboard goes back to the control when the
-// popup is left by a key.
-export type Opening = { opener: HTMLElement; at: { x: number; y: number } | undefined };
+// popup is left by a key. Under a control it keeps to the control's left edge, or to its right
+// one, from which it reaches left, over the pane the control stands at the end of. A control that
+// toggles its popup answers a press on itself, which closes what it opened; a press on any other
+// control is one outside.
+export type Opening = {
+  opener: HTMLElement;
+  at: { x: number; y: number } | undefined;
+  edge: "left" | "right";
+  toggled: boolean;
+};
 
 // How far a popup keeps from the edges of the window, in pixels.
 const MARGIN = 8;
 const MENU_ITEM = '[role^="menuitem"]:not([aria-disabled="true"])';
-// What Tab moves to in a question: its fields and presses, in the order they stand.
+// What Tab moves to in a dialog: its fields and presses, in the order they stand, but for those
+// that the arrows reach.
 const TABBABLE = [
   "button:not(:disabled)",
   "input:not(:disabled)",
   "select:not(:disabled)",
   "textarea:not(:disabled)",
   "a[href]",
-  '[tabindex]:not([tabindex="-1"])',
-].join(", ");
+  "[tabindex]",
+]
+  .map((part) => `${part}:not([tabindex="-1"])`)
+  .join(", ");
 
 export function openingAt(opener: HTMLElement): Opening {
-  return { opener, at: undefined };
+  return { opener, at: undefined, edge: "left", toggled: false };
+}
+
+export function togglingAt(opener: HTMLElement, edge: Opening["edge"]): Opening {
+  return { opener, at: undefined, edge, toggled: true };
 }
 
 // A context menu that a key opened (the context menu key, or Shift+F10 where the browser makes
 // one of it) comes at no place of the pointer's, and stands under the control.
 export function openingOfContextMenu(opener: HTMLElement, x: number, y: number): Opening {
-  return { opener, at: x === 0 && y === 0 ? undefined : { x, y } };
+  return { ...openingAt(opener), at: x === 0 && y === 0 ? undefined : { x, y } };
 }
 
 // Puts the popup under the place it opens at, or above it where the window has no room below,
@@ -41,11 +56,12 @@ function place(popup: HTMLElement, opening: Opening): void {
   const box = opening.opener.getBoundingClientRect();
   const { x, below, above } =
     opening.at === undefined
-      ? { x: box.left, below: box.bottom + 2, above: box.top - 2 }
+      ? { x: box[opening.edge], below: box.bottom + 2, above: box.top - 2 }
       : { x: opening.at.x, below: opening.at.y, above: opening.at.y };
   const downwards = below + size.height <= innerHeight - MARGIN;
   const top = downwards ? below : Math.max(MARGIN, above - size.height);
-  const left = Math.max(MARGIN, Math.min(x, innerWidth - size.width - MARGIN));
+  const wanted = opening.edge === "left" ? x : x - size.width;
+  const left = Math.max(MARGIN, Math.min(wanted, innerWidth - size.width - MARGIN));
   popup.style.left = `${left}px`;
   popup.style.top = `${top}px`;
   const fromRight = x - left > size.width / 2;
@@ -57,10 +73,9 @@ function menuItems(own: HTMLElement): HTMLElement[] {
   return [...own.querySelectorAll<HTMLElement>(MENU_ITEM)];
 }
 
-// Moves the keyboard among the items of a menu: ↑ and ↓ to the one before and after, round the
-// ends, Home and End to the first and last.
-function movedInMenu(event: KeyboardEvent<HTMLElement>, own: HTMLElement): boolean {
-  const items = menuItems(own);
+// Moves the keyboard among the items of a menu, or the rows of a choice in a dialog: ↑ and ↓ to
+// the one before and after, round the ends, Home and End to the first and last.
+export function movedAmong(event: KeyboardEvent<HTMLElement>, items: HTMLElement[]): boolean {
   const at = items.indexOf(document.activeElement as HTMLElement);
   const steps: Record<string, number | undefined> = {
     ArrowDown: at + 1,
@@ -76,9 +91,9 @@ function movedInMenu(event: KeyboardEvent<HTMLElement>, own: HTMLElement): boole
   return true;
 }
 
-// Moves the keyboard in a question, by Tab and Shift+Tab, to the part after or before the one it
-// is on, round the ends, so that it stays in the question until the question is left.
-function tabbedInQuestion(event: KeyboardEvent<HTMLElement>, own: HTMLElement): void {
+// Moves the keyboard in a dialog, by Tab and Shift+Tab, to the part after or before the one it
+// is on, round the ends, so that it stays in the dialog until the dialog is left.
+function tabbedInDialog(event: KeyboardEvent<HTMLElement>, own: HTMLElement): void {
   const parts = [...own.querySelectorAll<HTMLElement>(TABBABLE)];
   const at = parts.indexOf(document.activeElement as HTMLElement);
   const step = event.shiftKey ? -1 : 1;
@@ -86,21 +101,37 @@ function tabbedInQuestion(event: KeyboardEvent<HTMLElement>, own: HTMLElement): 
   parts[(next + parts.length) % parts.length]?.focus();
 }
 
-// A popup over the page, beside what opened it: a menu, or a question asked before a press is
-// sent. The keyboard goes to its first item, or to the button marked autoFocus, or stays in the
-// field that took it. Escape leaves it for the control that opened it, and so does Tab a menu;
-// in a question, Tab and Shift+Tab go round its parts. A press outside it leaves it where the
-// press was.
+// Tells of every press in the window, one in a frame among them, as in a web page kept as it was,
+// which the frame's own document alone is told; until what is returned is called.
+export function onPresses(pressed: (target: EventTarget | null) => void): () => void {
+  const told = (event: Event) => pressed(event.target);
+  const heard: EventTarget[] = [window];
+  for (const { contentDocument } of document.querySelectorAll("iframe")) {
+    if (contentDocument !== null) {
+      heard.push(contentDocument);
+    }
+  }
+  heard.forEach((each) => each.addEventListener("pointerdown", told, true));
+  return () => heard.forEach((each) => each.removeEventListener("pointerdown", told, true));
+}
+
+// A popup over the page, beside what opened it: a menu; a question asked before a press is sent;
+// or, as a dialog that asks nothing, settings, which are laid out as a menu is. The keyboard goes
+// to its first item, or to the button marked autoFocus, or stays in the field that took it. Escape
+// leaves it for the control that opened it, and so does Tab a menu; in a dialog, Tab and Shift+Tab
+// go round its parts. A press outside it leaves it where the press was.
 export function Popup({
   opening,
   role,
   label,
+  asks = role === "dialog",
   onLeave,
   children,
 }: {
   opening: Opening;
   role: "menu" | "dialog";
   label: string;
+  asks?: boolean;
   // Back to the opener, or not, where the reader pressed somewhere else.
   onLeave: (refocus: boolean) => void;
   children: ReactNode;
@@ -121,20 +152,25 @@ export function Popup({
     // A part that took the keyboard as it opened, as a field, keeps it.
     if (!element.contains(document.activeElement)) {
       const first =
-        element.querySelector<HTMLElement>("[data-autofocus]") ?? menuItems(element)[0] ?? element;
+        element.querySelector<HTMLElement>("[data-autofocus]") ??
+        menuItems(element)[0] ??
+        element.querySelector<HTMLElement>(TABBABLE) ??
+        element;
       first.focus({ preventScroll: true });
     }
-    const pressed = (event: PointerEvent) => {
-      if (!(event.target instanceof Node && element.contains(event.target))) {
+    const heardNoMore = onPresses((target) => {
+      const within =
+        target instanceof Node &&
+        (element.contains(target) || (opening.toggled && opening.opener.contains(target)));
+      if (!within) {
         onLeave(false);
       }
-    };
+    });
     // A window that changes its size moves the opener away from where the popup stands.
     const resized = () => onLeave(false);
-    addEventListener("pointerdown", pressed, true);
     addEventListener("resize", resized);
     return () => {
-      removeEventListener("pointerdown", pressed, true);
+      heardNoMore();
       removeEventListener("resize", resized);
     };
   }, []);
@@ -149,11 +185,16 @@ export function Popup({
     if (event.key === "Tab" && own.current !== null) {
       event.preventDefault();
       event.stopPropagation();
-      tabbedInQuestion(event, own.current);
+      tabbedInDialog(event, own.current);
       return;
     }
     const inField = event.target instanceof HTMLInputElement;
-    if (role === "menu" && !inField && own.current !== null && movedInMenu(event, own.current)) {
+    if (
+      role === "menu" &&
+      !inField &&
+      own.current !== null &&
+      movedAmong(event, menuItems(own.current))
+    ) {
       event.preventDefault();
     }
   }
@@ -161,7 +202,7 @@ export function Popup({
   return createPortal(
     <div
       ref={own}
-      className={role === "menu" ? "popup menu" : "popup question"}
+      className={asks ? "popup question" : "popup menu"}
       role={role}
       aria-label={label}
       aria-modal={role === "dialog" ? true : undefined}

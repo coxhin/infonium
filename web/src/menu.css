@@ -1,5 +1,5 @@
-/* A popup over the page: a menu of choices, or a question asked before a press is sent. It
-   scrolls inside itself where it is taller than the window. */
+/* A popup over the page: a menu of choices, a question asked before a press is sent, or settings,
+   laid out as a menu is. It scrolls inside itself where it is taller than the window. */
 .popup {
   position: fixed;
   z-index: 20;
@@ -28,9 +28,10 @@
   outline: none;
 }
 
-/* An entry is washed under the pointer and where the keyboard is: the wash says which holds the
+/* An entry, an item of a menu or among settings a row of a choice (radio) or one press (the class
+   entry), is washed under the pointer and where the keyboard is: the wash says which holds the
    keyboard, so it wears no ring. It gives as a row does. */
-.popup [role^="menuitem"] {
+.popup :is([role^="menuitem"], [role="radio"], .entry) {
   display: flex;
   align-items: center;
   gap: 0.5rem;
@@ -44,25 +45,29 @@
   overflow-wrap: anywhere;
 }
 
-.popup [role^="menuitem"]:not([aria-disabled="true"]):is(:hover, :focus-visible) {
+.popup
+  :is([role^="menuitem"], [role="radio"], .entry):not([aria-disabled="true"]):is(
+    :hover,
+    :focus-visible
+  ) {
   background: var(--hover);
   outline: 0;
 }
 
-.popup [role^="menuitem"]:active:not([aria-disabled="true"]) {
+.popup :is([role^="menuitem"], [role="radio"], .entry):active:not([aria-disabled="true"]) {
   transform: scale(var(--press-row));
 }
 
-/* The folder an entry is in already, marked among the folders it can be moved to; every item
-   keeps the mark's room, so that their words stand in one line. */
-.popup [role^="menuitem"]::before {
+/* What is chosen already, as the folder an entry is in among those it can be moved to, is marked;
+   every entry keeps the mark's room, so that their words stand in one line. */
+.popup :is([role^="menuitem"], [role="radio"], .entry)::before {
   content: "";
   flex: none;
   width: 0.8em;
   text-align: center;
 }
 
-.popup [role="menuitemradio"][aria-checked="true"]::before {
+.popup :is([role="menuitemradio"], [role="radio"])[aria-checked="true"]::before {
   content: "✓";
   color: var(--accent-ink);
 }
@@ -109,9 +114,9 @@
   gap: 0.375rem;
 }
 
-/* Under a finger, the items of a menu are as tall as a finger is wide. */
+/* Under a finger, the entries are as tall as a finger is wide. */
 @media (pointer: coarse) {
-  .popup [role^="menuitem"] {
+  .popup :is([role^="menuitem"], [role="radio"], .entry) {
     min-height: 2.75rem;
   }
 }
