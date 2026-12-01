@@ -15,6 +15,7 @@ import {
   type MediaChoice,
   type Selection,
 } from "./sidebarselection";
+import { Sign } from "./signs";
 import { withSubscription } from "./subscriptionlist";
 import { SubscribeForm, SubscribingHint } from "./subscriptions";
 import { SubscriptionPane } from "./subscriptionpane";
@@ -70,7 +71,8 @@ function failure(read: Read): string {
 // selected, with adding by an address or a file where the selection takes it; or the
 // subscription selected, as its panel shows it, whatever the media; or the form that subscribes.
 // A list that rests on a list that cannot be read says so, and why, in place of a wrong list.
-// In one column, a press at its head opens the sidebar over the page.
+// In one column, where no sidebar stands beside it, it has a bar at its head with the app's mark
+// and name and the press that opens the sidebar over the page.
 export function ListColumn({
   entries,
   interrupted,
@@ -180,8 +182,8 @@ export function ListColumn({
 
   return (
     <nav className="library" aria-label="列表">
-      <div className="list-brand">
-        {layout.width === "narrow" && (
+      {layout.width === "narrow" && (
+        <div className="list-brand">
           <button
             ref={opener}
             className="sidebar-opener icon"
@@ -190,15 +192,13 @@ export function ListColumn({
             title="打开侧栏"
             onClick={(event) => layout.open(event.currentTarget)}
           >
-            <svg viewBox="0 0 16 16" aria-hidden="true">
-              <path d="M2.5 4h11M2.5 8h11M2.5 12h11" />
-            </svg>
+            <Sign of="list" />
           </button>
-        )}
-        <h1>
-          <Brand />
-        </h1>
-      </div>
+          <h1>
+            <Brand />
+          </h1>
+        </div>
+      )}
       <div className="list-head">
         <h2 ref={heading} tabIndex={-1} dir="auto" title={name}>
           {name}

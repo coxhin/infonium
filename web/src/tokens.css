@@ -190,6 +190,9 @@
 
   /* The sidebar, the list column and menus. */
 
+  /* The app's mark, which keeps its place as the sidebar folds to the rail. */
+  --brand-mark: 1.25rem; /* 20px */
+
   /* The reader. */
 
   /* The colour a passage pointed at glows in, at its strongest: a soft honey yellow, apart from

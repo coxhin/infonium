@@ -1,8 +1,7 @@
 import type { ReactNode } from "react";
 import type { MediaChoice } from "./sidebarselection";
-import "./mediaicon.css";
+import { Drawing } from "./signs";
 
-// Drawn on a 16 by 16 grid in the colour of the text around them.
 const DRAWINGS: Record<MediaChoice | "none", ReactNode> = {
   any: (
     <>
@@ -31,18 +30,8 @@ const DRAWINGS: Record<MediaChoice | "none", ReactNode> = {
 
 export const NO_MEDIA_NAME = "类型不明";
 
-// The icon of a media. Where it stands beside the media's name it is not heard; where it stands
-// alone, as before an item's title, it is heard by the name it is given.
+// The icon of a media, a sign. Where it stands beside the media's name it is not heard; where it
+// stands alone, as before an item's title, it is heard by the name it is given.
 export function MediaIcon({ media, heardAs }: { media: MediaChoice | "none"; heardAs?: string }) {
-  return (
-    <svg
-      className="media-icon"
-      viewBox="0 0 16 16"
-      aria-hidden={heardAs === undefined}
-      role={heardAs === undefined ? undefined : "img"}
-      aria-label={heardAs}
-    >
-      {DRAWINGS[media]}
-    </svg>
-  );
+  return <Drawing heardAs={heardAs}>{DRAWINGS[media]}</Drawing>;
 }
