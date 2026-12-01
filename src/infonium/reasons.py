@@ -30,6 +30,13 @@ def program_name(command: object) -> str:
             return PurePosixPath(str(command)).name
 
 
+def last_line(written: str | bytes | None) -> str:
+    # The last line a program wrote, without the mark ffmpeg begins a line with; empty where it
+    # wrote nothing.
+    text = written.decode(errors="replace") if isinstance(written, bytes) else written or ""
+    return recording.COMPLAINER.sub("", next(reversed(text.strip().splitlines()), ""))
+
+
 def failure_reason(error: BaseException) -> str:
     # An error's own text is the reason, but for the kinds that leave the reason out of it.
     # A program that fails says why in what it writes, not in the error that reports how it
@@ -39,13 +46,9 @@ def failure_reason(error: BaseException) -> str:
     # one that no service answered does not say which service that was, so the reason gives
     # the address and the answer. A reason is kept as one line of a length a person reads: a
     # service may answer with a whole page.
-    if isinstance(error, subprocess.CalledProcessError) and error.stderr and error.stderr.strip():
-        written = (
-            error.stderr if isinstance(error.stderr, str) else error.stderr.decode(errors="replace")
-        )
-        said = recording.COMPLAINER.sub("", written.strip().splitlines()[-1])
-    elif isinstance(error, subprocess.CalledProcessError):
-        said = f"{program_name(error.cmd)} ended with status {error.returncode}"
+    if isinstance(error, subprocess.CalledProcessError):
+        ended = f"{program_name(error.cmd)} ended with status {error.returncode}"
+        said = last_line(error.stderr) or ended
     elif isinstance(error, subprocess.TimeoutExpired):
         said = f"{program_name(error.cmd)} took longer than {error.timeout:g} seconds"
     elif isinstance(error, openai.APIStatusError):
