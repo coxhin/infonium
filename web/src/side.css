@@ -92,7 +92,7 @@
    the reader's bar, or what stands around the conversation would leave it no room. */
 @media (max-width: 64rem) {
   html {
-    --drawer-h: max(50vh, min(18rem, 100dvh - var(--bar-h)));
+    --drawer-h: max(50vh, min(17.25rem, 100dvh - var(--bar-h)));
   }
 
   .app > .side {

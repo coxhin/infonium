@@ -7,9 +7,9 @@ const READER = "main";
 // enough for a few lines of a page. A phone in one column, 390 by 844 pixels with the column
 // beside the reader open, leaves 316.
 const SHORTEST_FRAME = 160;
-// A part of the frame in view smaller than this, in pixels, is no room to show a passage in;
-// the whole frame is taken instead.
-const LEAST_ROOM = 48;
+// A part of the frame in view smaller than this, in pixels, less than a line, is no room to show a
+// passage in; the whole frame is taken instead.
+const LEAST_ROOM = 20;
 
 // An element and where it stands in what the frame shows.
 type Place = { element: Element; top: number; height: number };
