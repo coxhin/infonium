@@ -1,9 +1,10 @@
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
+import type { ImportInto } from "./adding";
 import type { Browsing } from "./browsing";
 import { Brand } from "./brand";
 import { requestReason, type ItemEntry, type Subscription } from "./client";
 import { Interruption } from "./interruption";
-import { ItemList, type ImportInto } from "./itemlist";
+import { ItemList } from "./itemlist";
 import { isOverruled, keyboardIsNowhere, useOnLanding } from "./keyboarding";
 import type { Loaded } from "./loading";
 import type { SidebarLayout } from "./sidebarlayout";

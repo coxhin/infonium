@@ -1,48 +1,23 @@
-import {
-  useCallback,
-  useEffect,
-  useId,
-  useLayoutEffect,
-  useRef,
-  useState,
-  type ChangeEvent,
-  type FormEvent,
-} from "react";
-import { importLink, importUpload, requestReason, type ItemEntry } from "./client";
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { Adding, type ImportInto } from "./adding";
+import type { ItemEntry } from "./client";
 import { isNew, itemTitle, originLabel } from "./entry";
 import type { Placer } from "./folders";
 import { Interruption } from "./interruption";
 import { ItemRow } from "./itemrow";
 import { keyboardIsNowhere, useKeyboardHolder } from "./keyboarding";
-import { reasonOf, type Loaded } from "./loading";
+import type { Loaded } from "./loading";
 import type { Opening } from "./menu";
-import { fetchRenderer } from "./pages";
 import { PlaceMenu } from "./placemenu";
 import { followed } from "./sidebarselection";
-import { PDF_MEDIA_TYPE } from "./views";
-
-// What came of the last import: nothing to tell, one under way, one refused, one not placed in
-// the folder selected because the service refused it, or one that the library held already in
-// another folder, where it stays.
-type Importing =
-  | { state: "idle" }
-  | { state: "running" }
-  | { state: "failed"; reason: string }
-  | { state: "unplaced"; reason: string }
-  | { state: "elsewhere"; folderId: string };
 
 // Of an item a subscription brought, while the subscriptions are not read: whether it still
 // follows its subscription, and so whether the service would take a move of it, is not known.
 const FOLLOWING_UNKNOWN = "订阅还没有读到，不知道它是否还跟着订阅；读到以后才能移动它。";
-// Kinds of file the upload dialog offers; what a file really is, the server tells from its bytes.
-const UPLOADABLE = "application/pdf,audio/*,video/*,text/html,.html,.htm";
 // How many rows are drawn at first, a window and more of them, and how many more each time the
 // list is scrolled near the last drawn: a list of thousands is drawn as it is reached, so that
 // it shows at once.
 const ROWS_AT_A_TIME = 60;
-
-// Where an import goes: into the folder selected, or where the service puts it.
-export type ImportInto = { folderId: string; name: string } | undefined;
 
 // The rows drawn of a list, more as the last of them comes near; as many as at first again
 // whenever the list shown is another.
@@ -71,29 +46,6 @@ function useRowsDrawn(total: number, listKey: string) {
 
 // The menu open of an item, and where it opened.
 type MenuOpen = { entry: ItemEntry; opening: Opening };
-
-// Of an address imported that the library held already in another folder: that it stays there,
-// by the folder's name, with the press that opens the folder.
-function ElsewhereSaid({
-  folderId,
-  placer,
-  onOpen,
-}: {
-  folderId: string;
-  placer: Placer;
-  onOpen: (folderId: string) => void;
-}) {
-  const name = placer.folders.find((folder) => folder.id === folderId)?.name;
-  const called = name === undefined ? "另一个分类" : `分类“${name}”`;
-  return (
-    <p className="status" role="status">
-      这一篇已经在{called}里，没有移到这里。
-      <button className="quiet" onClick={() => onOpen(folderId)}>
-        打开{called}
-      </button>
-    </p>
-  );
-}
 
 // The row that holds the keyboard: its item, and whether on its link or on its ⋯.
 type HeldRow = { itemId: string; control: "link" | "menu" };
@@ -158,8 +110,6 @@ export function ItemList({
   onRetry: () => void;
   onOpenFolder: (folderId: string) => void;
 }) {
-  const [url, setUrl] = useState("");
-  const [importing, setImporting] = useState<Importing>({ state: "idle" });
   const [menu, setMenu] = useState<MenuOpen>();
   const rows = useRowsDrawn(listed.length, listKey);
   const describedPrefix = useId();
@@ -191,61 +141,6 @@ export function ItemList({
       held.control === "menu" ? (row?.querySelector<HTMLElement>(".row-menu") ?? null) : null;
     (control ?? row?.querySelector<HTMLElement>("a"))?.focus();
   });
-
-  // An import into a folder is placed there once the service has answered it; the item is
-  // opened either way, and a placing the service refused is said under the form. An address the
-  // library held already in another folder stays there, as the form says.
-  async function imported(importingItem: Promise<ItemEntry>) {
-    const into = importInto;
-    setImporting({ state: "running" });
-    let entry: ItemEntry;
-    try {
-      entry = await importingItem;
-    } catch (error) {
-      setImporting({ state: "failed", reason: reasonOf(error) });
-      return;
-    }
-    if (into === undefined || entry.folder === into.folderId) {
-      setImporting({ state: "idle" });
-      onImported(entry);
-      return;
-    }
-    if (entry.folder !== null) {
-      setImporting({ state: "elsewhere", folderId: entry.folder });
-      onImported(entry);
-      return;
-    }
-    try {
-      await placer.place({ folder: into.folderId, subscriptions: [], items: [entry.id] });
-      setImporting({ state: "idle" });
-      onImported(entry);
-    } catch (error) {
-      setImporting({
-        state: "unplaced",
-        reason: `已导入，但没有放进分类“${into.name}”：${requestReason(error)}`,
-      });
-      onImported(entry);
-    }
-  }
-
-  function importUrl(event: FormEvent) {
-    event.preventDefault();
-    void imported(importLink(url).then((entry) => (setUrl(""), entry)));
-  }
-
-  function importFile(event: ChangeEvent<HTMLInputElement>) {
-    const file = event.target.files?.[0];
-    // The same file can be chosen again only once the field has let go of it.
-    event.target.value = "";
-    if (file !== undefined) {
-      // A PDF is shown while it is read, by pdf.js, which is fetched as the file is sent rather
-      // than after it. A failure is told by the pages.
-      if (file.type === PDF_MEDIA_TYPE) {
-        fetchRenderer().catch(() => undefined);
-      }
-      void imported(importUpload(file));
-    }
-  }
 
   // An item that a subscription brought is told by the subscription's title, and by its site
   // once the subscription is gone.
@@ -284,45 +179,13 @@ export function ItemList({
   const shown = listed.slice(0, rows.count);
   return (
     <>
-      {importable && (
-        <>
-          <form onSubmit={importUrl}>
-            <input
-              type="url"
-              required
-              placeholder="粘贴网址：文章、PDF、视频、播客"
-              aria-label={
-                importInto === undefined ? "要导入的网址" : `要导入到分类“${importInto.name}”的网址`
-              }
-              value={url}
-              onChange={(event) => setUrl(event.target.value)}
-            />
-            <button disabled={importing.state === "running"}>
-              {importing.state === "running" ? "导入中…" : "导入"}
-            </button>
-          </form>
-          <label className="upload" aria-disabled={importing.state === "running"}>
-            <input
-              type="file"
-              accept={UPLOADABLE}
-              disabled={importing.state === "running"}
-              onChange={importFile}
-            />
-            上传 PDF、音频或视频
-          </label>
-          {importInto !== undefined && (
-            <p className="into">导入的文章会放进分类“{importInto.name}”。</p>
-          )}
-          {(importing.state === "failed" || importing.state === "unplaced") && (
-            <p className="status failed" role="alert">
-              {importing.reason}
-            </p>
-          )}
-          {importing.state === "elsewhere" && (
-            <ElsewhereSaid folderId={importing.folderId} placer={placer} onOpen={onOpenFolder} />
-          )}
-        </>
-      )}
+      <Adding
+        shown={importable}
+        importInto={importInto}
+        placer={placer}
+        onImported={onImported}
+        onOpenFolder={onOpenFolder}
+      />
       {entries.state === "failed" && (
         <p className="status failed">
           {entries.reason}
