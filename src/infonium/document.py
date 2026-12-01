@@ -515,9 +515,12 @@ def is_unspaced(character: str) -> bool:
 
 
 def word_count(blocks: list[Block]) -> int:
+    return words_in(WORD_GAP.join(block.text for block in blocks))
+
+
+def words_in(text: str) -> int:
     # Words are counted as a reader would count them in each script: a run of letters between
     # spaces, and every character of a script that is written without spaces.
-    text = WORD_GAP.join(block.text for block in blocks)
     unspaced = sum(map(is_unspaced, text))
     spaced = "".join(WORD_GAP if is_unspaced(character) else character for character in text)
     return unspaced + len(spaced.split())
