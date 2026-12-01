@@ -153,6 +153,8 @@ class CaptionFile(BaseModel):
 class MediaPage(BaseModel):
     # What yt-dlp reports of the recording on a media page, under yt-dlp's names.
     title: str
+    description: str | None = None
+    channel: str | None = None
     language: str | None = None
     duration: float | None = None
     is_live: bool | None = None
@@ -178,6 +180,8 @@ class CompletedFetch(Tagged):
     # captions, and the file its recording was downloaded to.
     kind: Literal[FetchReportKind.COMPLETED] = FetchReportKind.COMPLETED
     title: str
+    description: str = ""
+    channel: str = ""
     parts: list[CaptionPart]
     recording: Path
 
@@ -202,6 +206,8 @@ class FetchedMediaKind(StrEnum):
 class CaptionedMedia(Tagged):
     kind: Literal[FetchedMediaKind.CAPTIONED] = FetchedMediaKind.CAPTIONED
     title: str
+    description: str = ""
+    channel: str = ""
     audio: AudioTrack
     transcript: Transcript
 
@@ -209,6 +215,8 @@ class CaptionedMedia(Tagged):
 class UncaptionedMedia(Tagged):
     kind: Literal[FetchedMediaKind.UNCAPTIONED] = FetchedMediaKind.UNCAPTIONED
     title: str
+    description: str = ""
+    channel: str = ""
     audio: AudioTrack
 
 
@@ -330,7 +338,11 @@ def page_fetch(url: str, downloads: Path) -> CompletedFetch:
         ]
         download = Download.model_validate(downloader.process_ie_result(found, download=True))
     return CompletedFetch(
-        title=page.title, parts=parts, recording=download.requested_downloads[0].filepath
+        title=page.title,
+        parts=parts,
+        recording=download.requested_downloads[0].filepath,
+        description=(page.description or "")[:1500],
+        channel=page.channel or "",
     )
 
 
@@ -393,9 +405,15 @@ def fetch_media(url: str, directory: Path) -> FetchedMedia:
     utterances = caption_utterances(fetch.parts, audio_length(audio))
     if utterances:
         return CaptionedMedia(
-            title=fetch.title, audio=audio, transcript=Transcript(utterances=utterances)
+            title=fetch.title,
+            audio=audio,
+            transcript=Transcript(utterances=utterances),
+            description=fetch.description,
+            channel=fetch.channel,
         )
-    return UncaptionedMedia(title=fetch.title, audio=audio)
+    return UncaptionedMedia(
+        title=fetch.title, audio=audio, description=fetch.description, channel=fetch.channel
+    )
 
 
 if __name__ == "__main__":

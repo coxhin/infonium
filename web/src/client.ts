@@ -64,6 +64,17 @@ const NAME_PLACE = "{name}";
 
 const api = createClient<paths>();
 
+export function nameSpeaker(
+  documentId: string, speakerId: string, name: string,
+): Promise<ItemDocument> {
+  return settled(
+    api.PATCH("/api/documents/{document_id}/speakers/{speaker_id}", {
+      params: { path: { document_id: documentId, speaker_id: speakerId } },
+      body: { name },
+    }),
+  );
+}
+
 // Where the file an item's document was read from is served: the PDF, or the recording.
 export function sourceLink(itemId: string): string {
   return SOURCE_PATH.replace(ITEM_PLACE, itemId);

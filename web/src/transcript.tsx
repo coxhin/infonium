@@ -1,4 +1,4 @@
-import { memo, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { Fragment, memo, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { MarkedText } from "./blocks";
 import { unitOffset, unitOffsets } from "./blocktext";
 import type { Anchor, Block, Segment, TimePlace, TranslatedBlock } from "./client";
@@ -13,6 +13,7 @@ import {
   type TextRange,
 } from "./translated";
 import type { Again } from "./translation";
+import { SpeakerLabel, speakerAt, type SpeakerNames } from "./speakers";
 import "./transcript.css";
 
 // The element that holds the lines of one block carries the block's number in this
@@ -221,6 +222,7 @@ const BlockLines = memo(function BlockLines({
 export function Transcript({
   documentId,
   blocks,
+  speakers,
   translations,
   setting,
   again,
@@ -233,6 +235,7 @@ export function Transcript({
 }: {
   documentId: string;
   blocks: Block[];
+  speakers: SpeakerNames;
   translations: ReadonlyMap<number, TranslatedBlock>;
   setting: Setting;
   again: ReadonlyMap<number, Again>;
@@ -334,20 +337,22 @@ export function Transcript({
         const here = spoken !== undefined && spoken >= first && spoken < first + lines.length;
         const pointedHere = pointed.get(number);
         return (
-          <BlockLines
-            key={number}
-            number={number}
-            lines={lines}
-            first={first}
-            spoken={here ? spoken - first : undefined}
-            setting={setting}
-            translated={translations.has(number)}
-            missing={leftOut.has(number)}
-            again={again.get(number)}
-            pointed={pointedHere?.document_id === documentId ? pointedHere : undefined}
-            onAgain={onAgain}
-            onPlay={onPlay}
-          />
+          <Fragment key={number}>
+            <SpeakerLabel name={speakerAt(blocks, number, speakers)} />
+            <BlockLines
+              number={number}
+              lines={lines}
+              first={first}
+              spoken={here ? spoken - first : undefined}
+              setting={setting}
+              translated={translations.has(number)}
+              missing={leftOut.has(number)}
+              again={again.get(number)}
+              pointed={pointedHere?.document_id === documentId ? pointedHere : undefined}
+              onAgain={onAgain}
+              onPlay={onPlay}
+            />
+          </Fragment>
         );
       })}
       {!following && spoken !== undefined && (

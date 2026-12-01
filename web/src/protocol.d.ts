@@ -57,6 +57,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/documents/{document_id}/speakers/{speaker_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Name Speaker */
+        patch: operations["name_speaker_api_documents__document_id__speakers__speaker_id__patch"];
+        trace?: never;
+    };
     "/api/folders": {
         parameters: {
             query?: never;
@@ -817,6 +834,10 @@ export interface components {
             id: string;
             /** Media Type */
             media_type: string;
+            /** Speakers */
+            speakers: {
+                [key: string]: string;
+            };
         };
         /** Drafted */
         Drafted: {
@@ -1299,6 +1320,8 @@ export interface components {
              * @default []
              */
             places: (components["schemas"]["PagePlace"] | components["schemas"]["TimePlace"])[];
+            /** Speaker */
+            speaker: string | null;
             /** Text */
             text: string;
         };
@@ -1498,6 +1521,11 @@ export interface components {
              * @enum {string}
              */
             kind: "settled";
+        };
+        /** SpeakerNaming */
+        SpeakerNaming: {
+            /** Name */
+            name: string;
         };
         /** Statement */
         Statement: {
@@ -1939,6 +1967,51 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Failure"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    name_speaker_api_documents__document_id__speakers__speaker_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                document_id: string;
+                speaker_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SpeakerNaming"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocumentView"];
+                };
             };
             /** @description Not Found */
             404: {

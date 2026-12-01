@@ -47,6 +47,8 @@ from infonium.document import (
     Block,
     BlockNumber,
     MediaType,
+    SpeakerId,
+    SpeakerName,
     Tagged,
     error_text,
 )
@@ -203,8 +205,14 @@ def intake() -> Intake:
             model=settings.speech_model,
         ),
         browser=settings.browser,
+        speakers=settings.speaker_engine,
     )
-    return Intake(store=library_store(), readers=READERS, engines=engines)
+    return Intake(
+        store=library_store(),
+        readers=READERS,
+        engines=engines,
+        namer=partial(language_model, settings.translation_model),
+    )
 
 
 @cache
@@ -383,6 +391,11 @@ class DocumentView(BaseModel):
     id: str
     media_type: MediaType
     blocks: list[Block]
+    speakers: dict[SpeakerId, SpeakerName]
+
+
+class SpeakerNaming(BaseModel):
+    name: SpeakerName
 
 
 class DigestView(BaseModel):
@@ -915,7 +928,26 @@ def see_item(item_id: str, owner: Owner) -> ItemEntry:
 def item_document(item_id: str, owner: Owner) -> DocumentView:
     with library_store().library(owner) as library:
         document = library.holding(item_id).document
-    return DocumentView(id=document.id, media_type=document.media_type, blocks=document.blocks)
+    return DocumentView(
+        id=document.id,
+        media_type=document.media_type,
+        blocks=document.blocks,
+        speakers=document.speakers,
+    )
+
+
+@app.patch("/api/documents/{document_id}/speakers/{speaker_id}", responses=NOT_IN_LIBRARY)
+def name_speaker(
+    document_id: str, speaker_id: SpeakerId, naming: SpeakerNaming, owner: Owner
+) -> DocumentView:
+    with library_store().library(owner) as library:
+        document = library.name_speaker(document_id, speaker_id, naming.name)
+    return DocumentView(
+        id=document.id,
+        media_type=document.media_type,
+        blocks=document.blocks,
+        speakers=document.speakers,
+    )
 
 
 @app.post("/api/items/{item_id}/reading", responses=NOT_IN_LIBRARY | NOTHING_KEPT)
@@ -949,7 +981,12 @@ def revision_document(item_id: str, number: RevisionNumber, owner: Owner) -> Doc
     with library_store().transaction(owner) as transaction:
         revision = Revisions(transaction).numbered(item_id, number)
         document = Library(transaction).owned_document(revision.document)
-    return DocumentView(id=document.id, media_type=document.media_type, blocks=document.blocks)
+    return DocumentView(
+        id=document.id,
+        media_type=document.media_type,
+        blocks=document.blocks,
+        speakers=document.speakers,
+    )
 
 
 @app.post("/api/items/{item_id}/standing", responses=NOT_IN_LIBRARY | NOT_HELD)

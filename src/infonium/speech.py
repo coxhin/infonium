@@ -12,6 +12,7 @@ from pydantic import BaseModel, Field, SecretStr, model_validator
 
 from infonium.document import Seconds, UnreadableSource, has_words
 from infonium.recording import COMPLAINER, FFMPEG, AudioTrack, output_of
+from infonium.speakers import SpeakerTurn
 from infonium.transcript import Transcript, Utterance
 
 EXTRACTOR = "speech/1"
@@ -95,14 +96,6 @@ def cut_sliver(loudness: list[float]) -> int:
     return first + later.index(min(later))
 
 
-def piece_after(slivers_before: int, sound: bytes) -> Piece:
-    return Piece(
-        moment=slivers_before / SLIVERS_PER_SECOND,
-        duration=len(sound) / BYTES_PER_SECOND,
-        sound=sound,
-    )
-
-
 def decoded(audio: AudioTrack) -> Generator[bytes]:
     # The kept sound of a recording as the decoder gives it, a sliver at a time; the last
     # may be a short one. Nothing here sets the sound on its timeline: kept sound is on it.
@@ -138,23 +131,42 @@ def decoded(audio: AudioTrack) -> Generator[bytes]:
         yield sliver
 
 
-def pieces(slivers: Iterable[bytes]) -> Iterator[Piece]:
+def pieces(slivers: Iterable[bytes], turns: list[SpeakerTurn] | None = None) -> Iterator[Piece]:
     # Sound that arrives a sliver at a time, cut into pieces.
     sound = bytearray()
-    loudness: list[float] = []
-    slivers_before = 0
+    before = 0
+    boundaries = iter(round(turn.start * SAMPLE_RATE) * SAMPLE_BYTES for turn in (turns or [])[1:])
+    boundary = next(boundaries, None)
     for sliver in slivers:
-        samples = memoryview(sliver).cast(SAMPLE_TYPE_CODE)
         sound += sliver
-        loudness.append(sumprod(samples, samples))
-        if len(loudness) == PIECE_SLIVERS:
-            cut = cut_sliver(loudness)
-            yield piece_after(slivers_before, bytes(sound[: cut * SLIVER_BYTES]))
-            slivers_before += cut
-            del sound[: cut * SLIVER_BYTES]
-            del loudness[:cut]
+        while True:
+            while boundary is not None and boundary <= before:
+                boundary = next(boundaries, None)
+            cut = (
+                boundary - before if boundary is not None and boundary <= before + len(sound) else 0
+            )
+            if not cut and len(sound) >= PIECE_SLIVERS * SLIVER_BYTES:
+                loudness = []
+                for start in range(0, PIECE_SLIVERS * SLIVER_BYTES, SLIVER_BYTES):
+                    samples = memoryview(sound)[start : start + SLIVER_BYTES].cast(SAMPLE_TYPE_CODE)
+                    loudness.append(sumprod(samples, samples))
+                    samples.release()
+                cut = cut_sliver(loudness) * SLIVER_BYTES
+            if not cut:
+                break
+            yield Piece(
+                moment=before / BYTES_PER_SECOND,
+                duration=cut / BYTES_PER_SECOND,
+                sound=bytes(sound[:cut]),
+            )
+            before += cut
+            del sound[:cut]
     if sound:
-        yield piece_after(slivers_before, bytes(sound))
+        yield Piece(
+            moment=before / BYTES_PER_SECOND,
+            duration=len(sound) / BYTES_PER_SECOND,
+            sound=bytes(sound),
+        )
 
 
 def wave_file(sound: bytes) -> bytes:
@@ -187,7 +199,9 @@ def utterances_of(recognition: Recognition, piece: Piece) -> list[Utterance]:
     ]
 
 
-def transcribe(audio: AudioTrack, recogniser: Recogniser) -> Transcript:
+def transcribe(
+    audio: AudioTrack, recogniser: Recogniser, turns: list[SpeakerTurn] | None = None
+) -> Transcript:
     # What is spoken in the kept sound of a recording, as a recogniser behind OpenAI's
     # transcription API hears it. The recogniser detects the language, piece by piece. A
     # recording without speech has no utterances.
@@ -203,7 +217,7 @@ def transcribe(audio: AudioTrack, recogniser: Recogniser) -> Transcript:
         ) as endpoint,
         closing(decoded(audio)) as slivers,
     ):
-        for piece in pieces(slivers):
+        for piece in pieces(slivers, turns):
             reply = endpoint.audio.transcriptions.with_raw_response.create(
                 file=(PIECE_NAME, wave_file(piece.sound), WAVE_MEDIA_TYPE),
                 model=recogniser.model,

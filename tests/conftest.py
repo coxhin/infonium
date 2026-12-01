@@ -188,6 +188,7 @@ def start_app(
             base_url="https://speech.test/v1", api_key=SecretStr("unused"), model="none"
         ),
         browser=Path("no-such-browser"),
+        speakers=Path("no-such-speaker-engine"),
     )
     started: list[App] = []
     # The service's own providers of its translator, its poller and its models, called anew for

@@ -14,7 +14,18 @@ import filetype
 import httpx
 from pydantic import BaseModel
 
-from infonium import browser, captions, guard, media, pdf, recording, speech, webpage, webpictures
+from infonium import (
+    browser,
+    captions,
+    guard,
+    media,
+    pdf,
+    recording,
+    speakers,
+    speech,
+    webpage,
+    webpictures,
+)
 from infonium.document import (
     BROKEN_OFF_SOURCE,
     CONTENT_TYPE,
@@ -33,6 +44,8 @@ from infonium.document import (
     Extracted,
     KeptPicture,
     MediaType,
+    Paragraph,
+    TimePlace,
     UnreadableSource,
     declared_media_type,
     document_of,
@@ -40,6 +53,7 @@ from infonium.document import (
     turned_away,
     word_count,
 )
+from infonium.language_model import LanguageModel
 from infonium.library import (
     FIRST_READING,
     FirstUnderway,
@@ -64,7 +78,7 @@ from infonium.library import (
     reading_started,
 )
 from infonium.reasons import failure_reason
-from infonium.transcript import Transcript, transcript_blocks
+from infonium.transcript import Transcript, Utterance, transcript_blocks
 
 # The longest a fetch may take in all, and the most it may bring.
 FETCH_LIMIT_SECONDS = 600.0
@@ -102,6 +116,7 @@ class Engines(BaseModel):
     pdf: Path
     recogniser: speech.Recogniser
     browser: Path
+    speakers: Path = Path("engines/speakers/run")
 
 
 class PageCopy(BaseModel):
@@ -123,6 +138,7 @@ class Readout(BaseModel):
     extracted: Extracted
     file: Path
     media_type: MediaType
+    names: speakers.RecordingNames | None = None
 
 
 def media_type_of(file: Path, declared: str) -> str:
@@ -183,27 +199,42 @@ def spoken_readout(
         raise UnreadableSource(f"no speech in {title}")
     return Readout(
         extractor=extractor,
-        extracted=Extracted(title=title, blocks=blocks),
+        extracted=Extracted(title=title, blocks=blocks, speakers=speakers.voice_labels(transcript)),
         file=audio.file,
         media_type=audio.media_type,
+        names=speakers.RecordingNames(title=title),
     )
 
 
-def recognised_readout(
-    title: str, audio: recording.AudioTrack, recogniser: speech.Recogniser
-) -> Readout:
+def recognised_readout(title: str, audio: recording.AudioTrack, engines: Engines) -> Readout:
     # The words are recognised in the sound that is kept, so that their times are times of
     # the recording a reader plays.
-    transcript = speech.transcribe(audio, recogniser)
-    return spoken_readout(speech.EXTRACTOR, title, audio, transcript)
+    turns = speakers.diarize(audio, engines.speakers)
+    transcript = (
+        speech.transcribe(audio, engines.recogniser, turns)
+        if turns
+        else speech.transcribe(audio, engines.recogniser)
+    )
+    return spoken_readout(speech.EXTRACTOR, title, audio, speakers.with_speakers(transcript, turns))
 
 
 def media_page_readout(url: str, directory: Path, engines: Engines) -> Readout:
-    match media.fetch_media(url, directory):
+    fetched = media.fetch_media(url, directory)
+    match fetched:
         case media.CaptionedMedia(title=title, audio=audio, transcript=transcript):
-            return spoken_readout(captions.EXTRACTOR, title, audio, transcript)
+            turns = speakers.diarize(audio, engines.speakers)
+            readout = spoken_readout(
+                captions.EXTRACTOR, title, audio, speakers.with_speakers(transcript, turns)
+            )
         case media.UncaptionedMedia(title=title, audio=audio):
-            return recognised_readout(title, audio, engines.recogniser)
+            readout = recognised_readout(title, audio, engines)
+    return readout.model_copy(
+        update={
+            "names": speakers.RecordingNames(
+                title=fetched.title, description=fetched.description, channel=fetched.channel
+            )
+        }
+    )
 
 
 def page_copy(asked: str, file: Path, served: str) -> PageCopy:
@@ -323,7 +354,7 @@ def readout_of(source: Source, directory: Path, engines: Engines) -> Readout:
         return recognised_readout(
             recording.own_title(source.file) or title_of(source.reference),
             recording.audio_track(source.file, directory),
-            engines.recogniser,
+            engines,
         )
     raise UnreadableSource(f"infonium cannot read {source.reference}: {source.media_type}")
 
@@ -346,9 +377,16 @@ def pictured_blocks(extracted: Extracted, staged: dict[Path, StagedPicture]) -> 
 class Intake:
     # Reads the sources of a library's items into documents, a few at a time and off the
     # thread that asks.
-    def __init__(self, store: LibraryStore, readers: int, engines: Engines) -> None:
+    def __init__(
+        self,
+        store: LibraryStore,
+        readers: int,
+        engines: Engines,
+        namer: Callable[[], LanguageModel] | None = None,
+    ) -> None:
         self.store = store
         self.engines = engines
+        self.namer = namer
         self.pool = ThreadPoolExecutor(max_workers=readers, thread_name_prefix="reader")
         # A change to an item's reading, to the waiting copy of its upload, and to the files kept
         # of sources as they arrived, is made by one thread at a time. So an item that is being
@@ -503,6 +541,31 @@ class Intake:
                         if not arrival_of(item.reading):
                             self.keep_arrival(owner, item_id, source)
                         readout = readout_of(source, Path(directory), self.engines)
+                if (
+                    self.namer is not None
+                    and readout.names is not None
+                    and len(readout.extracted.speakers) > 1
+                ):
+                    transcript = Transcript(
+                        utterances=[
+                            Utterance(
+                                text=block.text[place.start : place.end],
+                                moment=place.moment,
+                                duration=place.duration,
+                                speaker=block.speaker,
+                            )
+                            for block in readout.extracted.blocks
+                            if isinstance(block, Paragraph)
+                            for place in block.places
+                            if isinstance(place, TimePlace)
+                        ]
+                    )
+                    labels = speakers.identify_voices(transcript, readout.names, self.namer)
+                    readout = readout.model_copy(
+                        update={
+                            "extracted": readout.extracted.model_copy(update={"speakers": labels})
+                        }
+                    )
                 snapshot = self.store.staged_snapshot(readout.file)
                 staged.append(snapshot.file)
                 # The pictures are staged while the reading's folder holds them, a file once
@@ -517,6 +580,7 @@ class Intake:
                 snapshot=snapshot.name,
                 media_type=readout.media_type,
                 blocks=pictured_blocks(readout.extracted, pictures),
+                speakers=readout.extracted.speakers,
             )
             # A reading that gives a document the library keeps already leaves that document and
             # its file as they are, and keeps no other file beside it; of its pictures, it keeps

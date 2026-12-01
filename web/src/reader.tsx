@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef } from "react";
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { Anchor, Anchors, ItemDocument, ItemEntry, TimePlace } from "./client";
 import { BLOCK_ATTRIBUTE, SourceBlock } from "./blocks";
 import { unitOffset, unitOffsets } from "./blocktext";
@@ -14,6 +14,7 @@ import { useTextMarks } from "./textmarks";
 import { useSelectionHandedOver, type TextOnShow } from "./textselection";
 import { rangeIn, rangesThrough, textOf } from "./textpieces";
 import { Transcript, LINES_ATTRIBUTE } from "./transcript";
+import { SpeakerEditor, SpeakerLabel, speakerAt, type SpeakerNames } from "./speakers";
 import {
   POINTED_CLASS,
   Row,
@@ -64,6 +65,11 @@ export function Reader({
   onShow: boolean;
 }) {
   const blocks = itemDocument.blocks;
+  const [names, setNames] = useState<SpeakerNames>(itemDocument.speakers);
+  useEffect(() => setNames(itemDocument.speakers), [itemDocument.id, itemDocument.speakers]);
+  const named = useCallback(
+    (changed: SpeakerNames) => setNames((before) => ({ ...before, ...changed })), [],
+  );
   const asLines = playing !== undefined && setting !== "source";
   // The anchors of the passage pointed at in this document, by block, so that each row is
   // given its own and the others are not drawn again.
@@ -133,6 +139,7 @@ export function Reader({
         )}
         {blocks[0]?.kind !== "heading" && <h1>{title}</h1>}
       </header>
+      <SpeakerEditor documentId={itemDocument.id} names={names} onNamed={named} />
       {asLines ? (
         <>
           {/* The source blocks stay in the page, out of sight, so that citations resolve. */}
@@ -148,6 +155,7 @@ export function Reader({
           <Transcript
             documentId={itemDocument.id}
             blocks={blocks}
+            speakers={names}
             translations={translation.blocks}
             setting={setting}
             again={translation.again}
@@ -162,18 +170,20 @@ export function Reader({
       ) : (
         <Watched value={watched}>
           {blocks.map((block, number) => (
-            <Row
-              key={number}
-              block={block}
-              documentId={itemDocument.id}
-              number={number}
-              setting={setting}
-              translated={translations?.get(number)}
-              again={translation.again.get(number)}
-              pointed={pointedHere.get(number)}
-              onAgain={translation.translateAgain}
-              missing={leftOut.has(number)}
-            />
+            <Fragment key={number}>
+              <SpeakerLabel name={speakerAt(blocks, number, names)} />
+              <Row
+                block={block}
+                documentId={itemDocument.id}
+                number={number}
+                setting={setting}
+                translated={translations?.get(number)}
+                again={translation.again.get(number)}
+                pointed={pointedHere.get(number)}
+                onAgain={translation.translateAgain}
+                missing={leftOut.has(number)}
+              />
+            </Fragment>
           ))}
         </Watched>
       )}

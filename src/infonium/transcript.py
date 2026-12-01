@@ -10,6 +10,7 @@ from infonium.document import (
     Paragraph,
     Place,
     Seconds,
+    SpeakerId,
     TimePlace,
     flowed,
     is_unspaced,
@@ -42,6 +43,7 @@ class Utterance(BaseModel):
     text: Annotated[str, AfterValidator(flowed)]
     moment: Seconds
     duration: Seconds
+    speaker: SpeakerId | None = None
 
 
 def in_spoken_order(utterances: list[Utterance]) -> list[Utterance]:
@@ -64,7 +66,8 @@ def ends_passage(passage: list[Utterance], following: Utterance) -> bool:
     lasted = ended - passage[0].moment
     unpunctuated = not any(ends_sentence(utterance.text) for utterance in passage)
     return (
-        following.moment - ended >= PARAGRAPH_PAUSE_SECONDS
+        following.speaker != last.speaker
+        or following.moment - ended >= PARAGRAPH_PAUSE_SECONDS
         or lasted >= PARAGRAPH_LIMIT_SECONDS
         or (lasted >= PARAGRAPH_TARGET_SECONDS and (ends_sentence(last.text) or unpunctuated))
     )
@@ -91,7 +94,7 @@ def paragraph_of(passage: list[Utterance]) -> Paragraph:
                 duration=utterance.duration,
             )
         )
-    return Paragraph(text=text, marks=[], places=places)
+    return Paragraph(text=text, marks=[], places=places, speaker=passage[0].speaker)
 
 
 def transcript_blocks(transcript: Transcript) -> list[Block]:

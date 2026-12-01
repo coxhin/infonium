@@ -132,6 +132,8 @@ class FoundResult(BaseModel):
     title: str
     found_by: str
     text: str
+    recording: bool = False
+    speaker: str | None = None
 
 
 class SearchAnswer(BaseModel):
@@ -226,6 +228,13 @@ class Shelf:
         # The index may hold a document that an item has been read again into since the
         # answer began; its blocks are not among the results.
         found = self.index.search(self.owner, arguments.query, SEARCH_RESULTS)
+        documents = self.documents(
+            {
+                source.handle
+                for block in found
+                for source in self.outline.of_document(block.document)
+            }
+        )
         return SearchAnswer(
             query=arguments.query,
             results=[
@@ -235,9 +244,19 @@ class Shelf:
                     title=cut(source.title, TITLE_CHARACTERS),
                     found_by=FOUND_BY_TOLD[block.found_by],
                     text=cut(block.text, SHOWN_CHARACTERS),
+                    recording=given.recording,
+                    speaker=given.speaker,
                 )
                 for block in found
                 for source in self.outline.of_document(block.document)
+                for given in [
+                    given_block(
+                        block.block_number,
+                        documents[source.handle].blocks[block.block_number],
+                        block.text,
+                        documents[source.handle].speakers,
+                    )
+                ]
             ],
         ).model_dump_json()
 
@@ -246,9 +265,8 @@ class Shelf:
         named = {handle: source for handle in handles for source in self.outline.named(handle)}
         with self.store.transaction(self.owner) as transaction:
             library = Library(transaction)
-            return {
-                handle: library.owned_document(source.document) for handle, source in named.items()
-            }
+            documents = library.owned_documents({source.document for source in named.values()})
+            return {handle: documents[source.document] for handle, source in named.items()}
 
     def read_blocks(self, arguments: ReadArguments) -> str:
         sources = self.outline.named(arguments.document)
@@ -257,7 +275,8 @@ class Shelf:
             return ToolRefusal(
                 error=NO_SUCH_SOURCE.format(handle=arguments.document)
             ).model_dump_json()
-        blocks = documents[arguments.document].blocks
+        document = documents[arguments.document]
+        blocks = document.blocks
         last = min(arguments.last_block, len(blocks) - 1)
         if arguments.first_block > last:
             return ToolRefusal(
@@ -268,7 +287,12 @@ class Shelf:
             title=cut(sources[0].title, TITLE_CHARACTERS),
             blocks_in_source=len(blocks),
             blocks=[
-                given_block(number, blocks[number], cut(blocks[number].text, SHOWN_CHARACTERS))
+                given_block(
+                    number,
+                    blocks[number],
+                    cut(blocks[number].text, SHOWN_CHARACTERS),
+                    document.speakers,
+                )
                 for number in range(arguments.first_block, last + 1)
             ],
         ).model_dump_json()

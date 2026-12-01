@@ -929,6 +929,12 @@ def test_a_library_kept_before_digest_styles_opens_with_all_else_it_held_as_it_w
             ("translation", f"/api/items/{item}/translation", kept.translation),
         ):
             now = answered(app, path)
+            if what == "document":
+                # Older recordings carry no voices; the new metadata does not change
+                # the source text, locations or identity kept in this fixture.
+                before = api.DocumentView.model_validate(
+                    {**kept.document, "speakers": {}}
+                ).model_dump(mode="json")
             assert (as_answered_before(now) if what == ENTRY_PART else now) == before, (
                 f"what is answered of an item's {what} in a library kept before digest styles is "
                 "not what was answered before"

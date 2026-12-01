@@ -45,6 +45,8 @@ Seconds = Annotated[
         description="A length of time. A moment is the time from the start of its recording.",
     ),
 ]
+SpeakerId = Annotated[str, StringConstraints(pattern=r"^speaker_[0-7]$")]
+SpeakerName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
 # A media type as it is registered: a type and a subtype in lower case, with no parameters.
 MEDIA_TYPE_PATTERN = r"^[a-z0-9][a-z0-9!#$&^_.+-]*/[a-z0-9][a-z0-9!#$&^_.+-]*$"
 MediaType = Annotated[str, StringConstraints(pattern=MEDIA_TYPE_PATTERN)]
@@ -244,6 +246,7 @@ class Paragraph(Tagged):
     text: str
     marks: list[Mark]
     places: PlacesInText = []
+    speaker: SpeakerId | None = None
 
 
 class ListItem(Tagged):
@@ -390,6 +393,7 @@ class Extracted(BaseModel):
     title: str
     blocks: DocumentBlocks
     pictures: list[ExtractedPicture] = []
+    speakers: dict[SpeakerId, SpeakerName] = {}
 
     @model_validator(mode="after")
     def of_its_figures(self) -> Self:
@@ -409,10 +413,16 @@ class Document(BaseModel):
     snapshot: str
     media_type: MediaType
     blocks: DocumentBlocks
+    speakers: dict[SpeakerId, SpeakerName] = {}
 
 
 def document_of(
-    item_id: str, extractor: str, snapshot: str, media_type: str, blocks: list[Block]
+    item_id: str,
+    extractor: str,
+    snapshot: str,
+    media_type: str,
+    blocks: list[Block],
+    speakers: dict[SpeakerId, SpeakerName] | None = None,
 ) -> Document:
     # A block without places is hashed as blocks were before they had any, so a source that
     # was kept then is the same document when it is read again. A figure's picture is no part
@@ -423,6 +433,8 @@ def document_of(
         fields = set() if block.places else {PLACES_FIELD}
         if isinstance(block, Figure):
             fields.add(PICTURE_FIELD)
+        if isinstance(block, Paragraph) and block.speaker is None:
+            fields.add("speaker")
         if fields:
             left_out[number] = fields
     hashed = BLOCKS.dump_json(blocks, exclude=left_out)
@@ -433,6 +445,7 @@ def document_of(
         snapshot=snapshot,
         media_type=media_type,
         blocks=blocks,
+        speakers=speakers or {},
     )
 
 

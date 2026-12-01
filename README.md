@@ -13,6 +13,8 @@ infonium digests what you read, watch and listen to in your language, in the sty
 
 A PDF opens as its pages, with the text read from them one tab away. A web article opens as its text, with the page it was read from one tab away. A recording opens as a player above its transcript. A PDF read for the first time shows its pages as soon as the file has arrived, while its text is still being read; the text, highlights, translation and questions come when the reading ends, and the pages then open where the reader stood.
 
+With the optional [speaker engine](engines/speakers), a recording's transcript labels each change of speaker. Captions are kept and assigned by time; recordings without captions are cut at speaker changes before recognition. Names are inferred from the recording's own metadata and words and checked, with unresolved voices kept as `说话人 N`. Change a name under **说话人 · 修改名字** to use it throughout the document and in future summaries and answers. The engine is local and uses the CPU. Without it, recordings still import, and summaries and answers avoid guessing who said an unlabelled passage. Use **重新读取** to add speakers to an existing recording.
+
 A subscription follows a feed, RSS, Atom or JSON Feed, and reads its postings as the table above reads a pasted address:
 
 | Subscribe to | By |
@@ -174,6 +176,7 @@ Some sources and features need one more program:
 | PDFs | [MinerU](https://github.com/opendatalab/MinerU) 3.4.2 with its `core` extra (`mineru[core]==3.4.2`), as the `mineru` command. infonium reads what this version writes, and with another version every PDF fails. Set `INFONIUM_PDF_ENGINE` when the command is not on the `PATH`. |
 | Recordings | [FFmpeg](https://ffmpeg.org/), as the `ffmpeg` and `ffprobe` commands on the `PATH`. |
 | Recordings without captions | A speech recogniser. [`engines/speech`](engines/speech) starts one on your machine with two commands. |
+| Speaker labels in recordings | The optional CPU engine in [`engines/speakers`](engines/speakers), installed with two commands. Without it, captions and speech recognition still work. |
 | Passages found by their meaning, for questions about the whole library | An embedding engine. [`engines/embedding`](engines/embedding) starts one on your machine, on the CPU, with one command. Without it, the library is searched by words alone. |
 | Subscriptions to sites without a feed | [RSSHub](https://github.com/DIYgod/RSSHub), which makes feeds of such sites. [`engines/rsshub`](engines/rsshub) starts it on your machine, in Docker, with one command. Without it, a route `rsshub://…` cannot be subscribed to, and neither can a site's address that leads to no feed of the site's own. |
 
@@ -202,6 +205,7 @@ Settings are environment variables, read from `.env` by `make dev`.
 | `INFONIUM_SPEECH_BASE_URL` | `http://127.0.0.1:8750/v1` | Endpoint of the speech recogniser; the default is the one that `engines/speech` starts |
 | `INFONIUM_SPEECH_API_KEY` | `unused` | Key for that endpoint; the local recogniser asks for none |
 | `INFONIUM_SPEECH_MODEL` | `Systran/faster-whisper-large-v3` | Model the recogniser transcribes with |
+| `INFONIUM_SPEAKER_ENGINE` | `engines/speakers/run` | Optional local program that identifies who speaks when; set an absolute path when starting outside the repository root |
 | `INFONIUM_EMBEDDING_BASE_URL` | `http://127.0.0.1:8751/v1` | Endpoint of the embedding engine; the default is the one that `engines/embedding` starts |
 | `INFONIUM_EMBEDDING_API_KEY` | `unused` | Key for that endpoint; the local engine asks for none |
 | `INFONIUM_EMBEDDING_MODEL` | `ibm-granite/granite-embedding-97m-multilingual-r2` | Model the engine embeds with; when it changes, every vector is made again |

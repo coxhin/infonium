@@ -16,7 +16,16 @@ from pydantic import AwareDatetime, BaseModel, Field, StringConstraints, TypeAda
 from sqlalchemy.dialects import sqlite
 
 from infonium.digest import Digest, EarlierDigest, RecipeChoice, Section, SectionForm
-from infonium.document import HTML_MEDIA_TYPE, Document, Figure, KeptPicture, MediaType, Tagged
+from infonium.document import (
+    HTML_MEDIA_TYPE,
+    Document,
+    Figure,
+    KeptPicture,
+    MediaType,
+    SpeakerId,
+    SpeakerName,
+    Tagged,
+)
 from infonium.recipe import DigestStyle
 
 # The one user of a self-hosted library. Item ids hash the owner, so a deployment that adds
@@ -880,6 +889,38 @@ class Library:
         if body is None:
             raise NotInLibrary(f"document {document_id} is not in the library")
         return Document.model_validate_json(body)
+
+    def owned_documents(self, document_ids: set[str]) -> dict[str, Document]:
+        bodies = self.connection.execute(
+            sqlalchemy.select(document_table.c.body).where(
+                document_table.c.owner == self.owner,
+                document_table.c.id.in_(document_ids),
+            )
+        ).scalars()
+        documents = [Document.model_validate_json(body) for body in bodies]
+        return {document.id: document for document in documents}
+
+    def name_speaker(self, document_id: str, speaker: SpeakerId, name: SpeakerName) -> Document:
+        document = self.owned_document(document_id)
+        if speaker not in document.speakers:
+            raise NotInLibrary(f"document {document_id} has no speaker {speaker}")
+        # Names are editable labels, outside the document's identity and quoted text.
+        # Updating one JSON path preserves concurrent renames of other voices.
+        self.connection.execute(
+            sqlalchemy.update(document_table)
+            .where(
+                document_table.c.owner == self.owner,
+                document_table.c.id == document_id,
+            )
+            .values(
+                body=sqlalchemy.func.json_set(
+                    document_table.c.body,
+                    f'$.speakers."{speaker}"',
+                    name,
+                )
+            )
+        )
+        return self.owned_document(document_id)
 
     def kept_picture(self, document_id: str, name: str) -> KeptPicture:
         # A picture that a figure of the owner's document carries, by its name. A picture that
