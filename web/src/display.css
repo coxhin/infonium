@@ -25,3 +25,8 @@
 .popup .entry[aria-disabled="true"] > .sign {
   color: inherit;
 }
+
+/* What the translation cost stands apart from the rows of the models before it. */
+.popup [role="radiogroup"] + .menu-explanation {
+  padding-top: 0.25rem;
+}
