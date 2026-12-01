@@ -570,7 +570,7 @@ def test_a_recording_is_read_again_from_the_sound_that_was_kept(
     )  # fmt: skip
     heard: list[float] = []
 
-    def transcribe(audio: AudioTrack, recogniser: Recogniser) -> Transcript:
+    def transcribe(audio: AudioTrack, recogniser: Recogniser, changes: list[float]) -> Transcript:
         # A recogniser that hears the sound it is given, and another thing each time.
         heard.append(kept_length(audio.file))
         text = HEARD.format(number=len(heard))
