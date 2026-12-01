@@ -539,7 +539,7 @@ The sidebar draws on three lists the page reads from infonium: the items, each w
 ### The sidebar
 
 - The counts are made in the page from the list of every item, which is read whole every minute. With 50 folders, 200 subscriptions and 5,000 items in Chrome, a selection drew its list 16 to 40 ms after the press in a production build and 32 to 96 ms under `make dev`; reading the lists again took no task over 50 ms in a production build, and tasks of 54 to 97 ms under `make dev` on a busy machine. A library many times larger would need the service to count and to page the list.
-- Between 1024 and 1600 pixels wide the sidebar is a rail of 48 pixels unless you unfold it, so the reader is 48 pixels narrower than before: 736 pixels at 1440, 396 at 1100.
+- Between 1024 and 1600 pixels wide the sidebar is a rail of 48 pixels unless you unfold it, so the reader is 48 pixels narrower than before: 736 pixels at 1440, and at 1100 396 with the column beside it unfolded.
 - Subscriptions and items are dragged with a mouse; on a touch screen their ⋯ moves them.
 - A folder counts every new item in it, also one that a removed subscription brought, and so does 未分类: a folder's number can exceed the sum of its subscriptions'.
 - Choices are kept per browser: a window opened or loaded again starts from the choices made last in any window of that browser, while a window that stays open keeps its own. Folders made, renamed or dissolved and moves made in another window show here at the next reading of the lists, up to a minute later.
