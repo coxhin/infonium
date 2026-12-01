@@ -31,7 +31,7 @@ A voice is one of `speaker_0` to `speaker_7`. Times are in seconds from the star
 
 It is given `PATH`, the number of threads to compute with (`OMP_NUM_THREADS`, `MKL_NUM_THREADS` and `OPENBLAS_NUM_THREADS`, each 8) and `HF_HUB_OFFLINE=1`, and nothing else of infonium's environment. It leads a session of its own, so a signal to infonium's process group does not reach it. Its standard input is a pipe that infonium holds open and writes nothing to: when it closes, infonium is gone, and the engine ends by itself, as the one here does. infonium ends a run after 30 minutes, with the session it leads.
 
-Where a run ends with another status, crashes, is ended after its 30 minutes or writes anything else, the recording is read without its speakers, and infonium's log says why, with the last line the engine wrote to its standard error. Where a run is stopped by a signal that is sent to it, by somebody or by the system where memory runs out, the reading fails.
+Where a run ends with another status, crashes, is ended after its 30 minutes or writes anything else, the recording is read without its speakers, and infonium's log says why: of a run that ended with another status, by the last line it wrote to its standard error. Where a run is stopped by a signal that is sent to it, by somebody or by the system where memory runs out, the reading fails.
 
 The WAV file lies in the work folder beside the library, and takes 115 MB for an hour of sound. It goes when the run ends.
 

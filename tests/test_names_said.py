@@ -169,6 +169,29 @@ def test_who_is_called_by_a_longer_word_is_not_called_by_the_name_in_it(
     )
 
 
+@given(
+    data=st.data(),
+    talk=talks(
+        names=tuple(name for name in NAMES_IN_LETTERS if " " in name),
+        languages=st.just(Script.SPACED),
+    ).flatmap(lambda talk: introducing(talk, list(talk.names))),
+    often=st.integers(1, 12),
+)
+def test_who_has_the_first_name_of_a_speaker_and_another_after_it_is_someone_else(
+    data: st.DataObject, talk: Talk, often: int
+) -> None:
+    for line in talk.lines:
+        first = data.draw(st.sampled_from(list(talk.names.values()))).split()[0]
+        another = data.draw(st.sampled_from([f"{first} Marsh", f"{first} Маркова"]))
+        said = f"We spoke of {another} then, and it was late. " * often
+        line.said.insert(data.draw(st.integers(0, len(line.said))), said)
+    found = names_found(talk, talk.names)
+    assert found == talk.names, (
+        f"N6: speakers who say that they are {talk.names}, and often speak of others who share "
+        f"their first names alone, are recognised as {found}"
+    )
+
+
 # What a fresh interpreter runs: the recordings it is given, recognised.
 RECOGNISER = """
 import json, sys

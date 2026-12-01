@@ -45,6 +45,7 @@ OWN_NAME_FOLLOWS = re.compile(
 OWN_NAME_GIVEN = re.compile(rf"{OWN_NAME_OPENS}((?:\S+ ){{0,3}}\S+)")
 WORD_ENDS = re.compile(r"\w{2,}[^\w\s]+$")
 OWN_NAME_BEFORE = re.compile(r"^ (?:here|speaking)\b")
+NAME_GOES_ON = re.compile(r" ([^\W\d_]\w+)")
 # A name that owns what follows is that of another, whom it does not call: "I'm Ann Lee's
 # producer".
 OWNS = re.compile(rf"^(?:{APOSTROPHE}s\b|的)")
@@ -181,6 +182,15 @@ def unbracketed(turns: list[Said]) -> list[Said]:
     ]
 
 
+def is_anothers(word: str, after: str, words: list[str]) -> bool:
+    # Whether a word that a person is called by begins the name of somebody else, as the first
+    # name of Chris Evans does in "Chris Wallace".
+    following = NAME_GOES_ON.match(after)
+    if following is None or WORD_GAP in word:
+        return False
+    return following[1][0].isupper() and following[1] not in words
+
+
 def mentions(text: str, names: dict[SpeakerName, list[str]]) -> list[Mention]:
     return [
         Mention(
@@ -190,6 +200,7 @@ def mentions(text: str, names: dict[SpeakerName, list[str]]) -> list[Mention]:
         )
         for name, words in names.items()
         for start, end in places_of(words, text)
+        if not is_anothers(text[start:end], text[end : end + LOOKED_AT], words)
     ]
 
 

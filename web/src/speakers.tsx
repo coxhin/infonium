@@ -109,7 +109,7 @@ function SpeakerName({
   useEffect(() => {
     const before = shown.current;
     shown.current = name;
-    setTyped((typed) => (typed === before || typed.trim() === name ? name : typed));
+    setTyped((typed) => (typed === before ? name : typed));
   }, [name]);
 
   function submit(event: FormEvent) {
@@ -117,7 +117,11 @@ function SpeakerName({
     if (!asking && !nothingToSend) {
       ask(
         () => nameSpeaker(documentId, speaker, wanted),
-        (speakers) => onNamed(speaker, speakers.names[speaker] ?? wanted),
+        (speakers) => {
+          const kept = speakers.names[speaker] ?? wanted;
+          setTyped(kept);
+          onNamed(speaker, kept);
+        },
       );
     }
   }
