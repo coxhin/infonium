@@ -14,7 +14,7 @@ import { ChatPanel, type ScopeKind } from "./chat";
 import { CitingNote, useCiting, type Pointer } from "./citing";
 import { DigestPanel } from "./digest";
 import { Announcer } from "./announce";
-import { ModelChoiceSelect, useModelChoice } from "./modelchoice";
+import { ModelMenu, useModelChoice } from "./modelchoice";
 import { NotebookPanel, useNotebookAsked } from "./notebook";
 import { useOneColumn } from "./windowwidth";
 import type { Seat, Unshown } from "./seat";
@@ -257,30 +257,30 @@ export function SideColumn({
       data-column={column.folded ? "folded" : "unfolded"}
     >
       <div ref={inside} className="side-in" inert={hidden}>
-        <div className="tabs seg" role="tablist">
-          {(Object.keys(TAB_NAMES) as Tab[]).map((name) => (
-            <button
-              key={name}
-              id={tabId(name)}
-              role="tab"
-              aria-selected={tab === name}
-              aria-controls={panelId(name)}
-              disabled={selected === undefined && ITEM_TABS.has(name)}
-              onClick={() => choose(name)}
-            >
-              {TAB_NAMES[name]}
-            </button>
-          ))}
-        </div>
-        <button className="fold icon" aria-expanded={!folded} onClick={() => setFolded(!folded)}>
-          {folded ? "展开" : "收起"}
-        </button>
-        <div className="side-model">
-          <ModelChoiceSelect
+        <div className="side-head">
+          <div className="tabs seg" role="tablist">
+            {(Object.keys(TAB_NAMES) as Tab[]).map((name) => (
+              <button
+                key={name}
+                id={tabId(name)}
+                role="tab"
+                aria-selected={tab === name}
+                aria-controls={panelId(name)}
+                disabled={selected === undefined && ITEM_TABS.has(name)}
+                onClick={() => choose(name)}
+              >
+                {TAB_NAMES[name]}
+              </button>
+            ))}
+          </div>
+          <ModelMenu
             choice={answeringChoice}
             label="摘要和对话的模型"
-            title="生成摘要、回答问题和单段重译（↻）时用这个模型；已有的摘要不会重写"
+            explanation="生成摘要、回答问题和单段重译（↻）时用这个模型；已有的摘要不会重写"
           />
+          <button className="fold icon" aria-expanded={!folded} onClick={() => setFolded(!folded)}>
+            {folded ? "展开" : "收起"}
+          </button>
         </div>
         <CitingNote citing={citing} />
         <div

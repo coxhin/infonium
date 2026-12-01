@@ -1,10 +1,7 @@
 /* The column beside the reader lies on the ground of the panes beside the text, ruled off from
    the reader. It is as tall as the window; each tab scrolls inside it, and the chat keeps its
-   box at the foot.
-
-   Its head is a bar as high as every pane's, holding the choice of tab. The bar has no element
-   of its own besides the choice, so its rule is drawn on the column's ground, one pixel high
-   at the bar's foot, where the rules of the other panes run.
+   box at the foot. The rule under its head, which is a bar as high as every pane's, is drawn on the
+   column's ground, where the rules of the other panes run.
 
    What the column holds is laid out at the width it has unfolded, its rule included, and cut at the
    edge while the column folds and unfolds, so that nothing in it wraps or moves on the way. It is
@@ -19,9 +16,6 @@
 }
 
 .side-in {
-  /* How far the track of the tabs stands from the top of the bar: as far as from the bar's
-     rule under it. */
-  --tabs-inset: calc((var(--bar-h) - 1px - var(--seg-h)) / 2);
   display: flex;
   flex-direction: column;
   width: var(--w-panel);
@@ -30,11 +24,24 @@
   overflow-wrap: anywhere;
 }
 
-/* The choice of tab, centred in the bar, with the bar's rule under it and nothing else. */
+/* The head: the choice of tab at its left, and at its right the model the column's work is asked
+   of. It leaves the bar's rule uncovered. */
+.side-head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 0.5rem;
+  height: calc(var(--bar-h) - 1px);
+  margin-bottom: 1px;
+  padding: 0 0.625rem 0 var(--pad);
+}
+
 .side .tabs {
-  align-self: flex-start;
-  height: var(--seg-h);
-  margin: var(--tabs-inset) var(--pad) calc(var(--tabs-inset) + 1px);
+  flex: none;
+}
+
+.side-head > .model-choice {
+  margin-left: auto;
 }
 
 /* Under a finger the tabs leave more room at the sides of their words, wider targets. */
@@ -42,21 +49,6 @@
   .side .tabs > button {
     padding-inline: 0.9375rem; /* 15px */
   }
-}
-
-/* The choice of the model the column's work is asked of: quiet words under the bar. Its
-   label's own look is the reader's (modelchoice.css); in this row its words are the column's. */
-.side .side-model {
-  padding: 0.5rem var(--pad);
-}
-
-.side .side-model > .model-choice {
-  font-size: var(--fs-s);
-  color: var(--ink-3);
-}
-
-.side .side-model:empty {
-  display: none;
 }
 
 /* What the column says of the passage it points at: why it could not be shown, ruled off from
@@ -121,10 +113,6 @@
     height: auto;
   }
 
-  .side .side-model {
-    padding-block: 0.25rem;
-  }
-
   /* How much of the window's foot the drawer covers, open or folded to its bar, for what is brought
      into view there and what floats over that foot. */
   html {
@@ -135,20 +123,25 @@
     --foot-covers: var(--drawer-h);
   }
 
-  .side[data-folded="true"] > .side-in > :not(.tabs, .fold) {
+  .side[data-folded="true"] > .side-in > :not(.side-head) {
     display: none;
   }
 
-  /* The fold has the look of a sign alone, though it says its two words: it is as wide as
-     they are, and stands in the bar beside the tabs. It is a control's height, which under a
-     finger is less than the tabs' track, and is centred in the bar by that height. */
+  .side-head {
+    padding-right: var(--pad);
+  }
+
+  /* The fold has the look of a sign alone, though it says its two words: it is as wide as they
+     are, and stands at the end of the bar, the model before it. */
   .side .fold {
     display: inline-grid;
-    position: absolute;
-    top: calc((var(--bar-h) - 1px - var(--ctl-h)) / 2);
-    right: var(--pad);
+    flex: none;
     width: auto;
     padding: 0 0.375rem;
+  }
+
+  .side-head > .fold:nth-child(2) {
+    margin-left: auto;
   }
 }
 
