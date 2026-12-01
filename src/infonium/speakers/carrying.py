@@ -32,26 +32,24 @@ def is_over(utterance: Utterance, moment: float) -> bool:
 
 def carried_speakers(earlier: Document, later: Document) -> dict[SpeakerId, Speaker]:
     # The speakers of a document of a recording, those of them with the name the reader gave them
-    # in an earlier document of it who are the same: the one of either document who speaks at the
-    # same time as the other for longest, and for more than half of the time the earlier speaks.
+    # in an earlier document of it who are the same: each speaks at the same time as the other for
+    # longer than as anyone else, and for more than half of the time the earlier one speaks.
     said = utterances_of(earlier)
     spoken: defaultdict[SpeakerId, float] = defaultdict(float)
     for utterance in said:
         if utterance.speaker is not None:
             spoken[utterance.speaker] += utterance.duration
-    carried = dict(later.speakers)
-    named: set[SpeakerId] = set()
     common = common_seconds(said, utterances_of(later))
-    longest_first = sorted(common.items(), key=lambda shared: (-shared[1], shared[0]))
-    for (before, after), seconds in longest_first:
+    longest_last = sorted(common, key=lambda pair: (common[pair], pair))
+    later_of = dict(longest_last)
+    earlier_of = {after: before for before, after in longest_last}
+    carried = dict(later.speakers)
+    for before, after in later_of.items():
         speaker = earlier.speakers[before]
         if (
             speaker.naming is Naming.GIVEN
-            and before not in named
-            and after in later.speakers
-            and carried[after] == later.speakers[after]
-            and seconds > spoken[before] / 2
+            and earlier_of[after] == before
+            and common[before, after] > spoken[before] / 2
         ):
-            named.add(before)
             carried[after] = speaker
     return carried

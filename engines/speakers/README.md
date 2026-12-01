@@ -1,26 +1,40 @@
-# Speakers in recordings
+# The speaker engine
 
-This optional engine runs NVIDIA's [Nemotron-3-Diarization](https://huggingface.co/nvidia/Nemotron-3-Diarization) on the CPU to identify who speaks when, for up to eight voices. Each recording is processed in a separate program that exits afterwards. It keeps no voiceprints across recordings. The model's [offline streaming configuration](https://huggingface.co/docs/transformers/en/model_doc/nemotron3_diarization) carries voice identities between chunks without holding the waveform whole.
+infonium tells who speaks when in a recording through a program that it starts on the recording's sound. This folder holds one for your own machine, on the CPU: NVIDIA's [Nemotron-3-Diarization](https://huggingface.co/nvidia/Nemotron-3-Diarization), which tells up to eight voices apart. It is started for each recording, ends with it, and keeps nothing of a voice.
 
-From the repository root, install the engine and download its public weights:
+You need [uv](https://docs.astral.sh/uv/). No GPU is used.
 
-```sh
+From the repository's folder, install the engine and fetch its weights:
+
+```bash
 uv sync --locked --project engines/speakers
 engines/speakers/.venv/bin/python engines/speakers/download.py
 ```
 
-The engine uses a separate environment, CPU PyTorch and a pinned Transformers version. The lockfile pins its dependencies; the download script pins the model revision. About 400 MB of weights are stored under `engines/speakers/weights`, outside Git. Once downloaded, inference is local and needs no token or network connection.
+The first command makes an environment of the engine's own, with PyTorch for the CPU. The second fetches the weights, 0.4 GB, once, at a pinned revision and without a token, and keeps them in `engines/speakers/weights`. From then on the engine needs no network. It computes on 8 processors, takes about 40 seconds for an hour of sound, and holds 1 GB of memory while it does.
 
-When started from the repository root, infonium finds `engines/speakers/run` by default. From another working directory, set `INFONIUM_SPEAKER_ENGINE` to its absolute path. An alternative engine takes a mono, 16 kHz, 16-bit PCM WAV file as its one argument and writes this JSON to standard output, with diagnostics on standard error:
+infonium started from the repository's folder finds the engine by itself, at `engines/speakers/run`. Started from another folder, it needs the whole path in `INFONIUM_SPEAKER_ENGINE`. Without the engine, recordings are read without their speakers, and one read so gets them when it is read again (重新读取) once the engine is there.
+
+## Another engine
+
+Any program that answers as follows will do: set `INFONIUM_SPEAKER_ENGINE` to its path.
+
+Started without an argument, it says within 10 seconds whether it can hear recordings: with the status 0 that it can, with any other that it cannot.
+
+Started with one argument, the path of a WAV file of one channel, 16,000 samples a second and 16 bits a sample, it writes when each voice speaks to its standard output, as JSON, and ends with the status 0:
 
 ```json
-{"turns": [{"speaker": "speaker_0", "start": 0.0, "end": 4.2}, {"speaker": "speaker_1", "start": 4.2, "end": 9.0}]}
+{"turns": [{"speaker": "speaker_0", "start": 0.0, "end": 4.2}, {"speaker": "speaker_1", "start": 3.9, "end": 9.0}]}
 ```
 
-Speaker ids run from `speaker_0` through `speaker_7`. Times are finite, nonnegative seconds; each end is greater than its start. Turns may overlap and arrive in any order. infonium resolves overlapping voices and attaches the resulting labels to captions. With no captions it also cuts recognition requests at speaker changes, while keeping every sample of the recording.
+A voice is one of `speaker_0` to `speaker_7`. Times are in seconds from the start of the file, and a turn ends after it starts. Turns may come in any order, and those of different voices may overlap.
 
-The configured translation model is asked once to identify names from the title, channel, description and transcript excerpts. A name is accepted only when the quoted evidence exists and a separate check of introductions and addresses resolves the assignment unambiguously. Otherwise the label stays `说话人 N`. The reader can change names under **说话人 · 修改名字**. Changes apply throughout that document and to future summaries and answers; existing summaries and answers retain what they originally said. Names do not alter document ids, text offsets, citations or translations.
+It is given `PATH`, the number of threads to compute with (`OMP_NUM_THREADS`, `MKL_NUM_THREADS` and `OPENBLAS_NUM_THREADS`, each 8) and `HF_HUB_OFFLINE=1`, and nothing else of infonium's environment. It leads a session of its own, so a signal to infonium's process group does not reach it. Its standard input is a pipe that infonium holds open and writes nothing to: when it closes, infonium is gone, and the engine ends by itself, as the one here does. infonium ends a run after 30 minutes, with the session it leads.
 
-If the engine is absent, fails, times out or returns an invalid report, import continues with ordinary captions or recognition. The log records the failure, and summaries and answers are instructed not to name an unlabelled voice. A failed name lookup keeps the numbered labels. Existing recordings acquire labels when **重新读取** is requested.
+Where a run ends with another status, is ended after its 30 minutes or writes anything else, the recording is read without its speakers, and infonium's log says why, with what the engine wrote to its standard error. Where a run is stopped by a signal, the reading fails.
 
-The model distinguishes voices, not real identities. Interruptions and short overlapping replies can be assigned to the person holding the floor, and names may remain unresolved. The model is licensed under [OpenMDW-1.1](https://openmdw.ai/license/1-1/).
+What infonium makes of the turns and how it finds the names of the speakers is told under [How it works](../../README.md#how-it-works), and what comes out of it under [Limits](../../README.md#recordings).
+
+## Licences
+
+The weights are licensed under [OpenMDW-1.1](https://openmdw.ai/license/1-1/). The engine is a separate program; its licence does not extend to infonium.

@@ -26,3 +26,6 @@ class Announcement(BaseModel):
     title: AnnouncedText
     channel: AnnouncedText
     description: AnnouncedText
+
+    def text(self) -> str:
+        return "\n".join([self.title, self.channel, self.description])

@@ -976,7 +976,7 @@ def document_view(transaction: OwnerTransaction, document: Document) -> Document
 
 @app.get("/api/items/{item_id}/document", responses=NOT_IN_LIBRARY)
 def item_document(item_id: str, owner: Owner) -> DocumentView:
-    with library_store().transaction(owner) as transaction:
+    with library_store().read_transaction(owner) as transaction:
         return document_view(transaction, Library(transaction).holding(item_id).document)
 
 
@@ -1027,7 +1027,7 @@ def item_revisions(item_id: str, owner: Owner) -> ItemRevisions:
 @app.get("/api/items/{item_id}/revisions/{number}/document", responses=NOT_IN_LIBRARY)
 def revision_document(item_id: str, number: RevisionNumber, owner: Owner) -> DocumentView:
     # The document of one revision of the item, the one it holds now or an earlier one.
-    with library_store().transaction(owner) as transaction:
+    with library_store().read_transaction(owner) as transaction:
         revision = Revisions(transaction).numbered(item_id, number)
         document = Library(transaction).owned_document(revision.document)
         return document_view(transaction, document)

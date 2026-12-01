@@ -2,7 +2,7 @@ import logging
 from collections.abc import Callable
 from concurrent.futures import Future, ThreadPoolExecutor
 from functools import partial
-from threading import Event
+from threading import Event, Lock
 
 import sqlalchemy
 
@@ -118,9 +118,11 @@ class Namer:
         self.store = store
         self.model = model
         self.pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="namer")
-        # Set when the service stops, which ends the reply under way.
+        # Set when the service stops, which ends the reply under way. Beginning a naming and
+        # stopping are done by one thread at a time.
         self.closing = Event()
         self.ending = Ending()
+        self.turn = Lock()
 
     def awaited(
         self, transaction: OwnerTransaction, item: Item, document_id: str, told: Announcement
@@ -136,7 +138,11 @@ class Namer:
         return [told]
 
     def begin(self, owner: str, document_id: str, told: Announcement) -> None:
-        naming = self.pool.submit(self.name, owner, document_id, told)
+        # Once the service is stopping none begins: one that is awaited does when it starts again.
+        with self.turn:
+            if self.closing.is_set():
+                return
+            naming = self.pool.submit(self.name, owner, document_id, told)
         naming.add_done_callback(partial(self.settle, owner, document_id))
 
     def name(self, owner: str, document_id: str, told: Announcement) -> None:
@@ -157,11 +163,13 @@ class Namer:
         )
         voices = next(event.completion.output for event in replies if isinstance(event, Replied))
         names = recognised(utterances, told, voices)
-        # A speaker whom the reader named meanwhile keeps that name.
+        # A speaker whom the reader named meanwhile keeps that name. The names are there when they
+        # are no longer awaited, and not before.
         with self.store.write_transaction(owner) as transaction:
             library = Library(transaction)
             speakers = recognised_speakers(library.owned_document(document_id), names)
             library.keep_speakers(document_id, speakers)
+            AwaitedNames(transaction).drop(document_id)
         logger.info(NAMED, document_id, len(names), len(speakers))
 
     def settle(self, owner: str, document_id: str, naming: Future[None]) -> None:
@@ -183,6 +191,7 @@ class Namer:
                 self.begin(owner, document_id, told)
 
     def close(self) -> None:
-        self.closing.set()
-        self.ending.end()
-        self.pool.shutdown(wait=False, cancel_futures=True)
+        with self.turn:
+            self.closing.set()
+            self.ending.end()
+            self.pool.shutdown(wait=False, cancel_futures=True)

@@ -2,8 +2,10 @@ import logging
 import re
 import shutil
 import subprocess
+from contextlib import suppress
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from typing import IO
 
 from pydantic import BaseModel, ValidationError
 
@@ -51,35 +53,38 @@ class EngineReport(BaseModel):
     turns: list[VoiceTurn]
 
 
+def status_of(
+    command: list[str | Path], limit: float, stdout: int | IO[bytes], stderr: int | IO[bytes]
+) -> int:
+    # How a run of the engine ends. It leads a session of its own, so that a signal to infonium's
+    # process group does not stop it, and ends when infonium is gone. Stopped by a signal all the
+    # same, it fails the reading: a recording read without its speakers because someone stopped
+    # the engine would look as if it had none.
+    with lineage.started_in_own_session(
+        command, ENGINE_TAKES, ENGINE_GIVEN, stdout=stdout, stderr=stderr
+    ) as running:
+        status = running.wait(timeout=limit)
+    if status < 0:
+        raise UnreadableSource(STOPPED.format(signal=lineage.signal_name(-status)))
+    return status
+
+
 def is_installed(engine: Path) -> bool:
+    # An engine that does not say so in time is taken for one that is not.
     if shutil.which(engine) is None:
         return False
-    with lineage.started(
-        [engine],
-        ENGINE_TAKES,
-        ENGINE_GIVEN,
-        stdin=subprocess.DEVNULL,
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-    ) as asked:
-        return asked.wait(timeout=READY_LIMIT_SECONDS) == 0
+    with suppress(subprocess.TimeoutExpired):
+        silent = subprocess.DEVNULL
+        return status_of([engine], READY_LIMIT_SECONDS, stdout=silent, stderr=silent) == 0
+    return False
 
 
 def engine_report(sound: Path, engine: Path, folder: Path) -> EngineReport:
-    # What the engine reports of a sound. It leads a session of its own, so that a signal to
-    # infonium's process group does not stop it, and ends when infonium is gone.
+    # What the engine reports of a sound.
     report, complaints = folder / REPORT_FILE, folder / COMPLAINTS_FILE
-    command = [engine, sound]
-    with (
-        report.open("wb") as reporting,
-        complaints.open("wb") as complaining,
-        lineage.started_in_own_session(
-            command, ENGINE_TAKES, ENGINE_GIVEN, stdout=reporting, stderr=complaining
-        ) as running,
-    ):
-        status = running.wait(timeout=ENGINE_LIMIT_SECONDS)
-    if status < 0:
-        raise UnreadableSource(STOPPED.format(signal=lineage.signal_name(-status)))
+    command: list[str | Path] = [engine, sound]
+    with report.open("wb") as reporting, complaints.open("wb") as complaining:
+        status = status_of(command, ENGINE_LIMIT_SECONDS, stdout=reporting, stderr=complaining)
     if status > 0:
         raise subprocess.CalledProcessError(status, command, stderr=complaints.read_bytes())
     return EngineReport.model_validate_json(report.read_bytes())
@@ -88,9 +93,7 @@ def engine_report(sound: Path, engine: Path, folder: Path) -> EngineReport:
 def heard_turns(audio: AudioTrack, engine: Path) -> list[VoiceTurn]:
     # When each voice speaks in the kept sound of a recording. Where the engine is not installed,
     # fails by itself, takes too long or reports what is no report, nothing is known of the
-    # voices and the recording is read without its speakers, which the log says. An engine that
-    # is stopped by a signal fails the reading: a recording read without its speakers because
-    # someone stopped the engine would look as if it had none.
+    # voices and the recording is read without its speakers, which the log says.
     if not is_installed(engine):
         logger.info(NOT_INSTALLED, engine)
         return []

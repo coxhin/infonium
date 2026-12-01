@@ -14,17 +14,7 @@ import filetype
 import httpx
 from pydantic import BaseModel
 
-from infonium import (
-    browser,
-    captions,
-    guard,
-    media,
-    pdf,
-    recording,
-    speech,
-    webpage,
-    webpictures,
-)
+from infonium import browser, captions, guard, media, pdf, recording, speech, webpage, webpictures
 from infonium.announcement import Announcement
 from infonium.document import (
     BROKEN_OFF_SOURCE,

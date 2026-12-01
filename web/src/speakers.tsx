@@ -1,4 +1,4 @@
-import { useEffect, useId, useState, type FormEvent } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import {
   nameSpeaker,
   readSpeakers,
@@ -97,8 +97,14 @@ function SpeakerName({
   const wanted = typed.trim();
   const nothingToSend = wanted === "" || wanted === name;
 
-  // A name that comes to be recognised takes the place of the number in a field left as it was.
-  useEffect(() => setTyped(name), [name]);
+  // A name that comes to be recognised takes the place of the one before in a field left as it
+  // was, and of none that the reader is writing in.
+  const shown = useRef(name);
+  useEffect(() => {
+    const before = shown.current;
+    shown.current = name;
+    setTyped((typed) => (typed === before || typed.trim() === name ? name : typed));
+  }, [name]);
 
   function submit(event: FormEvent) {
     event.preventDefault();

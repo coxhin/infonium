@@ -121,8 +121,8 @@ def started_in_own_session(
     taken: re.Pattern[str],
     given: Mapping[str, str],
     *,
-    stdout: IO[bytes] | None = None,
-    stderr: IO[bytes] | None = None,
+    stdout: int | IO[bytes] | None = None,
+    stderr: int | IO[bytes] | None = None,
 ) -> Iterator[subprocess.Popen[bytes]]:
     # A program started with the environment built for it by its rule and what infonium gives
     # it, as the leader of a session of its own, so that all it starts is ended with it, and

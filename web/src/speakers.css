@@ -27,26 +27,24 @@
   color: var(--ink-2);
 }
 
+.speaker-names .hint {
+  margin: 0.4rem 0 0;
+  color: var(--ink-2);
+}
+
 .speaker-names form {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) auto;
   gap: 0.5rem;
   align-items: center;
   margin: 0.5rem 0;
 }
 
 .speaker-names label {
-  flex: 1 1 7rem;
-  min-width: 0;
   overflow-wrap: anywhere;
 }
 
-.speaker-names input {
-  flex: 2 1 8rem;
-  min-width: 0;
-}
-
 .speaker-names .status {
-  flex-basis: 100%;
+  grid-column: 1 / -1;
   margin: 0;
 }
