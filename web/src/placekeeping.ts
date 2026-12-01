@@ -1,10 +1,11 @@
-import { useLayoutEffect, useRef } from "react";
+import { useLayoutEffect } from "react";
 
 // The place the reader reads at, kept while the column beside the reader folds or unfolds: what is
 // read changes its width at every frame of that and its lines break elsewhere, but the line at the
 // top of what is shown stays the line at the top.
 
-// Where the reader stands in a view: what puts them back there, and whether they stand there still.
+// Where the reader stands in a view: what puts them back there, and whether they stand there still,
+// with the view on show.
 export type Standing = { putBack: () => void; holds: () => boolean };
 
 // What the reader does to move in what they read: after it, the place is theirs.
@@ -81,37 +82,30 @@ export function standingInText(
 
 // How the view on show tells where the reader stands in it.
 let tell: (() => Standing | undefined) | undefined;
-// Where the reader was last kept in that view.
+// Where the reader was last kept, in whichever view was on show then.
 let kept: Standing | undefined;
 // Ends the keeping under way.
 let keeping = new AbortController();
 
 // A view tells, while it is on show, where the reader stands in it.
 export function useStandingTold(onShow: boolean, stand: () => Standing | undefined): void {
-  const latest = useRef(stand);
-  useLayoutEffect(() => {
-    latest.current = stand;
-  });
   useLayoutEffect(() => {
     if (!onShow) {
       return undefined;
     }
-    const told = () => latest.current();
-    tell = told;
-    kept = undefined;
+    tell = stand;
     return () => {
-      if (tell === told) {
+      if (tell === stand) {
         tell = undefined;
-        kept = undefined;
       }
     };
-  }, [onShow]);
+  });
 }
 
 // Makes a change that changes the reader's width, and keeps the reader's place until it is over or
 // they move. A reader who has not moved since their place was last kept is kept at that very place,
 // so that a column folded and unfolded leaves the text where it was.
-export function keepingPlace(change: () => void): void {
+export function keepingStanding(change: () => void): void {
   keeping.abort();
   kept = kept?.holds() ? kept : tell?.();
   change();
