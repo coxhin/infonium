@@ -11,11 +11,12 @@
   }
 }
 
-/* What a browser brings into view, as what takes the keyboard, or a page's line pointed at, is put
-   clear of what covers the head and the foot of the reader. That room is set aside around what is
-   brought, and not inside what scrolls: what stands in the head and the foot themselves lies in
-   that room, and the text would be scrolled each time one of them took the keyboard. */
-:is(.view, .pages) :is(a, button, [tabindex], .page-box, .area) {
+/* What a browser brings into view, as what takes the keyboard, a page's line pointed at or the line
+   of a recording being played, is put clear of what covers the head and the foot of the reader.
+   That room is set aside around what is brought, and not inside what scrolls: what stands in the
+   head and the foot themselves lies in that room, and the text would be scrolled each time one of
+   them took the keyboard. */
+:is(.view, .pages) :is(a, button, [tabindex], .page-box, .area, .line) {
   scroll-margin-block: var(--head-covers, 0px) var(--foot-covers, 0px);
 }
 

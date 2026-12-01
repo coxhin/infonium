@@ -4,7 +4,7 @@ import { unitOffset, unitOffsets } from "./blocktext";
 import type { Anchor, Block, Segment, TimePlace, TranslatedBlock } from "./client";
 import { clockTime } from "./clocktime";
 import type { Clock } from "./player";
-import { inView, scrollerOf } from "./scrolling";
+import { bringToMiddle, inView, scrollerOf } from "./scrolling";
 import type { Setting } from "./setting";
 import {
   AgainControl,
@@ -258,8 +258,8 @@ export function Transcript({
 
   const spokenElement = (line: number | undefined) =>
     line === undefined
-      ? null
-      : (transcript.current?.querySelector(`[${LINE_ATTRIBUTE}="${line}"]`) ?? null);
+      ? undefined
+      : transcript.current?.querySelector(`[${LINE_ATTRIBUTE}="${line}"]`);
 
   // A scroll that the reader makes decides, once it has ended, whether the transcript follows
   // the playing: it does when the line being spoken is still, or again, in view. A scroll has
@@ -318,7 +318,7 @@ export function Transcript({
 
   useEffect(() => {
     if (following) {
-      spokenElement(spoken)?.scrollIntoView({ block: "center", behavior: "smooth" });
+      bringToMiddle(spokenElement(spoken), "smooth");
     }
   }, [spoken, following]);
 

@@ -43,7 +43,7 @@ import { NO_PAGE_TEXTS, type PageTexts } from "./pagetexts";
 import { PageTranslation } from "./pagetranslation";
 import { positionOf, turnTo, usePagesZoom, type PagePosition } from "./pageturning";
 import { useStandingTold } from "./placekeeping";
-import { scrollerOf } from "./scrolling";
+import { bringToMiddle, scrollerOf } from "./scrolling";
 
 // pdf.js draws the pages. It is as large as a third of all the app's script and only a PDF
 // needs it, so it is fetched apart from the rest, once, when it is first wanted. A fetch that
@@ -569,7 +569,7 @@ function Pages({
       area.closest(PAGE_CLASS_SELECTOR) === box.closest(PAGE_CLASS_SELECTOR)
     ) {
       awaited.current = undefined;
-      area.scrollIntoView({ block: "center" });
+      bringToMiddle(area);
     }
   }, []);
 
@@ -633,7 +633,7 @@ function Pages({
         ? (box.closest(PAGE_CLASS_SELECTOR)?.querySelector(CITED_AREA) ?? undefined)
         : undefined;
       awaited.current = under && over === undefined ? box : undefined;
-      (over ?? box)?.scrollIntoView({ block: "center" });
+      bringToMiddle(over ?? box);
     }
   }, [pointed, inView, shapes, pairing, wide]);
 

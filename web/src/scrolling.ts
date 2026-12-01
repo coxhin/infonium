@@ -60,6 +60,22 @@ export function uncovered(
   return { top, foot };
 }
 
+// Scrolls what is around the element, if there is one, so that it stands in the middle of the room
+// that its scroll margins leave it of what its scroller shows or, taller than that room, at the
+// room's start.
+export function bringToMiddle(
+  element: Element | null | undefined,
+  behavior?: ScrollBehavior,
+): void {
+  if (!element) {
+    return;
+  }
+  const { scrollMarginTop: above, scrollMarginBottom: below } = getComputedStyle(element);
+  const room = viewOf(element).height - parseFloat(above) - parseFloat(below);
+  const block = element.getBoundingClientRect().height > room ? "start" : "center";
+  element.scrollIntoView({ block, behavior });
+}
+
 export function inView(element: Element): boolean {
   const view = viewOf(element);
   const place = element.getBoundingClientRect();

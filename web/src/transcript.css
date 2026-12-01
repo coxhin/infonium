@@ -26,7 +26,6 @@
   margin: 0 -0.6rem;
   padding: 0.35rem 0.6rem;
   border-radius: var(--r-row);
-  scroll-margin-block: calc(8rem + var(--head-covers, 0px)) calc(8rem + var(--foot-covers, 0px));
   transition: background-color var(--t1);
 }
 
