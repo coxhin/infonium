@@ -92,7 +92,7 @@
    the reader's bar, or what stands around the conversation would leave it no room. */
 @media (max-width: 64rem) {
   html {
-    --drawer-h: max(50vh, min(18rem, 100dvh - var(--bar-h)));
+    --drawer-h: max(50vh, min(19rem, 100dvh - var(--bar-h)));
   }
 
   .app > .side {
@@ -149,5 +149,17 @@
 @media (max-width: 64rem) and (pointer: coarse) {
   .side .fold {
     padding-inline: 0.625rem;
+  }
+}
+
+/* In a window as low as a phone's on its side, the end of the conversation leaves little room under
+   its last words, so that more of them are on show above the box that asks. */
+@media (max-width: 64rem) and (max-height: 30rem) {
+  .side .thread {
+    padding-bottom: 0.25rem;
+  }
+
+  .side .thread > article:last-child {
+    margin-bottom: 0.25rem;
   }
 }
