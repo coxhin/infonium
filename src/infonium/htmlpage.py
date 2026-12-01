@@ -94,8 +94,7 @@ def drop_dialogs(page: html.HtmlElement) -> None:
         holds_text = text_size(dialog) >= PAGE_TEXT_SHARE * page_size
         kept = MAIN_PARTS(dialog) or (holds_text and not IS_HIDDEN(dialog))
         # A dialog inside one already dropped is out of the page, and the root stays.
-        in_page = dialog.getparent() is not None and dialog.getroottree().getroot() is page
-        if in_page and not kept:
+        if page in dialog.iterancestors() and not kept:
             page_size -= text_size(dialog)
             dialog.drop_tree()
 

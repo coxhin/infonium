@@ -9,7 +9,8 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 # refresh of the reader then costs a round trip instead of the documents and sources it shows
 # once more. Starlette answers that question for its static files alone, so the service answers
 # it here, for every GET: a file names its version itself, and an answer of another kind that
-# is sent whole is named by its bytes. An answer that streams has no version.
+# is sent whole is named by its headers and its bytes, since a browser told that it holds an
+# answer keeps the headers it holds it under. An answer that streams has no version.
 HELD_VERSIONS = "if-none-match"
 VERSION = "etag"
 CACHING = "cache-control"
@@ -34,8 +35,13 @@ ANSWER_START = "http.response.start"
 ANSWER_BODY = "http.response.body"
 
 
-def version_of(body: bytes) -> str:
-    return f'{WEAK}"{hashlib.sha256(body).hexdigest()}"'
+def version_of(headers: MutableHeaders, body: bytes) -> str:
+    answer = hashlib.sha256()
+    for header in headers.raw:
+        answer.update(b"%s: %s\n" % header)
+    answer.update(b"\n")
+    answer.update(body)
+    return f'{WEAK}"{answer.hexdigest()}"'
 
 
 def holds(held: str, version: str) -> bool:
@@ -55,7 +61,7 @@ def given_version(start: Message, first: Message) -> str | None:
     if VERSION not in headers:
         if first["type"] != ANSWER_BODY or first.get("more_body", False):
             return None
-        headers[VERSION] = version_of(first.get("body", b""))
+        headers[VERSION] = version_of(headers, first.get("body", b""))
     headers.setdefault(CACHING, ASK_BEFORE_USE)
     return headers[VERSION]
 

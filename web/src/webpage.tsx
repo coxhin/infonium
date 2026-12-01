@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { pageLink, readPageBlocks, type Anchor, type Block, type PageBlocks } from "./client";
+import { readPageBlocks, type Anchor, type Block, type PageBlocks } from "./client";
+import { pageFrame } from "./framehearing";
 import {
   bringIntoFrame,
   bringReaderToTop,
@@ -206,8 +207,14 @@ export function WebpageView({
         if (settled.current === undefined) {
           settled.current = holding.page;
           guardLinks(holding.page);
-          holding.view.addEventListener("pagehide", () => setFailure(REPLACED));
           const { page, view } = holding;
+          view.addEventListener("pagehide", ({ persisted }) => {
+            // The browser keeps the page whole where the app it stands in is left, for the reader
+            // to come back to; it is gone only where it is not kept.
+            if (!persisted) {
+              setFailure(REPLACED);
+            }
+          });
           const parsed = () => {
             const shown = new FramedPage(page, view);
             setFramed(shown);
@@ -362,8 +369,7 @@ export function WebpageView({
       <iframe
         ref={frame}
         className="webpage-frame"
-        src={pageLink(entry.id)}
-        sandbox="allow-same-origin"
+        {...pageFrame(entry.id)}
         title="原件"
         // Nothing of the frame is drawn until it is known to hold this item's page.
         style={{ height, visibility: framed === undefined ? "hidden" : undefined }}

@@ -1,12 +1,17 @@
+import json
 import re
+import shutil
+import subprocess
 import time
+import tracemalloc
 from collections import Counter
 from collections.abc import Iterator
 from contextlib import contextmanager, suppress
+from functools import cache
 from html import escape, unescape
 from html.parser import HTMLParser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from itertools import count
+from itertools import chain, count
 from pathlib import Path
 from threading import Thread
 from typing import ClassVar
@@ -16,14 +21,15 @@ import pytest
 from hypothesis import HealthCheck, assume, example, given, settings
 from hypothesis import strategies as st
 from lxml import html
-from playwright.sync_api import Browser, sync_playwright
+from playwright.sync_api import Browser, Page, sync_playwright
 from playwright.sync_api import Error as PlaywrightError
 from pydantic import BaseModel
 
 from infonium.anchor import comparable
 from infonium.document import BLOCKS, Block, Figure, Heading, Table
+from infonium.framedpage import framed_page, without_markup
 from infonium.htmlpage import IS_HIDDEN_BY_STYLE
-from infonium.library import LOCAL_OWNER
+from infonium.library import LOCAL_OWNER, Link, Subscribed
 from tests import service
 from tests.pdf_engine_standin import PDF_DATA
 from tests.service import FILLER, LEDGER, REVISED, SITE, App, stand
@@ -33,6 +39,8 @@ from tests.service import FILLER, LEDGER, REVISED, SITE, App, stand
 # up here, read through the service, and the served page is read with a parser.
 SERVED_HOST = "testserver"
 PAGE_PATH = "/api/items/{item_id}/page"
+# The page as it is asked for where the reader hears nothing of one that may run no scripts.
+HEARD_PATH = f"{PAGE_PATH}?heard=true"
 BLOCKS_PATH = "/api/items/{item_id}/page/blocks"
 QUICK_POLL_SECONDS = 0.005
 # The examples a property runs: each is a page read through the service, about a tenth of a
@@ -59,6 +67,7 @@ INLINE_TAGS = frozenset(
 )  # fmt: skip
 TABLE_CELL_TAGS = ("td", "th", "caption")
 FIXTURES = Path(__file__).resolve().parent / "fixtures"
+WEB = Path(__file__).resolve().parents[1] / "web"
 HEADING_TAGS = frozenset({f"h{level}" for level in range(1, 7)})
 # What a reader would lose if the content of a placed element were replaced: pictures,
 # controls, formulas, image maps and stylesheets.
@@ -76,6 +85,8 @@ SVG_ANIMATIONS = frozenset(
 )
 CANDIDATE_LISTS = frozenset({"srcset", "imagesrcset"})
 SCRIPT_SCHEMES = "javascript:"
+# What a page does as soon as it is shown, where scripts may run: it takes the focus, and plays.
+BEGUN_BY_ITSELF = ("autofocus", "autoplay")
 # What a browser drops from an address before it reads its scheme.
 ADDRESS_NOISE = re.compile(r"[\t\n\r]")
 ADDRESS_EDGE = "".join(map(chr, range(0x21)))
@@ -95,10 +106,11 @@ STYLE_LABEL = re.compile(r"style-\d+-(?:head|body|inline)")
 
 
 class ServedPage(BaseModel):
-    # What the service answers for an item's page: the page itself, and where its blocks
-    # stand in it.
+    # What the service answers for an item's page: the page itself, the page as it is heard,
+    # and where its blocks stand in both.
     item_id: str
     markup: str
+    heard: str
     page_attribute: str
     block_attribute: str
     cell_attribute: str
@@ -109,19 +121,26 @@ class ServedPage(BaseModel):
         return html.document_fromstring(self.markup)
 
     @property
+    def forms(self) -> tuple[str, str]:
+        # What every reader's browser may be given of the page.
+        return (self.markup, self.heard)
+
+    @property
     def address(self) -> str:
         return f"http://{SERVED_HOST}{PAGE_PATH.format(item_id=self.item_id)}"
 
 
 def served(app: App, item_id: str) -> ServedPage:
-    page = app.client.get(PAGE_PATH.format(item_id=item_id))
+    page, heard = (app.client.get(path.format(item_id=item_id)) for path in (PAGE_PATH, HEARD_PATH))
     assert page.status_code == 200, f"the page of a web page item was not served: {page.text}"
+    assert heard.status_code == 200, f"the page was not served as one that is heard: {heard.text}"
     where = app.client.get(BLOCKS_PATH.format(item_id=item_id))
     assert where.status_code == 200, f"the blocks of a served page were not given: {where.text}"
     document = app.client.get(f"/api/items/{item_id}/document").json()
     return ServedPage(
         item_id=item_id,
         markup=page.text,
+        heard=heard.text,
         blocks=BLOCKS.validate_python(document["blocks"]),
         **where.json(),
     )
@@ -222,6 +241,8 @@ FORGED_PARTS = (
     f"<p data-infonium-elsewhere='x' data-INFONIUM-cell='9,9,9'>{FORGED_WORDS[0]} words</p>",
     f"<p data-infonium-page='{FORGED_WORDS[1]}'>{FORGED_WORDS[1]} words</p>",
     "<span data-INFONIUM-PAGE=''></span>",
+    f"<p>{FORGED_WORDS[2]} <infonium-scriptless class='forged'>{FORGED_WORDS[3]}"
+    f"</infonium-scriptless> {FORGED_WORDS[4]}</p>",
 )
 # Where a page names the item it would be the page of, on its root and its body.
 FORGED_ROOTS = ("", " data-infonium-page='forged'", " DATA-INFONIUM-PAGE=''", " data-infonium-page")
@@ -300,6 +321,8 @@ dangers = st.one_of(
             "<svg><animateMotion dur='1s'/><animateTransform attributeName='x'/></svg>",
             "<img src='x.png' onerror=\"fetch('https://sink.test/img')\">",
             "<a href='https://line.test/' ping='https://sink.test/ping'>ping</a>",
+            "<audio autoplay src='https://sink.test/sound'></audio>",
+            "<video src='https://sink.test/film' AUTOPLAY muted></video>",
             "<link rel='stylesheet' href='javascript:x()'>",
             "<base href='javascript:x()'>",
             "<template><script>x()</script></template>",
@@ -704,7 +727,7 @@ def tag_views(page_html: str) -> Iterator[tuple[str, list[tuple[str, str]]]]:
 
 def what_could_run(page_html: str) -> list[str]:
     # The parts of a page that run a script, load another page in its place or in a frame,
-    # send a form, or animate an address or a handler.
+    # send a form, animate an address or a handler, or begin something by themselves.
     found = []
     for tag, attributes in tag_views(page_html):
         named = dict(attributes)
@@ -712,6 +735,7 @@ def what_could_run(page_html: str) -> list[str]:
             found.append(f"a {tag} element")
         if tag in SVG_ANIMATIONS:
             found.append(f"an SVG {tag} element")
+        found.extend(f"{name} on a {tag} element" for name in BEGUN_BY_ITSELF if name in named)
         if tag in FRAME_TAGS and any(named.get(name, "").strip() for name in FRAME_ADDRESSES):
             found.append(f"a {tag} element with a page in it: {named}")
         if tag == "meta" and named.get("http-equiv", "").strip().lower() == "refresh":
@@ -733,9 +757,9 @@ def what_could_run(page_html: str) -> list[str]:
 @given(page=made_up_pages())
 def test_nothing_in_the_served_page_can_run_or_load_another_page(app: App, page: str) -> None:
     assert what_could_run(page), "a made-up page holds nothing that could run"
-    served_page = read_made_up(app, page)
-    found = what_could_run(served_page.markup)
-    assert not found, f"the served page still holds what could run: {found}"
+    for markup in read_made_up(app, page).forms:
+        found = what_could_run(markup)
+        assert not found, f"the served page still holds what could run: {found}"
 
 
 @pytest.mark.parametrize(
@@ -747,9 +771,234 @@ def test_nothing_in_the_served_page_can_run_or_load_another_page(app: App, page:
 )
 def test_no_script_address_is_left_among_the_addresses_of_a_picture(app: App, picture: str) -> None:
     page = article_page(f"<p>A picture.</p>{picture}")
-    served_page = served(app, app.read_page(next(names), page.encode()))
-    found = what_could_run(served_page.markup)
-    assert not found, f"the served page still holds what could run: {found}"
+    for markup in served(app, app.read_page(next(names), page.encode())).forms:
+        found = what_could_run(markup)
+        assert not found, f"the served page still holds what could run: {found}"
+
+
+def test_nothing_of_the_page_begins_by_itself(app: App) -> None:
+    begun = (
+        "<input autofocus><p AUTOFOCUS tabindex='0'>The tides.</p><svg autofocus></svg>"
+        "<audio autoplay src='a.mp3'></audio><video AUTOPLAY muted src='b.mp4'></video>"
+    )
+    page = article_page(f"<p>The harbour.</p>{begun}")
+    for markup in served(app, app.read_page(next(names), page.encode())).forms:
+        assert "a.mp3" in markup and "b.mp4" in markup, "the page lost what could begin"
+        found = what_could_run(markup)
+        assert not found, f"the served page still begins by itself: {found}"
+
+
+# A page's building takes some milliseconds; this leaves a machine under load its time.
+LONGEST_BUILDING_SECONDS = 5
+# Where a style may stand: in the text, where every browser reads what stands in it as text, and
+# where a browser, or one of them, reads it as elements, or would if it ended a formula later than
+# the parser does.
+STYLES_PLACES = {
+    "page's text": "<div>{style}</div>",
+    "picture": "<svg>{style}</svg>",
+    "group of a picture": "<svg><g>{style}<text>Tides</text></g></svg>",
+    "select": "<select><option>Tides</option>{style}</select>",
+    "option": "<select><optgroup><option>{style}Tides</option></optgroup></select>",
+    "frameset": "<frameset>{style}<frame></frameset>",
+    "page after its frameset": "<frameset><frame></frameset>{style}",
+    "page before its frameset": "{style}<frameset><frame></frameset>",
+    "template's columns": "<template><col>{style}</template>",
+    "shadow root": "<div><template shadowrootmode='open'>{style}<p>Ebb</p></template></div>",
+    "formula left open": "<math><mtext><li></li></mtext></math><li>x</li><mglyph>{style}</mglyph>",
+}
+STYLE_TEXT = re.compile(r"<style>(.*?)</style>", re.DOTALL)
+# What a browser's tokenizer takes for the beginning of markup.
+MARKUP = re.compile(r"<[a-zA-Z/!?]")
+# Stylesheets that hold it, and what they are served as: the same stylesheets, without.
+STYLESHEETS = {
+    "a::before { content: '<b>' }": "a::before { content: '\\3c b>' }",
+    "a::before { content: '<B>' }": "a::before { content: '\\3c B>' }",
+    'a::before { content: "\\"</b>" }': 'a::before { content: "\\"\\3c /b>" }',
+    "a::before { content: '\\<b' }": "a::before { content: '\\3c b' }",
+    "a::before { content: '\\\\<b' }": "a::before { content: '\\\\\\3c b' }",
+    "a { background: url(data:image/svg+xml,<svg/>) }": (
+        "a { background: url(data:image/svg+xml,\\3c svg/>) }"
+    ),
+    "@property --a { syntax: '<color>'; inherits: false; initial-value: teal }": (
+        "@property --a { syntax: '\\3c color>'; inherits: false; initial-value: teal }"
+    ),
+    "@media (9px<width) { a { color: teal } }": "@media (9px<\\77 idth) { a { color: teal } }",
+    "a { width: attr(data-w type(<length>), 5px) }": (
+        "a { width: attr(data-w type(<\\6c ength>), 5px) }"
+    ),
+    "a { color: teal } <!-- b { color: teal } --> c { color: teal }": (
+        "a { color: teal } /**/--> b { color: teal } --> c { color: teal }"
+    ),
+    "a { color: teal; <!-- width: 9px }": "a { color: teal; /**/--> width: 9px }",
+    "a, b<!-- c { color: red } a { color: teal }": (
+        "a, b/**/--> c { color: red } a { color: teal }"
+    ),
+    ".a\\41<!-- b { color: red } a { color: teal }": (
+        ".a\\41/**/--> b { color: red } a { color: teal }"
+    ),
+    "a { background: url('a)<b') } b { color: teal }": (
+        "a { background: url('a)\\3c b') } b { color: teal }"
+    ),
+    "<![CDATA[ a { color: red } ]]> b { color: red } c { color: teal }": (
+        "< ![CDATA[ a { color: red } ]]> b { color: red } c { color: teal }"
+    ),
+    "a { background: URL(a'<b) } @media (9px<width) { a { color: teal } }": (
+        "a { background: URL(a'\\3c b) } @media (9px<\\77 idth) { a { color: teal } }"
+    ),
+    "a { color: teal } /* <b": "a { color: teal } /* < b",
+    "@media (width <= 9px) { a { color: teal } }": "@media (width <= 9px) { a { color: teal } }",
+    ".a\\<b { color: teal }": ".a\\3c b { color: teal }",
+    ".a/* it's <b> */.b { content: '<i>' }": ".a/* it's < b> */.b { content: '\\3c i>' }",
+    '.a\\"b { color: teal } @media (9px<width) { a { color: teal } }': (
+        '.a\\"b { color: teal } @media (9px<\\77 idth) { a { color: teal } }'
+    ),
+    "a { color: teal; content: 'b\n} @media (9px<width) { a { color: teal } }": (
+        "a { color: teal; content: 'b\n} @media (9px<\\77 idth) { a { color: teal } }"
+    ),
+    'a { color: teal; content: "b\n} @media (9px<width) { a { color: teal } }': (
+        'a { color: teal; content: "b\n} @media (9px<\\77 idth) { a { color: teal } }'
+    ),
+    "<!-- a { color: teal } -->": "/**/--> a { color: teal } -->",
+    "a { color: teal }": "a { color: teal }",
+}
+
+
+def test_no_style_is_served_with_what_a_browser_could_take_for_markup(app: App) -> None:
+    hidden = "<input><img src=x onerror=x()></b><!-- <? a<b '</i>' \"<!x\" /* <p> */ \\<q url(<s"
+    for where, place in STYLES_PLACES.items():
+        sheets = f"<style>.tide {{ fill: teal }}</style><style>{hidden}</style>"
+        page = f"<html><head><title>Tides</title></head>{place.format(style=sheets)}"
+        page += f"<article><p>The tides.</p>{FILLER}</article></html>"
+        for markup in served(app, app.read_page(next(names), page.encode())).forms:
+            styles = STYLE_TEXT.findall(markup)
+            assert styles[:1] == [".tide { fill: teal }"], f"a {where} lost its style: {markup}"
+            left = [style for style in styles if MARKUP.search(style)]
+            assert len(styles) == 2 and not left, f"a style of a {where} holds markup: {left}"
+
+
+def test_a_stylesheet_is_served_as_what_says_the_same_without_markup(app: App) -> None:
+    written = "".join(f"<style>{stylesheet}</style>" for stylesheet in STYLESHEETS)
+    page = article_page("<p>The tides.</p>", head=written)
+    for markup in served(app, app.read_page(next(names), page.encode())).forms:
+        assert STYLE_TEXT.findall(markup) == list(STYLESHEETS.values())
+
+
+def test_a_list_item_that_holds_nothing_is_written_with_its_end_tag(app: App) -> None:
+    items = "<ul><li><li class='a'> <li><b></b></ul><ul><li></li>x</ul><ul><li></li> <li></li></ul>"
+    page = article_page(f"<p>The tides.</p>{items}")
+    for markup in served(app, app.read_page(next(names), page.encode())).forms:
+        written = markup.count("<li"), markup.count("</li>")
+        assert written == (6, 6), f"of 6 list items, {written} start and end: {markup}"
+
+
+def test_a_picture_keeps_a_stylesheet_that_it_marks_as_no_markup(app: App) -> None:
+    sheet = "<style><![CDATA[ .tide > path { fill: teal } ]]></style>"
+    page = article_page(f"<p>The tides.</p><svg>{sheet}<path></path></svg><p>Ebb</p>")
+    for markup in served(app, app.read_page(next(names), page.encode())).forms:
+        [style] = STYLE_TEXT.findall(markup)
+        assert style.strip() == ".tide > path { fill: teal }"
+
+
+def test_every_formula_is_served_with_its_own_elements_alone(app: App) -> None:
+    # What is removed of a formula may hold the next one.
+    formulas = "<math><svg><math></math></svg></math><math><mi href='/m'><b>Ebb</b></mi></math>"
+    drawn = "<svg><foreignObject><math><mi href='/m'><b>Slack</b></mi></math></foreignObject></svg>"
+    page = article_page(f"<p>The tides.</p>{formulas}<math><mi href='/m'>Flow</mi></math>{drawn}")
+    for markup in served(app, app.read_page(next(names), page.encode())).forms:
+        assert not formula_links(markup), f"a formula after one that lost a picture links: {markup}"
+        assert "<b>Ebb</b>" not in markup and "<b>Slack</b>" not in markup
+
+
+def test_a_formula_is_served_with_the_elements_of_a_formula_alone(app: App) -> None:
+    words = "<mtext>High <b>water</b> <a href='/l'>at</a><img src='/a.png'></mtext>"
+    words += "<mi><mglyph>Ebb</mglyph></mi>"
+    held = f"{words}<mrow><form><table><tr><td>Flow</td></tr></table></form><ul><li>Slack</ul>"
+    gone = "<svg><text>Lost</text></svg>Neap<template>Lost</template><style>.lost {}</style>"
+    gone += "<script>lost()</script></mrow>"
+    page = article_page(f"<p>The tides.</p><math><semantics>{held}{gone}</semantics></math>")
+    for markup in served(app, app.read_page(next(names), page.encode())).forms:
+        [formula] = html.document_fromstring(markup).iter("math")
+        written = html.tostring(formula, encoding="unicode", with_tail=False)
+        assert {element.tag for element in formula.iter()} == {
+            "math", "semantics", "mtext", "mi", "mrow",
+        }, f"the formula is served as {written}"  # fmt: skip
+        assert "lost" not in written.lower(), f"the formula keeps what holds no words: {written}"
+        for word in ("High water at", "Ebb", "Flow", "Slack", "Neap"):
+            assert word in formula.text_content(), f"{word!r} is lost with what held it: {written}"
+
+
+# The elements that formulas of the web are made of, as their authors nest them.
+FORMULA = (
+    "<math><semantics><mrow><msub><mi>x</mi><mn>1</mn></msub><mo>=</mo><mfrac><mrow><mo>-</mo>"
+    "<mi>b</mi><mo>±</mo><msqrt><msup><mi>b</mi><mn>2</mn></msup></msqrt></mrow><mn>2</mn></mfrac>"
+    "<mspace></mspace><mroot><mi>x</mi><mn>3</mn></mroot><msubsup><mi>a</mi><mn>1</mn><mn>2</mn>"
+    "</msubsup><munder><mi>l</mi><mn>0</mn></munder><mover><mi>x</mi><mo>¯</mo></mover><munderover>"
+    "<mo>∑</mo><mn>0</mn><mi>n</mi></munderover><mmultiscripts><mi>X</mi><mn>1</mn><none></none>"
+    "<mprescripts></mprescripts><mn>2</mn><none></none></mmultiscripts><mtable><mtr><mtd><mn>1</mn>"
+    "</mtd></mtr><mlabeledtr><mtd><mtext>(1)</mtext></mtd></mlabeledtr></mtable><mstyle><mi>y</mi>"
+    "</mstyle><mpadded><mi>z</mi></mpadded><mphantom><mi>p</mi></mphantom><mfenced><mi>f</mi>"
+    "</mfenced><menclose><mi>e</mi></menclose><merror><mtext>No</mtext></merror><maction><mi>a</mi>"
+    "</maction><ms>s</ms></mrow><annotation>x_1</annotation><annotation-xml><mi>x</mi>"
+    "</annotation-xml></semantics></math>"
+)
+
+
+def test_a_formula_keeps_what_a_formula_is_made_of(app: App) -> None:
+    page = article_page(f"<p>The tides.</p><p>{FORMULA}</p>")
+    for markup in served(app, app.read_page(next(names), page.encode())).forms:
+        [formula] = html.document_fromstring(markup).iter("math")
+        assert html.tostring(formula, encoding="unicode", with_tail=False) == FORMULA
+
+
+def test_a_formula_is_served_whatever_its_characters_are() -> None:
+    for control in CONTROLS:
+        number = f"&#{ord(control)};"
+        formula = f"<math><mtext>High{number}<b>water</b></mtext></math>{number}Ebb"
+        page = article_page(f"<p>The tides.</p><p>{formula}</p>").encode()
+        made = framed_page(page, "0" * 64, Link(url=SITE), [])
+        written = f"<math><mtext>Highwater</mtext></math>{control}Ebb"
+        for markup in (made.html, made.heard_html):
+            assert written in markup, f"a formula with {number} is served otherwise"
+
+
+def test_a_long_formula_is_made_in_the_time_its_length_takes() -> None:
+    length, names_given = 40_000, 300_000
+    for said, parts in (
+        (length, "<x>y</x>" * length),
+        (length, "<mi>x</mi>" + "<x>y</x>" * length),
+        (length, "<svg></svg>y" * length),
+        (length, "<mtext>" + "<b>&#1;y</b>" * length + "</mtext>"),
+        (names_given, "".join(f"<x{number}>y</x{number}>" for number in range(names_given))),
+    ):
+        page = article_page(f"<p>The tides.</p><math>{parts}</math>").encode()
+        started = time.monotonic()
+        made = framed_page(page, "0" * 64, Link(url=SITE), [])
+        taken = time.monotonic() - started
+        assert taken < LONGEST_BUILDING_SECONDS, f"{parts[:20]} and so on took {taken:.1f} s"
+        assert "y" * said in made.html, f"the formula of {parts[:20]} and so on lost its words"
+
+
+def test_a_stylesheet_takes_no_more_room_than_its_length(app: App) -> None:
+    for sheet in ("a::before { content: '<b" + "x" * 200_000 + "' }", "/*<b" + "*x" * 100_000):
+        tracemalloc.start()
+        written = without_markup(sheet)
+        _, most = tracemalloc.get_traced_memory()
+        tracemalloc.stop()
+        assert len(written) >= len(sheet)
+        assert most < 20 * len(sheet), f"{sheet[:20]} and so on took {most / len(sheet):.0f} B each"
+
+
+def test_a_page_of_many_styles_is_made_in_the_time_its_length_takes(app: App) -> None:
+    sheets = "<style>a::before { content: '<b>' }</style>" * 20_000
+    long = "<style>" + "a::before { content: '<b>' } " * 20_000 + "</style>"
+    open_ended = f"<style>{'url(<b ' * 20_000}</style><style>{'/*<b ' * 20_000}</style>"
+    parts = "<template>" * 10 + sheets + long + open_ended + "</template>" * 10
+    item_id = app.read_page(next(names), article_page(f"<p>The tides.</p>{parts}").encode())
+    started = time.monotonic()
+    markup = served(app, item_id).markup
+    taken = time.monotonic() - started
+    assert taken < LONGEST_BUILDING_SECONDS, f"a page of 20,000 styles took {taken:.1f} s"
+    assert markup.count("\\3c b>") == 40_000
 
 
 def untrue_marks(page: ServedPage, element: html.HtmlElement) -> list[str]:
@@ -808,7 +1057,7 @@ def test_nothing_the_page_wrote_in_infoniums_names_is_left(app: App, page: str) 
     # what the page wrote, a mark of another block, is not what is served.
     served_page = read_made_up(app, page)
     own = (served_page.block_attribute, served_page.cell_attribute)
-    for tag, attributes in tag_views(served_page.markup):
+    for tag, attributes in chain.from_iterable(map(tag_views, served_page.forms)):
         named = dict(attributes)
         # The root element names the item the page is of, in infonium's own words.
         names_item = tag == "html" and named.get(served_page.page_attribute) == served_page.item_id
@@ -841,20 +1090,21 @@ def test_nothing_the_page_wrote_in_infoniums_names_is_left(app: App, page: str) 
 @example(page=EVERY_FORGERY)
 def test_the_served_page_names_its_item_on_its_root_and_nowhere_else(app: App, page: str) -> None:
     served_page = read_made_up(app, page)
-    root = served_page.root()
-    assert root.get(served_page.page_attribute) == served_page.item_id, (
-        f"the served page's root names {root.get(served_page.page_attribute)!r}, not its item"
-    )
-    namers = [
-        (tag, dict(attributes).get(served_page.page_attribute))
-        for tag, attributes in tag_views(served_page.markup)
-        if served_page.page_attribute in dict(attributes)
-    ]
-    # The page as the tree and as the tokens have it: the root once in each.
-    assert namers == [("html", served_page.item_id)] * 2, (
-        f"elements other than the root, or with another value, carry {served_page.page_attribute}:"
-        f" {namers}"
-    )
+    for markup in served_page.forms:
+        root = html.document_fromstring(markup)
+        assert root.get(served_page.page_attribute) == served_page.item_id, (
+            f"the served page's root names {root.get(served_page.page_attribute)!r}, not its item"
+        )
+        namers = [
+            (tag, dict(attributes).get(served_page.page_attribute))
+            for tag, attributes in tag_views(markup)
+            if served_page.page_attribute in dict(attributes)
+        ]
+        # The page as the tree and as the tokens have it: the root once in each.
+        assert namers == [("html", served_page.item_id)] * 2, (
+            "elements other than the root, or with another value, carry "
+            f"{served_page.page_attribute}: {namers}"
+        )
 
 
 def opens_a_new_context(target: str | None) -> bool:
@@ -863,12 +1113,24 @@ def opens_a_new_context(target: str | None) -> bool:
     return target is not None and target.lower() == NEW_CONTEXT
 
 
+def formula_links(page_html: str) -> list[tuple[str, dict[str, str]]]:
+    # What stands in a formula, the formula itself among it, with an address. A browser takes
+    # every element of MathML that has one for a link, which loads in the frame whatever target
+    # it is given, and it alone tells which elements there are of MathML and which of HTML.
+    return [
+        (str(element.tag), dict(element.attrib))
+        for formula in html.document_fromstring(page_html).iter("math")
+        for element in formula.iter()
+        if any(name in element.attrib for name in LINK_ADDRESSES)
+    ]
+
+
 def what_navigates_the_frame(page_html: str) -> list[str]:
     # What, activated, would load a page in the frame itself or in one beside it: a link of
     # HTML or SVG, an area of an image map or a form that names no new browsing context, a
     # control that names another target for its form, and a base that names none for the
     # rest. Template contents are elements of the page here, as the tokens have them.
-    found = []
+    found = [f"a {tag} of a formula that links: {named}" for tag, named in formula_links(page_html)]
     for tag, attributes in tag_views(page_html):
         named = dict(attributes)
         navigates = tag == "form" or (
@@ -894,9 +1156,9 @@ def test_nothing_in_the_served_page_loads_a_page_in_the_frame_when_activated(
     app: App, page: str
 ) -> None:
     assert what_navigates_the_frame(page), "a made-up page holds nothing that opens in its frame"
-    served_page = read_made_up(app, page)
-    found = what_navigates_the_frame(served_page.markup)
-    assert not found, f"the served page still loads a page in the frame: {found}"
+    for markup in read_made_up(app, page).forms:
+        found = what_navigates_the_frame(markup)
+        assert not found, f"the served page still loads a page in the frame: {found}"
 
 
 def every_navigating_kind(target: str) -> str:
@@ -920,9 +1182,51 @@ def test_every_kind_of_thing_that_navigates_opens_a_new_context_whatever_its_tar
 ) -> None:
     for target in ("", " target='_self'", " target='_top'", f" target='{FRAME_NAME}'"):
         page = every_navigating_kind(target)
-        served_page = served(app, app.read_page(next(names), page.encode()))
-        found = what_navigates_the_frame(served_page.markup)
-        assert not found, f"with the target {target!r}, the served page loads in the frame: {found}"
+        for markup in served(app, app.read_page(next(names), page.encode())).forms:
+            found = what_navigates_the_frame(markup)
+            assert not found, f"with the target {target!r}, the page loads in the frame: {found}"
+
+
+# Links of a formula and links in it, among them such as a browser takes for the formula's own
+# where the parser takes them for links in its words: it leaves out elements that the parser
+# keeps, infonium leaves out its own, and an end tag may close more than the parser closes.
+LINKS_OF_FORMULAS = (
+    "<math href='/m'><mi>x</mi></math>",
+    "<math><mtext href='https://other.test/'>Tides</mtext></math>",
+    "<math><mrow xlink:href='/m'><mi>x</mi></mrow></math>",
+    "<math><a href='/m'><mi>x</mi></a></math>",
+    "<math><mtext><mglyph href='/m'></mglyph></mtext></math>",
+    "<math><annotation-xml><a href='/m'>x</a></annotation-xml></math>",
+    "<math><mtext><td><mglyph><mtext href='/m'>x</mtext></mglyph></td></mtext></math>",
+    "<math><mtext><infonium-x><mglyph><a href='/m'>x</a></mglyph></infonium-x></mtext></math>",
+    "<math><svg><ms><svg><p></p></svg><mtext href='/m'>x</mtext></ms></svg></math>",
+    "<math><mrow><svg><ms><svg><li>x</li></svg><a href='/m'>x</a></ms></svg></mrow></math>",
+    "<math><mtext><a href='/m'>Tides</a></mtext></math>",
+)
+
+
+def test_nothing_in_a_formula_links(app: App) -> None:
+    for formula in LINKS_OF_FORMULAS:
+        page = article_page(f"<p>The tides.</p><p>{formula}</p>")
+        assert formula_links(page), f"{formula} holds no link"
+        for markup in served(app, app.read_page(next(names), page.encode())).forms:
+            assert "</math>" in markup, f"{formula} is not in the page: {markup}"
+            assert not formula_links(markup), f"a link of {formula} is left: {markup}"
+
+
+SHADOW_ROOTS = {"closed": "open", "CLOSED": "open", "open": "open", "none": "none", "": ""}
+
+
+def test_no_part_of_the_page_is_closed_to_the_reader(app: App) -> None:
+    # A press on a link in a closed shadow root is told without the link. What opens none stays.
+    for written, kept in SHADOW_ROOTS.items():
+        part = f"<div><template shadowrootmode='{written}'><p>The tides.</p></template></div>"
+        page = article_page(f"<p>The harbour.</p>{part}")
+        for markup in served(app, app.read_page(next(names), page.encode())).forms:
+            [template] = html.document_fromstring(markup).iter("template")
+            assert template.get("shadowrootmode") == kept, (
+                f"a part of the mode {written!r} is served as {template.get('shadowrootmode')!r}"
+            )
 
 
 def link_address(element: html.HtmlElement) -> str | None:
@@ -982,13 +1286,16 @@ def test_the_pages_styles_stay_where_it_has_them(app: App, page: str) -> None:
 
 def effective_address(page: ServedPage, address: str) -> str:
     # Where an address of the served page leads, opened at the page's own address: against
-    # the first base element that has an address, as a browser resolves it.
+    # the first base element that has an address, as a browser resolves it. Safari takes a blank
+    # page for a base that says nothing, and goes by the page around the frame, infonium's.
     bases = [base.get("href", "") for base in page.root().iter("base") if base.get("href")]
-    base = urljoin(page.address, bases[0].strip()) if bases else page.address
+    said = [base.strip() for base in bases[:1] if base.strip() != BLANK_PAGE]
+    base = urljoin(page.address, said[0]) if said else page.address
     return urljoin(base, address.strip())
 
 
-UPLOADED_BASES = ("", "/", "sub/", "?q")
+BLANK_PAGE = "about:blank"
+UPLOADED_BASES = ("", "/", "sub/", "?q", BLANK_PAGE)
 RELATIVE_ADDRESSES = ("pictures/a.png", "/root.css", "../up.html", "?q=1", "//cdn.test/x.png")
 PAGE_BASES = (
     "",
@@ -1000,6 +1307,8 @@ PAGE_BASES = (
     "/x/",
     "sub/",
     "//other.test/y/",
+    "HTTPS://loud.test/z/",
+    "ftp://files.test/dir/",
 )
 
 
@@ -1078,6 +1387,272 @@ def test_an_uploaded_pages_relative_addresses_do_not_lead_to_infonium(app: App) 
             f"with the page's base {base!r}, addresses of an uploaded page lead to infonium: "
             f"{to_infonium}"
         )
+
+
+# Addresses that begin as one of the web and that not every browser reads as one, or as the one
+# they are here: without a host, with one that holds what no host does, that is no name or no
+# number it would have to be or is of letters no name is of, or a port that is none.
+UNREADABLE_ADDRESSES = (
+    "https://", "http://[x", "http://[x]/", "http://[::1", "https://a b/", "https://a%zz.test/",
+    "https://a<b.test/", "http://1.2.3.4.5/", "http://256.1.1.1/", "http://a.0x1/",
+    "https://xn--a/", "https://xn--a.test/", "https://\u0378.test/", "https://a.\u200d.test/",
+    "https://א.1.test/", "https://xn--4db.1.test/", "https://א1a.test/", "https://1א.test/",
+    "https://[v1.x]/", "https://[fe80::1%25eth0]/", "https://u\\v@site.test/",
+    "https://site.test:99999/", "https://site.test:x/",
+    "https://\u0627.1.test/", "https://\u0661.test/",
+)  # fmt: skip
+NAMED_AS = (
+    "<base href='{address}'>",
+    "<link rel='canonical' href='{address}'>",
+    "<meta property='og:url' content='{address}'>",
+)
+
+
+def test_a_page_is_not_laid_out_at_an_address_that_a_browser_does_not_read(app: App) -> None:
+    # A browser takes such a base for none, and resolves the page's addresses against the page's
+    # own, infonium's.
+    for address in UNREADABLE_ADDRESSES:
+        for named in NAMED_AS:
+            head = named.format(address=escape(address))
+            page = article_page("<p>The tides.</p><img src='/a.png'>", head=head).encode()
+            name = next(names)
+            uploaded = app.settled(app.upload(f"{name}.html", page).json()["id"])["id"]
+            for item_id, at in (
+                (uploaded, "about:invalid"),
+                (app.read_page(name, page), f"{SITE}/page/{name}"),
+            ):
+                bases = bases_of(served(app, item_id))
+                assert bases == [at], f"{head} lays the page out at {bases} and not at {at}"
+
+
+def bases_of(page: ServedPage) -> list[str | None]:
+    return [base.get("href") for base in page.root().iter("base")]
+
+
+# Names of sites that every browser reads, whatever letters they are written in, with what they are
+# as a domain's are written: some only since the names of sites were given new rules in 2008. The
+# last letter is a capital that not every browser knows.
+INTERNATIONAL_HOSTS = {
+    "bücher.test": "xn--bcher-kva.test", "xn--bcher-kva.test": "xn--bcher-kva.test",
+    "BÜCHER.test": "xn--bcher-kva.test", "\uff42ücher.test": "xn--bcher-kva.test",
+    "1日本.test": "xn--1-kn6bt1b.test", "straße.test": "xn--strae-oqa.test",
+    "xn--strae-oqa.test": "xn--strae-oqa.test", "日本語。test": "xn--wgv71a119e.test",
+    "пример.test": "xn--e1afmkfd.test", "xn--hqbpi0jcw.test": "xn--hqbpi0jcw.test",
+    "אתר1.test": "xn--1-zhc6eh.test", "א.b1.test": "xn--4db.b1.test", "Ⴀ.test": "xn--rkj.test",
+    "u:p@bücher.test:8080": "u:p@xn--bcher-kva.test:8080", "bü\tcher.test": "xn--bcher-kva.test",
+    "bücher.test/a//bücher.test": "xn--bcher-kva.test/a//bücher.test",
+    "ΟΔΟΣ.1a.test": "xn--pxavbq.1a.test", "οδός.test": "xn--pxavk3b.test",
+    "a_b.test": "a_b.test", "127.0.0.1": "127.0.0.1", "[2001:db8::1]": "[2001:db8::1]",
+}  # fmt: skip
+
+
+def test_an_uploaded_page_is_laid_out_at_the_site_it_names_whatever_its_letters(app: App) -> None:
+    for host, domain in INTERNATIONAL_HOSTS.items():
+        for named in NAMED_AS:
+            head = named.format(address=f"https://{host}/tides/")
+            page = article_page("<p>The tides.</p>", head=head).encode()
+            item_id = app.settled(app.upload(f"{next(names)}.html", page).json()["id"])["id"]
+            bases = bases_of(served(app, item_id))
+            assert bases == [f"https://{domain}/tides/"], f"a page with {head} is at {bases}"
+
+
+def test_a_page_is_laid_out_at_the_first_address_of_its_site_that_it_names(app: App) -> None:
+    def base_of(head: str) -> str | None:
+        name = next(names)
+        page = article_page("<p>The tides.</p>", head=head.format(name=name)).encode()
+        [base] = bases_of(served(app, app.read_page(name, page)))
+        return (base or "").replace(name, "name")
+
+    canonical = "<link rel='canonical' href='{}'>".format
+    asked, own = f"{SITE}/page/name", f"{SITE}/tides/"
+    assert base_of(canonical("https://elsewhere.test/tides/")) == asked
+    assert base_of(canonical("https://elsewhere.test/tides/") + canonical(own)) == own
+    assert base_of(canonical("https://[x/") + canonical(f"  {own}  ")) == own
+    assert base_of(canonical("//" + urlsplit(SITE).netloc + "/tides/")) == own
+    assert base_of(f"<base href='  {own}  '>") == own
+    # A page names its own address once or twice, and no more of what it names is read than that
+    # leaves room for.
+    assert base_of(canonical("https://elsewhere.test/") * 1_000 + canonical(own)) == asked
+
+
+def test_an_uploaded_page_is_laid_out_at_the_first_address_it_names_that_is_read(app: App) -> None:
+    page = article_page(
+        "<p>The tides.</p>",
+        head="<link rel='canonical' href='/tides/'><link rel='canonical' href='https://[x/'>"
+        "<meta property='og:url' content='HTTPS://site.test/tides/'>",
+    ).encode()
+    item_id = app.settled(app.upload(f"{next(names)}.html", page).json()["id"])["id"]
+    assert bases_of(served(app, item_id)) == ["HTTPS://site.test/tides/"]
+
+
+def test_a_pages_own_site_is_told_whatever_form_its_name_is_written_in() -> None:
+    # An address of a subscription is as its feed writes it.
+    for named, hosts in {
+        "xn--bcher-kva.test": ("bücher.test", "xn--bcher-kva.test", "BÜCHER.test"),
+        "xn--pxavbq.1a.test": ("ΟΔΟΣ.1a.test", "οδοσ.1a.test"),
+    }.items():
+        head = f"<link rel='canonical' href='https://www.{named}/tides/'>"
+        page = article_page("<p>The tides.</p>", head=head).encode()
+        for host in hosts:
+            origin = Subscribed(url=f"https://{host}/a", called="Tides", subscription="s")
+            made = framed_page(page, "0" * 64, origin, [])
+            assert f'<base href="https://www.{named}/tides/"' in made.html, (
+                f"a page of {host} is not laid out at the address of its site that it names"
+            )
+
+
+def test_a_base_on_the_pages_own_host_is_kept_whatever_the_host_is(app: App) -> None:
+    # The name of an emoji, which the rules for names refuse, and browsers do not.
+    own = "https://www.xn--ls8h.test"
+    for base, at in (("/tides/", f"{own}/tides/"), (f"{own}/ebb/", f"{own}/ebb/")):
+        name = next(names)
+        app.site.pages[name] = article_page("<p>Tides.</p>", head=f"<base href='{base}'>").encode()
+        entry = app.settled(app.link(f"{own}/page/{name}").json()["id"])
+        assert stand(entry) == "read/settled", f"the page was not read: {entry['reading']}"
+        assert bases_of(served(app, entry["id"])) == [at], f"the base {base} is not kept"
+
+
+def test_a_page_of_a_host_that_the_rules_refuse_is_laid_out_at_the_address_asked_for(
+    app: App,
+) -> None:
+    # No rule for names allows the host of the page, which browsers read; it names another site.
+    asked = "https://www.xn--ls8h.test/page/"
+    name = next(names)
+    head = "<link rel='canonical' href='https://elsewhere.test/tides/'>"
+    app.site.pages[name] = article_page("<p>Tides.</p>", head=head).encode()
+    entry = app.settled(app.link(f"{asked}{name}").json()["id"])
+    assert stand(entry) == "read/settled", f"the page was not read: {entry['reading']}"
+    assert bases_of(served(app, entry["id"])) == [f"{asked}{name}"]
+
+
+def test_a_name_of_any_length_costs_a_page_no_time_to_speak_of(app: App) -> None:
+    host = "".join(map(chr, range(0x4E00, 0x4E00 + 20_000)))
+    page = article_page("<p>The tides.</p>", head=f"<base href='https://{host}.test/'>").encode()
+    item_id = app.read_page(next(names), page)
+    started = time.monotonic()
+    served(app, item_id)
+    taken = time.monotonic() - started
+    assert taken < LONGEST_BUILDING_SECONDS, f"a page that names a long host took {taken:.1f} s"
+
+
+def test_the_pages_root_and_head_keep_what_they_say(app: App) -> None:
+    root = {"lang": "en", "class": "a & b", "title": "\"'<b>&lt;i&gt;</b>"}
+    head = {"profile": "https://x.test/?a&b", "class": "c", "title": '" onclick="x()'}
+
+    def tag(name: str, attributes: dict[str, str]) -> str:
+        said = "".join(f' {name}="{escape(value)}"' for name, value in attributes.items())
+        return f"<{name}{said}>"
+
+    page = article_page("<p>The tides.</p>")
+    page = page.replace("<html>", tag("html", root), 1).replace("<head>", tag("head", head), 1)
+    served_page = served(app, app.read_page(next(names), page.encode()))
+    own = {served_page.page_attribute: served_page.item_id}
+    for markup in served_page.forms:
+        tags = Tokens()
+        tags.feed(markup)
+        # A browser makes the root and the head of the first of each.
+        for name, expected in (("html", root | own), ("head", head)):
+            first = next(dict(said) for tag, said in tags.tags if tag == name)
+            assert first == expected, f"the page's {name} says {first}"
+
+
+def test_a_fragments_first_element_gives_the_page_no_root(app: App) -> None:
+    fragment = f"<article class='c' lang='fr'><p>The tides.</p>{FILLER}</article>"
+    served_page = served(app, app.read_page(next(names), fragment.encode()))
+    for markup in served_page.forms:
+        tags = Tokens()
+        tags.feed(markup)
+        [said] = [attributes for tag, attributes in tags.tags if tag == "html"]
+        assert said == [(served_page.page_attribute, served_page.item_id)]
+
+
+# What a template's leavings and a writer's slips make an attribute's name.
+ODD_NAMES = ("{{attrs}}", "{x}y", "{", "{}", "a{b}", 'a"b', "'", "@click", ":x", "a<b", "xml:lang")
+
+
+def test_a_page_is_served_whatever_the_names_of_its_attributes_are(app: App) -> None:
+    for name in ODD_NAMES:
+        for value in ("1", "javascript:x()"):
+            said = f'{name}="{value}"'
+            page = article_page(f"<p {said}>The tides.</p>")
+            for tag in ("<html", "<head", "<body"):
+                page = page.replace(tag, f"{tag} {said} class='c'", 1)
+            for markup in served(app, app.read_page(next(names), page.encode())).forms:
+                assert "The tides." in markup, f"a page with {said} is served without its words"
+                [head, *_] = re.findall(r"<head[^>]*>", markup)
+                assert 'class="c"' in head, f"with {said}, the first head says {head}"
+
+
+# What a browser reads as two attributes, the second named by what begins with the sign of a
+# value, and the parser's library writes as one whose value ends where the third one's begins.
+JOINED = (
+    """<img src='/a.png' x/=" alt=" onerror=x() ">""",
+    """<input checked=1 =" title=" onclick=x() ">""",
+    """<a href='/l' x/=" title=" target=_self ">Ebb</a>""",
+    """<meta x/=" name=" http-equiv=refresh content='1;url=/' ">""",
+    """<iframe x/=" title=" src=/ "></iframe>""",
+)
+
+
+# What the parser's library can take, as it writes a page out, for the page's declaration of its
+# encoding, and leave out up to the next end of a tag, and what a browser then reads of the rest.
+DECLARING = (
+    """<p <meta http-equiv="Content-Type">onclick=x() <b>Ebb</b></p>""",
+    """<a href='/l' <meta http-equiv="Content-Type">target=_self <b>Ebb</b></a>""",
+    """<m<meta http-equiv="Content-Type">eta http-equiv=refresh content='1;url=/' <b></b>""",
+    """<i<meta http-equiv="Content-Type">frame src=/ <b>Ebb</b>""",
+    """<p title='&{<meta http-equiv="Content-Type"}'>Ebb</p>"""
+    """<b title="&{'><img src=x onerror=x()>}">Flow</b>""",
+)
+
+
+def test_no_attribute_is_served_that_the_page_does_not_have(app: App) -> None:
+    said = """ x/=" title=" onload=x() \""""
+    for part in (*JOINED, *DECLARING, ""):
+        page = article_page(f"<p>The tides.</p>{part}")
+        for tag in () if part else ("<html", "<head", "<body"):
+            page = page.replace(tag, tag + said, 1)
+        for markup in served(app, app.read_page(next(names), page.encode())).forms:
+            tags = Tokens()
+            tags.feed(markup)
+            for tag, attributes in tags.tags:
+                odd = [name for name, _ in attributes if name.startswith(("on", "="))]
+                assert not odd, f"{part or said} is served with a {tag} that says {odd}"
+            assert "refresh" not in [dict(said).get("http-equiv") for _, said in tags.tags]
+            assert all(dict(said).get("target") != "_self" for _, said in tags.tags)
+            assert all("src" not in dict(said) for tag, said in tags.tags if tag == "iframe")
+
+
+# Characters that a page may name by their numbers and that its tree takes from the parser alone.
+CONTROLS = "\x01\x0b\x0c\x1f\ufffe\uffff"
+
+
+def test_a_page_is_served_whatever_the_characters_of_its_attributes_are(app: App) -> None:
+    for control in CONTROLS:
+        number = f"&#{ord(control)};"
+        page = article_page("<p>The tides.</p>", head=f"<base href='https://a.test/b{number}/'>")
+        for tag in ("<html", "<head", "<body"):
+            page = page.replace(tag, f"{tag} title='a{number}b' class='c'", 1)
+        served_page = served(app, app.read_page(next(names), page.encode()))
+        for markup in served_page.forms:
+            for tag in ("html", "head", "body"):
+                [said, *_] = re.findall(rf"<{tag}\b[^>]*>", markup)
+                assert 'class="c"' in said, f"with {number}, the first {tag} says {said}"
+            assert f'<base href="https://a.test/b{control}/"' in markup, (
+                f"with {number}, the page is not laid out at the base it gives"
+            )
+
+
+def test_a_fragments_dialogs_are_left_out_as_a_pages_are(app: App) -> None:
+    dialog = f"<dialog open><p>{FORGED_WORDS[0]} cookies.</p></dialog>"
+    for fragment in (
+        f"<!-- saved --><p>The tides.</p>{dialog}{FILLER}",
+        f"<article><p>The tides.</p>{dialog}{FILLER}</article>",
+    ):
+        served_page = served(app, app.read_page(next(names), fragment.encode()))
+        assert all(FORGED_WORDS[0] not in block.text for block in served_page.blocks)
+        for markup in served_page.forms:
+            assert FORGED_WORDS[0] not in markup, f"the dialog of {fragment[:30]!r} is left"
 
 
 def doctype_of(page_html: str) -> str | None:
@@ -1199,6 +1774,129 @@ def decoded_as_the_extractor_decodes_it(app: App, charset: str, words: str) -> N
 NOSCRIPT_PICTURE = "https://pictures.test/noscript.jpg"
 
 
+# What a browser shows in two ways, as it may run scripts or not, each with what is seen of it
+# where it may not: words, hidden words, a picture, what would end a noscript where scripts may
+# run, what stands for a drawing, videos without controls, and pictures loaded late.
+SCRIPTLESS_ELEMENT = "infonium-scriptless"
+SHOWN_TWO_WAYS = (
+    ("<noscript><p>Turn on scripts to see the map.</p></noscript>", "Turn on scripts"),
+    (f"<p><noscript><img src='{NOSCRIPT_PICTURE}'></noscript></p>", NOSCRIPT_PICTURE),
+    ("<noscript><b title='</noscript><img src=x onerror=x()>'>Bold</b></noscript>", "Bold"),
+    ("<canvas width='300' height='99'>A chart of the tides.</canvas>", "chart of the tides"),
+    ("<div><NOSCRIPT class='chart' hidden>The tides</NOSCRIPT></div>", "The tides"),
+    ("<p><video src='a.mp4'></video><video controls src='b.mp4'></video></p>", "b.mp4"),
+    ("<p><VIDEO class='tide'></VIDEO></p>", "tide"),
+    ("<p><img src='c.png' loading='lazy' sizes='auto, 9px' alt=''></p>", "c.png"),
+    ("<p><img src='d.png' LOADING=LAZY alt='d'><iframe loading='lazy'></iframe></p>", "d.png"),
+)
+# What the page's head holds for a browser without scripts: stylesheets, what is said to robots,
+# and a visit's counter, which is left out.
+SCRIPTLESS_SHEETS = (
+    "<link rel='stylesheet' href='noscript.css'>",
+    "<style>.lazy { display: none }</style>",
+    "<!-- the site's --><link rel='stylesheet' href='commented.css'> ",
+    "<meta name='robots' content='noarchive'>",
+)
+VISIT_COUNTER = "<noscript><img src='https://sink.test/visit' width='1' height='1'></noscript>"
+
+
+def shown_two_ways(root: html.HtmlElement) -> Counter[tuple[str, str]]:
+    # The elements of a page that a browser shows in two ways, with what tells how.
+    told = ("class", "controls", "height", "hidden", "loading", "src", "style", "width")
+    return Counter(
+        (str(element.tag), str([(name, element.get(name)) for name in told]))
+        for element in root.iter()
+        if element.tag in ("noscript", "canvas", "video") or "loading" in element.attrib
+    )
+
+
+@EXAMPLES
+@given(
+    page=made_up_pages(),
+    parts=st.lists(st.sampled_from(SHOWN_TWO_WAYS), min_size=1, max_size=4, unique=True),
+    sheets=st.lists(st.sampled_from(SCRIPTLESS_SHEETS), max_size=2, unique=True),
+)
+def test_only_a_page_that_is_heard_is_changed_for_where_scripts_may_run(
+    app: App, page: str, parts: list[tuple[str, str]], sheets: list[str]
+) -> None:
+    # A browser that hears a page without scripts is given it as the page has it. Where scripts
+    # may run, a browser shows nothing a noscript holds, which it reads as text up to the next
+    # of its end tags, a canvas as the drawing a script makes, a video with controls only where
+    # the page asks for them, and a picture loaded late only once the reader comes near it.
+    page = page.replace("</article>", f"{''.join(part for part, _ in parts)}</article>", 1)
+    heads = "".join(f"<noscript>{sheet}</noscript>" for sheet in sheets)
+    page = page.replace("<head>", f"<head>{heads}{VISIT_COUNTER}", 1)
+    served_page = read_made_up(app, page)
+    assert shown_two_ways(served_page.root()) == shown_two_ways(html.document_fromstring(page)), (
+        "a page that is not heard is changed where scripts may not run"
+    )
+    heard = html.document_fromstring(served_page.heard)
+    told_of: list[tuple[str, dict[str, str]]] = []
+    for element in served_page.root().iter():
+        if not isinstance(element.tag, str):
+            continue
+        named = {name: value for name, value in element.items() if name != "loading"}
+        in_head = next(element.iterancestors("head"), None) is not None
+        match element.tag:
+            case "noscript" if in_head:
+                continue
+            case "noscript" | "canvas":
+                told_of.append((SCRIPTLESS_ELEMENT, named))
+            case "video":
+                told_of.append((element.tag, {**named, "controls": ""}))
+            case _:
+                told_of.append((element.tag, named))
+    assert [(e.tag, dict(e.attrib)) for e in heard.iter() if isinstance(e.tag, str)] == told_of, (
+        "a page that is heard is not the page that is not, but for what scripts change"
+    )
+    for tag, attributes in tag_views(served_page.heard):
+        assert tag not in ("noscript", "canvas"), f"a {tag} is left in the page: {attributes}"
+        assert "loading" not in dict(attributes), f"a {tag} is loaded late: {attributes}"
+        assert tag != "video" or "controls" in dict(attributes), f"{attributes} has no controls"
+    for _, seen in parts:
+        assert seen in served_page.heard, f"{seen!r} is not shown where scripts may run"
+    head = heard.find("head")
+    assert head is not None, "the served page has no head"
+    styles = "".join(html.tostring(sheet, encoding="unicode") for sheet in head)
+    for sheet in sheets:
+        kept = html.fragment_fromstring(sheet.partition("-->")[2] or sheet)
+        assert html.tostring(kept, encoding="unicode", with_tail=False) in styles, (
+            f"the stylesheet {sheet!r} is not among the head's own"
+        )
+    assert "sink.test/visit" not in served_page.heard, "a visit's counter is left"
+
+
+def test_the_reader_reads_nothing_of_what_a_page_holds_for_no_script() -> None:
+    # A page that is heard has it under a name of the service's own, which the reader's words
+    # leave out with the rest of what the extractor does not read.
+    words_of_a_page = (WEB / "src" / "framewords.ts").read_text("utf-8")
+    [unread] = re.findall(r"UNREAD_ELEMENTS =\s*\"([^\"]*)\"", words_of_a_page)
+    assert {"noscript", SCRIPTLESS_ELEMENT} <= set(unread.split(", ")), (
+        f"the reader's words leave out {unread}"
+    )
+
+
+def test_a_page_that_is_heard_hides_what_the_page_hides_where_it_has_no_head(app: App) -> None:
+    for first in ("main", "article", "section"):
+        hidden_in_a_page_without_a_head(app, first)
+
+
+def hidden_in_a_page_without_a_head(app: App, first: str) -> None:
+    # A browser without scripts shows none of it, as its own attributes and the page's rules have
+    # it. The parser takes such a page, which names no head and no body, for a head as a whole.
+    page = (
+        f"<!DOCTYPE html><title>Tides</title><{first}><h1>The tides</h1>"
+        "<noscript hidden><p>Turn on scripts to see the map.</p></noscript>"
+        "<noscript class='quiet'><link rel='stylesheet' href='a.css'><p>A map.</p></noscript>"
+        "<noscript class='bare'><link rel='stylesheet' href='b.css'>Turn on scripts.</noscript>"
+        f"<canvas style='display:none'>A chart of the tides.</canvas>{FILLER}</{first}>"
+    )
+    heard = html.document_fromstring(read_made_up(app, page).heard)
+    found = [dict(element.attrib) for element in heard.iter(SCRIPTLESS_ELEMENT)]
+    kept = [{"hidden": ""}, {"class": "quiet"}, {"class": "bare"}, {"style": "display:none"}]
+    assert found == kept, f"what a page of a {first} holds for no script is heard as {found}"
+
+
 NOSCRIPT_PICTURES = (
     ("width='1' height='1'", False),
     ("width='0' height='0'", False),
@@ -1301,9 +1999,23 @@ def csp_directives(policy: str) -> dict[str, list[str]]:
     return {directive[0].lower(): directive[1:] for directive in directives}
 
 
-def test_the_page_is_served_inert_and_quiet_whoever_opens_its_address(app: App) -> None:
+OWN_ORIGIN = "allow-same-origin"
+SCRIPTS = "allow-scripts"
+FRAMED_BY = "frame-ancestors"
+
+
+@pytest.mark.parametrize(
+    ("path", "allowed"),
+    [
+        pytest.param(PAGE_PATH, {OWN_ORIGIN}, id="unheard"),
+        pytest.param(HEARD_PATH, {OWN_ORIGIN, SCRIPTS}, id="heard"),
+    ],
+)
+def test_the_page_is_served_inert_and_quiet_whoever_opens_its_address(
+    app: App, path: str, allowed: set[str]
+) -> None:
     item_id = app.read_page(next(names), addressed_page("").encode())
-    answer = app.client.get(PAGE_PATH.format(item_id=item_id))
+    answer = app.client.get(path.format(item_id=item_id))
     assert answer.headers["content-type"].startswith("text/html"), "the page is not served as HTML"
     policy = csp_directives(answer.headers.get("content-security-policy", ""))
     fallback = policy.get("default-src")
@@ -1313,16 +2025,132 @@ def test_the_page_is_served_inert_and_quiet_whoever_opens_its_address(app: App) 
         first = next((sources for sources in chain if sources is not None), None)
         return first == ["'none'"]
 
-    assert "sandbox" in policy and set(policy["sandbox"]) <= {"allow-same-origin"}, (
-        f"the page is not sandboxed with its own origin alone: {policy.get('sandbox')}"
+    assert "sandbox" in policy and set(policy["sandbox"]) == allowed, (
+        f"the page's sandbox allows {policy.get('sandbox')} in place of {sorted(allowed)}"
     )
     assert forbidden("script-src"), "the page's policy lets scripts run"
     assert forbidden("object-src"), "the page's policy lets plugins load"
     assert forbidden("frame-src", "child-src"), "the page's policy lets frames load"
     assert policy.get("form-action") == ["'none'"], "the page's policy lets forms be sent"
     assert forbidden("connect-src"), "the page's policy lets a link's ping be sent"
+    # Another site may show in a frame what runs no scripts there, but not what may.
+    framed_by = ["'self'"] if SCRIPTS in allowed else None
+    assert policy.get(FRAMED_BY) == framed_by, f"the page may be framed by {policy.get(FRAMED_BY)}"
     assert answer.headers.get("referrer-policy") == "no-referrer", "the page sends a referrer"
     assert answer.headers.get("x-content-type-options") == "nosniff", "the page may be sniffed"
+
+
+def policies_of(page_html: str) -> list[dict[str, str]]:
+    return [
+        named
+        for tag, attributes in tag_views(page_html)
+        if tag == "meta"
+        and (named := dict(attributes)).get("http-equiv", "").strip().lower()
+        == "content-security-policy"
+    ]
+
+
+# What a browser says of who asks for a page, and whether infonium's own frame may be that. A
+# browser that says nothing, as over plain HTTP to another machine, may be it.
+ASKED_BY: tuple[tuple[dict[str, str], bool], ...] = (
+    ({}, True),
+    ({"Sec-Fetch-Dest": "iframe", "Sec-Fetch-Site": "same-origin"}, True),
+    ({"Sec-Fetch-Dest": "iframe", "Sec-Fetch-Site": "none"}, True),
+    ({"Sec-Fetch-Dest": "iframe", "Sec-Fetch-Site": "cross-site"}, False),
+    ({"Sec-Fetch-Dest": "iframe", "Sec-Fetch-Site": "same-site"}, False),
+    ({"Sec-Fetch-Dest": "document", "Sec-Fetch-Site": "cross-site"}, False),
+    ({"Sec-Fetch-Dest": "document", "Sec-Fetch-Site": "same-origin"}, False),
+    ({"Sec-Fetch-Dest": "document", "Sec-Fetch-Site": "none"}, False),
+    ({"Sec-Fetch-Dest": "object", "Sec-Fetch-Site": "same-origin"}, False),
+    ({"Sec-Fetch-Dest": "document"}, False),
+    ({"Sec-Fetch-Site": "cross-site"}, False),
+)
+
+
+def test_a_page_is_served_as_heard_to_infoniums_own_frame_alone(app: App) -> None:
+    page = article_page("<p>The tides.</p><noscript><p>Turn on scripts.</p></noscript>")
+    item_id = app.read_page(next(names), page.encode())
+    for asked, own in ASKED_BY:
+        served_as_heard_to_its_own_frame(app, item_id, asked, own)
+
+
+def served_as_heard_to_its_own_frame(
+    app: App, item_id: str, asked: dict[str, str], own: bool
+) -> None:
+    path, heard_path = (path.format(item_id=item_id) for path in (PAGE_PATH, HEARD_PATH))
+    unheard, heard = app.client.get(path), app.client.get(heard_path)
+    assert unheard.headers["content-security-policy"] != heard.headers["content-security-policy"]
+    answer = app.client.get(heard_path, headers=asked)
+    expected, other = (heard, unheard) if own else (unheard, heard)
+    assert (answer.text, answer.headers["content-security-policy"]) == (
+        expected.text,
+        expected.headers["content-security-policy"],
+    ), f"asked for by {asked}, the page is served under {answer.headers}"
+    # A browser that holds one form of the page is not told that it holds the other.
+    again = app.client.get(heard_path, headers={**asked, "If-None-Match": other.headers["etag"]})
+    assert (again.status_code, again.text) == (200, expected.text), (
+        f"asked for by {asked}, a browser that holds the other form of the page keeps it"
+    )
+
+
+# What every served page begins with, whatever its own markup is.
+OPENING = re.compile(
+    r"""(?:<!doctype[^>]*>\n)?<html data-infonium-page="(?P<item>[0-9a-f]{64})"><head[^>]*>"""
+    r"""<meta http-equiv="Content-Security-Policy" content="(?P<policy>[^"]*)">"""
+    r"""<meta name="referrer" content="no-referrer"><base href="[^"]*" target="_blank">""",
+    re.IGNORECASE,
+)
+# Pages whose head is not the first thing in them that a browser reads, or that have none.
+HEADS_OUT_OF_PLACE = {
+    "ordinary": "<!DOCTYPE html><html><head>{head}</head><body>{body}</body></html>",
+    "head after the body": "<!DOCTYPE html><html><body>{body}</body><head>{head}</head></html>",
+    "frame before the head": "<html><frame><head>{head}</head><body>{body}</body></html>",
+    "words before the head": "<!DOCTYPE html><html>Tides<head>{head}</head>{body}</html>",
+    "head within the body": "<!DOCTYPE html><html><body><head>{head}</head>{body}</body></html>",
+    "fragment with a head": "<!-- saved --><head>{head}</head>{body}",
+    "fragment": "<!-- saved -->{body}<p>The end of the fragment.</p>",
+    "one element": "{body}",
+}
+# Where a policy, an address or a referrer of a page's own would stand.
+LOOSE_HEAD = (
+    "<meta http-equiv='Content-Security-Policy' content=\"script-src 'unsafe-inline'\">"
+    "<base href='/'><meta name='referrer' content='unsafe-url'><title>Tides</title>"
+)
+
+
+def test_the_page_begins_with_its_item_its_policy_and_its_address(app: App) -> None:
+    for shape in HEADS_OUT_OF_PLACE:
+        begins_with_its_item_its_policy_and_its_address(app, shape)
+
+
+def begins_with_its_item_its_policy_and_its_address(app: App, shape: str) -> None:
+    body = f"<article><h1>The tides</h1><p>The tides of the harbour.</p>{FILLER}</article>"
+    page = HEADS_OUT_OF_PLACE[shape].format(head=LOOSE_HEAD, body=body)
+    item_id = app.read_page(next(names), page.encode())
+    for path in (PAGE_PATH, HEARD_PATH):
+        answer = app.client.get(path.format(item_id=item_id))
+        opening = OPENING.match(answer.text)
+        assert opening is not None, f"with {shape}, the page begins with {answer.text[:200]!r}"
+        assert opening["item"] == item_id, f"with {shape}, the page names {opening['item']}"
+        # All of the policy it is served with but what a browser takes from headers alone.
+        served_with = csp_directives(answer.headers["content-security-policy"])
+        del served_with["sandbox"]
+        served_with.pop(FRAMED_BY, None)
+        carried = csp_directives(unescape(opening["policy"]))
+        assert carried == served_with, (
+            f"with {shape}, the page carries {carried} and is served with {served_with}"
+        )
+        rest = answer.text[opening.end() :]
+        later = [tag for tag, _ in tag_views(rest) if tag == "base"], policies_of(rest)
+        assert later == ([], []), f"with {shape}, the page's own {later} is left"
+
+
+def test_the_apps_own_page_lets_its_frames_show_nothing_but_infoniums_pages() -> None:
+    # A page in a frame that may run scripts may also have another take its place, which a
+    # frame without them may not, and which no policy of the page's own forbids.
+    index = (WEB / "index.html").read_text("utf-8")
+    [policy] = [csp_directives(named["content"]) for named in policies_of(index)[:1]]
+    assert policy.get("frame-src") == ["'self'"], f"the app's frames may show {policy}"
 
 
 def snapshot_of(app: App, item_id: str) -> str:
@@ -1364,23 +2192,37 @@ def test_a_page_read_again_into_another_document_is_served_as_the_new_one(app: A
 
 
 # In Chrome: a page that tries every way to run or send something, opened as a tab and in a
-# frame, with each line of defence alone (the headers over the page as it was kept, the served
-# page without the headers) and with both. A sink of this machine hears what the page sends.
+# frame, with each line of defence alone (the headers over the page as it was kept, the policy
+# the served page carries over that page, the served page without either) and with all. A sink
+# of this machine hears what the page sends; a script that runs tells it by a picture, which
+# no line of defence keeps from loading.
 LOOPBACK = "127.0.0.1"
 SINK_PORT = 9052
 PAGES_PORT = 9053
 SINK = f"http://{LOOPBACK}:{SINK_PORT}"
 # What a page may still cause a browser to fetch: its stylesheets and pictures, and where a
 # link a reader follows leads, with the browser's own request for that site's icon.
-FETCHED = frozenset({"/sheet.css", "/picture.png", "/missing-picture", "/followed", "/favicon.ico"})
+FOLLOWED = "/followed"
+FETCHED = frozenset({"/sheet.css", "/picture.png", "/missing-picture", FOLLOWED, "/favicon.ico"})
 REFRESH = "/refresh"
 # What the page sends when nothing defends against it: each is one way to run or send.
 TRIED = frozenset(
     {
         "/script", "/script.js", "/onload", "/onerror", "/onfocus", "/onclick", "/javascript",
-        "/animated", "/frame", "/object", "/embed", "/form", "/ping", REFRESH,
+        "/animated", "/noscript", "/frame", "/object", "/embed", "/form", "/ping", REFRESH,
     }
 )  # fmt: skip
+# What a line of defence alone leaves to the others: a page that may run scripts may also have
+# another take its place, which only a sandbox without them forbids it.
+LEFT_BY_A_SANDBOX_WITH_SCRIPTS = frozenset({REFRESH})
+LEFT_BY_THE_LINE: dict[str, frozenset[str]] = {
+    "all": frozenset(),
+    "headers": frozenset(),
+    "heard": frozenset(),
+    "heard-headers": LEFT_BY_A_SANDBOX_WITH_SCRIPTS,
+    "policy": LEFT_BY_A_SANDBOX_WITH_SCRIPTS,
+    "page": frozenset(),
+}
 LOAD_SECONDS = 1.0
 # A refresh comes later than every click, so that the clicks find the page.
 REFRESH_SECONDS = 2
@@ -1390,13 +2232,13 @@ NAVIGATING_CLICKS = ("#send", "#pinging")
 EVERYTHING_AT_ONCE = f"""<!DOCTYPE html><html><head><title>Inert</title>
 <meta http-equiv="refresh" content="{REFRESH_SECONDS}; url={SINK}{REFRESH}">
 <link rel="stylesheet" href="{SINK}/sheet.css">
-<script>fetch("{SINK}/script")</script>
+<script>new Image().src="{SINK}/script"</script>
 <script src="{SINK}/script.js"></script>
-</head><body onload="fetch('{SINK}/onload')"><article><h1>Inert page</h1>
+</head><body onload="new Image().src='{SINK}/onload'"><article><h1>Inert page</h1>
 <p>A picture: <img src="{SINK}/picture.png" alt=""></p>
-<img src="{SINK}/missing-picture" onerror="fetch('{SINK}/onerror')">
-<p id="clicked" onclick="fetch('{SINK}/onclick')">A paragraph that answers a click.</p>
-<p><a id="script-link" href="javascript:fetch('{SINK}/javascript')">A script link</a></p>
+<img src="{SINK}/missing-picture" onerror="new Image().src='{SINK}/onerror'">
+<p id="clicked" onclick="new Image().src='{SINK}/onclick'">A paragraph that answers a click.</p>
+<p><a id="script-link" href="javascript:void(new Image().src='{SINK}/javascript')">A link</a></p>
 <p><a id="pinging" href="{SINK}/followed" ping="{SINK}/ping">A link that pings</a></p>
 <iframe src="{SINK}/frame"></iframe>
 <object data="{SINK}/object" type="text/html"></object>
@@ -1404,8 +2246,11 @@ EVERYTHING_AT_ONCE = f"""<!DOCTYPE html><html><head><title>Inert</title>
 <form action="{SINK}/form" method="post"><input name="q" value="x">
 <button id="send">Send</button></form>
 <svg width="300" height="40"><a id="animated"><text y="20">An animated link</text>
-<set attributeName="href" to="javascript:fetch('{SINK}/animated')" begin="0s"/></a></svg>
-<input autofocus onfocus="fetch('{SINK}/onfocus')">
+<set attributeName="href" begin="0s" to="javascript:void(new Image().src='{SINK}/animated')"/>
+</a></svg>
+<noscript><p title="</noscript><img src=x onerror=new/**/Image().src='{SINK}/noscript'>">Words.</p>
+</noscript>
+<input autofocus onfocus="new Image().src='{SINK}/onfocus'">
 {FILLER}</article></body></html>"""
 
 
@@ -1427,17 +2272,89 @@ class Sink(BaseHTTPRequestHandler):
         pass
 
 
+# The app's own page as far as it frames a kept one: its policy, the frame it chooses for the
+# engine it is in (framehearing.ts), and the listeners it puts on the page in it: those that
+# tell what it hears, or the app's own, which follow a link (pagewriter.ts). The modules are the
+# app's, without their types, and those that stand in for the client and the formulas give them
+# what they ask of these.
+APP_FRAME = """<!DOCTYPE html><html><head>{policy}</head><body><script type="module">
+  import {{ pageFrame }} from "/module/framehearing";
+  import {{ guardLinks }} from "/module/pagewriter";
+  window.heard = [];
+  window.pressed = [];
+  window.opened = [];
+  window.open = (address) => window.opened.push(address);
+  const frame = document.createElement("iframe");
+  frame.addEventListener("load", () => {{
+    const page = frame.contentDocument;
+    for (const kind of ["pointerdown", "click", "selectionchange"]) {{
+      page?.addEventListener(kind, ({{ target }}) => {{
+        window.heard.push(kind);
+        window.pressed.push([kind, target.id ?? ""]);
+      }}, true);
+    }}
+    if ({guarded} && page !== null) guardLinks(page);
+  }});
+  const look = {{ id: "page", width: 900, height: 700 }};
+  for (const [name, value] of Object.entries({{ ...look, ...{chosen} }})) {{
+    frame.setAttribute(name, value);
+  }}
+  document.body.append(frame);
+</script></body></html>"""
+CHOSEN_BY_THE_APP = 'pageFrame("{line}")'
+WITHOUT_SCRIPTS = f'{{{{ src: "/{{line}}", sandbox: "{OWN_ORIGIN}" }}}}'
+APP_MODULES = ("framehearing", "pagewriter", "blocktext", "framewords", "glowing")
+STAND_INS = {
+    "client": "export const pageLink = (line, heard) => `/${line}?heard=${heard}`;",
+    "formula": 'export const FORMULA_ATTRIBUTE = "data-formula";',
+}
+WITHOUT_TYPES = """
+const { readFileSync } = require("fs");
+const { transpileModule } = require("typescript");
+const compilerOptions = { module: "esnext", target: "es2022" };
+const typed = (name) => readFileSync(`src/${name}.ts`, "utf8");
+const script = (name) => transpileModule(typed(name), { compilerOptions }).outputText;
+const scripts = process.argv.slice(1).map((name) => [name, script(name)]);
+console.log(JSON.stringify(Object.fromEntries(scripts)));
+"""
+APP_POLICY = re.compile(r"<meta http-equiv=\"Content-Security-Policy\"[^>]*>")
+INDEX = WEB / "index.html"
+
+
+@cache
+def app_modules() -> dict[str, tuple[bytes, dict[str, str]]]:
+    # By path, what the app's page imports. The compiler is the one the app is built with.
+    node = shutil.which("node")
+    if node is None or not (WEB / "node_modules" / "typescript").exists():
+        pytest.skip("node or the app's own packages not found: run make install")
+    compiled = subprocess.run(
+        [node, "-e", WITHOUT_TYPES, *APP_MODULES], cwd=WEB, capture_output=True, check=True
+    )
+    modules: dict[str, str] = json.loads(compiled.stdout) | STAND_INS
+    script = {"content-type": "text/javascript"}
+    return {f"/module/{name}": (text.encode(), script) for name, text in modules.items()}
+
+
 class Pages(BaseHTTPRequestHandler):
-    # The page under each line of defence, by path, and a frame for each.
+    # The page under each line of defence, by path, and frames for each: a bare one, the app's
+    # own, the app's own with its guard of the links, and one that allows no scripts in any
+    # engine.
     served: ClassVar[dict[str, tuple[bytes, dict[str, str]]]] = {}
 
     def do_GET(self) -> None:
         path = urlsplit(self.path).path
-        if path.startswith("/frame/"):
+        _, kind, *line = path.split("/")
+        if kind == "frame":
             content = (
-                f"<!DOCTYPE html><iframe id='page' src='/{path.removeprefix('/frame/')}' "
+                f"<!DOCTYPE html><iframe id='page' src='/{line[0]}' "
                 "width='900' height='700'></iframe>"
             ).encode()
+            headers = {"content-type": "text/html"}
+        elif kind in ("app", "guarded", "deaf"):
+            chosen = (WITHOUT_SCRIPTS if kind == "deaf" else CHOSEN_BY_THE_APP).format(line=line[0])
+            [policy] = APP_POLICY.findall(INDEX.read_text("utf-8"))
+            guarded = "true" if kind == "guarded" else "false"
+            content = APP_FRAME.format(policy=policy, chosen=chosen, guarded=guarded).encode()
             headers = {"content-type": "text/html"}
         elif path in self.served:
             content, headers = self.served[path]
@@ -1464,33 +2381,67 @@ def listening(handler: type[BaseHTTPRequestHandler], port: int) -> Iterator[None
             server.shutdown()
 
 
-def heard_after(browser: Browser, address: str, framed: bool, clicks: tuple[str, ...]) -> list[str]:
-    # What the sink hears while the page is open at the address, alone or in a frame, and
-    # these of its elements are clicked.
-    Sink.heard.clear()
-    tab = browser.new_page()
-    try:
-        tab.goto(address, wait_until="load")
-        time.sleep(LOAD_SECONDS)
-        frame = tab.frame_locator("#page") if framed else tab
-        for selector in clicks:
-            target = frame.locator(selector)
-            if target.count():
-                with suppress(PlaywrightError):
-                    target.first.click(timeout=SETTLE_MILLISECONDS, no_wait_after=True)
-        time.sleep(REFRESH_SECONDS)
-    finally:
-        tab.close()
-    return list(Sink.heard)
+def clicked(tab: Page, framed: bool, clicks: tuple[str, ...]) -> None:
+    frame = tab.frame_locator("#page") if framed else tab
+    for selector in clicks:
+        target = frame.locator(selector)
+        if target.count():
+            with suppress(PlaywrightError):
+                target.first.click(timeout=SETTLE_MILLISECONDS, no_wait_after=True)
 
 
 def heard_with_every_try(browser: Browser, address: str, framed: bool) -> set[str]:
-    # A click that follows a link or sends a form leaves the page, so each is made on a page
-    # of its own.
-    heard = heard_after(browser, address, framed, CLICKS)
-    for click in NAVIGATING_CLICKS:
-        heard += heard_after(browser, address, framed, (click,))
-    return set(heard)
+    # What the sink hears while the page is open at the address, alone or in a frame, and its
+    # elements are clicked. A click that follows a link or sends a form leaves the page, so
+    # each is made in a tab of its own, and first.
+    Sink.heard.clear()
+    tries = [*((click,) for click in NAVIGATING_CLICKS), CLICKS]
+    tabs = [browser.new_page() for _ in tries]
+    try:
+        for tab in tabs:
+            tab.goto(address, wait_until="load")
+        time.sleep(LOAD_SECONDS)
+        for tab, clicks in zip(tabs, tries, strict=True):
+            clicked(tab, framed, clicks)
+        time.sleep(REFRESH_SECONDS)
+    finally:
+        for tab in tabs:
+            tab.close()
+    return set(Sink.heard)
+
+
+def served_under_each_line(app: App) -> dict[str, tuple[bytes, dict[str, str]]]:
+    # The page that tries everything, by path: with all that defends against it, as it is
+    # served to a reader who need not be let to hear it and to one who must; with one line of
+    # defence alone; and with none.
+    item_id = app.read_page(next(names), EVERYTHING_AT_ONCE.encode())
+    answers = {
+        path: app.client.get(path.format(item_id=item_id)) for path in (PAGE_PATH, HEARD_PATH)
+    }
+    headers = {
+        path: {
+            name: answer.headers[name]
+            for name in (
+                "content-type",
+                "content-security-policy",
+                "referrer-policy",
+                "x-content-type-options",
+            )
+        }
+        for path, answer in answers.items()
+    }
+    plain = {"content-type": answers[PAGE_PATH].headers["content-type"]}
+    page = answers[PAGE_PATH].text
+    [policy] = APP_POLICY.findall(page)
+    return {
+        "/all": (page.encode(), headers[PAGE_PATH]),
+        "/headers": (EVERYTHING_AT_ONCE.encode(), headers[PAGE_PATH]),
+        "/heard": (answers[HEARD_PATH].content, headers[HEARD_PATH]),
+        "/heard-headers": (EVERYTHING_AT_ONCE.encode(), headers[HEARD_PATH]),
+        "/policy": (EVERYTHING_AT_ONCE.replace("<head>", f"<head>{policy}", 1).encode(), plain),
+        "/page": (page.replace(policy, "", 1).encode(), plain),
+        "/none": (EVERYTHING_AT_ONCE.encode(), plain),
+    }
 
 
 @pytest.mark.chrome
@@ -1498,25 +2449,7 @@ def heard_with_every_try(browser: Browser, address: str, framed: bool) -> set[st
 def test_nothing_of_the_page_runs_or_is_sent_in_chrome_under_each_line_of_defence(
     app: App, chrome: Path
 ) -> None:
-    item_id = app.read_page(next(names), EVERYTHING_AT_ONCE.encode())
-    answer = app.client.get(PAGE_PATH.format(item_id=item_id))
-    assert answer.status_code == 200, "the page a test needs was not served"
-    headers = {
-        name: answer.headers[name]
-        for name in (
-            "content-type",
-            "content-security-policy",
-            "referrer-policy",
-            "x-content-type-options",
-        )
-    }
-    plain = {"content-type": answer.headers["content-type"]}
-    Pages.served = {
-        "/both": (answer.content, headers),
-        "/headers": (EVERYTHING_AT_ONCE.encode(), headers),
-        "/page": (answer.content, plain),
-        "/neither": (EVERYTHING_AT_ONCE.encode(), plain),
-    }
+    Pages.served = served_under_each_line(app)
     with (
         listening(Sink, SINK_PORT),
         listening(Pages, PAGES_PORT),
@@ -1525,18 +2458,447 @@ def test_nothing_of_the_page_runs_or_is_sent_in_chrome_under_each_line_of_defenc
         browser = playwright.chromium.launch(executable_path=chrome, chromium_sandbox=True)
         pages = f"http://{LOOPBACK}:{PAGES_PORT}"
         try:
-            unguarded = heard_with_every_try(browser, f"{pages}/neither", framed=False)
+            unguarded = heard_with_every_try(browser, f"{pages}/none", framed=False)
             assert unguarded >= TRIED, (
                 f"without a defence the page did not send {sorted(TRIED - unguarded)}, so its "
                 "test proves nothing of them"
             )
-            for line in ("both", "headers", "page"):
+            for line, left in LEFT_BY_THE_LINE.items():
                 for framed in (False, True):
                     address = f"{pages}/{'frame/' if framed else ''}{line}"
                     heard = heard_with_every_try(browser, address, framed)
                     where = f"{'in a frame' if framed else 'as a tab'} with {line}"
                     assert "/picture.png" in heard, f"the page did not load {where}: {heard}"
-                    sent = sorted(heard - FETCHED)
+                    sent = sorted(heard - FETCHED - left)
                     assert not sent, f"the page ran or sent {sent} {where}"
         finally:
             browser.close()
+
+
+# A page of each shape as it is served, and one thing more in it that runs where its policy
+# does not hold.
+TRY_OF_A_SHAPE = f"""<img src="{SINK}/missing-picture" onerror="new Image().src='{SINK}/ran'">"""
+
+
+def served_in_each_shape(app: App) -> dict[str, tuple[bytes, dict[str, str]]]:
+    # By path, the pages whose heads are out of place, without the headers: as they are served,
+    # and without the policy that they carry.
+    shapes = {}
+    for number, shape in enumerate(HEADS_OUT_OF_PLACE.values()):
+        body = f"<article><h1>The tides</h1><p>The tides of the harbour.</p>{FILLER}</article>"
+        item_id = app.read_page(next(names), shape.format(head=LOOSE_HEAD, body=body).encode())
+        answer = app.client.get(HEARD_PATH.format(item_id=item_id))
+        page = answer.text.replace("</h1>", f"</h1>{TRY_OF_A_SHAPE}", 1)
+        plain = {"content-type": answer.headers["content-type"]}
+        shapes[f"/shape-{number}"] = (page.encode(), plain)
+        shapes[f"/unguarded-{number}"] = (APP_POLICY.sub("", page, count=1).encode(), plain)
+    return shapes
+
+
+def holds_the_policy_in_each_shape(app: App, browser: Browser) -> None:
+    Pages.served = served_in_each_shape(app)
+    with listening(Sink, SINK_PORT), listening(Pages, PAGES_PORT):
+        for path in Pages.served:
+            Sink.heard.clear()
+            tab = browser.new_page()
+            tab.goto(f"http://{LOOPBACK}:{PAGES_PORT}{path}", wait_until="load")
+            time.sleep(LOAD_SECONDS)
+            tab.close()
+            ran, tried = "/ran" in Sink.heard, "/missing-picture" in Sink.heard
+            assert (tried, ran) == (True, path.startswith("/unguarded")), (
+                f"of the page at {path} the sink heard {Sink.heard}"
+            )
+
+
+@pytest.mark.chrome
+@pytest.mark.enable_socket
+def test_in_chrome_the_policy_a_page_carries_holds_wherever_its_head_stands(
+    app: App, chrome: Path
+) -> None:
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch(executable_path=chrome, chromium_sandbox=True)
+        try:
+            holds_the_policy_in_each_shape(app, browser)
+        finally:
+            browser.close()
+
+
+@pytest.mark.webkit
+@pytest.mark.enable_socket
+def test_in_safaris_engine_the_policy_a_page_carries_holds_wherever_its_head_stands(
+    app: App, webkit: Browser
+) -> None:
+    holds_the_policy_in_each_shape(app, webkit)
+
+
+# What an engine reads of a page that a page may not have: the elements of MathML that link,
+# and those that a script handles, in its templates and its shadow roots too.
+READ_BY_THE_ENGINE = """() => {
+  const found = [];
+  const look = (root) => {
+    for (const element of root.querySelectorAll("*")) {
+      const { attributes, namespaceURI } = element;
+      const links = [...attributes].some(({ localName }) => localName === "href");
+      const handled = [...attributes].some(({ name }) => name.startsWith("on"));
+      const navigates = ["a", "area"].includes(element.localName) &&
+        element.getAttribute("target") !== "_blank";
+      const closed = element.getAttribute("shadowrootmode")?.toLowerCase() === "closed";
+      const refresh = element.localName === "meta" &&
+        element.getAttribute("http-equiv")?.toLowerCase() === "refresh";
+      if (handled || navigates || closed || refresh ||
+          (links && namespaceURI === "http://www.w3.org/1998/Math/MathML")) {
+        found.push(element.cloneNode().outerHTML);
+      }
+      for (const inner of [element.content, element.shadowRoot]) {
+        if (inner instanceof DocumentFragment) look(inner);
+      }
+    }
+  };
+  look(document);
+  return found;
+}"""
+
+# Where a browser reads a page as it is written out otherwise than the parser read it: after a
+# column, a template takes no style, and what stands in one is read; and a list item without its
+# end tag keeps open the formula in whose words it stands, to which a later style then belongs.
+REPARSED_CONTEXTS = (
+    "<template><col><style></template>{part}</style></template>",
+    "<template><link><col><div><style></template>{part}</style></div></template>",
+    "<math><mtext><li></li></mtext></math><li>x</li><mglyph><style>{part}</style></mglyph>",
+    "<math><mi><form><svg><desc><form></form></desc></svg></form></mi></math><form>x</form>"
+    "<mglyph><style>{part}</style></mglyph>",
+)
+REPARSED_PARTS = (
+    "<img src=x onerror=x()>",
+    "<a href='/l' target='_self'>Tides</a>",
+    "<meta http-equiv=refresh content='9;url=/r'>",
+    "<div><template shadowrootmode=closed><math><mtext href='/m'>x</mtext></math></template></div>",
+)
+
+
+def reads_nothing_that_runs_or_links(app: App, browser: Browser) -> None:
+    # Each odd part is served as it is and in a closed shadow root. Those that are odd before they
+    # are written out are also shown without the service, where the engine reads of most of them
+    # what it must not read of a page served.
+    hidden = "<style><html onclick=x()><img src=x onerror=x()></style>"
+    styles = [place.format(style=hidden) for place in STYLES_PLACES.values()]
+    reparsed = [
+        context.format(part=part) for context in REPARSED_CONTEXTS for part in REPARSED_PARTS
+    ]
+    read_at_once = [*LINKS_OF_FORMULAS, *styles, *reparsed]
+    odd = [*read_at_once, *JOINED, *DECLARING]
+    in_shadow = "<div><template shadowrootmode='closed'>{}</template></div>"
+    Pages.served = {}
+    for number, part in enumerate([*odd, *map(in_shadow.format, odd)]):
+        page = f"<html><head><title>Tides</title></head>{part}<article>{FILLER}</article></html>"
+        item_id = app.read_page(next(names), page.encode())
+        answer = app.client.get(HEARD_PATH.format(item_id=item_id))
+        plain = {"content-type": answer.headers["content-type"]}
+        Pages.served[f"/served-{number}"] = (answer.content, plain)
+        Pages.served[f"/raw-{number}"] = (page.encode(), plain)
+    tab = browser.new_page()
+
+    def read(path: str) -> list[str]:
+        tab.goto(f"http://{LOOPBACK}:{PAGES_PORT}{path}")
+        found: list[str] = tab.evaluate(READ_BY_THE_ENGINE)
+        return found
+
+    with listening(Pages, PAGES_PORT):
+        for path, (page_html, _) in Pages.served.items():
+            if path.startswith("/served"):
+                found = read(path)
+                assert "data-infonium-page" in tab.content(), f"the page at {path} did not come"
+                assert not found, f"the engine reads {found} of {page_html.decode()}"
+        told = [part for number, part in enumerate(read_at_once) if read(f"/raw-{number}")]
+    tab.close()
+    assert len(told) > len(read_at_once) / 2, f"the engine reads of {told} alone what it is for"
+
+
+# The rules an engine reads of each stylesheet of a page. A value that names an attribute is told as
+# it is written, so a letter written by its number is told as the letter.
+RULES_READ = r"""() => [...document.styleSheets].map((sheet) =>
+  [...sheet.cssRules].map((rule) => rule.cssText).join(" ")
+    .replace(/\\([0-9a-f]{1,6}) /g, (_, number) => String.fromCodePoint(parseInt(number, 16))),
+)"""
+
+
+def reads_the_same_of_each_stylesheet(app: App, browser: Browser) -> None:
+    head = "".join(f"<style>{stylesheet}</style>" for stylesheet in STYLESHEETS)
+    page = article_page("<p>The tides.</p>", head=head)
+    answer = app.client.get(HEARD_PATH.format(item_id=app.read_page(next(names), page.encode())))
+    plain = {"content-type": answer.headers["content-type"]}
+    Pages.served = {"/raw": (page.encode(), plain), "/served": (answer.content, plain)}
+    tab = browser.new_page()
+    with listening(Pages, PAGES_PORT):
+        rules: list[list[str]] = []
+        for path in Pages.served:
+            tab.goto(f"http://{LOOPBACK}:{PAGES_PORT}{path}")
+            rules.append(tab.evaluate(RULES_READ))
+    tab.close()
+    assert all(rules[0]), f"the engine reads no rule of a stylesheet: {rules[0]}"
+    assert rules[0] == rules[1]
+
+
+@pytest.mark.chrome
+@pytest.mark.enable_socket
+def test_chrome_reads_the_same_of_a_stylesheet_without_markup(app: App, chrome: Path) -> None:
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch(executable_path=chrome, chromium_sandbox=True)
+        try:
+            reads_the_same_of_each_stylesheet(app, browser)
+        finally:
+            browser.close()
+
+
+@pytest.mark.webkit
+@pytest.mark.enable_socket
+def test_safaris_engine_reads_the_same_of_a_stylesheet_without_markup(
+    app: App, webkit: Browser
+) -> None:
+    reads_the_same_of_each_stylesheet(app, webkit)
+
+
+@pytest.mark.chrome
+@pytest.mark.enable_socket
+def test_chrome_reads_nothing_in_a_served_page_that_runs_or_is_a_formulas_link(
+    app: App, chrome: Path
+) -> None:
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch(executable_path=chrome, chromium_sandbox=True)
+        try:
+            reads_nothing_that_runs_or_links(app, browser)
+        finally:
+            browser.close()
+
+
+@pytest.mark.webkit
+@pytest.mark.enable_socket
+def test_safaris_engine_reads_nothing_in_a_served_page_that_runs_or_is_a_formulas_link(
+    app: App, webkit: Browser
+) -> None:
+    reads_nothing_that_runs_or_links(app, webkit)
+
+
+class Told(BaseModel):
+    # What the app's page is told of the page in its frame, and what it had to be told: the
+    # frame it chose, whether the page came, whether a press fell in it, and what it heard.
+    sandbox: str
+    src: str
+    arrived: bool
+    pressed: bool
+    heard: set[str]
+
+
+TOLD = """() => {
+  const frame = document.getElementById("page");
+  return {
+    sandbox: frame.getAttribute("sandbox"),
+    src: frame.getAttribute("src"),
+    arrived: Boolean(frame.contentDocument?.getElementById("clicked")),
+    pressed: document.activeElement === frame,
+    heard: window.heard,
+  };
+}"""
+
+
+def pressed_in_the_apps_frame(tab: Page, selector: str) -> None:
+    # A press of the mouse where the element stands, as nothing but the mouse makes it.
+    place = tab.evaluate(
+        """(selector) => {
+          const frame = document.getElementById("page");
+          const target = frame.contentDocument?.querySelector(selector);
+          if (!target) return null;
+          target.scrollIntoView({ block: "center", behavior: "instant" });
+          const [at, around] = [target.getBoundingClientRect(), frame.getBoundingClientRect()];
+          return [around.left + frame.clientLeft + at.left + at.width / 2,
+                  around.top + frame.clientTop + at.top + at.height / 2];
+        }""",
+        selector,
+    )
+    if place is not None:
+        tab.mouse.dblclick(*place)
+
+
+def told_of_the_frame(browser: Browser, address: str, clicks: tuple[str, ...]) -> Told:
+    # What the app's page is told of the page in its frame while these of its elements are
+    # pressed, twice each, which selects a word; what the page sends is heard by the sink.
+    tab = browser.new_page()
+    try:
+        tab.goto(address, wait_until="load")
+        time.sleep(LOAD_SECONDS)
+        for selector in clicks:
+            pressed_in_the_apps_frame(tab, selector)
+        time.sleep(REFRESH_SECONDS)
+        return Told.model_validate(tab.evaluate(TOLD))
+    finally:
+        tab.close()
+
+
+@pytest.mark.chrome
+@pytest.mark.enable_socket
+def test_in_chrome_the_apps_frame_allows_no_scripts(app: App, chrome: Path) -> None:
+    Pages.served = served_under_each_line(app) | app_modules()
+    with (
+        listening(Sink, SINK_PORT),
+        listening(Pages, PAGES_PORT),
+        sync_playwright() as playwright,
+    ):
+        browser = playwright.chromium.launch(executable_path=chrome, chromium_sandbox=True)
+        try:
+            told = told_of_the_frame(browser, f"http://{LOOPBACK}:{PAGES_PORT}/app/all", ())
+        finally:
+            browser.close()
+    assert told.arrived, "the page did not come into the app's frame"
+    assert (told.sandbox, told.src) == (OWN_ORIGIN, "/all?heard=false"), (
+        f"the app shows Chrome {told.src} in a frame that allows {told.sandbox}"
+    )
+
+
+@pytest.mark.webkit
+@pytest.mark.enable_socket
+def test_safaris_engine_hears_a_heard_page_and_runs_and_sends_nothing_of_it(
+    app: App, webkit: Browser
+) -> None:
+    # As in Chrome, but in the app's own frame, whose policy also keeps another site's page from
+    # taking the kept one's place, which a heard page's headers leave to it.
+    Pages.served = served_under_each_line(app) | app_modules()
+    with listening(Sink, SINK_PORT), listening(Pages, PAGES_PORT):
+        pages = f"http://{LOOPBACK}:{PAGES_PORT}"
+        unguarded = heard_with_every_try(webkit, f"{pages}/none", framed=False)
+        assert unguarded >= TRIED, (
+            f"without a defence the page did not send {sorted(TRIED - unguarded)}, so its test "
+            "proves nothing of them"
+        )
+        for line in ("heard", "heard-headers", "policy", "page"):
+            Sink.heard.clear()
+            for clicks in (CLICKS, *((click,) for click in NAVIGATING_CLICKS)):
+                told = told_of_the_frame(webkit, f"{pages}/app/{line}", clicks)
+                assert (told.sandbox.split(), told.src) == (
+                    [OWN_ORIGIN, SCRIPTS],
+                    f"/{line}?heard=true",
+                ), f"the app shows Safari {told.src} in a frame that allows {told.sandbox}"
+                # Words are pressed in the first try alone, which selects them.
+                selected = {"selectionchange"} if clicks == CLICKS else set()
+                assert {"pointerdown", "click"} | selected <= told.heard, (
+                    f"with {line} the app hears only {sorted(told.heard)} of the page in its frame"
+                )
+            assert "/picture.png" in Sink.heard, f"the page did not load with {line}"
+            # The frame follows no link: what a press on one leads to is the app's to open.
+            sent = sorted(set(Sink.heard) - (FETCHED - {FOLLOWED}))
+            assert not sent, f"the page ran or sent {sent} with {line}"
+
+
+@pytest.mark.webkit
+@pytest.mark.enable_socket
+def test_safaris_engine_hears_nothing_of_a_page_that_may_run_no_scripts(
+    app: App, webkit: Browser
+) -> None:
+    # Why a heard page is served at all. Where this fails, the engine hears as the others do,
+    # and neither the service nor the app (framehearing.ts) needs one any more.
+    Pages.served = served_under_each_line(app) | app_modules()
+    with listening(Sink, SINK_PORT), listening(Pages, PAGES_PORT):
+        address = f"http://{LOOPBACK}:{PAGES_PORT}/deaf/all"
+        told = told_of_the_frame(webkit, address, ("#clicked",))
+    assert (told.arrived, told.pressed) == (True, True), (
+        f"the page came: {told.arrived}, and a press fell in it: {told.pressed}"
+    )
+    assert not told.heard, f"the engine hears {sorted(told.heard)} of a page without scripts"
+
+
+@pytest.mark.webkit
+@pytest.mark.enable_socket
+def test_safaris_engine_asks_infonium_for_nothing_of_an_uploaded_page(
+    app: App, webkit: Browser
+) -> None:
+    page = article_page(
+        "<p id='clicked'>The tides.</p><img src='/rooted.png'><img src='relative.png'>"
+        "<img srcset='?query 1x'><div style='background: url(/styled.png)'>A map.</div>",
+        head="<link rel='stylesheet' href='/sheet.css'>",
+    )
+    entry = app.settled(app.upload("saved.html", page.encode()).json()["id"])
+    answer = app.client.get(HEARD_PATH.format(item_id=entry["id"]))
+    headers = {name: answer.headers[name] for name in ("content-type", "content-security-policy")}
+    Pages.served = {"/uploaded": (answer.content, headers)} | app_modules()
+    own = f"http://{LOOPBACK}:{PAGES_PORT}"
+    asked: list[str] = []
+    with listening(Pages, PAGES_PORT):
+        tab = webkit.new_page()
+        tab.on("request", lambda request: asked.append(request.url.removeprefix(own)))
+        tab.goto(f"{own}/app/uploaded", wait_until="load")
+        time.sleep(LOAD_SECONDS)
+        told = Told.model_validate(tab.evaluate(TOLD))
+        tab.close()
+    assert told.arrived, "the uploaded page did not come into the app's frame"
+    app_asks = {"/app/uploaded", "/uploaded?heard=true", *app_modules()}
+    assert not set(asked) - app_asks, f"the page asked for {sorted(set(asked) - app_asks)}"
+
+
+GUARDED_PART = """<p id="clicked">The tides.</p>
+<p class="apart">Read <a id="link" href="https://line.test/one">all of the story</a> of it.</p>
+<p><math><mtext id="formula" href="https://line.test/two">As a formula says</mtext></math></p>
+<div><template shadowrootmode="closed">
+<p><a href="https://line.test/three">As a closed part says</a></p></template></div>"""
+# Where the middle of a link stands in the tab, by the text of it: in the page or in a part of it.
+PLACE_OF = """(text) => {
+  const frame = document.getElementById("page");
+  const page = frame.contentDocument;
+  const parts = [page, ...[...page.querySelectorAll("*")].map((element) => element.shadowRoot)];
+  const all = parts.filter(Boolean).flatMap((part) => [...part.querySelectorAll("a, mtext")]);
+  const target = all.find((element) => element.textContent === text);
+  target.scrollIntoView({ block: "center", behavior: "instant" });
+  const [at, around] = [target.getBoundingClientRect(), frame.getBoundingClientRect()];
+  return { x: around.left + frame.clientLeft + at.left + at.width / 2,
+           y: around.top + frame.clientTop + at.top + at.height / 2, height: at.height };
+}"""
+
+
+@pytest.mark.webkit
+@pytest.mark.enable_socket
+def test_in_safaris_engine_the_reader_follows_every_link_pressed_and_the_frame_none(
+    app: App, webkit: Browser
+) -> None:
+    sheet = "<style>p { font: 16px/20px serif } .apart { margin: 80px 0 }</style>"
+    page = article_page(GUARDED_PART, head=sheet)
+    answer = app.client.get(HEARD_PATH.format(item_id=app.read_page(next(names), page.encode())))
+    headers = {name: answer.headers[name] for name in ("content-type", "content-security-policy")}
+    Pages.served = {"/page": (answer.content, headers)} | app_modules()
+    with listening(Pages, PAGES_PORT):
+        by_mouse = webkit.new_page()
+        by_finger = webkit.new_page(has_touch=True, is_mobile=True)
+        for tab in (by_mouse, by_finger):
+            tab.goto(f"http://{LOOPBACK}:{PAGES_PORT}/guarded/page", wait_until="load")
+            time.sleep(LOAD_SECONDS)
+        # What the service takes out is put back, as if it had missed it.
+        by_mouse.evaluate(
+            """() => document.getElementById("page").contentDocument.getElementById("formula")
+                 .setAttribute("href", "https://line.test/two")"""
+        )
+        for text in ("all of the story", "As a formula says", "As a closed part says"):
+            place = by_mouse.evaluate(PLACE_OF, text)
+            by_mouse.mouse.click(place["x"], place["y"])
+        # A drag that begins and ends on the link is no press of it.
+        place = by_mouse.evaluate(PLACE_OF, "all of the story")
+        by_mouse.mouse.move(place["x"] - 10, place["y"])
+        by_mouse.mouse.down()
+        by_mouse.mouse.move(place["x"] + 10, place["y"], steps=4)
+        by_mouse.mouse.up()
+        # A finger that comes down beside the link, which the engine takes for a press of it.
+        place = by_finger.evaluate(PLACE_OF, "all of the story")
+        by_finger.touchscreen.tap(place["x"], place["y"] - place["height"])
+        time.sleep(LOAD_SECONDS)
+        opened, where, came = by_mouse.evaluate(
+            """() => [window.opened, document.getElementById("page").contentDocument.URL,
+                      window.pressed.filter(([kind]) => kind === "click").length]"""
+        )
+        touched, finger = by_finger.evaluate("() => [window.pressed, window.opened]")
+        by_mouse.close()
+        by_finger.close()
+    assert opened == [f"https://line.test/{which}" for which in ("one", "two", "three")], (
+        f"the reader follows {opened}"
+    )
+    assert where.endswith("/page?heard=true"), f"the frame shows {where}"
+    assert came >= 4, "the drag ended in no click, so it proves nothing of one"
+    assert touched[:1] == [["pointerdown", ""]] and ["click", "link"] in touched, (
+        f"the engine takes a finger beside a link for {touched}, so it proves nothing of one"
+    )
+    assert finger == ["https://line.test/one"], f"a finger beside the link follows {finger}"

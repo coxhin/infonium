@@ -63,7 +63,7 @@ from infonium.folder import (
     Placed,
     Placing,
 )
-from infonium.framedpage import FramedPage, KeptPages
+from infonium.framedpage import CONTENT_POLICY, PAGE_POLICY, FramedPage, KeptPages
 from infonium.highlight import Comment, HighlightDraft, Highlights, ShownHighlight
 from infonium.intake import Engines, Intake, NothingToReadAgain
 from infonium.item_conversation import (
@@ -145,7 +145,7 @@ READERS = 2
 WATCH_SECONDS = 5
 # A source is another site's bytes served from this origin; a browser that opens one treats
 # it as inert and as the kind of bytes it is said to be.
-SOURCE_HEADERS = {"Content-Security-Policy": "sandbox", "X-Content-Type-Options": "nosniff"}
+SOURCE_HEADERS = {CONTENT_POLICY: "sandbox", "X-Content-Type-Options": "nosniff"}
 # A picture of a document is served as a source is. Its name is the hash of its bytes, so
 # what is served under it never changes, and a browser may keep it a year without asking
 # again; it is one reader's, so no cache between them and infonium may keep it.
@@ -156,19 +156,33 @@ PICTURE_HEADERS = {**SOURCE_HEADERS, "Cache-Control": "private, max-age=31536000
 # that the reader's code can reach into it, but no script, plugin or frame runs in it, no
 # form is sent from it, and a click on a link does not ping an address.
 PAGE_HEADERS = {
-    "Content-Security-Policy": (
-        "sandbox allow-same-origin; script-src 'none'; object-src 'none'; frame-src 'none';"
-        " form-action 'none'; connect-src 'none'"
-    ),
+    CONTENT_POLICY: f"sandbox allow-same-origin; {PAGE_POLICY}",
     "Referrer-Policy": "no-referrer",
     "X-Content-Type-Options": "nosniff",
+}
+# Safari runs no listener on a document that may run no scripts, not even one the reader put
+# there, and so hears no press in the page. Where the reader finds that, its frame asks for the
+# page under these headers: the page's sandbox lets scripts run, and the policy beside it still
+# lets none of the page's own. Such a frame alone is given them, whoever else asks for them
+# (asked_by_own_frame), and no other site may show the page so in a frame of its own. What a
+# sandbox without scripts keeps from happening besides is left to the second line of defence:
+# that the page loads another in its place, takes the focus or plays a sound by itself. The
+# app's own policy lets its frames show no other site's page (web/index.html).
+HEARD_PAGE_HEADERS = {
+    **PAGE_HEADERS,
+    CONTENT_POLICY: (
+        f"sandbox allow-same-origin allow-scripts; frame-ancestors 'self'; {PAGE_POLICY}"
+    ),
 }
 # How many pages built for documents are kept, those asked for last; a page of a megabyte
 # takes a fifth of a second to build.
 PAGES_KEPT = 8
 SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
 FETCH_SITE = "sec-fetch-site"
-OWN_SITES = frozenset({"same-origin", "none"})
+SAME_ORIGIN = "same-origin"
+OWN_SITES = frozenset({SAME_ORIGIN, "none"})
+FETCH_DESTINATION = "sec-fetch-dest"
+FRAME = "iframe"
 ORIGIN = "origin"
 HOST = "host"
 OTHER_SITE = "only infonium's own page may change the library"
@@ -178,6 +192,11 @@ NO_GLM_KEY = (
     "{model} is reached at GLM's endpoint with GLM's key, and INFONIUM_GLM_API_KEY is not set"
 )
 NOT_OFFERED = "no model is offered by the name {model}; the models are {models}"
+HEARD_PAGE = (
+    "Whether the page is served so that Safari, too, lets the page that frames it listen to what"
+    " happens in it: its sandbox then allows scripts, of which its policy lets none of the page's"
+    " own run. Asked for by anything but a frame of infonium's own, it is served as it is without"
+)
 CHOSEN_MODEL = (
     "The model to ask, one of those GET /api/models offers; without one, the default of the"
     " operation"
@@ -324,7 +343,7 @@ async def running(service: FastAPI) -> AsyncIterator[None]:
 
 
 app = FastAPI(title="infonium", lifespan=running)
-# An answer is compressed once its version is named, by its bytes as the service gives them.
+# An answer is compressed once its version is named, by what the service gives of it.
 # A PDF is sent as its bytes are: its streams are compressed already, and the reader's viewer
 # fetches it in parts, which it does only of a file sent uncompressed.
 app.add_middleware(Revalidation)
@@ -1134,14 +1153,30 @@ def framed_item_page(item_id: str, owner: str) -> FramedPage:
     return kept_pages().page(owner, document, origin, store.snapshot(document.snapshot))
 
 
+def asked_by_own_frame(request: Request) -> bool:
+    # A browser says what will show the page it asks for, a frame or a tab, and which site makes
+    # it ask. One that says neither, as none does over plain HTTP to another machine, may be
+    # showing the page in infonium's own frame.
+    destination = request.headers.get(FETCH_DESTINATION, FRAME)
+    site = request.headers.get(FETCH_SITE, SAME_ORIGIN)
+    return destination == FRAME and site in OWN_SITES
+
+
 @app.get(
     "/api/items/{item_id}/page",
     responses=NOT_IN_LIBRARY | SERVED_PAGE,
     response_class=Response,
 )
-def item_page(item_id: str, owner: Owner) -> Response:
-    page = framed_item_page(item_id, owner).html
-    return Response(content=page, media_type=HTML_MEDIA_TYPE, headers=PAGE_HEADERS)
+def item_page(
+    item_id: str,
+    owner: Owner,
+    request: Request,
+    heard: Annotated[bool, Query(description=HEARD_PAGE)] = False,
+) -> Response:
+    page = framed_item_page(item_id, owner)
+    if heard and asked_by_own_frame(request):
+        return Response(page.heard_html, media_type=HTML_MEDIA_TYPE, headers=HEARD_PAGE_HEADERS)
+    return Response(page.html, media_type=HTML_MEDIA_TYPE, headers=PAGE_HEADERS)
 
 
 @app.get("/api/items/{item_id}/page/blocks", responses=NOT_IN_LIBRARY)

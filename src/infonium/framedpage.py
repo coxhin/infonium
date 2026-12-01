@@ -1,15 +1,27 @@
 import re
 from collections import OrderedDict
+from contextlib import suppress
+from html import escape
+from ipaddress import ip_address
 from pathlib import Path
 from threading import Lock
-from urllib.parse import urljoin, urlsplit
+from unicodedata import bidirectional
+from urllib.parse import SplitResult, urljoin, urlsplit
 
+import idna
 import trafilatura
 from lxml import etree, html
 from pydantic import BaseModel
 from trafilatura.utils import decode_file
 
-from infonium.blockholders import PAGE_ATTRIBUTE, drop_own_names, placed_blocks, unread_parts
+from infonium.blockholders import (
+    OWN_ELEMENT_PREFIX,
+    PAGE_ATTRIBUTE,
+    SCRIPTLESS,
+    drop_own_names,
+    placed_blocks,
+    unread_parts,
+)
 from infonium.document import (
     NO_TEXT,
     WEB_SCHEMES,
@@ -28,10 +40,17 @@ from infonium.htmlpage import (
 )
 from infonium.library import Link, Origin, Subscribed, Upload
 
+# What the browser is told of a page, by the headers it is served with and by the page itself:
+# no script, plugin or frame runs in it, no form is sent from it, and no link pings an address.
+PAGE_POLICY = (
+    "script-src 'none'; object-src 'none'; frame-src 'none'; form-action 'none'; connect-src 'none'"
+)
+CONTENT_POLICY = "Content-Security-Policy"
+
 # What a page holds that would run, send or load another page where it is shown. The headers
-# the page is served with forbid all of this to the browser; taking it out of the page itself
-# is the second line of defence, which holds wherever the page is shown without those
-# headers. A script is removed with what it holds. An object or an applet is replaced by its
+# the page is served with forbid this to the browser; taking it out of the page itself is the
+# second line of defence, which holds wherever the page is shown without those headers. A
+# script is removed with what it holds. An object or an applet is replaced by its
 # fallback content, which a browser shows where it cannot show the object; so is an embed,
 # which holds nothing in a browser, but which the parser takes for an element that holds
 # what follows it. A frame keeps its box but not its page. An animation of a picture is
@@ -39,13 +58,51 @@ from infonium.library import Link, Origin, Subscribed, Upload
 # address to a script's.
 SCRIPT = "script"
 STYLE_ELEMENT = "style"
-FOREIGN_CONTENT = ("svg", "math")
+# A style element is written out as it was read, its text without the escapes of any other. There
+# are places where a browser reads what stands in one as elements, as in a picture and a formula,
+# and only a browser tells all of them, so no stylesheet keeps what a browser would take for markup
+# there, and each says the same without. In a string, an address and a name, the sign that begins
+# markup is written by its number. Before a word, as in a comparison of widths and the name of a
+# type, the word's first letter is. In a comment a space follows the sign. The sign that hid a
+# stylesheet from browsers that knew none is written as the one that ended it: where both may stand
+# they say nothing, and elsewhere both make the rule none. A comment keeps it apart from the name
+# before it, which it would be a part of. In a picture a browser reads a stylesheet as elements in
+# any case, and as its text what is marked there as no markup.
+MARKUP = re.compile(r"<(?=[a-zA-Z/!?])")
+SIGN_BY_NUMBER = r"\3c "
+SIGN_APART = "< "
+HIDING_ENDS = "/**/-->"
+SAID_IN_STRING = re.compile(r"(?P<sign>\\?<(?=[a-zA-Z/!?]))|\\.", re.DOTALL)
+STYLESHEET_PARTS = re.compile(
+    r"""(?P<comment>/\*(?:[^*]++|\*(?!/))*+(?:\*/)?)"""
+    r"""|(?P<string>"[^"\\\n]*+(?:\\.[^"\\\n]*+)*+"?|'[^'\\\n]*+(?:\\.[^'\\\n]*+)*+'?"""
+    r"""|url\((?!\s*["'])[^)\\]*+(?:\\.[^)\\]*+)*+\)?)"""
+    r"""|(?P<sign>\\<)|(?P<escaped>\\.)|(?P<hiding><!--)|(?P<word><[a-zA-Z])""",
+    re.IGNORECASE | re.DOTALL,
+)
+PICTURE_DRAWN = "svg"
+CHARACTER_DATA = re.compile(r"<!\[CDATA\[|\]\]>")
 ANIMATIONS = frozenset({"animate", "animatecolor", "animatemotion", "animatetransform", "set"})
-# What a page holds for a browser without scripts is shown, as such a browser shows it: its
-# stylesheets and the pictures of its article. A picture in it that says of itself that it is
-# not to be seen is left out, as one that is only there to count the visit: one whose sizes,
-# by its attributes or its style, are a pixel or less, and one that is hidden.
-SCRIPTLESS_PICTURES = etree.XPath(f"//noscript//{PICTURE}")
+# Safari is given a page as one that may run scripts, though none of its own does
+# (api.HEARD_PAGE_HEADERS), and would show it as a browser with scripts does: of a noscript, which
+# holds stylesheets and the pictures of an article among other things, nothing, since it reads
+# what stands in it as text; of a canvas a blank drawing in place of what it holds; a video
+# without controls where the page gives it none; and a picture only as the reader comes near it
+# where the page has it loaded late. The page that is heard is changed so that Safari shows it as
+# it does without scripts. A noscript and a canvas are given a name of infonium's own, under which
+# every browser shows what they hold, though no rule of the page's that names them. In the page's
+# head, where no element of that name can stand, a noscript is replaced by what it holds, where
+# that is nothing but what stands in a head: what the parser takes for a head may be all of a page
+# that names none. No other browser is given this page.
+DRAWN_BY_SCRIPT = "canvas"
+HEARD_SCRIPTLESS = f"{OWN_ELEMENT_PREFIX}scriptless"
+VIDEO = "video"
+CONTROLS = "controls"
+LOADED_LATE = "loading"
+# A picture in a noscript that says of itself that it is not to be seen is left out, as one
+# that is only there to count the visit: one whose sizes, by its attributes or its style, are a
+# pixel or less, and one that is hidden.
+SCRIPTLESS_PICTURES = etree.XPath(f"//{SCRIPTLESS}//{PICTURE}")
 SIZE_ATTRIBUTES = ("width", "height")
 STYLED_SIZE = re.compile(
     r"(?:^|[;\s])(?:width|height)\s*:\s*([0-9.]+)(?:px)?\s*(?:;|$)", re.IGNORECASE
@@ -64,6 +121,37 @@ FORM = "form"
 NAVIGATING = frozenset({"a", "area", FORM})
 TARGET = "target"
 NEW_CONTEXT = "_blank"
+# A formula keeps the elements a formula is made of, without an address, and nothing else. An
+# element of one with an address is a link too, whatever its name, in Safari and in Firefox, and
+# loads what it leads to in the frame whatever target it is given. And what is HTML in a formula's
+# words, a form, a table or a list, can make a browser, each browser by others, end the formula
+# later than the parser does, and take what comes after it for the formula's own. It is replaced by
+# what it holds, and what holds no words, such as a picture, is removed. The two elements of a
+# formula that are left out here stand among its words, where a browser takes every other for HTML.
+FORMULA = "math"
+FORMULA_ELEMENTS = frozenset(
+    {
+        "math", "semantics", "annotation", "annotation-xml", "maction", "maligngroup", "menclose",
+        "merror", "mfenced", "mfrac", "mi", "mlabeledtr", "mlongdiv", "mmultiscripts", "mn", "mo",
+        "mover", "mpadded", "mphantom", "mprescripts", "mroot", "mrow", "ms", "mscarries",
+        "mscarry", "msgroup", "msline", "mspace", "msqrt", "msrow", "mstack", "mstyle", "msub",
+        "msubsup", "msup", "mtable", "mtd", "mtext", "mtr", "munder", "munderover", "none",
+    }
+)  # fmt: skip
+WORDLESS = frozenset({SCRIPT, STYLE_ELEMENT, PICTURE_DRAWN, "template"})
+# The one name that what is replaced is given first: the parser's library looks for each name that
+# it is told in each element.
+STRANGE = "strange"
+# What is taken out leaves the texts around it apart, and the parser's library counts its way to
+# each of them from the first, so they are joined, without the characters that a page gives by their
+# numbers and that the library does not take back, of which a browser shows nothing.
+NOT_TAKEN_BACK = re.compile("[\x00-\x08\x0b\x0c\x0e-\x1f\ufffe\uffff]")
+LINK_ADDRESSES = (REFERENCE_ADDRESS, "xlink:href")
+# The reader follows a link by the press it is told of, which names no element of a part of the
+# page that is closed to scripts, a closed shadow root. Such a part is opened.
+SHADOW_ROOT = "shadowrootmode"
+CLOSED = "closed"
+OPEN = "open"
 # A form whose method is dialog sends nothing anywhere: it closes the dialog it stands in, if
 # any. Its buttons may not name another method or address of their own.
 FORM_METHOD = "method"
@@ -83,6 +171,14 @@ DROPPED_ATTRIBUTES = frozenset(
     }
 )
 EVENT_HANDLER_PREFIX = "on"
+# An attribute whose name begins so is dropped. The parser's library writes one that has no value,
+# and such as checked, as its name alone, and a browser would take the sign that begins the next
+# one's name for the sign of a value, and what is in that one's value for attributes.
+SIGN_OF_A_VALUE = "="
+DROPPED_PREFIXES = (EVENT_HANDLER_PREFIX, SIGN_OF_A_VALUE)
+# The parser's library takes a name that begins with a brace, such as a template leaves behind,
+# for one of a namespace, and can neither set nor drop it. A browser knows no such attribute.
+BRACE = "{"
 # A browser drops tabs and line breaks anywhere in an address, and spaces and control
 # characters before it, so these do not hide a script's address from it.
 ADDRESS_NOISE = re.compile(r"[\t\n\r]")
@@ -109,6 +205,7 @@ DOCUMENT_TYPE = re.compile(
 REFERRER = "referrer"
 NO_REFERRER = "no-referrer"
 LINKED_RESOURCE = "link"
+HEAD_CONTENT = frozenset({LINKED_RESOURCE, META, STYLE_ELEMENT})
 RELATION = "rel"
 STYLESHEET = "stylesheet"
 PRELOAD = "preload"
@@ -118,12 +215,28 @@ MEDIA = "media"
 PRINT_MEDIA = "print"
 ON_LOAD = "onload"
 
+ROOT = "html"
+LIST_ITEM = "li"
 # Where the page's relative addresses lead. A base that leads nowhere makes the browser fail
 # to resolve them, so a page with no address of its own loads nothing from infonium's origin;
 # a base of the page's own is kept only where it is a web address, since any other, such as a
-# data: address, makes the browser resolve the page's addresses against infonium's.
+# data: address, makes the browser resolve the page's addresses against infonium's. So does one
+# that the browser cannot read, and in Safari a blank page.
 BASE = "base"
-NOWHERE = "about:blank"
+NOWHERE = "about:invalid"
+# The hosts that every browser reads, as a domain's names are written: a name whose last part is
+# no number, which would make all of it an address of IPv4.
+HOST_NAME = re.compile(r"(?:[a-z0-9_-]+\.)*(?!(?:[0-9]+|0x[0-9a-f]*)\.?$)[a-z0-9_-]+\.?")
+UNREAD_IN_HOSTS = re.compile(r"[\x00-\x20%\\]")
+BRACKET = "["
+# What a part of a name begins with that stands for one of other letters than a domain's, and the
+# directions, as Unicode names them, of the letters that are written from right to left.
+INTERNATIONAL = "xn--"
+RIGHT_TO_LEFT = frozenset({"R", "AL"})
+# A capital that Python writes small in two ways, by whether it ends a word, and browsers in one.
+SIGMA, SMALL_SIGMA = "\N{GREEK CAPITAL LETTER SIGMA}", "\N{GREEK SMALL LETTER SIGMA}"
+# A page names its own address once or twice.
+NAMES_READ = 16
 WORLD_WIDE_WEB_PREFIX = "www."
 NAMED_ADDRESSES = etree.XPath(
     "//link[@rel = 'canonical']/@href | //meta[@property = 'og:url']/@content"
@@ -132,7 +245,10 @@ OWN_BASE = etree.XPath("//base[@href]/@href")
 
 
 class FramedPage(BaseModel):
+    # The page as every browser that hears it without scripts is given it, the page as it is
+    # heard by the others, and the blocks that have their elements in both.
     html: str
+    heard_html: str
     placed: list[BlockNumber]
 
 
@@ -168,23 +284,73 @@ def is_visit_counter(picture: html.HtmlElement) -> bool:
     return no_larger_than_a_pixel or bool(IS_HIDDEN(picture))
 
 
+def holds_head_content(element: html.HtmlElement) -> bool:
+    # Whether an element of the page's head holds nothing but what stands in a head.
+    words = (element.text or "") + "".join(child.tail or "" for child in element)
+    return (
+        next(element.iterancestors(HEAD), None) is not None
+        and not words.strip()
+        and all(child.tag in HEAD_CONTENT for child in element.iterchildren(etree.Element))
+    )
+
+
+def shown_as_without_scripts(page: html.HtmlElement) -> None:
+    for element in list(page.iter(SCRIPTLESS, DRAWN_BY_SCRIPT)):
+        if element.tag == SCRIPTLESS and holds_head_content(element):
+            element.drop_tag()
+        else:
+            element.tag = HEARD_SCRIPTLESS
+    for video in page.iter(VIDEO):
+        video.set(CONTROLS, "")
+    for element in page.iter(etree.Element):
+        element.attrib.pop(LOADED_LATE, None)
+
+
 def drop_visit_counters(page: html.HtmlElement) -> None:
     for picture in SCRIPTLESS_PICTURES(page):
         if is_visit_counter(picture):
             picture.drop_tree()
 
 
+def attributes_of(element: html.HtmlElement) -> dict[str, str]:
+    return {name: value for name, value in element.attrib.items() if not name.startswith(BRACE)}
+
+
+def joined(text: str | None) -> str | None:
+    return text and NOT_TAKEN_BACK.sub("", text)
+
+
+def formulas_alone(page: html.HtmlElement) -> None:
+    for formula in list(page.iter(FORMULA)):
+        if next(formula.iterancestors(FORMULA), None) is not None:
+            continue
+        etree.strip_elements(formula, *WORDLESS, with_tail=False)
+        for element in formula.iter(etree.Element):
+            if element.tag not in FORMULA_ELEMENTS:
+                element.tag = STRANGE
+        etree.strip_tags(formula, STRANGE)
+        for element in formula.iter(etree.Element):
+            element.text = joined(element.text)
+            if element is not formula:
+                element.tail = joined(element.tail)
+            for name in LINK_ADDRESSES:
+                element.attrib.pop(name, None)
+
+
 def made_inert(page: html.HtmlElement) -> None:
+    formulas_alone(page)
     for element in list(page.iter(etree.Element)):
         tag = element.tag
         if tag == LINKED_RESOURCE:
             kept_resource(element)
-        for name, value in list(element.attrib.items()):
-            dropped = name in DROPPED_ATTRIBUTES or name.startswith(EVENT_HANDLER_PREFIX)
+        for name, value in attributes_of(element).items():
+            dropped = name in DROPPED_ATTRIBUTES or name.startswith(DROPPED_PREFIXES)
             if dropped or names_script(element, name, value):
                 del element.attrib[name]
         if tag in NAVIGATING:
             element.set(TARGET, NEW_CONTEXT)
+        if element.get(SHADOW_ROOT, "").lower() == CLOSED:
+            element.set(SHADOW_ROOT, OPEN)
         if tag in FRAMES:
             for name in FRAMED_PAGE:
                 element.attrib.pop(name, None)
@@ -192,21 +358,36 @@ def made_inert(page: html.HtmlElement) -> None:
             element.set(FORM_METHOD, SENT_NOWHERE)
         elif tag in REPLACED_BY_CONTENT:
             element.drop_tag()
+        elif tag == STYLE_ELEMENT:
+            stylesheet = element.text or ""
+            if MARKUP.search(stylesheet):
+                if next(element.iterancestors(PICTURE_DRAWN), None) is not None:
+                    stylesheet = CHARACTER_DATA.sub(" ", stylesheet)
+                element.text = without_markup(stylesheet)
         elif (
-            tag in (SCRIPT, BASE)
-            or str(tag).lower() in ANIMATIONS
-            or is_page_instruction(element)
-            or is_markup_in_style(element)
+            tag in (SCRIPT, BASE) or str(tag).lower() in ANIMATIONS or is_page_instruction(element)
         ):
             element.drop_tree()
 
 
-def is_markup_in_style(element: html.HtmlElement) -> bool:
-    # The parser reads a style element as text wherever it stands, and it is written out as it
-    # was read; within a picture or a formula a browser reads its content as elements, so
-    # there what looks like an element in it could be one.
-    in_foreign_content = next(element.iterancestors(*FOREIGN_CONTENT), None) is not None
-    return element.tag == STYLE_ELEMENT and in_foreign_content and "<" in (element.text or "")
+def without_markup(stylesheet: str) -> str:
+    def sign_by_number(said: re.Match[str]) -> str:
+        return said[0] if said["sign"] is None else SIGN_BY_NUMBER
+
+    def part_without(part: re.Match[str]) -> str:
+        match part.lastgroup:
+            case "string":
+                return SAID_IN_STRING.sub(sign_by_number, part[0])
+            case "sign":
+                return SIGN_BY_NUMBER
+            case "hiding":
+                return HIDING_ENDS
+            case "word":
+                return f"<\\{ord(part[0][1]):x} "
+            case _:
+                return part[0]
+
+    return MARKUP.sub(SIGN_APART, STYLESHEET_PARTS.sub(part_without, stylesheet))
 
 
 def is_page_instruction(element: html.HtmlElement) -> bool:
@@ -231,8 +412,53 @@ def kept_resource(link: html.HtmlElement) -> None:
         del link.attrib[MEDIA]
 
 
+def host_of(address: SplitResult) -> str:
+    return address._replace(netloc=address.netloc.replace(SIGMA, SMALL_SIGMA)).hostname or ""
+
+
+def domain_name(host: str) -> str:
+    # A host's name as a domain's is written, whatever its letters. Where a part of it is written
+    # from right to left, all its parts keep the rule for such names.
+    domain = idna.encode(host, uts46=True).decode()
+    parts = idna.decode(domain).removesuffix(".").split(".")
+    if any(bidirectional(letter) in RIGHT_TO_LEFT for part in parts for letter in part):
+        for part in parts:
+            idna.check_bidi(part, check_ltr=True)
+    return domain
+
+
+def place_read(address: SplitResult) -> str:
+    # Where an address leads, its host and its port, as every browser reads it: a name of whatever
+    # letters, written as a domain's, since not every browser knows every letter, or a number.
+    # Raises ValueError unless every browser reads it.
+    host, _ = host_of(address), address.port
+    if UNREAD_IN_HOSTS.search(address.netloc) is not None:
+        raise ValueError(f"not every browser reads the host of {address.geturl()}")
+    name = host if host.isascii() and INTERNATIONAL not in host else domain_name(host)
+    if BRACKET in address.netloc or HOST_NAME.fullmatch(name) is None:
+        ip_address(name)
+    user, at, place = address.netloc.rpartition("@")
+    return address.netloc if name == host else user + at + name + "".join(place.partition(":")[1:])
+
+
 def site_of(address: str) -> str:
-    return (urlsplit(address).hostname or "").removeprefix(WORLD_WIDE_WEB_PREFIX)
+    host = host_of(urlsplit(address))
+    with suppress(ValueError):
+        host = domain_name(host)
+    return host.removeprefix(WORLD_WIDE_WEB_PREFIX)
+
+
+def web_address(written: str, beside: str) -> str | None:
+    # Where an address leads from another, if that is an address of the web that every browser
+    # reads: one on the other's own host, or on a host of which it is certain.
+    try:
+        address = urljoin(beside, ADDRESS_NOISE.sub("", written))
+        parts = urlsplit(address)
+        if not parts.netloc or parts.netloc != urlsplit(beside).netloc:
+            address = address.replace(f"//{parts.netloc}", f"//{place_read(parts)}", 1)
+    except ValueError:
+        return None
+    return address if address.lower().startswith(WEB_SCHEMES) else None
 
 
 def base_address(page: html.HtmlElement, origin: Origin) -> str:
@@ -240,22 +466,18 @@ def base_address(page: html.HtmlElement, origin: Origin) -> str:
     # person asked for: a site that redirects names there the address it served the page
     # from. Otherwise it is laid out at the address asked for. An uploaded page has only an
     # address it names, and a base of the page's own is taken relative to the page's address.
-    named = [str(address).strip() for address in NAMED_ADDRESSES(page)]
-    own_base = [str(address).strip() for address in OWN_BASE(page)][:1]
+    names = [str(address).strip() for address in NAMED_ADDRESSES(page)[:NAMES_READ]]
     match origin:
         case Link(url=asked) | Subscribed(url=asked):
-            own = [
-                urljoin(asked, address)
-                for address in named
-                if site_of(urljoin(asked, address)) == site_of(asked)
-            ]
+            named = [web_address(name, asked) for name in names]
+            own = [address for address in named if address and site_of(address) == site_of(asked)]
             address = own[0] if own else asked
         case Upload():
-            absolute = [address for address in named if address.startswith(WEB_SCHEMES)]
-            address = absolute[0] if absolute else NOWHERE
-    joined = [urljoin(address, base) if address != NOWHERE else base for base in own_base]
-    own_web_base = [base for base in joined if base.lower().startswith(WEB_SCHEMES)]
-    return own_web_base[0] if own_web_base else address
+            named = [web_address(name, NOWHERE) for name in names]
+            address = next((address for address in named if address), NOWHERE)
+    own_base = [str(base).strip() for base in OWN_BASE(page)][:1]
+    bases = [web_address(base, address) for base in own_base]
+    return next((base for base in bases if base), address)
 
 
 def heading_address(origin: Origin) -> str:
@@ -268,21 +490,40 @@ def heading_address(origin: Origin) -> str:
             return name
 
 
-def with_head(page: html.HtmlElement, base: str) -> None:
-    # The page sends no referrer, as its headers say too, and its addresses lead to its site.
-    # Both are set before anything in the page loads.
-    head = page.find(HEAD)
-    if head is None:
-        head = html.Element(HEAD)
-        page.insert(0, head)
-    base_element = html.Element(BASE)
-    base_element.set(REFERENCE_ADDRESS, base)
-    base_element.set(TARGET, NEW_CONTEXT)
-    head.insert(0, base_element)
-    referrer = html.Element(META)
-    referrer.set(META_NAME, REFERRER)
-    referrer.set(META_CONTENT, NO_REFERRER)
-    head.insert(0, referrer)
+def start_tag(name: str, attributes: dict[str, str]) -> str:
+    # The parser's library does not take back every character that it reads in an attribute, such
+    # as one that a page gives by its number.
+    said = "".join(f' {attribute}="{escape(value)}"' for attribute, value in attributes.items())
+    return f"<{name}{said}>"
+
+
+def opening(page: html.HtmlElement, item_id: str, base: str) -> str:
+    # What a served page begins with, before anything of its own: its root, which names its item,
+    # and its head, with what the page's own say, and in it the policy the page is under, that it
+    # sends no referrer, as its headers say too, and where its addresses lead. All of it is written
+    # before the page and not put into its tree, whose head need not be what a browser reads
+    # first: a page may have it after its body, or none. The root and the head that then come,
+    # the page's own, are nothing new to a browser.
+    root = attributes_of(page) if page.tag == ROOT else {}
+    own_head = page.find(HEAD)
+    head = attributes_of(own_head) if own_head is not None else {}
+    return "".join(
+        [
+            start_tag(ROOT, {PAGE_ATTRIBUTE: item_id, **root}),
+            start_tag(HEAD, head),
+            start_tag(META, {META_INSTRUCTION: CONTENT_POLICY, META_CONTENT: PAGE_POLICY}),
+            start_tag(META, {META_NAME: REFERRER, META_CONTENT: NO_REFERRER}),
+            start_tag(BASE, {REFERENCE_ADDRESS: base, TARGET: NEW_CONTEXT}),
+        ]
+    )
+
+
+def end_list_items(page: html.HtmlElement) -> None:
+    # The parser's library writes a list item that holds nothing without its end tag, and a browser
+    # puts in it what comes after it. One that holds a text, if an empty one, is written with it.
+    for item in page.iter(LIST_ITEM):
+        if item.text is None:
+            item.text = ""
 
 
 def framed_page(content: bytes, item_id: str, origin: Origin, blocks: list[Block]) -> FramedPage:
@@ -300,10 +541,17 @@ def framed_page(content: bytes, item_id: str, origin: Origin, blocks: list[Block
     drop_visit_counters(page)
     drop_dialogs(page)
     placed = placed_blocks(page, unread_parts(page, heading_address(origin)), blocks)
-    with_head(page, base)
-    page.set(PAGE_ATTRIBUTE, item_id)
-    serialized = html.tostring(page, encoding="unicode")
-    return FramedPage(html=f"{doctype}\n{serialized}" if doctype else serialized, placed=placed)
+    end_list_items(page)
+    start = (f"{doctype}\n" if doctype else "") + opening(page, item_id, base)
+
+    def served() -> str:
+        # html.tostring would leave out of what it has written, wherever that stands, what reads as
+        # a declaration of the encoding, up to the next end of a tag.
+        return start + etree.tostring(page, encoding="unicode", method="html")
+
+    unheard_html = served()
+    shown_as_without_scripts(page)
+    return FramedPage(html=unheard_html, heard_html=served(), placed=placed)
 
 
 class KeptPages:

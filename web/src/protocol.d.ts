@@ -2817,7 +2817,10 @@ export interface operations {
     };
     item_page_api_items__item_id__page_get: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Whether the page is served so that Safari, too, lets the page that frames it listen to what happens in it: its sandbox then allows scripts, of which its policy lets none of the page's own run. Asked for by anything but a frame of infonium's own, it is served as it is without */
+                heard?: boolean;
+            };
             header?: never;
             path: {
                 item_id: string;

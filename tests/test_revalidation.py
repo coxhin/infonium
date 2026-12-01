@@ -1,6 +1,11 @@
 from http import HTTPStatus
 
-from infonium.revalidation import ASK_BEFORE_USE
+import pytest
+from starlette.responses import Response
+from starlette.testclient import TestClient
+from starlette.types import Receive, Scope, Send
+
+from infonium.revalidation import ASK_BEFORE_USE, Revalidation
 from tests.pdf_engine_standin import PDF_DATA
 from tests.service import App, article
 
@@ -53,6 +58,44 @@ def test_an_answer_that_changed_is_sent_whole_under_another_version(app: App) ->
     after = app.client.get("/api/items", headers={"If-None-Match": before.headers["etag"]})
     assert after.status_code == HTTPStatus.OK and len(after.json()) == len(before.json()) + 1, (
         f"the library's items were not sent again once they changed: {after.status_code}"
+    )
+    assert after.headers["etag"] != before.headers["etag"], "a changed answer kept its version"
+
+
+def answering(*answers: Response) -> TestClient:
+    # A service that gives these answers one after another.
+    given = iter(answers)
+
+    async def answer(scope: Scope, receive: Receive, send: Send) -> None:
+        await next(given)(scope, receive, send)
+
+    return TestClient(Revalidation(answer))
+
+
+SAME_LENGTH = ("the page as it was", "the page as it is.")
+POLICIES = ("sandbox allow-scripts", "sandbox")
+
+
+@pytest.mark.parametrize(
+    "answers",
+    [
+        pytest.param([Response(page) for page in SAME_LENGTH], id="another body"),
+        pytest.param(
+            [Response("", headers={"Content-Security-Policy": policy}) for policy in POLICIES],
+            id="another policy",
+        ),
+    ],
+)
+def test_an_answer_that_changed_at_all_is_sent_whole_under_another_version(
+    answers: list[Response],
+) -> None:
+    # A browser told that it holds the current version keeps its body and the headers it holds
+    # it under, the policy of a kept page among them.
+    client = answering(*answers)
+    before = client.get("/")
+    after = client.get("/", headers={"If-None-Match": before.headers["etag"]})
+    assert after.status_code == HTTPStatus.OK and after.content == answers[1].body, (
+        "an answer that changed was not sent to a browser that holds the one before"
     )
     assert after.headers["etag"] != before.headers["etag"], "a changed answer kept its version"
 

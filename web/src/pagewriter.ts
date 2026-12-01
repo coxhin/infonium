@@ -20,6 +20,7 @@ const CELL_PLACE_SEPARATOR = ",";
 const LINK_ADDRESS = "href";
 const HTML_NAMESPACE = "http://www.w3.org/1999/xhtml";
 const SVG_NAMESPACE = "http://www.w3.org/2000/svg";
+const MATHML_NAMESPACE = "http://www.w3.org/1998/Math/MathML";
 const XLINK_NAMESPACE = "http://www.w3.org/1999/xlink";
 // Only an address of the web is opened from the page, or written into it.
 const WEB_PROTOCOLS = ["http:", "https:"];
@@ -28,6 +29,8 @@ const NEW_TAB_FEATURES = "noopener,noreferrer";
 const MIDDLE_BUTTON = 1;
 // A pointer moved further than this, in pixels, between its press and its release dragged.
 const DRAG_DISTANCE = 4;
+// How the events of a pointer name a finger.
+const FINGER = "touch";
 // The count of presses a click reports when a key, not a pointer, activated what it is on.
 const KEY_ACTIVATION = 0;
 // A fragment that names no element of the page leads to its top, as in a browser.
@@ -316,14 +319,16 @@ function isElement(target: EventTarget): target is Element {
   return "nodeType" in target && (target as Node).nodeType === Node.ELEMENT_NODE;
 }
 
-// The address of a link of HTML or of SVG, as the page wrote it.
+// The address of a link of HTML, of SVG or of MathML, where every element that has one is a link,
+// as the page wrote it.
 function linkAddress(element: Element): string | null {
   const name = element.localName;
   const namespace = element.namespaceURI;
   if (namespace === HTML_NAMESPACE && (name === LINK_ELEMENT || name === AREA_ELEMENT)) {
     return element.getAttribute(LINK_ADDRESS);
   }
-  if (namespace === SVG_NAMESPACE && name === LINK_ELEMENT) {
+  const inDrawing = namespace === SVG_NAMESPACE && name === LINK_ELEMENT;
+  if (inDrawing || namespace === MATHML_NAMESPACE) {
     return (
       element.getAttribute(LINK_ADDRESS) ?? element.getAttributeNS(XLINK_NAMESPACE, LINK_ADDRESS)
     );
@@ -390,9 +395,12 @@ function scrollToFragment(page: Document, fragment: string): void {
 // opens in a tab of its own, unless it leads to infonium itself; any other does nothing. A link
 // is followed only for a press that stayed where it began, or for a key that activates it: a
 // browser also fires a click at the end of a drag that began on a link, whether or not the drag
-// selected anything. A form is never sent.
+// selected anything. It fires none at the end of a finger's drag, which scrolls, and puts a
+// finger's press that fell a little beside a link on the link, further from where the finger
+// came down than a press may move; so a finger's press is followed wherever the click is. A form
+// is never sent.
 export function guardLinks(page: Document): void {
-  let pressedAt: { x: number; y: number } | undefined;
+  let pressedAt: { x: number; y: number; byFinger: boolean } | undefined;
   function follow(event: MouseEvent) {
     const raw = linkOf(event);
     if (raw === null) {
@@ -404,7 +412,8 @@ export function guardLinks(page: Document): void {
     const byKey = event.detail === KEY_ACTIVATION;
     const stayed =
       pressed !== undefined &&
-      Math.hypot(event.clientX - pressed.x, event.clientY - pressed.y) <= DRAG_DISTANCE;
+      (pressed.byFinger ||
+        Math.hypot(event.clientX - pressed.x, event.clientY - pressed.y) <= DRAG_DISTANCE);
     if (!byKey && !stayed) {
       return;
     }
@@ -430,7 +439,7 @@ export function guardLinks(page: Document): void {
   page.addEventListener(
     "pointerdown",
     (event) => {
-      pressedAt = { x: event.clientX, y: event.clientY };
+      pressedAt = { x: event.clientX, y: event.clientY, byFinger: event.pointerType === FINGER };
     },
     { capture: true, passive: true },
   );
