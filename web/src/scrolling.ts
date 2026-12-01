@@ -62,8 +62,14 @@ export function uncovered(
 
 // The reader: what scrolls in the wide layout, and in one column the window does.
 export const READER = "main";
-// The room the stylesheets set aside in what scrolls the reader (reading.css).
-const ROOM_SET_ASIDE = "var(--head-covers, 0px) var(--foot-covers, 0px)";
+// Sets aside in what scrolls the reader the room that is covered there, wherever the keyboard is,
+// or leaves it to the stylesheets again, which set none aside where the keyboard is in what covers
+// it (reading.css).
+export function setRoomAside(scroller: HTMLElement, aside: boolean): void {
+  scroller.style.scrollPaddingBlock = aside
+    ? "var(--head-covers, 0px) var(--foot-covers, 0px)"
+    : "";
+}
 
 // Scrolls what is around an element of the reader, if there is one, so that it stands in the middle
 // of what the reader shows of it uncovered or, taller than that, at the start of it. The room is set
@@ -79,12 +85,12 @@ export function bringToMiddle(
   const reader = element.closest<HTMLElement>(READER);
   const inPane = reader !== null && scrolls(getComputedStyle(reader).overflowY);
   const scroller = inPane ? reader : document.documentElement;
-  scroller.style.scrollPaddingBlock = ROOM_SET_ASIDE;
+  setRoomAside(scroller, true);
   const { scrollPaddingTop: above, scrollPaddingBottom: below } = getComputedStyle(scroller);
   const room = scroller.clientHeight - parseFloat(above) - parseFloat(below);
   const block = element.getBoundingClientRect().height > room ? "start" : "center";
   element.scrollIntoView({ block, behavior });
-  scroller.style.scrollPaddingBlock = "";
+  setRoomAside(scroller, false);
 }
 
 export function inView(element: Element): boolean {

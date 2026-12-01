@@ -7,7 +7,6 @@ import { useRoomBeside } from "./windowwidth";
 // The column beside the reader folds to nothing and back in the wide layout. In one column it is a
 // drawer, whose own folding is another matter (side.tsx).
 export const SIDE_COLUMN_ID = "side-column";
-export const SIDE_FOLD_CONTROL = ".side-fold";
 
 export type SideFold = {
   folded: boolean;

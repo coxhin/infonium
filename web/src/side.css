@@ -89,11 +89,11 @@
 /* In one column the column is a drawer held at the foot of the window, over the end of the
    reader, so that the chat and the digest stay at hand while the source is read. Open, it is half
    as high as the window; in a window as low as a phone's on its side it is higher, up to all but
-   the reader's head and a few lines under it, or what stands around the conversation would leave it
+   the reader's head and two lines under it, or what stands around the conversation would leave it
    no room. */
 @media (max-width: 64rem) {
   html {
-    --drawer-h: max(50vh, min(15.75rem, 100dvh - var(--head-covers, var(--bar-h)) - 4rem));
+    --drawer-h: max(50vh, min(15.75rem, 100dvh - var(--head-covers, var(--bar-h)) - 3.25rem));
   }
 
   .app > .side {

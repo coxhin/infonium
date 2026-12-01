@@ -16,17 +16,18 @@
    foot of what scrolls: of the reader, or in one column of the window, where the reader's head and
    the column beside the reader cover it. What stands in the head or at the foot lies in that room
    itself, and the text would be scrolled each time it took the keyboard, so no room is set aside
-   there while it holds it. */
+   there while it holds it, but for a key that goes on by a page (readerpane.tsx). Nor is it for the
+   list column, which in one column stands before the reader, and is not covered at its head. */
 @media (width > 64rem) {
   main {
     scroll-padding-block: var(--head-covers, 0px) var(--foot-covers, 0px);
   }
 
-  main:has(> .reading-head :focus) {
+  main:has(> .reading-head:focus-within) {
     scroll-padding-top: 0;
   }
 
-  main:has(> .status-line :focus) {
+  main:has(> .status-line:focus-within) {
     scroll-padding-bottom: 0;
   }
 }
@@ -36,11 +37,11 @@
     scroll-padding-block: var(--head-covers, 0px) var(--foot-covers, 0px);
   }
 
-  html:has(.reading-head :focus) {
+  html:has(:is(.reading-head, .app > .library):focus-within) {
     scroll-padding-top: 0;
   }
 
-  html:has(.app > .side :focus) {
+  html:has(.app > .side:focus-within) {
     scroll-padding-bottom: 0;
   }
 }
@@ -49,14 +50,12 @@
    nothing to the pointer: the head is the first thing in the pane, the status line the last, and in
    one column the column that covers the foot comes after them, and a selection let go on one of them
    would take the text up to its beginning or down to its end. */
-main[data-pressed] > :is(.reading-head, .status-line),
-main[data-pressed] > :is(.reading-head, .status-line) * {
+main[data-pressed] > :is(.reading-head, .status-line) {
   pointer-events: none;
 }
 
 @media (max-width: 64rem) {
-  main[data-pressed] ~ .side,
-  main[data-pressed] ~ .side * {
+  main[data-pressed] ~ .side {
     pointer-events: none;
   }
 }

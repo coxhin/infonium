@@ -18,7 +18,7 @@ import { ModelMenu, useModelChoice } from "./modelchoice";
 import { NotebookPanel, useNotebookAsked } from "./notebook";
 import { useOneColumn } from "./windowwidth";
 import type { Seat, Unshown } from "./seat";
-import { SIDE_COLUMN_ID, SIDE_FOLD_CONTROL, useSideFold } from "./sidefold";
+import { SIDE_COLUMN_ID, useSideFold } from "./sidefold";
 import "./side.css";
 
 // What the reader tells of itself: its item, the document it shows, the document the item
@@ -229,14 +229,19 @@ export function SideColumn({
     }
   });
 
-  // A column that folds with the keyboard in it, as by the window made narrower, hands it to the
-  // press that unfolds it.
+  // A window made narrower or wider takes the column from no reader who has the keyboard in it, as
+  // in a question half asked: where its other layout would have it folded, it is unfolded.
   const inside = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
-    if (hidden && inside.current?.contains(document.activeElement)) {
-      document.querySelector<HTMLElement>(SIDE_FOLD_CONTROL)?.focus();
+    if (!inside.current?.contains(document.activeElement)) {
+      return;
     }
-  }, [hidden]);
+    if (oneColumn) {
+      setFolded(false);
+    } else if (hidden) {
+      column.unfoldAsked();
+    }
+  }, [oneColumn, hidden]);
 
   // What is to be told of the passage pointed at can be told nowhere else.
   const told = citing.lost ?? citing.said;

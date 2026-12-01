@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, type ReactNode, type RefObject } from "react";
+import { setRoomAside } from "./scrolling";
 import { SideFoldControl } from "./sidefold";
 import { StatusLine } from "./statusline";
 import { useOneColumn } from "./windowwidth";
@@ -12,24 +13,64 @@ const FOOT_COVERS = "--foot-covers";
 
 // That what is read is pressed, as the stylesheet reads it (reading.css).
 const PRESSED = "data-pressed";
-const READ = "main > .view";
+const READ = "main > :not(.reading-head, .status-line)";
 
-// The pane says while what is read is pressed. Safari's own saying of it, the pseudo-class, ends once
-// the element that was pressed is drawn anew, as a block is when its formulas are.
+// The pane says while what is read is pressed by what can drag over words: a finger cannot, and
+// every touch would cost the parts that are told of it their drawing. It is over once what was
+// pressed is dragged itself, as words selected before are. Safari's own saying of it, the
+// pseudo-class, ends once the element that was pressed is drawn anew, as a block is when its
+// formulas are.
 function usePressedSaid(pane: RefObject<HTMLElement | null>): void {
   useEffect(() => {
     const own = new AbortController();
     const heard = { capture: true, signal: own.signal };
-    const pressed = ({ target }: Event) =>
-      pane.current?.toggleAttribute(PRESSED, (target as Element).closest(READ) !== null);
-    const letGo = ({ buttons }: PointerEvent) =>
-      buttons === 0 && pane.current?.removeAttribute(PRESSED);
+    const pressed = ({ target, pointerType }: PointerEvent) =>
+      pane.current?.toggleAttribute(
+        PRESSED,
+        pointerType !== "touch" && (target as Element).closest(READ) !== null,
+      );
+    const over = () => pane.current?.removeAttribute(PRESSED);
+    const letGo = ({ buttons }: PointerEvent) => buttons === 0 && over();
     pane.current?.addEventListener("pointerdown", pressed, heard);
     addEventListener("pointerup", letGo, heard);
     addEventListener("pointercancel", letGo, heard);
     addEventListener("pointermove", letGo, heard);
+    addEventListener("dragstart", over, heard);
     return () => own.abort();
   }, []);
+}
+
+// The keys that go on by a page, and where they do not, as they type there or move in what is typed.
+const BY_A_PAGE = [" ", "PageDown", "PageUp"];
+const TYPED_IN = 'input, textarea, select, [contenteditable="true"]';
+
+// A page is as much as is shown uncovered, wherever the keyboard is: while a key that goes on by one
+// is down, the room is set aside also where the keyboard is in what covers it. The key is heard once
+// the app has heard it, which may take it for something else.
+function usePagesUncovered(pane: RefObject<HTMLElement | null>, oneColumn: boolean): void {
+  useEffect(() => {
+    const scroller = oneColumn ? document.documentElement : pane.current;
+    if (scroller === null) {
+      return undefined;
+    }
+    const own = new AbortController();
+    const { signal } = own;
+    const keyed = ({ key, target, defaultPrevented }: KeyboardEvent) =>
+      setRoomAside(
+        scroller,
+        BY_A_PAGE.includes(key) &&
+          !defaultPrevented &&
+          (target as Element).closest(TYPED_IN) === null,
+      );
+    const over = () => setRoomAside(scroller, false);
+    addEventListener("keydown", keyed, { signal });
+    addEventListener("keyup", over, { capture: true, signal });
+    addEventListener("blur", over, { signal });
+    return () => {
+      own.abort();
+      over();
+    };
+  }, [oneColumn]);
 }
 
 // The reader: its bar, and with it what stands at the head of the pane while what is read scrolls
@@ -59,6 +100,7 @@ export function ReaderPane({
   const foot = useRef<HTMLDivElement>(null);
 
   usePressedSaid(pane);
+  usePagesUncovered(pane, oneColumn);
 
   // Told to what scrolls the reader, the pane or in one column the window, and measured as the pane
   // is drawn, before a view brings anything into view.

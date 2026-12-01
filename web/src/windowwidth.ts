@@ -1,16 +1,21 @@
 import { useSyncExternalStore } from "react";
 
-// A hook that tells whether the window is as wide as a condition says, as it is now. What it tells is
-// told everywhere at once, so that the whole app takes its other layout in one drawing: what one part
-// hands the keyboard to, as it goes, another has drawn by then.
+// Whoever is told that the window has become as wide as a condition here says, or is so no more.
+// Whichever condition it is, all of them are told at once, so that the whole app takes its other
+// layout in one drawing, also where the window passes several limits at once: what one part hands
+// the keyboard to, as it goes, another has drawn by then, and none goes that only a limit on the way
+// would take away.
+const told = new Set<() => void>();
+
+function onChange(notify: () => void): () => void {
+  told.add(notify);
+  return () => told.delete(notify);
+}
+
+// A hook that tells whether the window is as wide as a condition says, as it is now.
 function widthHook(condition: string): () => boolean {
   const asked = matchMedia(condition);
-  const told = new Set<() => void>();
   asked.addEventListener("change", () => told.forEach((notify) => notify()));
-  const onChange = (notify: () => void) => {
-    told.add(notify);
-    return () => told.delete(notify);
-  };
   return () => useSyncExternalStore(onChange, () => asked.matches);
 }
 

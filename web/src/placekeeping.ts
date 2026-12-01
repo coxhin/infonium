@@ -17,9 +17,15 @@ const SAME = 1;
 // A line of which no more than this many pixels are shown is not the line at the top.
 const SLIVER = 4;
 
+// What is held to what scrolls, as the menu of a web page kept as it was often is, stays where it is
+// while the text scrolls under it, and no line of it tells where the reader stands.
+function isHeld(element: Element): boolean {
+  return ["fixed", "sticky"].includes(getComputedStyle(element).position);
+}
+
 // The first letter in the element, in its order, that is shown below a height of the window.
 function letterBelow(element: Element, height: number): Range | undefined {
-  if (element.getBoundingClientRect().bottom <= height + SLIVER) {
+  if (element.getBoundingClientRect().bottom <= height + SLIVER || isHeld(element)) {
     return undefined;
   }
   for (const child of element.childNodes) {
@@ -58,9 +64,9 @@ function letterBelow(element: Element, height: number): Range | undefined {
 
 // Where the reader stands in the text of the element: at the line at a height of the window, by the
 // letter it begins with, which what scrolls puts back where it stood in the window, or as near as
-// the text reaches: near its end, where a wider text ends sooner, the reader still stands there as
-// long as nothing else scrolls it. A letter that has left the page, as one of a block drawn anew, is
-// put back nowhere.
+// the text reaches: near its end a wider text ends sooner. The reader still stands there as long as
+// the letter is where it was last put. One that has left the page, as a letter of a block drawn anew
+// has, is put back nowhere.
 export function standingInText(
   element: Element,
   height: number,
@@ -71,19 +77,22 @@ export function standingInText(
     return undefined;
   }
   const { top } = letter.getBoundingClientRect();
+  // How far the letter is from where it stood.
   const moved = () => {
     const place = letter.getBoundingClientRect();
     return place.height > 0 ? place.top - top : undefined;
   };
-  const isBack = () => Math.abs(moved() ?? SAME) < SAME;
-  const scrolledTo = () => ("scrollY" in scroller ? scroller.scrollY : scroller.scrollTop);
-  let endedAt: number | undefined;
+  // How far from there it was last put.
+  let left: number | undefined = 0;
   return {
     putBack: () => {
       scroller.scrollBy({ top: moved() ?? 0, behavior: "instant" });
-      endedAt = isBack() ? undefined : scrolledTo();
+      left = moved();
     },
-    holds: () => isBack() || scrolledTo() === endedAt,
+    holds: () => {
+      const now = moved();
+      return now !== undefined && left !== undefined && Math.abs(now - left) < SAME;
+    },
   };
 }
 
