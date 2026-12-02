@@ -30,6 +30,7 @@ from tests.naming import (
 from tests.recordings import (
     FEW_EXAMPLES,
     MEDIA_PAGE,
+    PROPERTY,
     SOUND_OPENING,
     WITNESS,
     Published,
@@ -52,6 +53,15 @@ LONG_SECONDS = 100_000.0
 REPLACEMENT = "\N{REPLACEMENT CHARACTER}"
 # Halves of pairs of surrogates, the first of a pair and the second.
 HALVES = ("\ud83d", "\udbff", "\ude00", "\udc00")
+# yt-dlp's names of what a page tells of its recording beside its title: what the recording
+# belongs to, in the order in which they are taken, and its description.
+CHANNEL_FIELD = "channel"
+SERIES_FIELD = "series"
+UPLOADER_FIELD = "uploader"
+BELONGS_TO = (CHANNEL_FIELD, SERIES_FIELD, UPLOADER_FIELD)
+DESCRIPTION_FIELD = "description"
+# What a posting that named a page tells of it, beside what the page tells.
+POSTING_DESCRIPTION = "What the feed says of the video."
 
 # Texts of any whole characters, some of them longer than what is told; texts in which halves of
 # pairs stand, none beside another; and what a site may give that is no text.
@@ -97,11 +107,11 @@ class Told(BaseModel):
 
     def channel(self) -> str:
         # The channel, else the series, else the uploader.
-        named = [self.others.get(name) for name in ("channel", "series", "uploader")]
+        named = [self.others.get(name) for name in BELONGS_TO]
         return next((text for text in named if isinstance(text, str) and text), "")
 
     def description(self) -> str:
-        text = self.others.get("description")
+        text = self.others.get(DESCRIPTION_FIELD)
         return text if isinstance(text, str) else ""
 
     def expected(self) -> list[str]:
@@ -119,8 +129,16 @@ told_pages = st.builds(
     Told,
     title=whole_texts | halved_texts,
     others=st.fixed_dictionaries(
-        {}, optional=dict.fromkeys(("channel", "series", "uploader", "description"), any_texts)
+        {}, optional=dict.fromkeys((*BELONGS_TO, DESCRIPTION_FIELD), any_texts)
     ),
+)
+# Pages as those, but each tells a description, a text with halves of pairs or without, or none.
+described_pages = st.builds(
+    lambda told, description: told.model_copy(
+        update={"others": {**told.others, DESCRIPTION_FIELD: description}}
+    ),
+    told_pages,
+    st.one_of(whole_texts, halved_texts, st.none()),
 )
 
 
@@ -214,6 +232,27 @@ def test_a_media_page_tells_its_title_its_channel_else_series_else_uploader_and_
     )
 
 
+@given(
+    told=told_pages,
+    channel=st.fixed_dictionaries({}, optional={CHANNEL_FIELD: st.just("") | no_texts}),
+    named=st.lists(whole_texts | halved_texts, min_size=2, max_size=2, unique_by=without_halves),
+)
+def test_a_media_page_that_names_no_channel_tells_its_series_before_its_uploader(
+    told: Told, channel: dict[str, Any], named: list[str]
+) -> None:
+    """B1: of a page that names no channel, or an empty one or one that is no text, but a series
+    and an uploader, two texts that differ in more than halves of pairs of surrogates, and anything
+    else, the fetch gives the series as the channel, cut at 1,500 characters, but the halves."""
+    series, uploader = named
+    others = {name: text for name, text in told.others.items() if name != CHANNEL_FIELD}
+    named_so = {**others, **channel, SERIES_FIELD: series, UPLOADER_FIELD: uploader}
+    told_channel = page_fetched(told.model_copy(update={"others": named_so})).announcement.channel
+    assert without_halves(told_channel) == without_halves(series), (
+        "B1: a media page that names a series and an uploader, and no channel, is not told of with "
+        f"its series as its channel: {told_channel!r}"
+    )
+
+
 @given(told=told_pages)
 def test_the_report_of_a_media_page_is_written_as_json_and_read_as_it_was(told: Told) -> None:
     """B1: the report of a page fetched, whatever its title, channel, series, uploader and
@@ -293,4 +332,49 @@ def test_the_description_of_a_media_page_that_a_subscription_brought_reaches_the
     assert descriptions == [without_halves(told.description())], (
         "B1: the model that names the speakers of a media page a subscription brought is not given "
         f"the page's description: {descriptions}"
+    )
+
+
+@given(told=described_pages, introduced=introduced_talks(2, 3))
+@PROPERTY
+def test_what_a_media_page_tells_of_itself_goes_before_what_the_subscription_tells_of_it(
+    subscribing_app: App,
+    feeds: FeedStandin,
+    monkeypatch: pytest.MonkeyPatch,
+    told: Told,
+    introduced: tuple[Talk, dict[str, str]],
+) -> None:
+    """B2: of a media page that a posting of a subscription named and described, which tells a
+    description or none and, each or not, a channel, a series and an uploader, the model asked to
+    name the speakers is given the posting's title, the page's channel, else its series, else its
+    uploader, else the feed's title, and the page's description, else the posting's, each cut at
+    1,500 characters, but halves of pairs of surrogates."""
+    app = subscribing_app
+    talk, names = introduced
+    published = served(monkeypatch, told, talk, app)
+    posting = Posting(
+        key=published.title,
+        title="A video",
+        address=published.address,
+        published=None,
+        description=POSTING_DESCRIPTION,
+    )
+    address = feed_address(published.title)
+    feeds.serve(address, Feed(title="A channel", site=None, postings=[posting]))
+    app.model.reset(lambda asked: naming(names))
+    subscription = subscribed(app, address, admit=1)
+    [shown] = admissions_ended(app, subscription["id"])
+    names_settled(app, settled(app, shown["admission"]["item"]["id"]))
+    told_to_model = [
+        [without_halves(material[key]) for key in (TITLE, CHANNEL, DESCRIPTION)]
+        for material in materials_given(app)
+    ]
+    expected = [
+        shown["title"],
+        without_halves(told.channel()) or subscription["title"],
+        without_halves(told.description()) or POSTING_DESCRIPTION,
+    ]
+    assert told_to_model == [expected], (
+        "B2: what a media page that a subscription brought tells of itself does not go before what "
+        f"the subscription tells of it: {told_to_model} for {expected}"
     )

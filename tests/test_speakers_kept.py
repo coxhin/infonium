@@ -90,9 +90,10 @@ class ModelDoing:
         yield from ()
 
 
-def client_doing(moment: Moment, do: Callable[[], object]) -> Callable[[str], ModelDoing]:
-    # What makes the client of the model that names speakers.
-    def client(name: str) -> ModelDoing:
+def client_doing(moment: Moment, do: Callable[[], object]) -> Callable[[], ModelDoing]:
+    # What makes the client of the model that names speakers, which the service's namer is given
+    # in the place of its own.
+    def client() -> ModelDoing:
         if moment is Moment.MADE:
             do()
         return ModelDoing(moment, do)
@@ -137,7 +138,7 @@ def test_speakers_are_numbered_in_the_order_they_first_speak_while_the_model_is_
     app.model.reset(answering({}))
     namings_ended(app, recordings)
     with monkeypatch.context() as patched:
-        patched.setattr(api, "answering_model", client_doing(moment, hold.wait))
+        patched.setattr(api.namer(), "model", client_doing(moment, hold.wait))
         try:
             read = imported(app, recordings.publish(app, talk, way))
             held_reached(hold, "the model that names speakers")
@@ -248,7 +249,7 @@ def test_a_recording_is_read_with_numbers_whatever_the_models_client_raises(
     is made, as it is asked or as its reply is read, or where its reply ends before it began."""
     recordings = stood_in(monkeypatch)
     with monkeypatch.context() as patched:
-        patched.setattr(api, "answering_model", client_doing(moment, do))
+        patched.setattr(api.namer(), "model", client_doing(moment, do))
         read = imported(app, recordings.publish(app, talk))
         names = names_settled(app, read)
     assert names == talk.numbered(), (

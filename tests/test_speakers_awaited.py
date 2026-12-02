@@ -9,8 +9,10 @@ import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
+from tests.model_standin import TRANSLATION_MODEL
 from tests.naming import (
     FAILURES,
+    TITLE,
     First,
     answering,
     asked_to_name,
@@ -19,6 +21,7 @@ from tests.naming import (
     give,
     imported,
     known_by,
+    material_of,
     names_settled,
     naming,
     naming_held,
@@ -46,6 +49,8 @@ from tests.subscribing import answered
 
 # Where an item's first revision is answered with its document.
 FIRST_REVISION = "revisions/1/document"
+# Names of two words, none of which is said in a recording here or told of it.
+STRANGERS = ("Zora Pemberton", "Ivo Strand", "Quentin Marlowe", "Wren Halloway", "Yusuf Okonkwo")
 
 
 @given(introduced=introduced_talks(2, 5), data=st.data())
@@ -63,6 +68,51 @@ def test_the_names_a_model_gives_are_answered_once_it_has_given_them(
     read = imported(app, recordings.publish(app, talk))
     assert names_settled(app, read) == talk.numbered() | named, (
         f"K2: the speakers a model named {named} are not answered by their names"
+    )
+
+
+@given(introduced=introduced_talks(2, 5), data=st.data())
+@PROPERTY
+def test_names_that_what_is_said_does_not_bear_out_are_not_answered(
+    app: App, monkeypatch: pytest.MonkeyPatch, introduced: tuple[Talk, dict[str, str]], data: Any
+) -> None:
+    """K2: of a recording in which two to five speakers give their own names, where the model names
+    one or more of them by names of two words neither of which is said in the recording or told of
+    it, and the others by their own names, once it has named them those go by their numbers, and
+    the others by their own names."""
+    recordings = stood_in(monkeypatch)
+    talk, names = introduced
+    unheard = data.draw(st.lists(st.sampled_from(talk.ids), min_size=1, unique=True))
+    strangers = dict(zip(unheard, data.draw(st.permutations(STRANGERS)), strict=False))
+    app.model.reset(lambda asked: naming(names | strangers))
+    read = imported(app, recordings.publish(app, talk))
+    shown = names_settled(app, read)
+    borne_out = {speaker: name for speaker, name in names.items() if speaker not in strangers}
+    assert shown == talk.numbered() | borne_out, (
+        f"K2: names a model gave, {strangers}, no word of which is said or told, are answered, or "
+        f"the names that speakers give as their own are not: {shown}"
+    )
+
+
+@given(talk=talks(2, 5))
+@FEW_EXAMPLES
+def test_the_model_that_translates_is_asked_once_who_the_speakers_are(
+    app: App, monkeypatch: pytest.MonkeyPatch, talk: Talk
+) -> None:
+    """K2: of a recording of two to five speakers, the model that the settings name to translate
+    is asked who the speakers are, in one request, and no other model is."""
+    recordings = stood_in(monkeypatch)
+    app.model.reset(lambda asked: naming({}))
+    published = recordings.publish(app, talk)
+    names_settled(app, imported(app, published))
+    models = [
+        asked.body["model"]
+        for asked in app.model.asked()
+        if any(material[TITLE] == published.title for material in material_of(asked))
+    ]
+    assert models == [TRANSLATION_MODEL], (
+        f"K2: the speakers of a recording are not asked of the model that translates, "
+        f"{TRANSLATION_MODEL}, in one request, but of {models}"
     )
 
 

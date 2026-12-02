@@ -300,6 +300,104 @@ def test_of_postings_at_one_address_the_one_that_brought_the_episode_is_told_of(
     )
 
 
+def told_apart(posting: SaidPosting, number: int) -> SaidPosting:
+    # The posting, with a summary that the posting of no other number has.
+    return posting.model_copy(update={"summary": said_plainly(f"What feed {number} says of it.")})
+
+
+@given(data=st.data(), form=forms, talk=talks(2, 3), count=st.integers(2, 4))
+@FEW_EXAMPLES
+def test_of_postings_under_one_title_each_episode_is_told_of_by_its_own(
+    subscribing_app: App,
+    feeds: FeedStandin,
+    monkeypatch: pytest.MonkeyPatch,
+    data: Any,
+    form: FeedForm,
+    talk: Talk,
+    count: int,
+) -> None:
+    """B2: of two to four postings of a feed in any form, under one title, each of which carries a
+    recording at an address of its own and has a summary of its own, each read at the reader's
+    word, in any order, is told of to the model asked to name its recording's speakers by its own
+    description."""
+    app, recordings = subscribing_app, stood_in(monkeypatch)
+    app.model.reset(answering({}))
+    published = [recordings.publish(app, talk, Way.FILE) for _ in range(count)]
+    title = data.draw(marked_texts())
+    said = feed_saying(
+        None,
+        [
+            told_apart(data.draw(episodes(st.just(each.address))), number).model_copy(
+                update={"title": title}
+            )
+            for number, each in enumerate(published)
+        ],
+    )
+    address = feed_address(published[0].title)
+    feeds.serve(address, read_feed(written_feed(said, form), "", address))
+    subscription = subscribed(app, address, admit=0)["id"]
+    told: dict[str, str] = {}
+    for shown in data.draw(st.permutations(every_posting(app, subscription))):
+        reading = f"{subscription_path(subscription)}/postings/{shown['number']}/reading"
+        posting = answered(app.client.post(reading), "reading a posting at the reader's word")
+        names_settled(app, settled(app, posting["admission"]["item"]["id"]))
+        told[shown["address"]] = materials_given(app)[-1][DESCRIPTION]
+    expected = {
+        each.address: description_said(posting, form)
+        for each, posting in zip(published, said.postings, strict=True)
+    }
+    assert told == expected, (
+        "B2: of postings under one title, an episode is not told of by its own posting's "
+        f"description: {told} for {expected}"
+    )
+
+
+@given(data=st.data(), form=forms, talk=talks(2, 3), later=st.integers(1, 3))
+@FEW_EXAMPLES
+def test_of_two_subscriptions_that_list_an_episode_the_one_that_brought_it_tells_of_it(
+    subscribing_app: App,
+    feeds: FeedStandin,
+    monkeypatch: pytest.MonkeyPatch,
+    data: Any,
+    form: FeedForm,
+    talk: Talk,
+    later: int,
+) -> None:
+    """B2: of an episode that the feeds in any form of two subscriptions list under one title, each
+    with a summary of its own, the feed subscribed to first listing one to three other episodes
+    after it and its subscription admitting none, the other admitting it at once, the model asked
+    to name the speakers is given the posting's title, and the title of the feed that admitted it
+    and that feed's description of it."""
+    app, recordings = subscribing_app, stood_in(monkeypatch)
+    app.model.reset(answering({}))
+    published = recordings.publish(app, talk, Way.FILE)
+    episode = data.draw(episodes(st.just(published.address))).model_copy(
+        update={"title": data.draw(marked_texts())}
+    )
+    others = data.draw(st.lists(episodes(absolute_addresses), min_size=later, max_size=later))
+    listing, bringing = (
+        feed_saying(data.draw(marked_texts()), [told_apart(episode, number), *listed])
+        for number, listed in enumerate((others, []))
+    )
+    addresses = [feed_address(f"{published.title}-{number}") for number in range(2)]
+    for address, said in zip(addresses, (listing, bringing), strict=True):
+        feeds.serve(address, read_feed(written_feed(said, form), "", address))
+    subscribed(app, addresses[0], admit=0)
+    subscription = subscribed(app, addresses[1], admit=1)
+    [posting] = admissions_ended(app, subscription["id"])
+    names_settled(app, settled(app, posting["admission"]["item"]["id"]))
+    told = [
+        (material[TITLE], material[CHANNEL], material[DESCRIPTION])
+        for material in materials_given(app)
+    ]
+    description = description_said(bringing.postings[0], form)
+    expected = (posting["title"], subscription["title"], description)
+    assert told == [expected], (
+        "B2: an episode that two subscriptions list is not told of by the feed of the one that "
+        f"brought it: {told} for {expected}"
+    )
+
+
 @given(introduced=introduced_talks(2, 5), data=st.data())
 @FEW_EXAMPLES
 def test_a_subscription_removed_meanwhile_does_not_keep_its_episode_from_being_read(

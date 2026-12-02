@@ -25,11 +25,13 @@ from tests.naming import (
     names_settled,
     naming,
     naming_held,
+    namings_asked,
     new_folder,
     read_again,
     rename,
     renaming,
     settled,
+    speakers_view,
     stopped_after,
     white_space,
 )
@@ -178,6 +180,33 @@ def test_a_naming_begun_after_never_replaces_a_name_the_reader_gave(
     assert names_settled(app, read) == names | {
         talk.ids[voice]: name for voice, name in given_to.items()
     }, "K4: a naming begun after the reader named a speaker replaced that name"
+
+
+@given(first=talks(2, 5), second=talks(2, 5), data=st.data())
+@FEW_EXAMPLES
+def test_a_naming_whose_turn_comes_after_the_reader_named_every_speaker_asks_nothing(
+    app: App, monkeypatch: pytest.MonkeyPatch, first: Talk, second: Talk, data: Any
+) -> None:
+    """K4: of a recording of two to five speakers whose naming waits for its turn while the model
+    is held as it is asked about another, and every one of whose speakers a reader names
+    meanwhile, the model is not asked who they are once its turn has come, and they go by the
+    reader's names."""
+    recordings = stood_in(monkeypatch)
+    published = [recordings.publish(app, talk) for talk in (first, second)]
+    given_to = data.draw(names_by_voice(second, given_names, least=len(second.ids)))
+    with naming_held(app, recordings, naming({})):
+        imported(app, published[0])
+        asked_to_name(app, published[0])
+        read = imported(app, published[1])
+        give(app, read, second, given_to)
+        awaited = speakers_view(app, read.document)["awaited"]
+    assert awaited, "K2: the naming of a recording whose turn has not come is not awaited"
+    shown = names_settled(app, read)
+    asked = namings_asked(app, published[1].title)
+    assert (asked, shown) == ([], known_by(second, given_to)), (
+        "K4: once every speaker had a name the reader gave, the model was asked who they are, or "
+        f"the reader's names do not stand: {len(asked)} requests, {shown}"
+    )
 
 
 @given(introduced=introduced_talks(2, 5), data=st.data())
