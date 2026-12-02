@@ -1045,6 +1045,11 @@ class LibraryStore:
         with self.engine.begin() as connection:
             yield AcrossOwners(connection)
 
+    def close(self) -> None:
+        # The connections to the library's file that wait to be used again are closed. A thread
+        # still at work opens one anew, and the lock is held until the process ends.
+        self.engine.dispose()
+
     def owners(self) -> list[str]:
         # Everyone who has an item in the library.
         with self.engine.begin() as connection:

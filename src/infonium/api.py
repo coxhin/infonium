@@ -341,12 +341,14 @@ async def running(service: FastAPI) -> AsyncIterator[None]:
     block_index().resume()
     poller().start()
     yield
-    # The poller hands postings to the intake, so it stops first.
+    # The poller hands postings to the intake, so it stops first, and the library is closed
+    # last.
     poller().close()
     block_index().close()
     intake().close()
     namer().close()
     translator().close()
+    library_store().close()
 
 
 app = FastAPI(title="infonium", lifespan=running)
