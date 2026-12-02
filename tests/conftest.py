@@ -200,10 +200,12 @@ def start_app(
             base_url="https://speech.test/v1", api_key=SecretStr("unused"), model="none"
         ),
         browser=Path("no-such-browser"),
+        speakers=Path("no-such-speaker-engine"),
     )
     started: list[App] = []
-    # The service's own providers of its translator, its poller and its models, called anew for
-    # each start.
+    # The service's own providers of its namer, its translator, its poller and its models, called
+    # anew for each start.
+    made_namer = api.namer.__wrapped__
     made_translator = api.translator.__wrapped__
     made_poller = api.poller.__wrapped__
     made_language_model = api.language_model.__wrapped__
@@ -218,9 +220,7 @@ def start_app(
         folder: str = DATA_FOLDER,
     ) -> App:
         store = LibraryStore(tmp_path / folder)
-        reader = intake.Intake(store=store, readers=api.READERS, engines=engines)
         monkeypatch.setattr(api, "library_store", lambda: store)
-        monkeypatch.setattr(api, "intake", lambda: reader)
         index = search.BlockIndex(
             store=store,
             engine=embedding.EmbeddingEngine(
@@ -231,12 +231,13 @@ def start_app(
         )
         monkeypatch.setattr(api, "block_index", lambda: index)
 
-        # The translator and the models are made anew for each start by the service's own
-        # providers, on the test's library, speaking the wire API given. The default model of
-        # translations has a name of its own, so that the stand-in tells its requests from
+        # The namer, the translator and the models are made anew for each start by the service's
+        # own providers, on the test's library, speaking the wire API given. The default model
+        # of translations has a name of its own, so that the stand-in tells its requests from
         # those of the model that writes digests. GLM's endpoint is the stand-in's, reached
         # with no key until a test gives one, and its pace, made anew too, is too quick to
-        # hold a test back until a test sets it.
+        # hold a test back until a test sets it. The intake, whose engines are stand-ins, is
+        # made here, with the service's namer.
         monkeypatch.setattr(api.settings, "wire_api", wire_api)
         monkeypatch.setattr(api.settings, "model", STANDIN_MODEL)
         monkeypatch.setattr(api.settings, "translation_model", TRANSLATION_MODEL)
@@ -247,6 +248,12 @@ def start_app(
         monkeypatch.setattr(api, "language_model", cache(made_language_model))
         monkeypatch.setattr(api, "answering_model", cache(made_answering_model))
         monkeypatch.setattr(api.settings, "language", language)
+        # The namer takes the provider of models as it stands now: a test that gives it another
+        # model sets the namer's own, for setting the service's provider later does not reach it.
+        naming = made_namer()
+        monkeypatch.setattr(api, "namer", lambda: naming)
+        reader = intake.Intake(store=store, readers=api.READERS, engines=engines, namer=naming)
+        monkeypatch.setattr(api, "intake", lambda: reader)
         translating = made_translator()
         monkeypatch.setattr(api, "translator", lambda: translating)
         polling = poller()

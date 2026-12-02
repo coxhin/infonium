@@ -1,5 +1,4 @@
 import re
-import signal
 import subprocess
 import unicodedata
 from enum import StrEnum
@@ -87,9 +86,6 @@ PAGE_SECONDS = 20
 SPARE_SECONDS = 60
 SILENT_ENGINE = "the PDF engine left with status {status} and wrote nothing"
 STOPPED_ENGINE = "the PDF engine was stopped by signal {signal}"
-# The signals that have a name, by their numbers. A system has more signals than names, and
-# one without a name goes by its number.
-SIGNAL_NAMES = {int(named): named.name for named in signal.Signals}
 CONTROL_CHARACTER = "Cc"
 # The control characters that lay text out; a listing keeps them.
 LAYOUT_CHARACTERS = "\n\t"
@@ -345,8 +341,7 @@ def engine_results(to_parse: FileToParse, page_count: int) -> Path:
         # A signal stops the engine in the middle of its work, where the last line it wrote
         # says only how far it had come. A program stopped so leaves with the signal's number
         # as its status, below zero.
-        stopped_by = -status
-        raise UnparsedFile(STOPPED_ENGINE.format(signal=SIGNAL_NAMES.get(stopped_by, stopped_by)))
+        raise UnparsedFile(STOPPED_ENGINE.format(signal=lineage.signal_name(-status)))
     if status or not results:
         stripped = [line.strip() for line in log.read_text("utf-8", "replace").splitlines()]
         log_lines = [line for line in stripped if line]

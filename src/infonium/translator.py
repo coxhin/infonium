@@ -10,7 +10,7 @@ from pydantic import BaseModel
 from infonium.asking import Work, document_first_uses, requests_of, translate_blocks
 from infonium.document import BlockNumber, Document
 from infonium.language_model import LanguageModel, StructuredCompletion
-from infonium.library import Item, Library, LibraryStore, NotInLibrary, Read
+from infonium.library import Library, LibraryStore, NotInLibrary, holds_document
 from infonium.reasons import failure_reason
 from infonium.shelf import (
     Course,
@@ -87,14 +87,6 @@ def progress_of(record: TranslationRecord, document: Document, kept: int) -> Pro
 def is_current(records: list[TranslationRecord], run: int) -> bool:
     # Whether the run is the one the translation goes on in.
     return any(record.run == run and isinstance(record.course, Running) for record in records)
-
-
-def holds_document(item: Item, document_id: str) -> bool:
-    match item.reading:
-        case Read(document=held):
-            return held == document_id
-        case _:
-            return False
 
 
 def restarted(

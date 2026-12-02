@@ -165,7 +165,7 @@ def test_a_library_kept_before_folders_keeps_the_rows_of_its_tables_when_it_is_a
             assert folders_listed(app) == [], "S11: a library kept before folders has folders"
             answered_owner(app)
     app.stop()
-    app.store.engine.dispose()
+    app.store.close()
     now = tables_of(library_file(tmp_path))
     for table in compared:
         assert now[table] == tables[table], (

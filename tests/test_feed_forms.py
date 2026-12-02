@@ -229,8 +229,12 @@ RSS_0_92 = """<?xml version="1.0"?>
 </channel></rss>"""
 
 
-def posting_at(address: str, title: str, published: datetime | None = None) -> Posting:
-    return Posting(key=address, title=title, address=address, published=published)
+def posting_at(
+    address: str, title: str, published: datetime | None = None, description: str = ""
+) -> Posting:
+    return Posting(
+        key=address, title=title, address=address, published=published, description=description
+    )
 
 
 OLD_FORMS = {
@@ -280,6 +284,7 @@ OLD_FORMS = {
                 posting_at(
                     "https://show.test/1.mp3",
                     "An episode about night trains, told by the guard who rode them.",
+                    description="An episode about night trains, told by the guard who rode them.",
                 ),
                 posting_at("https://show.test/2", "The second episode"),
             ],

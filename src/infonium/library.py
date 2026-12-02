@@ -16,7 +16,18 @@ from pydantic import AwareDatetime, BaseModel, Field, StringConstraints, TypeAda
 from sqlalchemy.dialects import sqlite
 
 from infonium.digest import Digest, EarlierDigest, RecipeChoice, Section, SectionForm
-from infonium.document import HTML_MEDIA_TYPE, Document, Figure, KeptPicture, MediaType, Tagged
+from infonium.document import (
+    HTML_MEDIA_TYPE,
+    RECORDING_MEDIA_TYPES,
+    Document,
+    Figure,
+    KeptPicture,
+    MediaType,
+    Paragraph,
+    Speaker,
+    SpeakerId,
+    Tagged,
+)
 from infonium.recipe import DigestStyle
 
 # The one user of a self-hosted library. Item ids hash the owner, so a deployment that adds
@@ -70,6 +81,7 @@ AWAIT_WRITER = f"PRAGMA busy_timeout = {WRITER_PATIENCE_MILLISECONDS}"
 # says how.
 PRIMARY_CODE = 0xFF
 TIMESTAMP = TypeAdapter(AwareDatetime)
+SPEAKERS = TypeAdapter(dict[SpeakerId, Speaker])
 
 metadata = sqlalchemy.MetaData()
 item_table = sqlalchemy.Table(
@@ -350,6 +362,14 @@ def item_with(item: Item, reading: Reading) -> Item:
     return Item(id=item.id, origin=item.origin, added=item.added, reading=reading)
 
 
+def holds_document(item: Item, document_id: str) -> bool:
+    match item.reading:
+        case Read(document=held):
+            return held == document_id
+        case _:
+            return False
+
+
 class SeenItem(BaseModel):
     # An item, and when its reader first had its document on show; none, if never. The media
     # type is that of the file kept of its source: beside the document it holds, or, while it
@@ -421,8 +441,12 @@ kept_title = sqlalchemy.func.json_extract(
 )
 SNAPSHOT_PATH = field_path((Document, "snapshot"))
 MEDIA_TYPE_PATH = field_path((Document, "media_type"))
+SPEAKERS_PATH = field_path((Document, "speakers"))
+BLOCKS_PATH = field_path((Document, "blocks"))
+SPEAKER_PATH = field_path((Paragraph, "speaker"))
 document_snapshot = sqlalchemy.func.json_extract(document_table.c.body, SNAPSHOT_PATH)
 document_media_type = sqlalchemy.func.json_extract(document_table.c.body, MEDIA_TYPE_PATH)
+document_speakers = sqlalchemy.func.json_extract(document_table.c.body, SPEAKERS_PATH)
 arrival_snapshot = sqlalchemy.func.json_extract(
     item_table.c.body,
     field_path(
@@ -881,6 +905,45 @@ class Library:
             raise NotInLibrary(f"document {document_id} is not in the library")
         return Document.model_validate_json(body)
 
+    def keep_speakers(self, document_id: str, speakers: dict[SpeakerId, Speaker]) -> None:
+        # In place of the speakers of the document, which are the same by other names.
+        kept = sqlalchemy.func.json(SPEAKERS.dump_json(speakers).decode())
+        self.connection.execute(
+            sqlalchemy.update(document_table)
+            .where(document_table.c.owner == self.owner, document_table.c.id == document_id)
+            .values(body=sqlalchemy.func.json_set(document_table.c.body, SPEAKERS_PATH, kept))
+        )
+
+    def spoken_blocks(self, places: list[tuple[str, int]]) -> dict[tuple[str, int], str | None]:
+        # Of the blocks given by their documents and numbers, those of recordings, each with the
+        # name of the speaker who speaks it, if one does.
+        block = sqlalchemy.func.json_each(document_table.c.body, BLOCKS_PATH).table_valued(
+            "key", "value", joins_implicitly=True
+        )
+        rows = self.connection.execute(
+            sqlalchemy.select(
+                document_table.c.id,
+                block.c.key,
+                sqlalchemy.func.json_extract(block.c.value, SPEAKER_PATH),
+                document_speakers,
+            )
+            .join(media_type_table, media_type_table.c.document_id == document_table.c.id)
+            .where(
+                document_table.c.owner == self.owner,
+                sqlalchemy.or_(
+                    *(
+                        media_type_table.c.media_type.startswith(kind)
+                        for kind in RECORDING_MEDIA_TYPES
+                    )
+                ),
+                sqlalchemy.tuple_(document_table.c.id, block.c.key).in_(places),
+            )
+        ).all()
+        return {
+            (document, number): SPEAKERS.validate_json(speakers)[speaker].name if speaker else None
+            for document, number, speaker, speakers in rows
+        }
+
     def kept_picture(self, document_id: str, name: str) -> KeptPicture:
         # A picture that a figure of the owner's document carries, by its name. A picture that
         # the document does not name is not found, though the library may keep it for another.
@@ -981,6 +1044,11 @@ class LibraryStore:
         # subscribe before anything is read.
         with self.engine.begin() as connection:
             yield AcrossOwners(connection)
+
+    def close(self) -> None:
+        # The connections to the library's file that wait to be used again are closed. A thread
+        # still at work opens one anew, and the lock is held until the process ends.
+        self.engine.dispose()
 
     def owners(self) -> list[str]:
         # Everyone who has an item in the library.

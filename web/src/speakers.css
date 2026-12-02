@@ -1,0 +1,50 @@
+.speaker-label {
+  display: block;
+  margin: 0.9rem 0 0.25rem;
+  color: var(--accent-ink);
+  font-size: var(--fs-ui);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+  user-select: none;
+}
+
+/* The name is drawn and not read out: the label says it. */
+.speaker-label::before {
+  content: attr(data-name);
+  content: attr(data-name) / "";
+}
+
+.speaker-names {
+  margin: 0.8rem 0 1.2rem;
+  padding: 0.6rem 0.8rem;
+  border: 1px solid var(--line);
+  border-radius: var(--r-row);
+  font-size: var(--fs-ui);
+}
+
+.speaker-names summary {
+  cursor: pointer;
+  color: var(--ink-2);
+}
+
+.speaker-names .hint {
+  margin: 0.4rem 0 0;
+  color: var(--ink-2);
+}
+
+.speaker-names form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) auto;
+  gap: 0.5rem;
+  align-items: center;
+  margin: 0.5rem 0;
+}
+
+.speaker-names label {
+  overflow-wrap: anywhere;
+}
+
+.speaker-names .status {
+  grid-column: 1 / -1;
+  margin: 0;
+}

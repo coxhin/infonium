@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef } from "react";
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import type { Anchor, Anchors, ItemDocument, ItemEntry, TimePlace } from "./client";
 import { BLOCK_ATTRIBUTE, SourceBlock } from "./blocks";
 import { unitOffset, unitOffsets } from "./blocktext";
@@ -11,6 +11,7 @@ import { standingInText, useStandingTold } from "./placekeeping";
 import { inView, scrollerOf, scrolls, uncovered } from "./scrolling";
 import { translatedStretch } from "./sentences";
 import type { Setting } from "./setting";
+import { SpeakerLabel, SpeakerNames, speakerFrom, useSpeakers } from "./speakers";
 import { useTextMarks } from "./textmarks";
 import { useSelectionHandedOver, type TextOnShow } from "./textselection";
 import { rangeIn, rangesThrough, textOf } from "./textpieces";
@@ -47,6 +48,7 @@ export function Reader({
   entry,
   title,
   itemDocument,
+  earlier,
   setting,
   translation,
   pointed,
@@ -57,6 +59,8 @@ export function Reader({
   entry: ItemEntry;
   title: string;
   itemDocument: ItemDocument;
+  // Whether the document is an earlier reading of the item, whose speakers keep their names.
+  earlier: boolean;
   setting: Setting;
   translation: TranslationState;
   pointed: Anchors | undefined;
@@ -65,6 +69,7 @@ export function Reader({
   onShow: boolean;
 }) {
   const blocks = itemDocument.blocks;
+  const [speakers, named] = useSpeakers(itemDocument);
   const asLines = playing !== undefined && setting !== "source";
   // The anchors of the passage pointed at in this document, by block, so that each row is
   // given its own and the others are not drawn again.
@@ -140,6 +145,9 @@ export function Reader({
         )}
         {blocks[0]?.kind !== "heading" && <h1>{title}</h1>}
       </header>
+      {!earlier && (
+        <SpeakerNames documentId={itemDocument.id} speakers={speakers} onNamed={named} />
+      )}
       {asLines ? (
         <>
           {/* The source blocks stay in the page, out of sight, so that citations resolve. */}
@@ -155,6 +163,7 @@ export function Reader({
           <Transcript
             documentId={itemDocument.id}
             blocks={blocks}
+            names={speakers.names}
             translations={translation.blocks}
             setting={setting}
             again={translation.again}
@@ -169,18 +178,20 @@ export function Reader({
       ) : (
         <Watched value={watched}>
           {blocks.map((block, number) => (
-            <Row
-              key={number}
-              block={block}
-              documentId={itemDocument.id}
-              number={number}
-              setting={setting}
-              translated={translations?.get(number)}
-              again={translation.again.get(number)}
-              pointed={pointedHere.get(number)}
-              onAgain={translation.translateAgain}
-              missing={leftOut.has(number)}
-            />
+            <Fragment key={number}>
+              <SpeakerLabel name={speakerFrom(blocks, number, speakers.names)} />
+              <Row
+                block={block}
+                documentId={itemDocument.id}
+                number={number}
+                setting={setting}
+                translated={translations?.get(number)}
+                again={translation.again.get(number)}
+                pointed={pointedHere.get(number)}
+                onAgain={translation.translateAgain}
+                missing={leftOut.has(number)}
+              />
+            </Fragment>
           ))}
         </Watched>
       )}

@@ -15,6 +15,7 @@ import httpx
 from pydantic import BaseModel
 
 from infonium import browser, captions, guard, media, pdf, recording, speech, webpage, webpictures
+from infonium.announcement import Announcement
 from infonium.document import (
     BROKEN_OFF_SOURCE,
     CONTENT_TYPE,
@@ -25,7 +26,6 @@ from infonium.document import (
     OVERSIZE_SOURCE,
     PAGE_MEDIA_TYPES,
     PDF_MEDIA_TYPE,
-    RECORDING_MEDIA_TYPES,
     UNDECLARED,
     UNKNOWN_MEDIA_TYPE,
     USER_AGENT,
@@ -37,6 +37,7 @@ from infonium.document import (
     declared_media_type,
     document_of,
     error_status,
+    is_recording,
     turned_away,
     word_count,
 )
@@ -45,9 +46,11 @@ from infonium.library import (
     FirstUnderway,
     Item,
     KeptSource,
+    Library,
     LibraryStore,
     Link,
     Origin,
+    OwnerTransaction,
     Read,
     Reading,
     StagedPicture,
@@ -64,6 +67,12 @@ from infonium.library import (
     reading_started,
 )
 from infonium.reasons import failure_reason
+from infonium.speakers.attribution import with_speakers
+from infonium.speakers.engine import heard_turns
+from infonium.speakers.given import GivenNames
+from infonium.speakers.namer import AwaitedNaming, Namer
+from infonium.speakers.turns import speaker_turns
+from infonium.subscriptions.subscription import Subscriptions
 from infonium.transcript import Transcript, transcript_blocks
 
 # The longest a fetch may take in all, and the most it may bring.
@@ -98,10 +107,11 @@ class Source(BaseModel):
 
 class Engines(BaseModel):
     # Where the programs and services that read sources are found: the browser renders a web
-    # page that scripts build.
+    # page that scripts build, and the speaker engine tells a recording's voices apart.
     pdf: Path
     recogniser: speech.Recogniser
     browser: Path
+    speakers: Path
 
 
 class PageCopy(BaseModel):
@@ -123,6 +133,11 @@ class Readout(BaseModel):
     extracted: Extracted
     file: Path
     media_type: MediaType
+
+
+class SpokenReadout(Readout):
+    # What reading a recording gives, with what is told of it beside it.
+    announcement: Announcement
 
 
 def media_type_of(file: Path, declared: str) -> str:
@@ -176,34 +191,40 @@ def uploaded(file: Path, name: str) -> Source:
 
 
 def spoken_readout(
-    extractor: str, title: str, audio: recording.AudioTrack, transcript: Transcript
-) -> Readout:
+    extractor: str, announcement: Announcement, audio: recording.AudioTrack, transcript: Transcript
+) -> SpokenReadout:
     blocks = transcript_blocks(transcript)
     if not blocks:
-        raise UnreadableSource(f"no speech in {title}")
-    return Readout(
+        raise UnreadableSource(f"no speech in {announcement.title}")
+    return SpokenReadout(
         extractor=extractor,
-        extracted=Extracted(title=title, blocks=blocks),
+        extracted=Extracted(title=announcement.title, blocks=blocks),
         file=audio.file,
         media_type=audio.media_type,
+        announcement=announcement,
     )
 
 
 def recognised_readout(
-    title: str, audio: recording.AudioTrack, recogniser: speech.Recogniser
-) -> Readout:
+    announcement: Announcement, audio: recording.AudioTrack, engines: Engines
+) -> SpokenReadout:
     # The words are recognised in the sound that is kept, so that their times are times of
-    # the recording a reader plays.
-    transcript = speech.transcribe(audio, recogniser)
-    return spoken_readout(speech.EXTRACTOR, title, audio, transcript)
+    # the recording a reader plays, and apart for each speaker's turn.
+    turns = speaker_turns(heard_turns(audio, engines.speakers))
+    changes = [turn.start for turn in turns[1:]]
+    transcript = speech.transcribe(audio, engines.recogniser, changes)
+    return spoken_readout(speech.EXTRACTOR, announcement, audio, with_speakers(transcript, turns))
 
 
-def media_page_readout(url: str, directory: Path, engines: Engines) -> Readout:
+def media_page_readout(url: str, directory: Path, engines: Engines) -> SpokenReadout:
     match media.fetch_media(url, directory):
-        case media.CaptionedMedia(title=title, audio=audio, transcript=transcript):
-            return spoken_readout(captions.EXTRACTOR, title, audio, transcript)
-        case media.UncaptionedMedia(title=title, audio=audio):
-            return recognised_readout(title, audio, engines.recogniser)
+        case media.CaptionedMedia(announcement=announcement, audio=audio, transcript=transcript):
+            turns = speaker_turns(heard_turns(audio, engines.speakers))
+            return spoken_readout(
+                captions.EXTRACTOR, announcement, audio, with_speakers(transcript, turns)
+            )
+        case media.UncaptionedMedia(announcement=announcement, audio=audio):
+            return recognised_readout(announcement, audio, engines)
 
 
 def page_copy(asked: str, file: Path, served: str) -> PageCopy:
@@ -319,11 +340,12 @@ def readout_of(source: Source, directory: Path, engines: Engines) -> Readout:
             file=source.file,
             media_type=source.media_type,
         )
-    if source.media_type.startswith(RECORDING_MEDIA_TYPES):
+    if is_recording(source.media_type):
+        title = recording.own_title(source.file) or title_of(source.reference)
         return recognised_readout(
-            recording.own_title(source.file) or title_of(source.reference),
+            Announcement(title=title, channel="", description=""),
             recording.audio_track(source.file, directory),
-            engines.recogniser,
+            engines,
         )
     raise UnreadableSource(f"infonium cannot read {source.reference}: {source.media_type}")
 
@@ -343,12 +365,30 @@ def pictured_blocks(extracted: Extracted, staged: dict[Path, StagedPicture]) -> 
     return blocks
 
 
+def told_of(transaction: OwnerTransaction, origin: Origin, told: Announcement) -> Announcement:
+    # What is told of a recording, with what the subscription that brought it tells besides: a
+    # recording's own file tells no more than its title, and often not that.
+    match origin:
+        case Subscribed(url=url, called=called, subscription=subscription):
+            # Of several postings at one address, the one that brought the recording goes first.
+            announced = Subscriptions(transaction).announcements(subscription, url)
+            listed = sorted(announced, key=lambda each: each.title != called)
+            return Announcement(
+                title=called,
+                channel=told.channel or next((each.channel for each in listed), ""),
+                description=told.description or next((each.description for each in listed), ""),
+            )
+        case _:
+            return told
+
+
 class Intake:
     # Reads the sources of a library's items into documents, a few at a time and off the
     # thread that asks.
-    def __init__(self, store: LibraryStore, readers: int, engines: Engines) -> None:
+    def __init__(self, store: LibraryStore, readers: int, engines: Engines, namer: Namer) -> None:
         self.store = store
         self.engines = engines
+        self.namer = namer
         self.pool = ThreadPoolExecutor(max_workers=readers, thread_name_prefix="reader")
         # A change to an item's reading, to the waiting copy of its upload, and to the files kept
         # of sources as they arrived, is made by one thread at a time. So an item that is being
@@ -521,8 +561,10 @@ class Intake:
             # A reading that gives a document the library keeps already leaves that document and
             # its file as they are, and keeps no other file beside it; of its pictures, it keeps
             # those it gives the document's figures that have none.
+            awaited: list[AwaitedNaming] = []
             with self.turn:
-                with self.store.library(owner) as library:
+                with self.store.transaction(owner) as transaction:
+                    library = Library(transaction)
                     current = library.item(item_id)
                     # An item that a subscription brought goes by what its posting is called,
                     # which is what the reader saw listed; any other by its source's own title.
@@ -539,9 +581,15 @@ class Intake:
                     for picture in pictures.values():
                         if new_document or picture.name in given:
                             self.store.keep_picture(picture)
+                    if isinstance(readout, SpokenReadout):
+                        told = told_of(transaction, current.origin, readout.announcement)
+                        GivenNames(transaction).carry(item.id, document.id)
+                        awaited = self.namer.awaited(transaction, document.id, told)
                     library.keep_item(item_with(current, settled))
                 self.drop_upload(current)
                 self.drop_arrival(current.reading, [snapshot.name] if new_document else [])
+            for naming in awaited:
+                self.namer.begin(owner, naming)
         finally:
             for file in staged:
                 file.unlink(missing_ok=True)

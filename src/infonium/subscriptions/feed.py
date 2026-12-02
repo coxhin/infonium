@@ -35,6 +35,7 @@ from pydantic import (
     TypeAdapter,
 )
 
+from infonium.announcement import ANNOUNCED_CHARACTERS
 from infonium.document import (
     CONTENT_TYPE,
     PAGE_MEDIA_TYPES,
@@ -81,8 +82,10 @@ LISTED_OPENING = re.compile(
     re.IGNORECASE,
 )
 MOST_LISTED = 50
-# How much of its summary's text a posting without a title is called by.
+# How much of its summary's text a posting without a title is called by, and how much of the
+# markup of a recording's description is read for its text, which is cut as an announcement's is.
 SUMMARY_TITLE_CHARACTERS = 80
+DESCRIPTION_MARKUP_CHARACTERS = 20 * ANNOUNCED_CHARACTERS
 
 # A byte order mark names the encoding of what follows it; the codec named reads past it. The
 # mark of UTF-32 begins with that of UTF-16, and is looked for first.
@@ -238,11 +241,13 @@ class Posting(BaseModel):
     # One thing a feed lists for reading: an article, an episode, a video. The key tells it from
     # the feed's other postings and is the same each time the feed is read. The address is what
     # is fetched and read when the posting is admitted to a library: its recording where it
-    # carries one, its page otherwise.
+    # carries one, its page otherwise. The description is what the feed tells of a recording,
+    # which its file does not; a page tells it itself. One listed without it has none.
     key: PostingKey
     title: Title
     address: WebAddress
     published: AwareDatetime | None
+    description: Annotated[str, StringConstraints(max_length=ANNOUNCED_CHARACTERS)] = ""
 
 
 class Feed(BaseModel):
@@ -271,10 +276,11 @@ class GivenText(BaseModel):
 
 class Listing(BaseModel):
     # One posting as a feed lists it, whatever the feed's format: its id, the addresses it may
-    # be read at in the order they are preferred (its recordings, then its pages), its title,
+    # be read at in the order they are preferred, its recordings before its pages, its title,
     # the texts that summarise it, and the times it was published and last updated, as written.
     id: str
-    addresses: list[str]
+    recordings: list[str]
+    pages: list[str]
     title: GivenText | None
     summaries: list[GivenText]
     times: list[str]
@@ -535,12 +541,27 @@ def title_of(listing: Listing, address: str) -> str:
     return titled or next(summarised, cut(address, TITLE_CHARACTERS))
 
 
-def posting_of(listing: Listing, address: str) -> Posting:
+def description_of(listing: Listing) -> str:
+    # The text of the first of a posting's summaries that holds any.
+    read = (
+        plain_text(
+            summary.model_copy(update={"value": summary.value[:DESCRIPTION_MARKUP_CHARACTERS]})
+        )
+        for summary in listing.summaries
+    )
+    return cut(next((text for text in read if text), ""), ANNOUNCED_CHARACTERS)
+
+
+def posting_of(listing: Listing, address: str, is_recording: bool) -> Posting:
     given = NOT_IN_XML.sub(WORD_GAP, listing.id).strip() or address
     key = given if len(given) <= KEY_CHARACTERS else hashlib.sha256(given.encode()).hexdigest()
     moments = (moment for moment in map(moment_of, listing.times) if moment is not None)
     return Posting(
-        key=key, title=title_of(listing, address), address=address, published=next(moments, None)
+        key=key,
+        title=title_of(listing, address),
+        address=address,
+        published=next(moments, None),
+        description=description_of(listing) if is_recording else "",
     )
 
 
@@ -551,10 +572,11 @@ def feed_of(
     # at is left out, and of two postings with one key the first is kept.
     postings: dict[str, Posting] = {}
     for listing in listings:
-        addresses = web_addresses(listing.addresses, address)
+        recordings = web_addresses(listing.recordings, address)
+        addresses = [*recordings, *web_addresses(listing.pages, address)]
         if not addresses:
             continue
-        posting = posting_of(listing, addresses[0])
+        posting = posting_of(listing, addresses[0], is_recording=bool(recordings))
         postings.setdefault(posting.key, posting)
         if len(postings) == MOST_POSTINGS:
             break
@@ -589,7 +611,8 @@ def listing_of_entry(entry: ParsedEntry) -> Listing:
     linked = entry.link if not from_guid or entry.link.casefold().startswith(WEB_SCHEMES) else ""
     return Listing(
         id=entry.id,
-        addresses=[*recordings, *pages, linked],
+        recordings=recordings,
+        pages=[*pages, linked],
         title=given_text(entry.title_detail) if entry.title_detail is not None else None,
         summaries=[given_text(text) for text in [entry.summary_detail, *entry.content] if text],
         times=[entry.published, entry.updated],
@@ -722,7 +745,8 @@ def listing_of_item(item: JsonFeedItem) -> Listing:
     ]
     return Listing(
         id=item.id or "",
-        addresses=[*recordings, item.url or "", item.external_url or ""],
+        recordings=recordings,
+        pages=[item.url or "", item.external_url or ""],
         title=GivenText(value=item.title, kind=TextKind.PLAIN) if item.title else None,
         summaries=[GivenText(value=value, kind=kind) for value, kind in summaries if value],
         times=[written for written in [item.date_published, item.date_modified] if written],

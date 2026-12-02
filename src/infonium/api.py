@@ -43,12 +43,15 @@ from infonium.digest import (
 from infonium.document import (
     HTML_MEDIA_TYPE,
     PDF_MEDIA_TYPE,
-    RECORDING_MEDIA_TYPES,
     Block,
     BlockNumber,
+    Document,
     MediaType,
+    SpeakerId,
+    SpeakerName,
     Tagged,
     error_text,
+    is_recording,
 )
 from infonium.embedding import EmbeddingEngine
 from infonium.folder import (
@@ -114,6 +117,8 @@ from infonium.revalidation import Revalidation
 from infonium.revision import Revision, RevisionNumber, Revisions
 from infonium.search import BlockIndex, IndexFailed
 from infonium.settings import Settings
+from infonium.speakers.given import GivenNames
+from infonium.speakers.namer import AwaitedNames, Namer
 from infonium.speech import Recogniser
 from infonium.subscriptions.feed import UnreadableFeed
 from infonium.subscriptions.poller import Poller, ScheduleStopped
@@ -222,8 +227,16 @@ def intake() -> Intake:
             model=settings.speech_model,
         ),
         browser=settings.browser,
+        speakers=settings.speaker_engine,
     )
-    return Intake(store=library_store(), readers=READERS, engines=engines)
+    return Intake(store=library_store(), readers=READERS, engines=engines, namer=namer())
+
+
+@cache
+def namer() -> Namer:
+    # Speakers are named by the model that translates, over connections that the service's
+    # stopping cuts.
+    return Namer(store=library_store(), model=partial(answering_model, settings.translation_model))
 
 
 @cache
@@ -296,7 +309,7 @@ def language_model(name: str) -> LanguageModel:
 
 @cache
 def answering_model(name: str) -> LanguageModel:
-    # The same model, over connections that a reader who leaves cuts.
+    # The same model, over connections that are cut where a reader leaves, or the service stops.
     if name in settings.glm_models:
         return endable_glm_model(name=name, endpoint=glm_endpoint(name))
     return endable_openai_model(name=name, wire_api=settings.wire_api)
@@ -322,16 +335,20 @@ async def running(service: FastAPI) -> AsyncIterator[None]:
     # The openai client says at INFO when it sends a request again; a slow answer is
     # explained by that beside the times of each request.
     logging.getLogger(OPENAI_LOGGER).setLevel(logging.INFO)
+    namer().resume()
     intake().resume()
     translator().resume()
     block_index().resume()
     poller().start()
     yield
-    # The poller hands postings to the intake, so it stops first.
+    # The poller hands postings to the intake, so it stops first, and the library is closed
+    # last.
     poller().close()
     block_index().close()
     intake().close()
+    namer().close()
     translator().close()
+    library_store().close()
 
 
 app = FastAPI(title="infonium", lifespan=running)
@@ -374,7 +391,7 @@ def media_of(media_type: str | None) -> Media | None:
     # What an item is read as, by the media type of the file kept of its source; none where
     # no file is kept, or where the file is of another kind.
     match media_type:
-        case str() if media_type.startswith(RECORDING_MEDIA_TYPES):
+        case str() if is_recording(media_type):
             return Media.RECORDING
         case str():
             return MEDIA_OF_TYPES.get(media_type)
@@ -396,12 +413,26 @@ class ItemEntry(BaseModel):
     folder: str | None
 
 
+class SpeakersView(BaseModel):
+    # The speakers of a recording by the names they go by, none where they are not told apart.
+    # While names are awaited, a model is being asked who they are, and they may come to go by
+    # others.
+    names: dict[SpeakerId, SpeakerName]
+    awaited: bool
+
+
 class DocumentView(BaseModel):
     # The media type is that of the source kept beside the document, which says what a
     # reader can show of it: a page, the pages of a file, or a recording.
     id: str
     media_type: MediaType
     blocks: list[Block]
+    speakers: SpeakersView
+
+
+class SpeakerNaming(BaseModel):
+    # The name a reader gives a speaker.
+    name: SpeakerName
 
 
 class DigestView(BaseModel):
@@ -930,11 +961,45 @@ def see_item(item_id: str, owner: Owner) -> ItemEntry:
     return entry_of(seen, placed)
 
 
+def speakers_view(transaction: OwnerTransaction, document: Document) -> SpeakersView:
+    return SpeakersView(
+        names={id: speaker.name for id, speaker in document.speakers.items()},
+        awaited=AwaitedNames(transaction).holds(document.id),
+    )
+
+
+def document_view(transaction: OwnerTransaction, document: Document) -> DocumentView:
+    return DocumentView(
+        id=document.id,
+        media_type=document.media_type,
+        blocks=document.blocks,
+        speakers=speakers_view(transaction, document),
+    )
+
+
 @app.get("/api/items/{item_id}/document", responses=NOT_IN_LIBRARY)
 def item_document(item_id: str, owner: Owner) -> DocumentView:
-    with library_store().library(owner) as library:
-        document = library.holding(item_id).document
-    return DocumentView(id=document.id, media_type=document.media_type, blocks=document.blocks)
+    with library_store().read_transaction(owner) as transaction:
+        return document_view(transaction, Library(transaction).holding(item_id).document)
+
+
+@app.get("/api/documents/{document_id}/speakers", responses=NOT_IN_LIBRARY)
+def document_speakers(document_id: str, owner: Owner) -> SpeakersView:
+    # The speakers of a document of the owner's, any revision of an item, for a reader who waits
+    # for their names.
+    with library_store().read_transaction(owner) as transaction:
+        return speakers_view(transaction, Library(transaction).owned_document(document_id))
+
+
+@app.patch("/api/documents/{document_id}/speakers/{speaker_id}", responses=NOT_IN_LIBRARY)
+def name_speaker(
+    document_id: str, speaker_id: SpeakerId, naming: SpeakerNaming, owner: Owner
+) -> SpeakersView:
+    # The reader names a speaker of the document an item holds. The name stands wherever the
+    # speaker is named from now on, and in the documents the item is read into later.
+    with library_store().write_transaction(owner) as transaction:
+        document = GivenNames(transaction).give(document_id, speaker_id, naming.name)
+        return speakers_view(transaction, document)
 
 
 @app.post("/api/items/{item_id}/reading", responses=NOT_IN_LIBRARY | NOTHING_KEPT)
@@ -965,10 +1030,10 @@ def item_revisions(item_id: str, owner: Owner) -> ItemRevisions:
 @app.get("/api/items/{item_id}/revisions/{number}/document", responses=NOT_IN_LIBRARY)
 def revision_document(item_id: str, number: RevisionNumber, owner: Owner) -> DocumentView:
     # The document of one revision of the item, the one it holds now or an earlier one.
-    with library_store().transaction(owner) as transaction:
+    with library_store().read_transaction(owner) as transaction:
         revision = Revisions(transaction).numbered(item_id, number)
         document = Library(transaction).owned_document(revision.document)
-    return DocumentView(id=document.id, media_type=document.media_type, blocks=document.blocks)
+        return document_view(transaction, document)
 
 
 @app.post("/api/items/{item_id}/standing", responses=NOT_IN_LIBRARY | NOT_HELD)

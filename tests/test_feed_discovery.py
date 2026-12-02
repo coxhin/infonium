@@ -68,7 +68,10 @@ def rss_feed(title: str) -> bytes:
     return (
         f'<?xml version="1.0" encoding="utf-8"?><rss version="2.0"><channel><title>{title}</title>'
         "<link>https://blog.test/</link><item><title>A posting</title>"
-        f"<link>https://blog.test/p/{title}</link></item></channel></rss>"
+        f"<link>https://blog.test/p/{title}</link></item><item><title>An episode</title>"
+        f"<description>An episode of {title}.</description>"
+        '<enclosure url="https://blog.test/1.mp3" length="1024" type="audio/mpeg"/></item>'
+        "</channel></rss>"
     ).encode()
 
 
@@ -76,12 +79,19 @@ def atom_feed(title: str) -> bytes:
     return (
         f'<?xml version="1.0" encoding="utf-8"?><feed xmlns="http://www.w3.org/2005/Atom">'
         f"<title>{title}</title><entry><id>tag:blog.test,2026:{title}</id><title>A posting</title>"
-        f'<link href="https://blog.test/p/{title}"/></entry></feed>'
+        f'<link href="https://blog.test/p/{title}"/></entry>'
+        f"<entry><id>tag:blog.test,2026:{title}-1</id><title>An episode</title>"
+        f"<summary>An episode of {title}.</summary>"
+        '<link rel="enclosure" type="audio/mpeg" href="https://blog.test/1.mp3"/></entry></feed>'
     ).encode()
 
 
 def json_feed(title: str) -> bytes:
-    items = [{"id": title, "url": f"https://blog.test/p/{title}", "title": "A posting"}]
+    recording = {"url": "https://blog.test/1.mp3", "mime_type": "audio/mpeg"}
+    items = [
+        {"id": title, "url": f"https://blog.test/p/{title}", "title": "A posting"},
+        {"id": f"{title}-1", "summary": f"An episode of {title}.", "attachments": [recording]},
+    ]
     said = {"version": "https://jsonfeed.org/version/1.1", "title": title, "items": items}
     return json.dumps(said).encode()
 

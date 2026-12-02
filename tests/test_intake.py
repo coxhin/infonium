@@ -35,6 +35,7 @@ ENGINES = intake.Engines(
         base_url="http://127.0.0.1:1/v1", api_key=SecretStr("unused"), model="none"
     ),
     browser=Path("google-chrome"),
+    speakers=Path("no-such-speaker-engine"),
 )
 VOCABULARY = ("river", "sleeper", "ledger", "harbour", "window", "morning", "letter", "valley")
 # What a stand-in browser may fail with besides UnreadableSource: what Python, Playwright and
@@ -213,6 +214,8 @@ one_line_texts = (
     .map(str.strip)
     .filter(bool)
 )
+# Such texts written again and again, to more characters than a reason keeps.
+long_lines = one_line_texts.map(lambda text: text * (REASON_LIMIT_CHARACTERS // len(text) + 1))
 
 
 def is_one_line(reason: str) -> bool:
@@ -236,15 +239,21 @@ def test_an_error_that_says_only_spaces_is_given_a_reason(kind: type[Exception],
     assert failure_reason(kind(said)), f"an error saying {said!r} was given no reason"
 
 
-@given(lines=st.lists(one_line_texts, min_size=1, max_size=4), status=st.integers(1, 255))
+@given(
+    lines=st.lists(one_line_texts | long_lines, min_size=1, max_size=4),
+    status=st.integers(1, 255),
+)
 def test_a_program_that_fails_is_given_by_the_last_line_it_wrote(
     lines: list[str], status: int
 ) -> None:
     written = "".join(f"[aac @ 0x5581d0a0] {line}\n \n" for line in lines)
     error = subprocess.CalledProcessError(status, ["ffmpeg", "-i", "source"], stderr=written)
-    expected = WORD_GAP.join(lines[-1].split())[:REASON_LIMIT_CHARACTERS]
-    assert failure_reason(error).removesuffix(CUT_SHORT) == expected, (
-        "a program that failed was not given by the last line it wrote"
+    line = WORD_GAP.join(lines[-1].split())
+    longer = len(line) > REASON_LIMIT_CHARACTERS
+    expected = f"{line[:REASON_LIMIT_CHARACTERS]}{CUT_SHORT}" if longer else line
+    reason = failure_reason(error)
+    assert reason == expected, (
+        f"a program that failed was not given by the last line it wrote: {reason!r}"
     )
 
 

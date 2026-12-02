@@ -82,11 +82,13 @@ def page_count(sample: str) -> int:
 
 
 def as_stored(extracted: Extracted) -> dict[str, Any]:
-    # A reading as the reference keeps it: its title, its blocks, and of each picture the
-    # figure it is drawn for and its size in pixels.
+    # A reading as the reference keeps it: its title, its blocks, which nobody speaks, and of
+    # each picture the figure it is drawn for and its size in pixels.
     return {
         "title": extracted.title,
-        "blocks": [block.model_dump(mode="json") for block in extracted.blocks],
+        "blocks": [
+            block.model_dump(mode="json", exclude={"speaker"}) for block in extracted.blocks
+        ],
         "pictures": [
             {"block": picture.block, "width": picture.width, "height": picture.height}
             for picture in extracted.pictures

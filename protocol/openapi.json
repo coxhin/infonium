@@ -422,12 +422,16 @@
             "pattern": "^[a-z0-9][a-z0-9!#$&^_.+-]*/[a-z0-9][a-z0-9!#$&^_.+-]*$",
             "title": "Media Type",
             "type": "string"
+          },
+          "speakers": {
+            "$ref": "#/components/schemas/SpeakersView"
           }
         },
         "required": [
           "id",
           "media_type",
-          "blocks"
+          "blocks",
+          "speakers"
         ],
         "title": "DocumentView",
         "type": "object"
@@ -1637,6 +1641,18 @@
             "title": "Places",
             "type": "array"
           },
+          "speaker": {
+            "anyOf": [
+              {
+                "pattern": "^speaker_[0-7]$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Speaker"
+          },
           "text": {
             "title": "Text",
             "type": "string"
@@ -1646,7 +1662,8 @@
           "kind",
           "text",
           "marks",
-          "places"
+          "places",
+          "speaker"
         ],
         "title": "Paragraph",
         "type": "object"
@@ -2160,6 +2177,46 @@
           "kind"
         ],
         "title": "Settled",
+        "type": "object"
+      },
+      "SpeakerNaming": {
+        "properties": {
+          "name": {
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "SpeakerNaming",
+        "type": "object"
+      },
+      "SpeakersView": {
+        "properties": {
+          "awaited": {
+            "title": "Awaited",
+            "type": "boolean"
+          },
+          "names": {
+            "patternProperties": {
+              "^speaker_[0-7]$": {
+                "maxLength": 120,
+                "minLength": 1,
+                "type": "string"
+              }
+            },
+            "title": "Names",
+            "type": "object"
+          }
+        },
+        "required": [
+          "names",
+          "awaited"
+        ],
+        "title": "SpeakersView",
         "type": "object"
       },
       "Statement": {
@@ -3084,6 +3141,124 @@
           }
         },
         "summary": "Document Picture"
+      }
+    },
+    "/api/documents/{document_id}/speakers": {
+      "get": {
+        "operationId": "document_speakers_api_documents__document_id__speakers_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "document_id",
+            "required": true,
+            "schema": {
+              "title": "Document Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SpeakersView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Document Speakers"
+      }
+    },
+    "/api/documents/{document_id}/speakers/{speaker_id}": {
+      "patch": {
+        "operationId": "name_speaker_api_documents__document_id__speakers__speaker_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "document_id",
+            "required": true,
+            "schema": {
+              "title": "Document Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "speaker_id",
+            "required": true,
+            "schema": {
+              "pattern": "^speaker_[0-7]$",
+              "title": "Speaker Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SpeakerNaming"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SpeakersView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Name Speaker"
       }
     },
     "/api/folders": {

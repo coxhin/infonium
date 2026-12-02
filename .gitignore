@@ -9,3 +9,4 @@ data/
 .playwright-mcp/
 .pytest_cache/
 .hypothesis/
+engines/speakers/weights/

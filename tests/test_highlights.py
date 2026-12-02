@@ -595,7 +595,7 @@ def test_a_library_made_before_highlights_is_served_and_left_as_it_was(
     blocks = [SCRIPTS[0], SCRIPTS[1]]
     sources = keep_sources(store, LOCAL_OWNER, [("Older", blocks), ("Oldest", blocks)])
     store.lock.release()
-    store.engine.dispose()
+    store.close()
     with closing(sqlite3.connect(tmp_path / "data" / LIBRARY_FILE)) as connection:
         tables = connection.execute("SELECT name FROM sqlite_master WHERE type = 'table'")
         newer = [name for (name,) in tables if name not in PRE_M3_TABLES]

@@ -297,7 +297,7 @@ def test_a_library_kept_before_subscriptions_opens_with_what_it_held_unchanged(
     view = subscribed(app, served_feed(feeds, "older", [missing_posting("older-0")]), admit=0)
     assert view["postings"] == 1, "S14: a library kept before subscriptions cannot subscribe"
     app.stop()
-    app.store.engine.dispose()
+    app.store.close()
     now = tables_of(file)
     for table in compared:
         assert now[table] == tables[table], (

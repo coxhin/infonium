@@ -149,7 +149,7 @@ def test_make_the_library_kept_before_folders(
         "the owners do not hold the subscriptions made for them"
     )
     app.stop()
-    app.store.engine.dispose()
+    app.store.close()
     data = tmp_path / DATA_FOLDER
     assert not (data / WRITE_AHEAD_LOG).exists(), "the library's log was left beside its file"
     FIXTURE.mkdir(parents=True)

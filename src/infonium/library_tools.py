@@ -2,8 +2,8 @@ from typing import Annotated, Any, Self
 
 from pydantic import BaseModel, Field, StringConstraints, model_validator
 
-from infonium.citing import GivenBlock, given_block
-from infonium.document import Document
+from infonium.citing import GivenBlock, given_block, given_json
+from infonium.document import Document, is_recording
 from infonium.language_model import MOST_CALLS_PER_ROUND, Tool
 from infonium.library import Library, LibraryStore, Read
 from infonium.search import BlockIndex, FoundBy
@@ -41,6 +41,12 @@ FOUND_BY_TOLD = {
     FoundBy.MEANING: "meaning alone: it may have nothing to do with the query",
     FoundBy.ALL_WORDS_AND_MEANING: "every word of the query, and meaning",
 }
+# What both tools' descriptions say of a recording's blocks.
+SPEAKERS_EXPLAINED = """\
+Where a block is of a recording, this is said ("recording"), and, where it is known, who speaks \
+it ("speaker"), which is no part of its text. A speaker named only by a number, such as 说话人 1, \
+is another person in every source.\
+"""
 SEARCH_DESCRIPTION = f"""\
 Searches the blocks of every source in the library for a query and returns the best \
 {SEARCH_RESULTS}, best first, as JSON: a list "results" of objects, each with the source's \
@@ -50,15 +56,16 @@ the block was found ("found_by") and the block's text ("text"), cut after \
 by its words, in the language they are written in, and by its meaning. A block found by \
 meaning alone may have nothing to do with the query: when no block holds the query's words, \
 the nearest blocks are returned all the same. A block found by some of the query's words may \
-hold only a common one. At most {MOST_CALLS_PER_ROUND} calls run in one round.\
+hold only a common one. {SPEAKERS_EXPLAINED} At most {MOST_CALLS_PER_ROUND} calls run in one \
+round.\
 """
 READ_DESCRIPTION = f"""\
 Reads a run of consecutive blocks of one source, at most {READ_BLOCKS}, by the source's \
 handle and the numbers of its first and last block, and returns them as JSON: the source's \
 handle ("document"), its title ("title"), how many blocks it has ("blocks_in_source") and \
 a list "blocks" of objects, each with the block's number ("block"), whether it is a \
-heading ("heading") and its text ("text"). Use it to read around a block a search found, or \
-a source from its start.\
+heading ("heading") and its text ("text"). {SPEAKERS_EXPLAINED} Use it to read around a block a \
+search found, or a source from its start.\
 """
 
 
@@ -132,6 +139,8 @@ class FoundResult(BaseModel):
     title: str
     found_by: str
     text: str
+    recording: bool = False
+    speaker: str | None = None
 
 
 class SearchAnswer(BaseModel):
@@ -143,6 +152,7 @@ class ReadAnswer(BaseModel):
     document: str
     title: str
     blocks_in_source: int
+    recording: bool = False
     blocks: list[GivenBlock]
 
 
@@ -226,20 +236,27 @@ class Shelf:
         # The index may hold a document that an item has been read again into since the
         # answer began; its blocks are not among the results.
         found = self.index.search(self.owner, arguments.query, SEARCH_RESULTS)
-        return SearchAnswer(
-            query=arguments.query,
-            results=[
-                FoundResult(
-                    document=source.handle,
-                    block=block.block_number,
-                    title=cut(source.title, TITLE_CHARACTERS),
-                    found_by=FOUND_BY_TOLD[block.found_by],
-                    text=cut(block.text, SHOWN_CHARACTERS),
-                )
-                for block in found
-                for source in self.outline.of_document(block.document)
-            ],
-        ).model_dump_json()
+        places = [(block.document, block.block_number) for block in found]
+        with self.store.library(self.owner) as library:
+            spoken = library.spoken_blocks(places)
+        return given_json(
+            SearchAnswer(
+                query=arguments.query,
+                results=[
+                    FoundResult(
+                        document=source.handle,
+                        block=block.block_number,
+                        title=cut(source.title, TITLE_CHARACTERS),
+                        found_by=FOUND_BY_TOLD[block.found_by],
+                        text=cut(block.text, SHOWN_CHARACTERS),
+                        recording=place in spoken,
+                        speaker=spoken.get(place),
+                    )
+                    for block, place in zip(found, places, strict=True)
+                    for source in self.outline.of_document(block.document)
+                ],
+            )
+        )
 
     def documents(self, handles: set[str]) -> dict[str, Document]:
         # The documents that these handles name, by the handle as it was given.
@@ -257,21 +274,30 @@ class Shelf:
             return ToolRefusal(
                 error=NO_SUCH_SOURCE.format(handle=arguments.document)
             ).model_dump_json()
-        blocks = documents[arguments.document].blocks
+        document = documents[arguments.document]
+        blocks = document.blocks
         last = min(arguments.last_block, len(blocks) - 1)
         if arguments.first_block > last:
             return ToolRefusal(
                 error=PAST_THE_END.format(blocks=len(blocks), last=len(blocks) - 1)
             ).model_dump_json()
-        return ReadAnswer(
-            document=sources[0].handle,
-            title=cut(sources[0].title, TITLE_CHARACTERS),
-            blocks_in_source=len(blocks),
-            blocks=[
-                given_block(number, blocks[number], cut(blocks[number].text, SHOWN_CHARACTERS))
-                for number in range(arguments.first_block, last + 1)
-            ],
-        ).model_dump_json()
+        return given_json(
+            ReadAnswer(
+                document=sources[0].handle,
+                title=cut(sources[0].title, TITLE_CHARACTERS),
+                blocks_in_source=len(blocks),
+                recording=is_recording(document.media_type),
+                blocks=[
+                    given_block(
+                        number,
+                        blocks[number],
+                        cut(blocks[number].text, SHOWN_CHARACTERS),
+                        document.speakers,
+                    )
+                    for number in range(arguments.first_block, last + 1)
+                ],
+            )
+        )
 
     def tools(self) -> list[Tool[Any]]:
         return [

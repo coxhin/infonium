@@ -524,7 +524,7 @@ def test_a_library_made_before_revisions_numbers_its_documents_and_changes_none(
         for document, kept in zip(documents, kept_at, strict=True):
             library.keep_document(document, kept)
     store.lock.release()
-    store.engine.dispose()
+    store.close()
     with closing(sqlite3.connect(tmp_path / "data" / LIBRARY_FILE)) as connection:
         tables = connection.execute("SELECT name FROM sqlite_master WHERE type = 'table'")
         newer = [name for (name,) in tables if name not in PRE_M3_TABLES]
@@ -570,7 +570,7 @@ def test_a_recording_is_read_again_from_the_sound_that_was_kept(
     )  # fmt: skip
     heard: list[float] = []
 
-    def transcribe(audio: AudioTrack, recogniser: Recogniser) -> Transcript:
+    def transcribe(audio: AudioTrack, recogniser: Recogniser, changes: list[float]) -> Transcript:
         # A recogniser that hears the sound it is given, and another thing each time.
         heard.append(kept_length(audio.file))
         text = HEARD.format(number=len(heard))

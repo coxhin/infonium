@@ -1,11 +1,12 @@
-import { memo, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { Fragment, memo, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { MarkedText } from "./blocks";
 import { unitOffset, unitOffsets } from "./blocktext";
-import type { Anchor, Block, Segment, TimePlace, TranslatedBlock } from "./client";
+import type { Anchor, Block, Segment, Speakers, TimePlace, TranslatedBlock } from "./client";
 import { clockTime } from "./clocktime";
 import type { Clock } from "./player";
 import { bringToMiddle, inView, scrollerOf } from "./scrolling";
 import type { Setting } from "./setting";
+import { SpeakerLabel, speakerFrom } from "./speakers";
 import {
   AgainControl,
   MARK_ATTRIBUTE,
@@ -215,6 +216,7 @@ const BlockLines = memo(function BlockLines({
 export function Transcript({
   documentId,
   blocks,
+  names,
   translations,
   setting,
   again,
@@ -227,6 +229,8 @@ export function Transcript({
 }: {
   documentId: string;
   blocks: Block[];
+  // The names its speakers go by.
+  names: Speakers["names"];
   translations: ReadonlyMap<number, TranslatedBlock>;
   setting: Setting;
   again: ReadonlyMap<number, Again>;
@@ -328,20 +332,22 @@ export function Transcript({
         const here = spoken !== undefined && spoken >= first && spoken < first + lines.length;
         const pointedHere = pointed.get(number);
         return (
-          <BlockLines
-            key={number}
-            number={number}
-            lines={lines}
-            first={first}
-            spoken={here ? spoken - first : undefined}
-            setting={setting}
-            translated={translations.has(number)}
-            missing={leftOut.has(number)}
-            again={again.get(number)}
-            pointed={pointedHere?.document_id === documentId ? pointedHere : undefined}
-            onAgain={onAgain}
-            onPlay={onPlay}
-          />
+          <Fragment key={number}>
+            <SpeakerLabel name={speakerFrom(blocks, number, names)} />
+            <BlockLines
+              number={number}
+              lines={lines}
+              first={first}
+              spoken={here ? spoken - first : undefined}
+              setting={setting}
+              translated={translations.has(number)}
+              missing={leftOut.has(number)}
+              again={again.get(number)}
+              pointed={pointedHere?.document_id === documentId ? pointedHere : undefined}
+              onAgain={onAgain}
+              onPlay={onPlay}
+            />
+          </Fragment>
         );
       })}
       {!following && spoken !== undefined && (

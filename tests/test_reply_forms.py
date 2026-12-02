@@ -13,6 +13,7 @@ from infonium.item_conversation import DraftAnswer
 from infonium.language_model import parsed_reply, reply_schema
 from infonium.library_conversation import LibraryDraftAnswer
 from infonium.rendition import Reply
+from infonium.speakers.names import VoiceNames
 from infonium.survey import DocumentSurvey
 
 # The judgments of the forms a model's reply is held to. Through the relay a reply's keys come in
@@ -40,6 +41,7 @@ REPLY_FORMS: dict[str, type[BaseModel]] = {
     "an answer about the library": LibraryDraftAnswer,
     "a document's survey": DocumentSurvey,
     "a translation": Reply,
+    "the names of a recording's speakers": VoiceNames,
 }
 # The keys allowed after a list without holding one, each with the one list it may follow: a
 # statement's text after its citations, and a section's title after its statements.

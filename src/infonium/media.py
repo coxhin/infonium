@@ -17,6 +17,7 @@ from yt_dlp import YoutubeDL
 from yt_dlp.extractor import get_info_extractor
 
 from infonium import lineage
+from infonium.announcement import AnnouncedText, Announcement
 from infonium.captions import (
     CaptionFormat,
     CaptionPart,
@@ -151,8 +152,14 @@ class CaptionFile(BaseModel):
 
 
 class MediaPage(BaseModel):
-    # What yt-dlp reports of the recording on a media page, under yt-dlp's names.
+    # What yt-dlp reports of the recording on a media page, under yt-dlp's names. What a
+    # recording belongs to is a channel of one site, a series of another, and on others only who
+    # uploaded it.
     title: str
+    description: AnnouncedText = ""
+    channel: AnnouncedText = ""
+    series: AnnouncedText = ""
+    uploader: AnnouncedText = ""
     language: str | None = None
     duration: float | None = None
     is_live: bool | None = None
@@ -174,10 +181,10 @@ class FetchReportKind(StrEnum):
 
 
 class CompletedFetch(Tagged):
-    # What the fetch of a media page brings: the title of its recording, the parts of its
+    # What the fetch of a media page brings: what is told of its recording, the parts of its
     # captions, and the file its recording was downloaded to.
     kind: Literal[FetchReportKind.COMPLETED] = FetchReportKind.COMPLETED
-    title: str
+    announcement: Announcement
     parts: list[CaptionPart]
     recording: Path
 
@@ -201,14 +208,14 @@ class FetchedMediaKind(StrEnum):
 
 class CaptionedMedia(Tagged):
     kind: Literal[FetchedMediaKind.CAPTIONED] = FetchedMediaKind.CAPTIONED
-    title: str
+    announcement: Announcement
     audio: AudioTrack
     transcript: Transcript
 
 
 class UncaptionedMedia(Tagged):
     kind: Literal[FetchedMediaKind.UNCAPTIONED] = FetchedMediaKind.UNCAPTIONED
-    title: str
+    announcement: Announcement
     audio: AudioTrack
 
 
@@ -330,7 +337,13 @@ def page_fetch(url: str, downloads: Path) -> CompletedFetch:
         ]
         download = Download.model_validate(downloader.process_ie_result(found, download=True))
     return CompletedFetch(
-        title=page.title, parts=parts, recording=download.requested_downloads[0].filepath
+        announcement=Announcement(
+            title=page.title,
+            channel=page.channel or page.series or page.uploader,
+            description=page.description,
+        ),
+        parts=parts,
+        recording=download.requested_downloads[0].filepath,
     )
 
 
@@ -393,9 +406,11 @@ def fetch_media(url: str, directory: Path) -> FetchedMedia:
     utterances = caption_utterances(fetch.parts, audio_length(audio))
     if utterances:
         return CaptionedMedia(
-            title=fetch.title, audio=audio, transcript=Transcript(utterances=utterances)
+            announcement=fetch.announcement,
+            audio=audio,
+            transcript=Transcript(utterances=utterances),
         )
-    return UncaptionedMedia(title=fetch.title, audio=audio)
+    return UncaptionedMedia(announcement=fetch.announcement, audio=audio)
 
 
 if __name__ == "__main__":

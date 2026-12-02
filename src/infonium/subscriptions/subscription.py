@@ -8,6 +8,7 @@ import sqlalchemy
 from pydantic import AwareDatetime, BaseModel, Field, StringConstraints
 from sqlalchemy.dialects import sqlite
 
+from infonium.announcement import Announcement
 from infonium.document import Tagged
 from infonium.library import (
     SEEN_FORMAT,
@@ -444,6 +445,9 @@ def shown_posting(body: str, item: str | None, seen: str | None, noted: str | No
 poll_kind = sqlalchemy.func.json_extract(
     subscription_table.c.body, field_path((Subscription, "poll"), (PollUnderway, "kind"))
 )
+posting_address = sqlalchemy.func.json_extract(
+    posting_table.c.body, field_path((ListedPosting, "posting"), (Posting, "address"))
+)
 
 
 class Subscriptions:
@@ -571,6 +575,30 @@ class Subscriptions:
         if body is None:
             raise missing_posting(subscription_id, number)
         return ListedPosting.model_validate_json(body)
+
+    def announcements(self, subscription_id: str, address: str) -> list[Announcement]:
+        # What a subscription tells of the recording a posting of its is read at: the posting's
+        # title and description, and the title of the feed. Nothing once the subscription was
+        # removed.
+        rows = self.connection.execute(
+            sqlalchemy.select(subscription_table.c.body, posting_table.c.body)
+            .join(subscription_table, subscription_table.c.id == posting_table.c.subscription_id)
+            .where(*self.of_subscription(subscription_id), posting_address == address)
+            .order_by(posting_table.c.number.desc())
+        ).all()
+        told = [
+            (
+                Subscription.model_validate_json(subscription),
+                ListedPosting.model_validate_json(listed).posting,
+            )
+            for subscription, listed in rows
+        ]
+        return [
+            Announcement(
+                title=posting.title, channel=subscription.title, description=posting.description
+            )
+            for subscription, posting in told
+        ]
 
     def keep_admission(self, subscription_id: str, listed: ListedPosting) -> None:
         row = posting_row(subscription_id, self.owner, listed)
