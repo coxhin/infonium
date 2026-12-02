@@ -17,14 +17,48 @@ const SAME = 1;
 // A line of which no more than this many pixels are shown is not the line at the top.
 const SLIVER = 4;
 
-// Whether the element is held to what scrolls, as the menu of a web page kept as it was often is. A
-// sticky one taller than the window that shows it is not: it scrolls, or its text could not be read.
+// The edges, in the coordinates of its window, of what an element is held in when it is sticky: the
+// nearest element around it that is made to scroll, or the window, which a page's root and body
+// scroll.
+function edgesHeldIn(element: Element): { top: number; bottom: number } {
+  const page = element.ownerDocument;
+  for (
+    let around = element.parentElement;
+    around !== null && around !== page.body && around !== page.documentElement;
+    around = around.parentElement
+  ) {
+    const { overflowY } = getComputedStyle(around);
+    if (overflowY !== "visible" && overflowY !== "clip") {
+      const top = around.getBoundingClientRect().top + around.clientTop;
+      return { top, bottom: top + around.clientHeight };
+    }
+  }
+  return {
+    top: 0,
+    bottom: page.scrollingElement?.clientHeight ?? page.defaultView?.innerHeight ?? 0,
+  };
+}
+
+// Whether the element is held where it stands while what is around it scrolls on, as the menu of a
+// web page kept as it was often is: it is fixed, or it is sticky and stands at the edge it is held
+// at, whatever its height. A sticky element that stands elsewhere scrolls with the rest, as one held
+// by no edge always does. The root of a page is held by nothing.
 function isHeld(element: Element): boolean {
-  const { position } = getComputedStyle(element);
-  const shown = element.ownerDocument.defaultView?.innerHeight ?? 0;
+  if (element === element.ownerDocument.documentElement) {
+    return false;
+  }
+  const { position, top, bottom } = getComputedStyle(element);
+  if (position === "fixed") {
+    return true;
+  }
+  if (position !== "sticky" && position !== "-webkit-sticky") {
+    return false;
+  }
+  const place = element.getBoundingClientRect();
+  const edges = edgesHeldIn(element);
   return (
-    position === "fixed" ||
-    (position === "sticky" && element.getBoundingClientRect().height <= shown)
+    Math.abs(place.top - (edges.top + parseFloat(top))) < SAME ||
+    Math.abs(place.bottom - (edges.bottom - parseFloat(bottom))) < SAME
   );
 }
 
@@ -80,8 +114,10 @@ function letterBelow(element: Element, height: number): Range | undefined {
 // Where the reader stands in the text of the element: at the line at a height of the window, by the
 // letter it begins with, which what scrolls puts back where it stood in the window, or as near as
 // the text reaches: near its end a wider text ends sooner. The reader still stands there as long as
-// the letter is where it was last put. One that has left the page, as a letter of a block drawn anew
-// has, or that has come to be held to what scrolls, is put back nowhere.
+// the letter is where it was last put, and what scrolls where it was left: a letter held where it
+// stands, as one of a page's menu that nothing else told, stays where it was put while the reader
+// reads on. One that has left the page, as a letter of a block drawn anew has, or that has come to
+// be held, is put back nowhere.
 export function standingInText(
   element: Element,
   height: number,
@@ -98,16 +134,24 @@ export function standingInText(
     const place = letter.getBoundingClientRect();
     return place.height > 0 && !standsHeld(around) ? place.top - top : undefined;
   };
-  // How far from there it was last put.
+  const scrolledTo = () => ("scrollY" in scroller ? scroller.scrollY : scroller.scrollTop);
+  // How far from there it was last put, and where what scrolls was left then.
   let left: number | undefined = 0;
+  let at = scrolledTo();
   return {
     putBack: () => {
       scroller.scrollBy({ top: moved() ?? 0, behavior: "instant" });
       left = moved();
+      at = scrolledTo();
     },
     holds: () => {
       const now = moved();
-      return now !== undefined && left !== undefined && Math.abs(now - left) < SAME;
+      return (
+        now !== undefined &&
+        left !== undefined &&
+        Math.abs(now - left) < SAME &&
+        Math.abs(scrolledTo() - at) < SAME
+      );
     },
   };
 }

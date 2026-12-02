@@ -2,7 +2,7 @@ import { createContext, useContext, useState, type ReactNode } from "react";
 import { keepingStanding } from "./placekeeping";
 import { useRememberedSideFolding } from "./remembered";
 import { Sign } from "./signs";
-import { useRoomBeside } from "./windowwidth";
+import { isRoomBeside, useRoomBeside } from "./windowwidth";
 
 // The column beside the reader folds to nothing and back in the wide layout. In one column it is a
 // drawer, whose own folding is another matter (side.tsx).
@@ -15,7 +15,8 @@ export type SideFold = {
   toggle: () => void;
   // Unfolds it, as something in it was asked for; what the reader chose stays remembered.
   unfoldAsked: () => void;
-  // Keeps it unfolded whatever the window's width becomes; what the reader chose stays remembered.
+  // Keeps it unfolded at the width the window comes to, where that would fold it; what the reader
+  // chose stays remembered.
   stay: () => void;
 };
 
@@ -45,7 +46,7 @@ export function SideFoldProvider({ children }: { children: ReactNode }) {
         setChosen(folded ? "unfolded" : "folded");
       }),
     unfoldAsked: () => folded && keepingStanding(() => setAsked(true)),
-    stay: () => setAsked(true),
+    stay: () => (chosen === undefined ? !isRoomBeside() : chosen === "folded") && setAsked(true),
   };
   return <SideFoldContext value={fold}>{children}</SideFoldContext>;
 }

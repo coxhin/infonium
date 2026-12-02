@@ -40,4 +40,10 @@ export function isOneColumn(): boolean {
 export const useRoomForFour = widthHook("(width >= 100rem)");
 
 // Whether the window has room for the column beside the reader until the reader chooses.
-export const useRoomBeside = widthHook("(width >= 75rem)");
+const ROOM_BESIDE = "(width >= 75rem)";
+export const useRoomBeside = widthHook(ROOM_BESIDE);
+
+// The same as it is now, also before the app has taken its other layout.
+export function isRoomBeside(): boolean {
+  return matchMedia(ROOM_BESIDE).matches;
+}
