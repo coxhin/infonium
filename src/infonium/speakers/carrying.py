@@ -42,8 +42,9 @@ def rows_of(document: Document) -> dict[tuple[str, ...], SpeakerId]:
 
 def same_speakers(earlier: Document, later: Document) -> dict[SpeakerId, SpeakerId]:
     # The speakers of a document of a recording, each with the speaker of another document of it
-    # who is the same: each says more of the same rows of words as the other than as anyone else,
-    # and more than half of those the earlier one says.
+    # who is the same: each says more of the same rows of words as the other than as anyone else.
+    # The later one says more than half of the rows the earlier one says, which leaves fewer to
+    # anyone else, and says more of them with the earlier one than with anyone else.
     if earlier.id == later.id:
         return {speaker: speaker for speaker in later.speakers}
     before, after = rows_of(earlier), rows_of(later)
@@ -55,7 +56,7 @@ def same_speakers(earlier: Document, later: Document) -> dict[SpeakerId, Speaker
         if count > said[one] / 2
         and all(
             count > others
-            for pair, others in common.items()
-            if (pair[0] == one) != (pair[1] == other)
+            for (anyone, someone), others in common.items()
+            if someone == other and anyone != one
         )
     }
