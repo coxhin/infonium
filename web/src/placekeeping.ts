@@ -39,10 +39,12 @@ function edgesHeldIn(element: Element): { top: number; bottom: number } {
   };
 }
 
-// Whether the element is held where it stands while what is around it scrolls on, as the menu of a
-// web page kept as it was often is: it is fixed, or it is sticky and stands at the edge it is held
-// at, whatever its height. A sticky element that stands elsewhere scrolls with the rest, as one held
-// by no edge always does. The root of a page is held by nothing.
+// Whether the element is held where it stands while what is around it scrolls on, as the menu or a
+// heading of a web page kept as it was often is: it is fixed, or it is sticky by an edge and either
+// stands at that edge now or is no taller than what it is held in, which brings it there as soon as
+// it reaches it, as a change of width may do. A sticky element taller than that, as a column that
+// holds a text, scrolls with the rest until it stands at its edge; one held by no edge always does.
+// The root of a page is held by nothing.
 function isHeld(element: Element): boolean {
   if (element === element.ownerDocument.documentElement) {
     return false;
@@ -51,12 +53,16 @@ function isHeld(element: Element): boolean {
   if (position === "fixed") {
     return true;
   }
-  if (position !== "sticky" && position !== "-webkit-sticky") {
+  if (
+    (position !== "sticky" && position !== "-webkit-sticky") ||
+    (top === "auto" && bottom === "auto")
+  ) {
     return false;
   }
   const place = element.getBoundingClientRect();
   const edges = edgesHeldIn(element);
   return (
+    place.height <= edges.bottom - edges.top ||
     Math.abs(place.top - (edges.top + parseFloat(top))) < SAME ||
     Math.abs(place.bottom - (edges.bottom - parseFloat(bottom))) < SAME
   );
