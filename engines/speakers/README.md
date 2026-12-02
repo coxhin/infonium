@@ -35,7 +35,7 @@ Where a run ends with another status, crashes, is ended after its 30 minutes or 
 
 The WAV file lies in the work folder beside the library, and takes 115 MB for an hour of sound. It goes when the run ends.
 
-What infonium makes of the turns and how it finds the names of the speakers is told under [How it works](../../README.md#how-it-works), and what comes out of it under [Limits](../../README.md#recordings).
+What infonium makes of the turns and how it finds the names of the speakers is told under [How it works](../../docs/reference.md#how-it-works), and what comes out of it under [Limits](../../docs/reference.md#recordings).
 
 ## Licences
 
