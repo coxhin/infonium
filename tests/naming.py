@@ -325,4 +325,4 @@ def stopped_after(app: App) -> Iterator[App]:
     finally:
         if app.running:
             app.stop()
-        app.store.engine.dispose()
+        app.store.close()

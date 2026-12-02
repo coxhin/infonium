@@ -193,7 +193,7 @@ def test_make_the_library_kept_before_digest_styles(app: App, tmp_path: Path) ->
     notes = answered(app, "/api/notes")
     note_views = {note["id"]: answered(app, f"/api/notes/{note['id']}") for note in notes}
     app.stop()
-    app.store.engine.dispose()
+    app.store.close()
     data = tmp_path / DATA_FOLDER
     answers = LibraryAnswers(
         language=api.settings.language,

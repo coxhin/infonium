@@ -524,7 +524,7 @@ def test_a_library_made_before_revisions_numbers_its_documents_and_changes_none(
         for document, kept in zip(documents, kept_at, strict=True):
             library.keep_document(document, kept)
     store.lock.release()
-    store.engine.dispose()
+    store.close()
     with closing(sqlite3.connect(tmp_path / "data" / LIBRARY_FILE)) as connection:
         tables = connection.execute("SELECT name FROM sqlite_master WHERE type = 'table'")
         newer = [name for (name,) in tables if name not in PRE_M3_TABLES]

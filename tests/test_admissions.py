@@ -680,7 +680,7 @@ def test_a_subscribed_reading_cut_off_by_a_restart_is_read_again_with_its_origin
         )
         library.keep_document(document, now)
     store.lock.release()
-    store.engine.dispose()
+    store.close()
     app = start_app(poller=feeds.poller)
     for origin in (first, again):
         ended = app.settled(item_identity(LOCAL_OWNER, origin.url))

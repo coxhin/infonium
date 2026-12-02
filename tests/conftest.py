@@ -248,6 +248,8 @@ def start_app(
         monkeypatch.setattr(api, "language_model", cache(made_language_model))
         monkeypatch.setattr(api, "answering_model", cache(made_answering_model))
         monkeypatch.setattr(api.settings, "language", language)
+        # The namer takes the provider of models as it stands now: a test that gives it another
+        # model sets the namer's own, for setting the service's provider later does not reach it.
         naming = made_namer()
         monkeypatch.setattr(api, "namer", lambda: naming)
         reader = intake.Intake(store=store, readers=api.READERS, engines=engines, namer=naming)
