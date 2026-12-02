@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
-import { READER_MOVES } from "./hearing";
+import { READER_INPUT } from "./hearing";
 import { READER, scrollerOf, scrolls, uncovered, viewOf } from "./scrolling";
 
 // A frame never shorter than this, in pixels, however little of the window is left for it:
@@ -156,8 +156,6 @@ export function useFrameHeight(
   return height;
 }
 
-// What the reader does to move the page or to point elsewhere: after it, the place is theirs.
-const READER_INPUT = [...READER_MOVES, "pointerdown"];
 // A scroll position this many pixels from the one infonium left is taken for another's.
 const MOVED = 1;
 

@@ -1,5 +1,5 @@
 import { useLayoutEffect } from "react";
-import { hearingAll, READER_MOVES } from "./hearing";
+import { hearingAll, READER_INPUT } from "./hearing";
 import { READER } from "./scrolling";
 
 // The place the reader reads at, kept while the column beside the reader folds or unfolds: what is
@@ -189,7 +189,8 @@ export function useStandingTold(onShow: boolean, stand: () => Standing | undefin
 }
 
 // Makes a change that changes the reader's width, and keeps the reader's place until it is over,
-// they move, or another view comes on show. A reader who has not moved since their place was last
+// they move or point elsewhere, as at a citation, whose passage is then theirs to see, or another
+// view comes on show. A reader who has not moved since their place was last
 // kept is kept at that very place, so that a column folded and unfolded leaves the text where it was.
 export function keepingStanding(change: () => void): void {
   keeping.abort();
@@ -213,7 +214,7 @@ export function keepingStanding(change: () => void): void {
   signal.addEventListener("abort", () => resized.disconnect());
   const heard = { capture: true, passive: true, signal };
   hearingAll().forEach((target) =>
-    READER_MOVES.forEach((kind) => target.addEventListener(kind, over, heard)),
+    READER_INPUT.forEach((kind) => target.addEventListener(kind, over, heard)),
   );
   setTimeout(over, KEPT_FOR);
 }
