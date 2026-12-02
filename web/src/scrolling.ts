@@ -16,34 +16,81 @@ export function scrollerOf(element: Element): Element | null {
   return null;
 }
 
-// What the element's scroller shows, in the coordinates of the window.
-export function viewOf(element: Element): DOMRect {
-  return (
-    scrollerOf(element)?.getBoundingClientRect() ?? new DOMRect(0, 0, innerWidth, innerHeight)
-  );
+// What a scroller shows, or the window where none is given, in the coordinates of the window.
+function shownBy(scroller: Element | null): DOMRect {
+  return scroller?.getBoundingClientRect() ?? new DOMRect(0, 0, innerWidth, innerHeight);
 }
 
-// The line, in the coordinates of the window, below which the element's scroller shows it
-// uncovered: the top of what the scroller shows, or the bottom of a sticky element before the
-// element that covers that top, as the head of the reader does.
-export function uncoveredTop(element: Element): number {
-  const scroller = scrollerOf(element);
-  let top = viewOf(element).top;
+// What the element's scroller shows, in the coordinates of the window.
+export function viewOf(element: Element): DOMRect {
+  return shownBy(scrollerOf(element));
+}
+
+function isSticky(element: Element): boolean {
+  return getComputedStyle(element).position === "sticky";
+}
+
+// The two lines, in the coordinates of the window, between which a scroller around the element,
+// its nearest unless another is given, shows it uncovered. They are the edges of what the scroller
+// shows, or of the sticky elements held at them: one before the element at the top, as the head of
+// the reader is, and one after it at the foot, as the reader's status line is, or, in one column,
+// the column beside the reader, open or folded to its bar.
+export function uncovered(
+  element: Element,
+  scroller = scrollerOf(element),
+): { top: number; foot: number } {
+  let { top, bottom: foot } = shownBy(scroller);
   for (let inner: Element | null = element; inner !== null && inner !== scroller; ) {
     for (let before = inner.previousElementSibling; before !== null; ) {
       const place = before.getBoundingClientRect();
-      if (
-        getComputedStyle(before).position === "sticky" &&
-        place.top <= top + 1 &&
-        place.bottom > top
-      ) {
+      if (place.top <= top + 1 && place.bottom > top && isSticky(before)) {
         top = place.bottom;
       }
       before = before.previousElementSibling;
     }
+    for (let after = inner.nextElementSibling; after !== null; ) {
+      const place = after.getBoundingClientRect();
+      if (place.bottom >= foot - 1 && place.top < foot && isSticky(after)) {
+        foot = place.top;
+      }
+      after = after.nextElementSibling;
+    }
     inner = inner.parentElement;
   }
-  return top;
+  return { top, foot };
+}
+
+// The reader: what scrolls in the wide layout, and in one column the window does.
+export const READER = "main";
+// Sets aside in what scrolls the reader the room that is covered there, wherever the keyboard is,
+// or leaves it to the stylesheets again, which set none aside where the keyboard is in what covers
+// it (reading.css).
+export function setRoomAside(scroller: HTMLElement, aside: boolean): void {
+  scroller.style.scrollPaddingBlock = aside
+    ? "var(--head-covers, 0px) var(--foot-covers, 0px)"
+    : "";
+}
+
+// Scrolls what is around an element of the reader, if there is one, so that it stands in the middle
+// of what the reader shows of it uncovered or, taller than that, at the start of it. The room is set
+// aside for this scroll wherever the keyboard is, as on a citation pressed in the column that covers
+// the foot.
+export function bringToMiddle(
+  element: Element | null | undefined,
+  behavior?: ScrollBehavior,
+): void {
+  if (!element) {
+    return;
+  }
+  const reader = element.closest<HTMLElement>(READER);
+  const inPane = reader !== null && scrolls(getComputedStyle(reader).overflowY);
+  const scroller = inPane ? reader : document.documentElement;
+  setRoomAside(scroller, true);
+  const { scrollPaddingTop: above, scrollPaddingBottom: below } = getComputedStyle(scroller);
+  const room = scroller.clientHeight - parseFloat(above) - parseFloat(below);
+  const block = element.getBoundingClientRect().height > room ? "start" : "center";
+  element.scrollIntoView({ block, behavior });
+  setRoomAside(scroller, false);
 }
 
 export function inView(element: Element): boolean {

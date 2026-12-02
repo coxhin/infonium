@@ -9,21 +9,22 @@ import {
   type Selection,
 } from "./sidebarselection";
 
-// What the browser remembers of the sidebar: the selection, the media, the order, the folders
-// folded, and whether the sidebar is folded. Each is read once, when the app opens, and kept
-// again whenever it changes. The windows of one browser share what it keeps: a window opened or
-// loaded again starts from the choices made last in any of them, while a window that stays open
-// is not moved by a choice made in another.
+// What the browser remembers of the panes: of the sidebar the selection, the media, the order, the
+// folders folded and whether it is folded, and whether the column beside the reader is. Each is
+// read once, when the app opens, and kept again whenever it changes. The windows of one browser
+// share what it keeps: a window opened or loaded again starts from the choices made last in any of
+// them, while a window that stays open is not moved by a choice made in another.
 const SELECTION_KEY = "infonium.selection";
 const MEDIA_KEY = "infonium.media";
 const ORDER_KEY = "infonium.sidebarOrder";
 const FOLDED_FOLDERS_KEY = "infonium.foldedFolders";
 const SIDEBAR_KEY = "infonium.sidebar";
+const SIDE_COLUMN_KEY = "infonium.sideColumn";
 
 const ORDERS: Order[] = ["name", "new"];
 
-// Whether the reader folded the sidebar or unfolded it; none until they choose, when the width
-// of the window decides.
+// Whether the reader folded the sidebar, or the column beside the reader, or unfolded it; none
+// until they choose, when the width of the window decides.
 export type Folding = "folded" | "unfolded" | undefined;
 const FOLDINGS: Folding[] = ["folded", "unfolded"];
 
@@ -85,4 +86,8 @@ export function useFoldedFolders(): [ReadonlySet<string>, (folded: ReadonlySet<s
 
 export function useRememberedFolding(): [Folding, (folding: Folding) => void] {
   return useRemembered(SIDEBAR_KEY, oneOf(FOLDINGS, undefined), (folding) => folding);
+}
+
+export function useRememberedSideFolding(): [Folding, (folding: Folding) => void] {
+  return useRemembered(SIDE_COLUMN_KEY, oneOf(FOLDINGS, undefined), (folding) => folding);
 }

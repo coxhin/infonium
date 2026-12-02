@@ -1,0 +1,18 @@
+/* A sign: a small drawing in the colour of the words around it. */
+.sign {
+  flex: none;
+  width: 1rem;
+  height: 1rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* Smaller and quieter than the words it stands after. */
+.sign.chevron {
+  width: 0.75rem;
+  height: 0.75rem;
+  opacity: 0.7;
+}

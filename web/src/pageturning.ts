@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, type RefObject } from "react";
-import { scrollerOf, uncoveredTop } from "./scrolling";
+import { scrollerOf, uncovered } from "./scrolling";
 import { useWheelZoom, useZoom } from "./zoom";
 
 // Where the reader stands in the pages of a PDF, how the pages are turned to a place, and how
@@ -11,7 +11,7 @@ import { useWheelZoom, useZoom } from "./zoom";
 export type PagePosition = { page: number; within: number };
 
 export function positionOf(viewer: Element): PagePosition | undefined {
-  const top = uncoveredTop(viewer);
+  const top = uncovered(viewer).top;
   const pages = [...viewer.children];
   const page = pages.findIndex((shown) => shown.getBoundingClientRect().bottom > top);
   const place = pages[page]?.getBoundingClientRect();
@@ -27,7 +27,7 @@ export function turnTo(viewer: Element, { page, within }: PagePosition, margin =
   if (place !== undefined) {
     const scroller = scrollerOf(viewer) ?? document.scrollingElement;
     scroller?.scrollBy({
-      top: place.top - uncoveredTop(viewer) + within * place.height - margin,
+      top: place.top - uncovered(viewer).top + within * place.height - margin,
     });
   }
 }

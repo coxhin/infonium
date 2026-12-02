@@ -8,6 +8,7 @@ import { Reader, showPassage, usePassageKept, type Playing } from "./reader";
 import type { Setting } from "./setting";
 import type { TranslationState } from "./translation";
 import { WebpageView } from "./webpage";
+import type { ZoomKind } from "./zoom";
 
 export const PDF_MEDIA_TYPE = "application/pdf";
 const HTML_MEDIA_TYPE = "text/html";
@@ -34,14 +35,18 @@ export type ViewContext = {
   playing: Playing | undefined;
   onShow: boolean;
   onLost: (reason: string) => void;
+  // How many pages there are, once the view that shows them knows.
+  onCounted: (pages: number) => void;
 };
 
-// A way the reader shows a source: named, called by its label, and drawn by its component.
-// One that shows the translation is the only kind for which a translation is asked for.
+// A way the reader shows a source: named, called by its label, and drawn by its component, at a
+// size the reader sets, but for a web page kept as it was, which has its own. One that shows the
+// translation is the only kind for which a translation is asked for.
 export type View = {
   name: ViewName;
   label: string;
   showsTranslation: boolean;
+  size?: ZoomKind;
   Draw: (context: ViewContext) => ReactNode;
 };
 
@@ -86,8 +91,20 @@ function TextView({
   );
 }
 
-const PAGES: View = { name: "pages", label: "原件", showsTranslation: true, Draw: PagesView };
-const TEXT: View = { name: "text", label: "文本", showsTranslation: true, Draw: TextView };
+const PAGES: View = {
+  name: "pages",
+  label: "原件",
+  showsTranslation: true,
+  size: "pages",
+  Draw: PagesView,
+};
+const TEXT: View = {
+  name: "text",
+  label: "文本",
+  showsTranslation: true,
+  size: "text",
+  Draw: TextView,
+};
 const WEBPAGE: View = { name: "webpage", label: "原件", showsTranslation: true, Draw: WebpageView };
 
 // The views of a source, as its document says what the source is, the first being the one

@@ -24,7 +24,7 @@ const LINE_PIXELS = 16;
 // last turn left it, unrounded: turns too small to change the zoom by a whole percent add up.
 const GESTURE_GAP = 300;
 // A zoom is kept to whole percents.
-const PERCENT = 100;
+export const PERCENT = 100;
 // The shown zoom is near enough a step to count as on it.
 const NEAR_STEP = 0.005;
 
@@ -109,42 +109,46 @@ export function useWheelZoom(
   }, [element, kind, onZooming]);
 }
 
-// The zoom of what the reader shows: smaller, the zoom itself, which returns to the natural
-// size when pressed, and larger.
+// The zoom of what the reader shows, under its name: smaller, the zoom itself, which returns to the
+// natural size when pressed, and larger. A press that has come to its bound can be pressed no more
+// but keeps the keyboard, as a disabled button would not.
 export function ZoomControl({ kind }: { kind: ZoomKind }) {
   const zoom = useZoom(kind);
   const label = kind === "pages" ? "页面" : "文字";
   return (
-    <div className="zoom-control" role="group" aria-label={`${label}大小`}>
-      <button
-        type="button"
-        className="icon"
-        onClick={() => chooseZoom(kind, stepped(zoom, false))}
-        disabled={zoom <= LEAST}
-        aria-label={`缩小${label}`}
-        title={`缩小${label}（也可按住 Ctrl 滚动滚轮，或双指捏合）`}
-      >
-        −
-      </button>
-      <button
-        type="button"
-        className="zoom-value quiet"
-        onClick={() => chooseZoom(kind, NATURAL)}
-        title={`${label}恢复原大`}
-        aria-label={`${label}现在是 ${Math.round(zoom * PERCENT)}%，按下恢复原大`}
-      >
-        {Math.round(zoom * PERCENT)}%
-      </button>
-      <button
-        type="button"
-        className="icon"
-        onClick={() => chooseZoom(kind, stepped(zoom, true))}
-        disabled={zoom >= MOST}
-        aria-label={`放大${label}`}
-        title={`放大${label}（也可按住 Ctrl 滚动滚轮，或双指张开）`}
-      >
-        +
-      </button>
+    <div className="zoom-row" role="group" aria-label={`${label}大小`}>
+      <span aria-hidden="true">{label}大小</span>
+      <div className="zoom-control">
+        <button
+          type="button"
+          className="icon"
+          onClick={() => chooseZoom(kind, stepped(zoom, false))}
+          aria-disabled={zoom <= LEAST}
+          aria-label={`缩小${label}`}
+          title={`缩小${label}（也可按住 Ctrl 滚动滚轮，或双指捏合）`}
+        >
+          −
+        </button>
+        <button
+          type="button"
+          className="zoom-value quiet"
+          onClick={() => chooseZoom(kind, NATURAL)}
+          title={`${label}恢复原大`}
+          aria-label={`${label}现在是 ${Math.round(zoom * PERCENT)}%，按下恢复原大`}
+        >
+          {Math.round(zoom * PERCENT)}%
+        </button>
+        <button
+          type="button"
+          className="icon"
+          onClick={() => chooseZoom(kind, stepped(zoom, true))}
+          aria-disabled={zoom >= MOST}
+          aria-label={`放大${label}`}
+          title={`放大${label}（也可按住 Ctrl 滚动滚轮，或双指张开）`}
+        >
+          +
+        </button>
+      </div>
     </div>
   );
 }

@@ -2,8 +2,9 @@ import { memo, useEffect, useMemo, useRef, useState, useSyncExternalStore } from
 import { MarkedText } from "./blocks";
 import { unitOffset, unitOffsets } from "./blocktext";
 import type { Anchor, Block, Segment, TimePlace, TranslatedBlock } from "./client";
+import { clockTime } from "./clocktime";
 import type { Clock } from "./player";
-import { inView, scrollerOf } from "./scrolling";
+import { bringToMiddle, inView, scrollerOf } from "./scrolling";
 import type { Setting } from "./setting";
 import {
   AgainControl,
@@ -26,7 +27,6 @@ export const LINE_START_ATTRIBUTE = "data-start";
 export const LINE_END_ATTRIBUTE = "data-end";
 export const SAID_CLASS = "said";
 export const SPOKEN_CLASS = "spoken-translation";
-const SECONDS_IN_MINUTE = 60;
 // What a reader does that scrolls the transcript's scroller: a wheel or a finger over it, a
 // key that scrolls, or a press on its scroll bar. A scroll that follows one of these is the
 // reader's; any other, as when a citation is pressed, is the reader's code bringing a passage
@@ -114,12 +114,6 @@ function keptLines(block: Block, translated: TranslatedBlock | undefined): Line[
   const lines = linesOf(block, translated);
   linesKept.set(key, lines);
   return lines;
-}
-
-function clockTime(seconds: number): string {
-  const whole = Math.floor(seconds);
-  const minutes = Math.floor(whole / SECONDS_IN_MINUTE);
-  return `${minutes}:${String(whole % SECONDS_IN_MINUTE).padStart(2, "0")}`;
 }
 
 // The line being spoken: the last whose stretch has begun. The moments are those of the lines
@@ -264,8 +258,8 @@ export function Transcript({
 
   const spokenElement = (line: number | undefined) =>
     line === undefined
-      ? null
-      : (transcript.current?.querySelector(`[${LINE_ATTRIBUTE}="${line}"]`) ?? null);
+      ? undefined
+      : transcript.current?.querySelector(`[${LINE_ATTRIBUTE}="${line}"]`);
 
   // A scroll that the reader makes decides, once it has ended, whether the transcript follows
   // the playing: it does when the line being spoken is still, or again, in view. A scroll has
@@ -324,7 +318,7 @@ export function Transcript({
 
   useEffect(() => {
     if (following) {
-      spokenElement(spoken)?.scrollIntoView({ block: "center", behavior: "smooth" });
+      bringToMiddle(spokenElement(spoken), "smooth");
     }
   }, [spoken, following]);
 

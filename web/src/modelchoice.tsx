@@ -1,5 +1,7 @@
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useId, useState, useSyncExternalStore, type KeyboardEvent } from "react";
 import { readModels, type ModelsOffered } from "./client";
+import { movedAmong, Popup, useToggled } from "./menu";
+import { Chevron } from "./signs";
 import "./modelchoice.css";
 
 // The models the reader has work done with, each one of those the service offers: one that
@@ -85,31 +87,106 @@ export function useModelChoice(purpose: Purpose): ModelChoice {
   };
 }
 
-// A choice of the model, where it can be made before the work starts. A model the service
-// cannot reach is offered but cannot be chosen.
-export function ModelChoiceSelect({
-  choice,
+// A choice of the model can be made where the service offers more than one. One it cannot reach is
+// offered, and says so, but cannot be chosen.
+export function offersModels(choice: ModelChoice): boolean {
+  return choice.offered !== undefined && choice.offered.models.length > 1;
+}
+
+// What a choice of the model is called, and what the model chosen does.
+type Named = { choice: ModelChoice; label: string; explanation: string };
+
+// A choice of the model as rows, under what it is called and what the model does: one for each
+// model, the chosen one ticked. In a menu they are its items. Among settings the arrows move the
+// keyboard among them as in a menu, and Tab takes it to one of them, the last it was on or the
+// chosen one. A model is chosen by a press.
+export function ModelRows({
+  choice: { offered, chosen, choose },
   label,
-  title,
-}: {
-  choice: ModelChoice;
-  label: string;
-  title: string;
-}) {
-  const { offered, chosen } = choice;
-  if (offered === undefined || offered.models.length < 2) {
+  explanation,
+  inMenu = false,
+  onChosen,
+}: Named & { inMenu?: boolean; onChosen?: () => void }) {
+  const explanationId = useId();
+  const [visited, setVisited] = useState(chosen);
+
+  function onKeyDown(event: KeyboardEvent<HTMLElement>) {
+    const ready = event.currentTarget.querySelectorAll<HTMLElement>(
+      'button:not([aria-disabled="true"])',
+    );
+    if (movedAmong(event, [...ready])) {
+      event.preventDefault();
+    }
+  }
+
+  return (
+    <>
+      <p className="menu-heading" aria-hidden="true">
+        {label}
+      </p>
+      <p id={explanationId} className="menu-explanation">
+        {explanation}
+      </p>
+      <div
+        role={inMenu ? "group" : "radiogroup"}
+        aria-label={label}
+        aria-describedby={explanationId}
+        onKeyDown={inMenu ? undefined : onKeyDown}
+      >
+        {offered?.models.map(({ name, ready }) => (
+          <button
+            key={name}
+            type="button"
+            role={inMenu ? "menuitemradio" : "radio"}
+            aria-checked={name === chosen}
+            aria-disabled={!ready}
+            tabIndex={!inMenu && name === (visited ?? chosen) ? 0 : -1}
+            onFocus={() => setVisited(name)}
+            onClick={() => {
+              if (ready) {
+                choose(name);
+                onChosen?.();
+              }
+            }}
+          >
+            {ready ? name : `${name}（没有填 key）`}
+          </button>
+        ))}
+      </div>
+    </>
+  );
+}
+
+// A choice of the model as a press that says the one chosen and opens a menu of them; none where
+// there is nothing to choose.
+export function ModelMenu({ choice, label, explanation }: Named) {
+  const { control, opening, leave } = useToggled("right");
+  if (!offersModels(choice)) {
     return null;
   }
   return (
-    <label className="model-choice" title={title}>
-      {label}
-      <select value={chosen} onChange={(event) => choice.choose(event.target.value)}>
-        {offered.models.map((model) => (
-          <option key={model.name} value={model.name} disabled={!model.ready}>
-            {model.ready ? model.name : `${model.name}（没有填 key）`}
-          </option>
-        ))}
-      </select>
-    </label>
+    <>
+      <button
+        className="model-choice quiet"
+        aria-label={`${label}：${choice.chosen}`}
+        aria-haspopup="menu"
+        title={`${label}：${choice.chosen}`}
+        {...control}
+      >
+        <span>{choice.chosen}</span>
+        <Chevron />
+      </button>
+      {opening !== undefined && (
+        <Popup opening={opening} role="menu" label={label} onLeave={leave}>
+          <ModelRows
+            choice={choice}
+            label={label}
+            explanation={explanation}
+            inMenu
+            onChosen={() => leave(true)}
+          />
+        </Popup>
+      )}
+    </>
   );
 }

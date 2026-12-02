@@ -1,0 +1,186 @@
+/* The status line: how the translation stands and which revision is on show, with what can be done
+   about them, and at its end what the item is. Its words are the smallest there are, its figures in
+   the face of figures. It is one row, and grows where what it says needs more. */
+.status-line {
+  /* The room above and below its words. */
+  --around: 0.25rem;
+  container: status-line / inline-size;
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  min-height: var(--status-h);
+  padding: calc(var(--around) / 2) 0.75rem;
+  background: var(--surface-2);
+  color: var(--ink-3);
+  font-size: var(--fs-xs);
+  line-height: 1.45;
+}
+
+/* The face of figures is taller than that of words, and makes no row higher. */
+.figure {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+
+.status-line .standing {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 0.125rem 0.75rem;
+  min-width: 0;
+}
+
+/* What is told of an earlier revision has no note to give way to it, and takes another row. */
+.status-line .standing:not(:has(> .translation-note)) {
+  flex-wrap: wrap;
+}
+
+.status-line .standing > :not(.translation-note) {
+  flex: none;
+}
+
+/* What the item is stays at the line's foot, where it stands in a line of one row: in a row of its
+   own as high as that line leaves it. */
+.status-line .extent {
+  flex: none;
+  align-self: flex-end;
+  line-height: calc(var(--status-h) - var(--around) - 1px);
+  white-space: nowrap;
+}
+
+/* What can be done is said in words, in the colour of what acts. */
+.status-line :is(button.bare, .back-to-holding) {
+  color: var(--accent-ink);
+}
+
+@media (hover: hover) {
+  .status-line :is(button.bare, .back-to-holding):hover {
+    color: var(--ink);
+  }
+}
+
+/* Under a finger what can be done about a translation is pressed as far past its words as the bar's
+   controls over the line leave room. */
+@media (pointer: coarse) {
+  .translation-note > button.bare {
+    --reach: -0.5rem -0.3125rem -0.75rem;
+  }
+}
+
+/* At the foot of the pane, held there while the text scrolls under it. */
+main > .status-line {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  margin-top: auto;
+  border-top: 1px solid var(--line);
+}
+
+/* In one column, under the bar. */
+.reading-head > .status-line {
+  padding-inline: var(--pad);
+  border-bottom: 1px solid var(--line);
+}
+
+/* How a translation stands: what is said, and what can be done about it. */
+.translation-note {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.125rem 0.75rem;
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.translation-note.failed {
+  color: var(--failure);
+}
+
+/* Of a finished one the line is one row, but for the question before it is made anew: the names of
+   the models that made it are cut where they are long. */
+.translation-note.finished:not(:has(.anew-asking)) {
+  flex-wrap: nowrap;
+}
+
+.translation-note .made-by {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.translation-note.finished > button {
+  flex: none;
+}
+
+/* How far a translation has come: a thin track, round at its ends, that fills with the colour
+   of work under way, drawn alike by every browser. The track is the element's own ground, as
+   Firefox draws it; Chrome and Safari lay a bar of their own over that ground, which is left
+   clear, or the track would be washed twice. */
+.translation-note progress {
+  flex: 1 1 1.5rem;
+  min-width: 1.5rem;
+  max-width: 8rem;
+  height: 3px;
+  border: 0;
+  border-radius: 999px;
+  overflow: hidden;
+  background: var(--hover);
+  appearance: none;
+}
+
+.translation-note progress::-webkit-progress-bar {
+  background: transparent;
+}
+
+.translation-note progress::-webkit-progress-value {
+  border-radius: 999px;
+  background: var(--accent);
+}
+
+.translation-note progress::-moz-progress-bar {
+  border-radius: 999px;
+  background: var(--accent);
+}
+
+.translation-note .interrupted {
+  color: var(--failure);
+}
+
+.translation-note .stopped-reason {
+  color: var(--ink-2);
+}
+
+/* The question before a translation is made anew: its two presses are buttons, set small, so that
+   the line grows by little. */
+.translation-note .anew-asking {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.5rem;
+  color: var(--failure);
+}
+
+@media not (pointer: coarse) {
+  .translation-note .anew-asking button {
+    min-height: 1.5rem;
+    font-size: var(--fs-s);
+  }
+}
+
+/* Where the line has less room, as beside the open column or on a phone, it leaves out first when
+   the revision on show was read, which the list of them tells, and then what the translation cost,
+   which the settings tell. */
+@container status-line (max-width: 44rem) {
+  .revision-picker .when {
+    display: none;
+  }
+}
+
+@container status-line (max-width: 34rem) {
+  .translation-note .cost {
+    display: none;
+  }
+}

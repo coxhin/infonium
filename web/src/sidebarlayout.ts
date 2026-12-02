@@ -1,24 +1,11 @@
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { openedFrom } from "./menu";
 import { useRememberedFolding } from "./remembered";
+import { useOneColumn, useRoomForFour } from "./windowwidth";
 
 // How wide the window is, as the layout of the app tells it: wide enough for four columns, the
 // width at which the sidebar is a rail by default, and the width of one column.
 export type Width = "wide" | "middle" | "narrow";
-const WIDE = matchMedia("(width >= 100rem)");
-const NARROW = matchMedia("(width <= 64rem)");
-
-function widthNow(): Width {
-  return WIDE.matches ? "wide" : NARROW.matches ? "narrow" : "middle";
-}
-
-function onWidthChange(notify: () => void): () => void {
-  WIDE.addEventListener("change", notify);
-  NARROW.addEventListener("change", notify);
-  return () => {
-    WIDE.removeEventListener("change", notify);
-    NARROW.removeEventListener("change", notify);
-  };
-}
 
 export const SHORTCUT_NAME = /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘\\" : "Ctrl+\\";
 
@@ -44,13 +31,18 @@ export type SidebarLayout = {
   unfold: () => void;
 };
 
+// Whether the keyboard is in a part of the app, or in a popup that was opened from it, which goes
+// when it goes.
+function holdsKeyboard(part: string): boolean {
+  return Boolean(openedFrom(document.activeElement)?.closest(part));
+}
+
 // The keyboard, where it was in a part of the sidebar that a change of form takes away, goes to
 // the control that changes it back; anywhere else, as in the reader, it stays.
 function focusSoonFrom(going: string, selector: string) {
-  if (document.activeElement?.closest(going) === null) {
-    return;
+  if (holdsKeyboard(going)) {
+    requestAnimationFrame(() => document.querySelector<HTMLElement>(selector)?.focus());
   }
-  requestAnimationFrame(() => document.querySelector<HTMLElement>(selector)?.focus());
 }
 
 // The sidebar is a column at 100rem and wider and a rail below that, unless the reader folded or
@@ -59,7 +51,9 @@ function focusSoonFrom(going: string, selector: string) {
 // selection closes it. In one column it is only ever over the page. Ctrl+\ (⌘\) folds and
 // unfolds it, or, in one column, opens and closes it.
 export function useSidebarLayout(): SidebarLayout {
-  const width = useSyncExternalStore(onWidthChange, widthNow);
+  const oneColumn = useOneColumn();
+  const roomForFour = useRoomForFour();
+  const width: Width = roomForFour ? "wide" : oneColumn ? "narrow" : "middle";
   const [folding, setFolding] = useRememberedFolding();
   const [overlaid, setOverlaid] = useState(false);
   const opener = useRef<HTMLElement>(undefined);
@@ -76,7 +70,7 @@ export function useSidebarLayout(): SidebarLayout {
     const back = opener.current;
     opener.current = undefined;
     // The keyboard was in the sidebar, which goes: it goes back to what opened it.
-    if (back?.isConnected === true && document.activeElement?.closest(".sidebar") !== null) {
+    if (back?.isConnected === true && holdsKeyboard(".sidebar")) {
       back.focus({ preventScroll: true });
     }
   }, []);

@@ -3,7 +3,9 @@ import type { Folder, Subscription } from "./client";
 import { endDrag, startDrag } from "./dragging";
 import { FolderNameField, type NameDone } from "./foldername";
 import { openingAt, openingOfContextMenu, type Opening } from "./menu";
+import { RowMenu } from "./rowmenu";
 import { FIXED_NAMES, keyOf } from "./sidebarselection";
+import { Sign } from "./signs";
 import { stateWord } from "./subscriptions";
 
 // The rows of the sidebar's tree, each drawn again only when its own values change: the fixed
@@ -55,21 +57,16 @@ function RowMenuButton({
   actions: RowActions;
 }) {
   return (
-    <button
-      type="button"
-      className="row-menu icon"
-      tabIndex={active ? 0 : -1}
-      aria-label={label}
-      aria-haspopup="menu"
-      aria-expanded={open}
+    <RowMenu
+      label={label}
       title={label}
-      onClick={(event) => {
+      tabIndex={active ? 0 : -1}
+      open={open}
+      onPress={(event) => {
         event.stopPropagation();
         actions.openMenu(rowKey, openingAt(event.currentTarget));
       }}
-    >
-      ⋯
-    </button>
+    />
   );
 }
 
@@ -82,9 +79,10 @@ function RowCount({ count }: { count: number }) {
   ) : null;
 }
 
-// A row of the tree: an item that takes the keyboard when it is the one to, selected by a press
-// or by Enter and Space, with its menu, where it has one, on the pointer's other button; and,
-// for a folder, the subscriptions under it.
+// A row of the tree: a sign of what it is, a name and what stands beside that; an item that takes
+// the keyboard when it is the one to, selected by a press or by Enter and Space, with its menu,
+// where it has one, on the pointer's other button; and, for a folder, the subscriptions under
+// it.
 function TreeRow({
   rowKey,
   level,
@@ -94,6 +92,7 @@ function TreeRow({
   expanded,
   className,
   menu,
+  renaming = false,
   dragging,
   under,
   actions,
@@ -107,6 +106,8 @@ function TreeRow({
   expanded?: boolean;
   className: string;
   menu: boolean;
+  // Whether the row holds the field that changes its name, beside which its ⋯ keeps its room.
+  renaming?: boolean;
   dragging?: (event: DragEvent<HTMLLIElement>) => void;
   under?: ReactNode;
   actions: RowActions;
@@ -140,7 +141,7 @@ function TreeRow({
       }
     >
       <div
-        className="row"
+        className={menu && !renaming ? "row has-menu" : "row"}
         onClick={(event) => {
           event.stopPropagation();
           actions.select(rowKey);
@@ -177,6 +178,7 @@ export const FixedRow = memo(function FixedRow({
       menu={false}
       actions={actions}
     >
+      <Sign of={kind} />
       <span className="name">{FIXED_NAMES[kind]}</span>
       <RowCount count={fresh} />
       <span className="row-menu-room" />
@@ -222,6 +224,7 @@ export const SubscriptionRow = memo(function SubscriptionRow({
       }}
       actions={actions}
     >
+      <Sign of="subscription" />
       <span className="name" dir="auto" title={subscription.title}>
         {subscription.title}
       </span>
@@ -289,6 +292,7 @@ export const FolderRow = memo(function FolderRow({
       expanded={!folded}
       className={dropping ? "folder dropping" : "folder"}
       menu
+      renaming={renaming}
       actions={actions}
       under={
         !folded &&
@@ -316,7 +320,8 @@ export const FolderRow = memo(function FolderRow({
         )
       }
     >
-      {/* One sign, which the stylesheet turns to point down while the folder is unfolded. */}
+      {/* The stylesheet draws what it shows, and turns it to point down while the folder is
+          unfolded. */}
       <span
         className="twisty"
         aria-hidden="true"
@@ -324,9 +329,8 @@ export const FolderRow = memo(function FolderRow({
           event.stopPropagation();
           actions.fold(folder.id, !folded);
         }}
-      >
-        ▸
-      </span>
+      />
+      <Sign of="folder" />
       {renaming ? (
         <FolderNameField
           asked={{ kind: "rename", folder }}

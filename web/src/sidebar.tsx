@@ -1,4 +1,5 @@
 import { useDeferredValue, useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
+import { Brand } from "./brand";
 import type { Browsing } from "./browsing";
 import type { Folder, Subscription } from "./client";
 import { draggedOver } from "./dragging";
@@ -7,6 +8,7 @@ import { Interruption } from "./interruption";
 import { isOverruled, keyboardIsNowhere, useOnLanding, type Landing } from "./keyboarding";
 import type { Watched } from "./loading";
 import { MediaIcon } from "./mediaicon";
+import { OrderMenu } from "./ordermenu";
 import { useSidebarDrop } from "./sidebardrop";
 import { SHORTCUT_NAME, type SidebarLayout } from "./sidebarlayout";
 import {
@@ -14,14 +16,12 @@ import {
   MEDIA_NAMES,
   keyOf,
   type MediaChoice,
-  type Order,
   type Selection,
 } from "./sidebarselection";
 import { SidebarTree } from "./sidebartree";
+import { Sign } from "./signs";
 import "./heard.css";
 import "./sidebar.css";
-
-const ORDER_NAMES: Record<Order, string> = { name: "按名称排列", new: "按新来源数排列" };
 
 // The sidebar's own failures: a list it could not read, with why and a way to try again, and a
 // service that does not answer.
@@ -53,10 +53,27 @@ function ListFailures({
   );
 }
 
-// The whole sidebar: the media, the tree, and at its foot the presses that make a folder and
-// subscribe, the order, and the press that folds it. Shown as a column, or over the page, where a
-// selection, Escape, a press outside it or the keyboard leaving it closes it. Dragged onto it
-// outside the folders, a subscription or an item leaves its folder.
+// The app's mark and name at the head of the sidebar, as the page's heading where the sidebar is a
+// column. Over the page the heading stands elsewhere, in the rail or in the list column's bar,
+// and is heard from there: beside the rail, which shows the mark, the head shows the name alone;
+// in one column, where it covers the list column's, both.
+function SidebarBrand({ overlaid, layout }: { overlaid: boolean; layout: SidebarLayout }) {
+  return overlaid ? (
+    <div className="sidebar-brand" aria-hidden="true">
+      <Brand shown={layout.width === "narrow" ? "both" : "name"} />
+    </div>
+  ) : (
+    <h1 className="sidebar-brand">
+      <Brand />
+    </h1>
+  );
+}
+
+// The whole sidebar: the app's name and the press that folds it in the bar at its head, the media,
+// the tree, and at its foot the presses that subscribe and make a folder, and the order. Shown as
+// a column, or over the page, where a selection, Escape, a press outside it or the keyboard
+// leaving it closes it. Dragged onto it outside the folders, a subscription or an item leaves its
+// folder.
 function SidebarBody({
   overlaid,
   browsing,
@@ -149,8 +166,8 @@ function SidebarBody({
   // column, it folds it.
   const folding =
     overlaid && layout.width !== "narrow"
-      ? { label: "展开侧栏", glyph: "»", press: layout.unfold }
-      : { label: "收起侧栏", glyph: "«", press: overlaid ? layout.close : layout.fold };
+      ? { label: "展开侧栏", press: layout.unfold }
+      : { label: "收起侧栏", press: overlaid ? layout.close : layout.fold };
 
   return (
     <nav
@@ -175,6 +192,17 @@ function SidebarBody({
       onDragLeave={drop.onDragLeave}
       onDrop={drop.onDrop}
     >
+      <div className="sidebar-head">
+        <SidebarBrand overlaid={overlaid} layout={layout} />
+        <button
+          className="sidebar-fold icon"
+          aria-label={folding.label}
+          title={`${folding.label}（${SHORTCUT_NAME}）`}
+          onClick={folding.press}
+        >
+          <Sign of="sidebar" />
+        </button>
+      </div>
       <fieldset className="media-choice seg">
         <legend className="heard">类型</legend>
         {MEDIA_CHOICES.map((choice) => (
@@ -223,44 +251,24 @@ function SidebarBody({
           <FolderNameField asked={{ kind: "new" }} onSend={browsing.placer.make} onDone={named} />
         )}
         <div className="foot-row">
-          <button ref={makeButton} className="quiet" onClick={startNaming}>
-            ＋ 分类
-          </button>
           <button className="quiet" onClick={subscribe}>
             ＋ 订阅
           </button>
-        </div>
-        <div className="foot-row">
-          <select
-            aria-label="分类和订阅的排列"
-            value={order}
-            onChange={(event) => browsing.chooseOrder(event.target.value as Order)}
-          >
-            {(Object.keys(ORDER_NAMES) as Order[]).map((each) => (
-              <option key={each} value={each}>
-                {ORDER_NAMES[each]}
-              </option>
-            ))}
-          </select>
-          <button
-            className="sidebar-fold icon"
-            aria-label={folding.label}
-            title={`${folding.label}（${SHORTCUT_NAME}）`}
-            onClick={folding.press}
-          >
-            <span aria-hidden="true">{folding.glyph}</span>
+          <button ref={makeButton} className="quiet" onClick={startNaming}>
+            ＋ 分类
           </button>
+          <OrderMenu order={order} onChoose={browsing.chooseOrder} />
         </div>
       </div>
     </nav>
   );
 }
 
-// The sidebar folded: the media's icons, the one chosen marked, and the count of new items; a
-// press opens the whole sidebar over the list column, and a drag that comes over it opens it to
-// be dropped on. Under them, the press that unfolds it. A row of the sidebar the keyboard is
-// sent to is not drawn while it is folded: the keyboard lands on the press that opens it, whose
-// tree takes it to the row selected.
+// The sidebar folded: the app's mark, under it the press that unfolds it, and the media's icons,
+// the one chosen marked, with the count of new items; a press on these opens the whole sidebar
+// over the list column, and a drag that comes over the rail opens it to be dropped on. A row of
+// the sidebar the keyboard is sent to is not drawn while it is folded: the keyboard lands on the
+// press that opens it, whose tree takes it to the row selected.
 function Rail({
   media,
   fresh,
@@ -297,7 +305,26 @@ function Rail({
 
   const told = `打开侧栏：${MEDIA_NAMES[media]}${fresh > 0 ? `，${fresh} 篇新来源` : ""}`;
   return (
-    <div className="rail">
+    <div
+      className="rail"
+      onDragEnter={(event) => {
+        if (draggedOver(event) !== undefined && !layout.overlaid && opener.current !== null) {
+          openedByDrag.current = true;
+          layout.open(opener.current);
+        }
+      }}
+    >
+      <h1>
+        <Brand shown="mark" />
+      </h1>
+      <button
+        className="rail-unfold icon"
+        aria-label="展开侧栏"
+        title={`展开侧栏（${SHORTCUT_NAME}）`}
+        onClick={layout.unfold}
+      >
+        <Sign of="sidebar" />
+      </button>
       <button
         ref={opener}
         className="rail-open icon"
@@ -305,16 +332,8 @@ function Rail({
         aria-expanded={layout.overlaid}
         title={told}
         onClick={(event) => (layout.overlaid ? layout.close() : layout.open(event.currentTarget))}
-        onDragEnter={(event) => {
-          if (draggedOver(event) !== undefined && !layout.overlaid && opener.current !== null) {
-            openedByDrag.current = true;
-            layout.open(opener.current);
-          }
-        }}
       >
-        <svg className="rail-mark" viewBox="0 0 16 16" aria-hidden="true">
-          <path d="M2.5 4h11M2.5 8h11M2.5 12h11" />
-        </svg>
+        <Sign of="list" />
         {MEDIA_CHOICES.map((choice) => (
           <span key={choice} className="rail-media" data-chosen={choice === media}>
             <MediaIcon media={choice} />
@@ -325,14 +344,6 @@ function Rail({
             {fresh}
           </span>
         )}
-      </button>
-      <button
-        className="rail-unfold icon"
-        aria-label="展开侧栏"
-        title={`展开侧栏（${SHORTCUT_NAME}）`}
-        onClick={layout.unfold}
-      >
-        <span aria-hidden="true">»</span>
       </button>
     </div>
   );

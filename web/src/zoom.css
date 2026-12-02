@@ -1,5 +1,14 @@
-/* The zoom of what the reader shows, in the reader's head: smaller, the zoom, larger, as one
-   track in the manner of a choice's, which holds its two signs and the figure between them. */
+/* The zoom of what the reader shows, among the settings: its name, and at the end of the row
+   smaller, the zoom and larger, as one track in the manner of a choice's, which holds its two signs
+   and the figure between them. */
+
+.zoom-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.625rem;
+  padding: 0.25rem 0.25rem 0.25rem 0.5625rem;
+}
 
 .zoom-control {
   display: inline-flex;

@@ -26,7 +26,6 @@
   margin: 0 -0.6rem;
   padding: 0.35rem 0.6rem;
   border-radius: var(--r-row);
-  scroll-margin: 8rem 0;
   transition: background-color var(--t1);
 }
 
@@ -96,11 +95,11 @@
   top: 0.75rem;
 }
 
-/* The way back to the line being played floats over the lines at the foot of the view. Its
-   ground stays whole under the pointer, as the lines pass under it. */
+/* The way back to the line being played floats over the lines at the foot of the view, above what
+   covers that foot. Its ground stays whole under the pointer, as the lines pass under it. */
 .transcript .follow {
   position: sticky;
-  bottom: 1rem;
+  bottom: calc(var(--foot-covers, 0px) + 1rem);
   align-self: center;
   margin-top: 1rem;
   font-size: var(--fs-ui);

@@ -145,9 +145,8 @@
   --seg-h: var(--ctl-h);
   --pad: 1rem; /* 16px */
 
-  /* The ground of a pane beside the reader whose first bar has no element of its own to draw
-     its rule, as the sidebar's and the side column's have not: --surface-2, with the rule drawn
-     on it from edge to edge where every pane's first rule stands. */
+  /* The ground of a pane at an edge of the window: --surface-2, with the rule under the pane's
+     first bar drawn on it from edge to edge, where every pane's first rule stands. */
   --ruled-ground:
     linear-gradient(var(--line), var(--line)) 0 calc(var(--bar-h) - 1px) / 100% 1px no-repeat
     var(--surface-2);
@@ -190,6 +189,12 @@
 
   /* The sidebar, the list column and menus. */
 
+  /* How far from the window's edge the app's mark stands at the sidebar's head, and in the middle
+     of the rail's. */
+  --brand-left: 0.875rem; /* 14px */
+  /* The smallest type of all, for what a row says again at its end in a few letters. */
+  --fs-tag: 0.625rem; /* 10px */
+
   /* The reader. */
 
   /* The colour a passage pointed at glows in, at its strongest: a soft honey yellow, apart from
@@ -224,6 +229,8 @@
     "Noto Serif CJK SC", "Source Han Serif SC", "Songti SC", "Noto Sans CJK SC", serif;
   /* The mark at the foot of a flow cut short: a part of its flow's size, never too small to see. */
   --fs-cut-mark: max(0.7em, 9px);
+  /* The height of the status line, its rule included, while it says no more than one row holds. */
+  --status-h: 1.625rem; /* 26px */
 
   /* The column beside the reader. */
 }

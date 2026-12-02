@@ -1,21 +1,24 @@
-/* A choice of the model some work is asked of: its words beside the text, and the field that
-   chooses, in the same small size, in the reader's bar and at the head of the column beside
-   it. */
+/* A choice of the model some work is asked of, as a press that says the one chosen, cut where it is
+   long. */
 .model-choice {
   display: inline-flex;
   align-items: center;
   gap: 0.375rem;
+  min-width: 0;
+  max-width: 9.375rem; /* 150px */
   font-size: var(--fs-s);
+}
+
+.model-choice > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* What is said in a popup of the entries it stands with, quietly. */
+.popup .menu-explanation {
+  margin: 0;
+  padding: 0 0.5625rem 0.25rem;
   color: var(--ink-3);
-}
-
-.model-choice select {
-  color: var(--ink);
-}
-
-/* Under a finger the field leaves more room at the sides of its words, a wider target. */
-@media (pointer: coarse) {
-  .model-choice select {
-    padding-inline: 0.75rem;
-  }
+  font-size: var(--fs-xs);
 }

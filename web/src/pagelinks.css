@@ -39,11 +39,11 @@
   transform: none;
 }
 
-/* The way back from where links led, at the foot of what the pages show, beside the column's
-   right edge. It takes no room of its own. */
+/* The way back from where links led, at the foot of what the pages show, above what covers that
+   foot, beside the column's right edge. It takes no room of its own. */
 .going-back {
   position: sticky;
-  bottom: 1rem;
+  bottom: calc(var(--foot-covers, 0px) + 1rem);
   height: 0;
   display: flex;
   align-items: flex-end;

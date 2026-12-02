@@ -1,9 +1,10 @@
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
+import type { ImportInto } from "./adding";
 import type { Browsing } from "./browsing";
 import { Brand } from "./brand";
 import { requestReason, type ItemEntry, type Subscription } from "./client";
 import { Interruption } from "./interruption";
-import { ItemList, type ImportInto } from "./itemlist";
+import { ItemList } from "./itemlist";
 import { isOverruled, keyboardIsNowhere, useOnLanding } from "./keyboarding";
 import type { Loaded } from "./loading";
 import type { SidebarLayout } from "./sidebarlayout";
@@ -15,6 +16,7 @@ import {
   type MediaChoice,
   type Selection,
 } from "./sidebarselection";
+import { Sign } from "./signs";
 import { withSubscription } from "./subscriptionlist";
 import { SubscribeForm, SubscribingHint } from "./subscriptions";
 import { SubscriptionPane } from "./subscriptionpane";
@@ -66,11 +68,12 @@ function failure(read: Read): string {
   return read.loaded.state === "failed" ? read.loaded.reason : "";
 }
 
-// The list column: under a head that names the selection and the media, the items the sidebar
-// selected, with adding by an address or a file where the selection takes it; or the
-// subscription selected, as its panel shows it, whatever the media; or the form that subscribes.
-// A list that rests on a list that cannot be read says so, and why, in place of a wrong list.
-// In one column, a press at its head opens the sidebar over the page.
+// The list column: under a head that names the selection and the media and counts the items
+// listed, the items the sidebar selected, with adding by an address or a file where the selection
+// takes it; or the subscription selected, as its panel shows it, whatever the media; or the form
+// that subscribes. A list that rests on a list that cannot be read says so, and why, in place of
+// a wrong list. In one column, where no sidebar stands beside it, it has a bar at its head with
+// the app's mark and name and the press that opens the sidebar over the page.
 export function ListColumn({
   entries,
   interrupted,
@@ -168,6 +171,10 @@ export function ListColumn({
   const waiting =
     unread.length === 0 &&
     (!browsing.opened || restsOn.some((list) => lists[list].loaded.state === "loading"));
+  // The column lists the selection's items, but where it shows the form that subscribes or a
+  // subscription's panel, whose head tells neither a media nor how many.
+  const listsItems = !subscribing && selection.kind !== "subscription";
+  const isRead = !waiting && unread.length === 0 && entries.state === "ready";
 
   function onSubscribed(subscription: Subscription) {
     setUnplaced(undefined);
@@ -180,8 +187,8 @@ export function ListColumn({
 
   return (
     <nav className="library" aria-label="列表">
-      <div className="list-brand">
-        {layout.width === "narrow" && (
+      {layout.width === "narrow" && (
+        <div className="list-brand">
           <button
             ref={opener}
             className="sidebar-opener icon"
@@ -190,21 +197,22 @@ export function ListColumn({
             title="打开侧栏"
             onClick={(event) => layout.open(event.currentTarget)}
           >
-            <svg viewBox="0 0 16 16" aria-hidden="true">
-              <path d="M2.5 4h11M2.5 8h11M2.5 12h11" />
-            </svg>
+            <Sign of="list" />
           </button>
-        )}
-        <h1>
-          <Brand />
-        </h1>
-      </div>
+          <h1>
+            <Brand />
+          </h1>
+        </div>
+      )}
       <div className="list-head">
         <h2 ref={heading} tabIndex={-1} dir="auto" title={name}>
           {name}
         </h2>
-        {!subscribing && selection.kind !== "subscription" && media !== "any" && (
+        {listsItems && media !== "any" && (
           <span className="list-media">{MEDIA_NAMES[media]}</span>
+        )}
+        {listsItems && isRead && listedEntries.length > 0 && (
+          <span className="list-count">{listedEntries.length} 篇</span>
         )}
         {subscribing && (
           <button className="quiet" onClick={browsing.stopSubscribing}>

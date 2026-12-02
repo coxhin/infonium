@@ -1,0 +1,72 @@
+import type { ReactNode } from "react";
+import "./signs.css";
+
+// A sign, drawn on a 16 by 16 grid in the colour of the words around it. Where those words, or
+// the name of the press it stands on, say what it stands for, it is not heard; where it stands
+// alone, it is heard by the name it is given.
+export function Drawing({ heardAs, children }: { heardAs?: string; children: ReactNode }) {
+  return (
+    <svg
+      className="sign"
+      viewBox="0 0 16 16"
+      aria-hidden={heardAs === undefined}
+      role={heardAs === undefined ? undefined : "img"}
+      aria-label={heardAs}
+    >
+      {children}
+    </svg>
+  );
+}
+
+// The signs of the app, but for the media's (mediaicon.tsx): those of the presses, by what they act
+// on or do, and those of the sidebar's rows, by what they are.
+const DRAWINGS = {
+  again: <path d="M12.6 8a4.6 4.6 0 1 1-1.36-3.25M12.6 3v2.8H9.8" />,
+  all: <path d="M4.5 2.5h6.75a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4.5zM7 5.75h2.75M7 8.25h2.75" />,
+  folder: (
+    <path d="M2.5 5a1.25 1.25 0 0 1 1.25-1.25H6l1.25 1.5h5A1.25 1.25 0 0 1 13.5 6.5v5a1.25 1.25 0 0 1-1.25 1.25h-8.5A1.25 1.25 0 0 1 2.5 11.5z" />
+  ),
+  link: (
+    <path d="M6.9 9.1a2.4 2.4 0 0 0 3.4 0l1.9-1.9a2.4 2.4 0 0 0-3.4-3.4l-.7.7M9.1 6.9a2.4 2.4 0 0 0-3.4 0L3.8 8.8a2.4 2.4 0 0 0 3.4 3.4l.7-.7" />
+  ),
+  list: <path d="M2.5 4h11M2.5 8h11M2.5 12h11" />,
+  new: (
+    <path d="M2.5 9l1.75-5.25h7.5L13.5 9v2.75A1.25 1.25 0 0 1 12.25 13h-8.5a1.25 1.25 0 0 1-1.25-1.25zM2.5 9h3.25l.75 1.5h3l.75-1.5h3.25" />
+  ),
+  panel: (
+    <>
+      <rect x="2.5" y="3.5" width="11" height="9" rx="1.5" />
+      <path d="M9.75 3.5v9" />
+    </>
+  ),
+  sidebar: (
+    <>
+      <rect x="2.5" y="3.5" width="11" height="9" rx="1.5" />
+      <path d="M6.25 3.5v9" />
+    </>
+  ),
+  sort: <path d="M3 4.75h10M5 8h6M7 11.25h2" />,
+  subscription: (
+    <>
+      <path d="M3.5 7.5a5 5 0 0 1 5 5M3.5 3.5a9 9 0 0 1 9 9" />
+      <circle cx="4.25" cy="11.75" r=".5" />
+    </>
+  ),
+  unfiled: <path d="M3 4.5h10M3 8h10M3 11.5h5.5" />,
+  upload: (
+    <path d="M8 10V3M5.25 5.75 8 3l2.75 2.75M3 10.25v1.75a1.25 1.25 0 0 0 1.25 1.25h7.5A1.25 1.25 0 0 0 13 12v-1.75" />
+  ),
+};
+
+export function Sign({ of }: { of: keyof typeof DRAWINGS }) {
+  return <Drawing>{DRAWINGS[of]}</Drawing>;
+}
+
+// That a press opens something under itself, said after the press's words.
+export function Chevron() {
+  return (
+    <svg className="sign chevron" viewBox="0 0 16 16" aria-hidden="true">
+      <path d="M4.5 6.25 8 9.75l3.5-3.5" />
+    </svg>
+  );
+}

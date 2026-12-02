@@ -41,8 +41,9 @@ import { usePageSelecting, type PageSelecting } from "./pageselecting";
 import type { Drawn } from "./pagedrawing";
 import { NO_PAGE_TEXTS, type PageTexts } from "./pagetexts";
 import { PageTranslation } from "./pagetranslation";
-import { turnTo, usePagesZoom, type PagePosition } from "./pageturning";
-import { scrollerOf } from "./scrolling";
+import { positionOf, turnTo, usePagesZoom, type PagePosition } from "./pageturning";
+import { useStandingTold } from "./placekeeping";
+import { bringToMiddle, scrollerOf } from "./scrolling";
 
 // pdf.js draws the pages. It is as large as a third of all the app's script and only a PDF
 // needs it, so it is fetched apart from the rest, once, when it is first wanted. A fetch that
@@ -527,6 +528,7 @@ function Pages({
   opening,
   onTurned,
   onLinks,
+  onCounted,
 }: {
   file: PDFDocumentProxy;
   pointed: PagePlace[];
@@ -538,6 +540,7 @@ function Pages({
   opening: PagePosition | undefined;
   onTurned: ((position: PagePosition) => void) | undefined;
   onLinks: ((page: number, links: PageLink[]) => void) | undefined;
+  onCounted: ((pages: number) => void) | undefined;
 }) {
   const viewer = useRef<HTMLDivElement>(null);
   const [drawing] = useState(() => new SelectionDrawing());
@@ -547,6 +550,14 @@ function Pages({
   const goingBack = useGoingBack(viewer);
   useLinkPresses(viewer, goingBack.follow);
   const zoom = usePagesZoom(viewer, inView, onTurned);
+  // Pages made narrower or wider keep their place by how far down which page it is.
+  useStandingTold(inView, () => {
+    const pages = viewer.current;
+    const position = pages === null ? undefined : positionOf(pages);
+    return pages === null || position === undefined
+      ? undefined
+      : { putBack: () => turnTo(pages, position), holds: () => false };
+  });
   const [shapes, setShapes] = useState<number[]>();
   const [wide, setWide] = useState(false);
   // The outline turned to under the translation before the area that holds its line was set:
@@ -560,9 +571,11 @@ function Pages({
       area.closest(PAGE_CLASS_SELECTOR) === box.closest(PAGE_CLASS_SELECTOR)
     ) {
       awaited.current = undefined;
-      area.scrollIntoView({ block: "center" });
+      bringToMiddle(area);
     }
   }, []);
+
+  useEffect(() => onCounted?.(file.numPages), [file, onCounted]);
 
   // Pages of one file may differ in shape, so the file is asked for the shape of every page,
   // once. A page that cannot be opened says why when it is drawn.
@@ -624,7 +637,7 @@ function Pages({
         ? (box.closest(PAGE_CLASS_SELECTOR)?.querySelector(CITED_AREA) ?? undefined)
         : undefined;
       awaited.current = under && over === undefined ? box : undefined;
-      (over ?? box)?.scrollIntoView({ block: "center" });
+      bringToMiddle(over ?? box);
     }
   }, [pointed, inView, shapes, pairing, wide]);
 
@@ -672,9 +685,9 @@ function Pages({
 // page, or under each flow, where pairing is asked for. A link of a page leads where it leads,
 // with a way back from a place of the document. It opens at the position given, if one is,
 // and tells where the reader stands as they scroll, if asked to; it tells the links of each
-// page as they are read, if asked to. The reader is drawn again whenever a view hands a
-// selection over, as at every frame of a scroll while one is held; the pages only when what
-// they are given changes.
+// page as they are read, and how many pages there are, if asked to. The reader is drawn again
+// whenever a view hands a selection over, as at every frame of a scroll while one is held; the
+// pages only when what they are given changes.
 export const PageViewer = memo(function PageViewer({
   source,
   pointed,
@@ -686,6 +699,7 @@ export const PageViewer = memo(function PageViewer({
   opening,
   onTurned,
   onLinks,
+  onCounted,
 }: {
   source: string;
   pointed: PagePlace[];
@@ -698,6 +712,7 @@ export const PageViewer = memo(function PageViewer({
   opening: PagePosition | undefined;
   onTurned: ((position: PagePosition) => void) | undefined;
   onLinks: ((page: number, links: PageLink[]) => void) | undefined;
+  onCounted: ((pages: number) => void) | undefined;
 }) {
   const file = useFile(source);
   return (
@@ -716,6 +731,7 @@ export const PageViewer = memo(function PageViewer({
           opening={opening}
           onTurned={onTurned}
           onLinks={onLinks}
+          onCounted={onCounted}
         />
       )}
     </>
