@@ -5,7 +5,6 @@ import {
   readSession,
   Refused,
   register as sendRegistration,
-  requestReason,
   signIn as sendSignIn,
   signOut as sendSignOut,
   stopSending,
@@ -40,7 +39,7 @@ import { forgetAccount, keepFor, kept, keptForOnePerson, type Keeper } from "./b
 // and asks the service only after.
 export type Visitor =
   | { kind: "asking" }
-  | { kind: "unanswered"; reason: string }
+  | { kind: "unanswered"; error: unknown }
   | { kind: "single_user" }
   | { kind: "signed_out"; ended: boolean }
   | { kind: "signed_in"; account: Account }
@@ -192,7 +191,7 @@ export function readVisitor(): void {
         hold(answered);
       }
     },
-    (error: unknown) => drawn || hold({ kind: "unanswered", reason: requestReason(error) }),
+    (error: unknown) => drawn || hold({ kind: "unanswered", error }),
   );
 }
 

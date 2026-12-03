@@ -19,9 +19,6 @@ import { setInterfaceLanguage } from "./words";
 // A change the service refused, and why.
 export type PreferenceRefusal = { asked: PreferencesChange; reason: string };
 
-// What is said before the reason a change was refused.
-export const NOT_CHANGED = { zh: "没有改成：", en: "Not changed: " };
-
 export type PreferencesHeld = {
   preferences: Preferences | undefined;
   // Why the preferences could not be read, while none are held.

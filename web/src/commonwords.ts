@@ -13,6 +13,12 @@ export const KEEP: Words = { zh: "保留", en: "Keep" };
 export const ADD_TO_NOTE: Words = { zh: "记到笔记", en: "Add to note" };
 // The press that offers the folders to move to, and the heading of the menu it opens.
 export const MOVE_TO_FOLDER: Words = { zh: "移到分类…", en: "Move to folder…" };
+// What is said before why a change of a setting, or of the password, was refused.
+export const NOT_CHANGED: Words = { zh: "没有改成：", en: "Not changed: " };
+// A password, as the field of the entrance and the heading of its change name it.
+export const PASSWORD: Words = { zh: "密码", en: "Password" };
+// A form sent with a field left empty.
+export const EVERY_FIELD: Words = { zh: "每一项都要填。", en: "Fill in every field." };
 // The settings page, as the press that opens it and its title name it.
 export const SETTINGS_PAGE: Words = { zh: "设置", en: "Settings" };
 // The reader's view of the kept page or of the PDF's pages, as the view and its frame name it.

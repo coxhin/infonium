@@ -248,10 +248,12 @@ export function isUnanswered(error: unknown): boolean {
 }
 
 // Why a request that calls no model failed, as the reader is told it: a service that did not
-// answer is said as such rather than by the gateway's bare refusal, and one that refused says
-// why in its own words.
+// answer is said as such rather than by the gateway's bare refusal, or the browser's words for a
+// request that reached nothing, and one that refused says why in its own words.
 export function requestReason(error: unknown): string {
-  return error instanceof Refused && isUnanswered(error) ? wordsNow(SERVICE_UNREACHED) : reasonOf(error);
+  return error instanceof UnreachedService || (error instanceof Refused && isUnanswered(error))
+    ? wordsNow(SERVICE_UNREACHED)
+    : reasonOf(error);
 }
 
 // A request that answers with nothing when it succeeds.
@@ -774,46 +776,51 @@ export function place(placing: Placing): Promise<void> {
   return done(api.PUT("/api/placements", { body: placing }));
 }
 
+// The requests about accounts tell a service that does not answer from one that refuses, as the
+// entrance and the settings page say each in their own words.
+
 // Whom the service serves this browser, by the session its cookie carries.
 export function readSession(): Promise<Session> {
-  return settled(api.GET("/api/session"));
+  return settled(reached(api.GET("/api/session")));
 }
 
 // Signs in: the service answers the account, and gives the browser the session's cookie.
 export function signIn(name: string, password: string): Promise<Account> {
-  return settled(api.POST("/api/session", { body: { name, password } }));
+  return settled(reached(api.POST("/api/session", { body: { name, password } })));
 }
 
 // Ends the session, and the service clears its cookie.
 export function signOut(): Promise<void> {
-  return done(api.DELETE("/api/session"));
+  return done(reached(api.DELETE("/api/session")));
 }
 
 // Makes an account by an invite code and signs in to it.
 export function register(registration: Registration): Promise<Account> {
-  return settled(api.POST("/api/accounts", { body: registration }));
+  return settled(reached(api.POST("/api/accounts", { body: registration })));
 }
 
 // Gives the account a new password; its sessions on other devices end.
 export function changePassword(current: string, next: string): Promise<void> {
-  return done(api.PUT("/api/account/password", { body: { current, new: next } }));
+  return done(reached(api.PUT("/api/account/password", { body: { current, new: next } })));
 }
 
 export function markWelcomed(): Promise<Account> {
-  return settled(api.POST("/api/account/welcomed"));
+  return settled(reached(api.POST("/api/account/welcomed")));
 }
 
 export function listInvites(): Promise<ListedInvite[]> {
-  return settled(api.GET("/api/invites"));
+  return settled(reached(api.GET("/api/invites")));
 }
 
 // A new invite code, valid for the days given, which the answer alone shows.
 export function makeInvite(note: string, days: number): Promise<NewInvite> {
-  return settled(api.POST("/api/invites", { body: { note, days } }));
+  return settled(reached(api.POST("/api/invites", { body: { note, days } })));
 }
 
 export function revokeInvite(inviteId: string): Promise<void> {
   return done(
-    api.DELETE("/api/invites/{invite_id}", { params: { path: { invite_id: inviteId } } }),
+    reached(
+      api.DELETE("/api/invites/{invite_id}", { params: { path: { invite_id: inviteId } } }),
+    ),
   );
 }

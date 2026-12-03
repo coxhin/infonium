@@ -18,6 +18,11 @@
   background: var(--surface-2);
 }
 
+/* The app's name keeps its room, and a long name of the account's is cut short beside it. */
+.welcome-head .brand {
+  flex: none;
+}
+
 .welcome-name {
   min-width: 0;
   overflow: hidden;

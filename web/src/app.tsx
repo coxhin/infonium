@@ -623,7 +623,7 @@ export function App() {
     case "asking":
       return null;
     case "unanswered":
-      return <ServiceUnanswered reason={visitor.reason} />;
+      return <ServiceUnanswered error={visitor.error} />;
     case "signed_out":
       return <SignInPage ended={visitor.ended} />;
     case "single_user":

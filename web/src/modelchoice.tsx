@@ -1,7 +1,8 @@
 import { useEffect, useId, useState, type KeyboardEvent } from "react";
 import { readModels, type ModelsOffered } from "./client";
 import { movedAmong, Popup, useToggled } from "./menu";
-import { changePreferences, NOT_CHANGED, usePreferences, useRefused } from "./preferences";
+import { NOT_CHANGED } from "./commonwords";
+import { changePreferences, usePreferences, useRefused } from "./preferences";
 import { Chevron } from "./signs";
 import { useWords, type Words } from "./words";
 import "./modelchoice.css";

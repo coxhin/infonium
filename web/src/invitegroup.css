@@ -63,13 +63,15 @@
   margin: 0;
   padding: 0;
   list-style: none;
+  container-type: inline-size;
 }
 
-/* A code: its note and how it stands on one line, when it was made and the press that revokes it
-   on the next. */
+/* A code: its note and how it stands on one line, when it was made and when it expires and the
+   press that revokes it on the next. The note keeps some room, and a long name in how the code
+   stands wraps. */
 .invite {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: minmax(8rem, 1fr) auto;
   align-items: baseline;
   gap: 0.125rem 1rem;
   padding: 0.5rem 0;
@@ -87,6 +89,7 @@
 }
 
 .invite-state {
+  overflow-wrap: anywhere;
   text-align: end;
 }
 
@@ -96,6 +99,12 @@
 
 .invite-made {
   color: var(--ink-3);
+}
+
+/* A code that cannot be revoked has nothing beside when it was made and expires, which takes the
+   whole line. */
+.invite:not(:has(> button)) > .invite-made {
+  grid-column: 1 / -1;
 }
 
 .invite > button.bare {
@@ -117,4 +126,20 @@
   grid-column: 1 / -1;
   margin: 0;
   font-size: var(--fs-s);
+}
+
+/* In a narrow list, as on a phone, each part of a code takes a line of its own, so that a long
+   name in how it stands wraps rather than squeezing its note away. */
+@container (width <= 28rem) {
+  .invite {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .invite-state {
+    text-align: start;
+  }
+
+  .invite > button.bare {
+    justify-self: start;
+  }
 }

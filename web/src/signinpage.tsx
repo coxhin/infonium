@@ -1,6 +1,13 @@
 import { useId, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { register, signIn } from "./account";
-import { accountFailureText } from "./accountrefusals";
+import {
+  CODE_PLACEHOLDER,
+  LEAST_NAME_CHARACTERS,
+  LEAST_PASSWORD_CHARACTERS,
+  MOST_NAME_CHARACTERS,
+} from "./accountlimits";
+import { accountFailureText, SIGN_IN_AGAIN } from "./accountrefusals";
+import { EVERY_FIELD, PASSWORD } from "./commonwords";
 import { Entrance } from "./entrance";
 import { Field } from "./field";
 import { useInterfaceLanguage, useWords, type Say } from "./words";
@@ -16,7 +23,6 @@ const SIGNING_IN = { zh: "正在登录…", en: "Signing in…" };
 const REGISTER = { zh: "注册", en: "Register" };
 const REGISTERING = { zh: "正在注册…", en: "Registering…" };
 const NAME = { zh: "名字", en: "Name" };
-const PASSWORD = { zh: "密码", en: "Password" };
 const AGAIN = { zh: "再输一次密码", en: "Password again" };
 const INVITE = { zh: "邀请码", en: "Invite code" };
 const INVITE_LINE = {
@@ -24,15 +30,13 @@ const INVITE_LINE = {
   en: "Registering takes an invite code from the admin. A code makes one account.",
 };
 const NAME_HINT = {
-  zh: "2 到 32 个字符：文字、数字和 _ - .",
-  en: "2 to 32 characters: letters, digits and _ - .",
+  zh: `${LEAST_NAME_CHARACTERS} 到 ${MOST_NAME_CHARACTERS} 个字符：文字、数字和 _ - .`,
+  en: `${LEAST_NAME_CHARACTERS} to ${MOST_NAME_CHARACTERS} characters: letters, digits and _ - .`,
 };
-const PASSWORD_HINT = { zh: "至少 8 个字符", en: "At least 8 characters" };
-const ENDED = {
-  zh: "登录已经结束，请重新登录。",
-  en: "Your sign-in has ended. Sign in again.",
+const PASSWORD_HINT = {
+  zh: `至少 ${LEAST_PASSWORD_CHARACTERS} 个字符`,
+  en: `At least ${LEAST_PASSWORD_CHARACTERS} characters`,
 };
-const EMPTY = { zh: "每一项都要填。", en: "Fill in every field." };
 const DIFFER = { zh: "两次输入的密码不一样。", en: "The two passwords differ." };
 
 type Way = "sign in" | "register";
@@ -50,7 +54,7 @@ function Said({ sending, say }: { sending: Sending; say: Say }) {
     case "differ":
       return (
         <p className="status failed" role="alert">
-          {say(sending.state === "empty" ? EMPTY : DIFFER)}
+          {say(sending.state === "empty" ? EVERY_FIELD : DIFFER)}
         </p>
       );
     case "refused":
@@ -176,7 +180,7 @@ export function SignInPage({ ended }: { ended: boolean }) {
       <Ways way={way} onChoose={choose} ids={ids} say={say} />
       {endedSaid && (
         <p className="status entrance-ended" role="status">
-          {say(ENDED)}
+          {say(SIGN_IN_AGAIN)}
         </p>
       )}
       <form
@@ -192,7 +196,7 @@ export function SignInPage({ ended }: { ended: boolean }) {
             <p className="entrance-line">{say(INVITE_LINE)}</p>
             <Field
               label={say(INVITE)}
-              placeholder="XXXX-XXXX-XXXX-XXXX"
+              placeholder={CODE_PLACEHOLDER}
               autoComplete="off"
               autoCapitalize="characters"
               autoCorrect="off"

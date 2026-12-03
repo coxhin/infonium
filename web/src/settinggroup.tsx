@@ -1,5 +1,5 @@
 import { useId, type ReactNode } from "react";
-import { NOT_CHANGED } from "./preferences";
+import { NOT_CHANGED } from "./commonwords";
 import { useWords } from "./words";
 import "./settinggroup.css";
 

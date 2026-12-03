@@ -1,9 +1,9 @@
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { INVITE_DAYS, INVITE_NOTE_CHARACTERS } from "./accountlimits";
 import { accountFailureText } from "./accountrefusals";
 import {
   listInvites,
   makeInvite,
-  requestReason,
   revokeInvite,
   type ListedInvite,
   type NewInvite,
@@ -21,14 +21,10 @@ import "./invitegroup.css";
 const INVITES = {
   heading: { zh: "邀请", en: "Invites" },
   line: {
-    zh: "一个邀请码让一个人注册一个账号。邀请码 7 天内有效，用一次就作废。",
-    en: "An invite code lets one person register an account. It is valid for 7 days and serves once.",
+    zh: `一个邀请码让一个人注册一个账号。邀请码 ${INVITE_DAYS} 天内有效，用一次就作废。`,
+    en: `An invite code lets one person register an account. It is valid for ${INVITE_DAYS} days and serves once.`,
   },
 };
-// How many days a code made here is valid for.
-const INVITE_DAYS = 7;
-// The longest note a code keeps, as the service holds it.
-const NOTE_CHARACTERS = 200;
 const NOTE = { zh: "备注（可不填）", en: "Note (optional)" };
 const NOTE_HINT = { zh: "例如给谁的", en: "Who it is for, say" };
 const MAKE = { zh: "生成邀请码", en: "Make a code" };
@@ -51,14 +47,20 @@ const READING_CODES = { zh: "正在读取邀请码…", en: "Reading the invite 
 const CODES_UNREAD = { zh: "读不到邀请码：", en: "The invite codes could not be read: " };
 const NO_CODES = { zh: "还没有生成过邀请码。", en: "No invite code has been made yet." };
 const NO_NOTE = { zh: "（没有备注）", en: "(no note)" };
-const MADE: Words<(when: ReactNode) => ReactNode> = {
-  zh: (when) => <>{when} 生成</>,
-  en: (when) => <>Made {when}</>,
+// When a code was made and when it expires, or expired.
+const MADE: Words<(made: ReactNode, expires: ReactNode, past: boolean) => ReactNode> = {
+  zh: (made, expires) => (
+    <>
+      {made} 生成，{expires} 到期
+    </>
+  ),
+  en: (made, expires, past) => (
+    <>
+      Made {made}, {past ? "expired" : "expires"} {expires}
+    </>
+  ),
 };
-const OPEN_UNTIL: Words<(when: string) => string> = {
-  zh: (when) => `未使用，${when} 到期`,
-  en: (when) => `Open, expires ${when}`,
-};
+const OPEN = { zh: "未使用", en: "Open" };
 const USED_BY: Words<(name: string, when: string) => string> = {
   zh: (name, when) => `${name} 已用（${when}）`,
   en: (name, when) => `Used by ${name}, ${when}`,
@@ -159,7 +161,7 @@ function stateText(invite: ListedInvite, now: Date, say: Say) {
   const { state } = invite;
   switch (state.kind) {
     case "open":
-      return say(OPEN_UNTIL)(toldAhead(invite.expires, now, say));
+      return say(OPEN);
     case "used":
       return say(USED_BY)(state.name, toldPast(state.at, now, say));
     case "expired":
@@ -169,8 +171,19 @@ function stateText(invite: ListedInvite, now: Date, say: Say) {
   }
 }
 
-// One code of the list: its note, when it was made and how it stands, and for an open one, a
-// press that revokes it, asked for twice.
+// When a code was made and when it expires, or expired.
+function Made({ invite, now, say }: { invite: ListedInvite; now: Date; say: Say }) {
+  const past = Date.parse(invite.expires) <= now.getTime();
+  const expires = past ? toldPast(invite.expires, now, say) : toldAhead(invite.expires, now, say);
+  return say(MADE)(
+    <Moment at={invite.made} told={toldPast(invite.made, now, say)} />,
+    <Moment at={invite.expires} told={expires} />,
+    past,
+  );
+}
+
+// One code of the list: its note, how it stands, when it was made and when it expires, and for an
+// open one, a press that revokes it, asked for twice.
 function InviteRow({
   invite,
   now,
@@ -202,7 +215,7 @@ function InviteRow({
       <span className="invite-note">{invite.note === "" ? say(NO_NOTE) : invite.note}</span>
       <span className="invite-state">{stateText(invite, now, say)}</span>
       <span className="invite-made">
-        {say(MADE)(<Moment at={invite.made} told={toldPast(invite.made, now, say)} />)}
+        <Made invite={invite} now={now} say={say} />
       </span>
       {invite.state.kind === "open" && revoking === "idle" && (
         <button className="bare" onClick={() => setRevoking("asking")}>
@@ -237,7 +250,7 @@ function InviteRow({
 type Listed =
   | { state: "reading" }
   | { state: "read"; invites: ListedInvite[] }
-  | { state: "unread"; reason: string };
+  | { state: "unread"; error: unknown };
 
 export function InviteGroup() {
   const say = useWords();
@@ -252,7 +265,7 @@ export function InviteGroup() {
   function readList() {
     listInvites().then(
       (invites) => setListed({ state: "read", invites }),
-      (error: unknown) => setListed({ state: "unread", reason: requestReason(error) }),
+      (error: unknown) => setListed({ state: "unread", error }),
     );
   }
 
@@ -283,7 +296,7 @@ export function InviteGroup() {
             <Field
               label={say(NOTE)}
               placeholder={say(NOTE_HINT)}
-              maxLength={NOTE_CHARACTERS}
+              maxLength={INVITE_NOTE_CHARACTERS}
               value={note}
               readOnly={making}
               onChange={(event) => setNote(event.target.value)}
@@ -306,7 +319,7 @@ export function InviteGroup() {
           {listed.state === "unread" && (
             <p className="status failed">
               {say(CODES_UNREAD)}
-              {listed.reason}
+              {accountFailureText(listed.error, say)}
             </p>
           )}
           {listed.state === "read" &&

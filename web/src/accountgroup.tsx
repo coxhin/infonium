@@ -2,10 +2,11 @@ import { useId, useState, type FormEvent } from "react";
 import { signOut } from "./account";
 import { accountFailureText } from "./accountrefusals";
 import { changePassword, requestReason, type Account } from "./client";
+import { EVERY_FIELD, NOT_CHANGED, PASSWORD } from "./commonwords";
 import { Field } from "./field";
 import { everyTextKept } from "./notekeeping";
 import { Group } from "./settinggroup";
-import { useWords, wordsNow, type Say, type Words } from "./words";
+import { useWords, type Say, type Words } from "./words";
 import "./accountgroup.css";
 
 // The account's group on the settings page, with accounts on: its name, where its password is
@@ -18,7 +19,6 @@ const ACCOUNT = {
     en: (name: string, admin: boolean) => `Signed in as ${name}${admin ? ", the admin" : ""}.`,
   },
 };
-const PASSWORD = { zh: "密码", en: "Password" };
 const CURRENT_PASSWORD = { zh: "当前密码", en: "Current password" };
 const NEW_PASSWORD = { zh: "新密码", en: "New password" };
 const NEW_AGAIN = { zh: "再输一次新密码", en: "New password again" };
@@ -28,8 +28,6 @@ const CHANGED = {
   zh: "密码改好了。这个账号在别的设备上的登录都已结束。",
   en: "The password is changed. The account's sign-ins on other devices have ended.",
 };
-const NOT_CHANGED = { zh: "没有改成：", en: "Not changed: " };
-const EMPTY = { zh: "每一项都要填。", en: "Fill in every field." };
 const DIFFER = { zh: "两次输入的新密码不一样。", en: "The two new passwords differ." };
 const SIGN_OUT = { zh: "退出登录", en: "Sign out" };
 const SIGN_OUT_ANYWAY = { zh: "仍然退出", en: "Sign out anyway" };
@@ -43,10 +41,14 @@ const NOTES_UNKEPT: Words<(reason: string) => string> = {
 const NOT_SIGNED_OUT = { zh: "没能退出：", en: "Could not sign out: " };
 // How long signing out waits for the notes of this visit to be kept.
 const KEEPING_WAIT_MS = 10_000;
-const NOT_KEPT_IN_TIME: Words = {
-  zh: "等了 10 秒还没保存完",
-  en: "it is still not kept after 10 seconds",
+const SECOND_MS = 1000;
+const NOT_KEPT_IN_TIME: Words<(seconds: number) => string> = {
+  zh: (seconds) => `等了 ${seconds} 秒还没保存完`,
+  en: (seconds) => `it is still not kept after ${seconds} seconds`,
 };
+
+// The notes of this visit were not kept in the time signing out waits for them.
+class NotKeptInTime extends Error {}
 
 function unended(sentence: string): string {
   return sentence.replace(/[。.]$/u, "");
@@ -57,9 +59,16 @@ function notesKept(): Promise<void> {
   return Promise.race([
     everyTextKept(),
     new Promise<void>((_, reject) => {
-      setTimeout(() => reject(new Error(wordsNow(NOT_KEPT_IN_TIME))), KEEPING_WAIT_MS);
+      setTimeout(() => reject(new NotKeptInTime()), KEEPING_WAIT_MS);
     }),
   ]);
+}
+
+// Why a note of this visit is not kept, as signing out says it, in the language on show.
+function unkeptReason(error: unknown, say: Say): string {
+  return error instanceof NotKeptInTime
+    ? say(NOT_KEPT_IN_TIME)(KEEPING_WAIT_MS / SECOND_MS)
+    : requestReason(error);
 }
 
 type Change =
@@ -149,7 +158,7 @@ function PasswordChange({ name, say }: { name: string; say: Say }) {
       )}
       {(change.state === "empty" || change.state === "differ") && (
         <p className="status failed" role="alert">
-          {say(change.state === "empty" ? EMPTY : DIFFER)}
+          {say(change.state === "empty" ? EVERY_FIELD : DIFFER)}
         </p>
       )}
       {change.state === "refused" && (
@@ -166,7 +175,7 @@ type Leaving =
   | { state: "idle" }
   | { state: "keeping" }
   | { state: "signing out" }
-  | { state: "unkept"; reason: string }
+  | { state: "unkept"; error: unknown }
   | { state: "failed"; error: unknown };
 
 // Signs out once the notes of this visit are kept; where one is not, says why and offers to sign
@@ -184,7 +193,7 @@ function SignOut({ say }: { say: Say }) {
       try {
         await notesKept();
       } catch (error) {
-        setLeaving({ state: "unkept", reason: requestReason(error) });
+        setLeaving({ state: "unkept", error });
         return;
       }
     }
@@ -208,7 +217,7 @@ function SignOut({ say }: { say: Say }) {
       )}
       {leaving.state === "unkept" && (
         <p className="status failed" role="alert">
-          {say(NOTES_UNKEPT)(leaving.reason)}{" "}
+          {say(NOTES_UNKEPT)(unkeptReason(leaving.error, say))}{" "}
           <button className="bare danger" onClick={() => void leave(true)}>
             {say(SIGN_OUT_ANYWAY)}
           </button>
