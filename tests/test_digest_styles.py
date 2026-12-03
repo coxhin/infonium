@@ -16,6 +16,7 @@ from pydantic import SecretStr
 from infonium import api
 from infonium.anchor import Citation
 from infonium.citing import CITING_RULES, DraftStatement, grounded, numbered_blocks
+from infonium.languages import reading_language
 from infonium.library import LOCAL_OWNER
 from tests.library_before_digest_styles import (
     ANSWERS,
@@ -899,6 +900,13 @@ def read_as_instants(digests: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return [{**digest, "written": datetime.fromisoformat(digest["written"])} for digest in digests]
 
 
+def with_tag(translation: dict[str, Any]) -> dict[str, Any]:
+    # A translation as it was answered before reading languages, its language named alone, as
+    # it is answered now: its language by its name and its tag.
+    name = translation["language"]
+    return {**translation, "language": {"name": name, "tag": reading_language(name).tag}}
+
+
 def as_answered_before(entry: dict[str, Any]) -> dict[str, Any]:
     # An item's entry as it was answered before entries told when their items were seen, what
     # media they are and which folder they are in: an item of a library kept before that was
@@ -936,7 +944,7 @@ def test_a_library_kept_before_digest_styles_opens_with_all_else_it_held_as_it_w
             ("document", f"/api/items/{item}/document", without_speakers(kept.document)),
             ("revisions", f"/api/items/{item}/revisions", kept.revisions),
             ("highlights", f"/api/items/{item}/highlights", kept.highlights),
-            ("translation", f"/api/items/{item}/translation", kept.translation),
+            ("translation", f"/api/items/{item}/translation", with_tag(kept.translation)),
         ):
             now = answered(app, path)
             assert (as_answered_before(now) if what == ENTRY_PART else now) == before, (

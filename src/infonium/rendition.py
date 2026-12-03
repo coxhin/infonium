@@ -10,7 +10,6 @@ from typing import Final
 from pydantic import BaseModel
 
 from infonium.document import (
-    CHINESE_GLOSS,
     CHINESE_MARKS,
     FormulaMark,
     LinkMark,
@@ -20,6 +19,7 @@ from infonium.document import (
 )
 from infonium.glossary import TERMS_KEPT_IN_ENGLISH, Term, occurring_terms
 from infonium.language_model import LanguageModel
+from infonium.languages import Gloss, ReadingLanguage
 
 # A passage is written into a request with its marks as tags around the words they mark, each
 # tag named for what its mark is and numbered, so that the model can carry it over to the
@@ -112,13 +112,7 @@ it.
 same in every passage. Where the request lists terms, translate a listed term as it is \
 listed wherever a passage uses it in that sense; words that only look like a listed term \
 are translated for what they say.
-- {terms_kept_in_english} A term kept in English stands alone, but at its first use in \
-the whole document its {language} word follows it in brackets, as a translation into \
-{language} gives a gloss: "{chinese_gloss}" in Chinese, where {language} has a word for \
-it. The request names under a heading of its own the passage in which the document \
-first uses a listed term: give the word there, at the term's first use in that passage, \
-and nowhere else. A term kept in English that the request does not list is first used \
-where these passages first use it, unless the text before them does.
+- {terms_kept_in_english}{gloss_rule}
 - Punctuate the translation as {language} is written: in Chinese, with the marks \
 {chinese_marks} and never a comma or a colon of Latin script.
 - Keep the value of every number, and write numbers and units the way {language} writes \
@@ -130,6 +124,14 @@ that translate the words it encloses. Add no tags of your own.
 its tags, character for character.
 - Copy the words inside code tags as they are written.
 """
+# How a term kept in English is glossed at its first use, in a language that takes a gloss.
+GLOSS_RULE = """ A term kept in English stands alone, but at its first use in \
+the whole document its {language} word follows it in brackets, as a translation into \
+{language} gives a gloss: "{example}" in {example_language}, where {language} has a word for \
+it. The request names under a heading of its own the passage in which the document \
+first uses a listed term: give the word there, at the term's first use in that passage, \
+and nowhere else. A term kept in English that the request does not list is first used \
+where these passages first use it, unless the text before them does."""
 TITLE = "Title: {title}"
 TERMS = "Terms:"
 TERM = "{source} = {translation}"
@@ -508,16 +510,26 @@ def keeps_marks(wording: Wording, done: Rendered) -> bool:
     return lost == 0 or 2 * lost < len(wording.marks)
 
 
-def renditions(model: LanguageModel, language: str, passages: Passages) -> Renditions:
+def gloss_rule(language: ReadingLanguage) -> str:
+    match language.gloss:
+        case Gloss(example=example, language=example_language):
+            return GLOSS_RULE.format(
+                language=language.name, example=example, example_language=example_language
+            )
+        case _:
+            return ""
+
+
+def renditions(model: LanguageModel, language: ReadingLanguage, passages: Passages) -> Renditions:
     # One request for the passages. A passage whose block the reply answers otherwise than
     # with exactly its passages' answers, or that is answered unusably or out of proportion,
     # is left out of what comes back, with why.
     completion = model.structured(
         instructions=INSTRUCTIONS.format(
-            language=language,
-            terms_kept_in_english=TERMS_KEPT_IN_ENGLISH.format(language=language),
+            language=language.name,
+            terms_kept_in_english=TERMS_KEPT_IN_ENGLISH.format(language=language.name),
+            gloss_rule=gloss_rule(language),
             chinese_marks=CHINESE_MARKS,
-            chinese_gloss=CHINESE_GLOSS,
         ),
         prompt=prompt(passages),
         output=Reply,

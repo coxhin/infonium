@@ -864,6 +864,14 @@
         "title": "HighlightView",
         "type": "object"
       },
+      "InterfaceLanguage": {
+        "enum": [
+          "zh",
+          "en"
+        ],
+        "title": "InterfaceLanguage",
+        "type": "string"
+      },
       "ItemEntry": {
         "properties": {
           "folder": {
@@ -1054,6 +1062,45 @@
           "media_type"
         ],
         "title": "KeptSource",
+        "type": "object"
+      },
+      "LanguageView": {
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "tag": {
+            "title": "Tag",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "tag"
+        ],
+        "title": "LanguageView",
+        "type": "object"
+      },
+      "LanguagesView": {
+        "properties": {
+          "default": {
+            "title": "Default",
+            "type": "string"
+          },
+          "languages": {
+            "items": {
+              "$ref": "#/components/schemas/LanguageView"
+            },
+            "title": "Languages",
+            "type": "array"
+          }
+        },
+        "required": [
+          "languages",
+          "default"
+        ],
+        "title": "LanguagesView",
         "type": "object"
       },
       "Link": {
@@ -1874,6 +1921,98 @@
         "title": "PostingView",
         "type": "object"
       },
+      "Preferences": {
+        "properties": {
+          "answering_model": {
+            "title": "Answering Model",
+            "type": "string"
+          },
+          "interface_language": {
+            "$ref": "#/components/schemas/InterfaceLanguage"
+          },
+          "reading_language": {
+            "title": "Reading Language",
+            "type": "string"
+          },
+          "translate_on_opening": {
+            "title": "Translate On Opening",
+            "type": "boolean"
+          },
+          "translation_model": {
+            "title": "Translation Model",
+            "type": "string"
+          }
+        },
+        "required": [
+          "interface_language",
+          "reading_language",
+          "translation_model",
+          "answering_model",
+          "translate_on_opening"
+        ],
+        "title": "Preferences",
+        "type": "object"
+      },
+      "PreferencesChange": {
+        "properties": {
+          "answering_model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Answering Model"
+          },
+          "interface_language": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/InterfaceLanguage"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reading_language": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reading Language"
+          },
+          "translate_on_opening": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Translate On Opening"
+          },
+          "translation_model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Translation Model"
+          }
+        },
+        "title": "PreferencesChange",
+        "type": "object"
+      },
       "Question": {
         "properties": {
           "text": {
@@ -2678,8 +2817,7 @@
             "type": "integer"
           },
           "language": {
-            "title": "Language",
-            "type": "string"
+            "$ref": "#/components/schemas/LanguageView"
           },
           "output_tokens": {
             "title": "Output Tokens",
@@ -2974,7 +3112,7 @@
         "operationId": "ask_about_library_api_conversation_post",
         "parameters": [
           {
-            "description": "The model to ask, one of those GET /api/models offers; without one, the default of the operation",
+            "description": "The model to ask, one of those GET /api/models offers; without one, the owner's preference for the operation",
             "in": "query",
             "name": "model",
             "required": false,
@@ -2987,7 +3125,7 @@
                   "type": "null"
                 }
               ],
-              "description": "The model to ask, one of those GET /api/models offers; without one, the default of the operation",
+              "description": "The model to ask, one of those GET /api/models offers; without one, the owner's preference for the operation",
               "title": "Model"
             }
           }
@@ -3726,7 +3864,7 @@
             }
           },
           {
-            "description": "The model to ask, one of those GET /api/models offers; without one, the default of the operation",
+            "description": "The model to ask, one of those GET /api/models offers; without one, the owner's preference for the operation",
             "in": "query",
             "name": "model",
             "required": false,
@@ -3739,7 +3877,7 @@
                   "type": "null"
                 }
               ],
-              "description": "The model to ask, one of those GET /api/models offers; without one, the default of the operation",
+              "description": "The model to ask, one of those GET /api/models offers; without one, the owner's preference for the operation",
               "title": "Model"
             }
           }
@@ -3846,7 +3984,7 @@
             }
           },
           {
-            "description": "The model to ask, one of those GET /api/models offers; without one, the default of the operation",
+            "description": "The model to ask, one of those GET /api/models offers; without one, the owner's preference for the operation",
             "in": "query",
             "name": "model",
             "required": false,
@@ -3859,7 +3997,7 @@
                   "type": "null"
                 }
               ],
-              "description": "The model to ask, one of those GET /api/models offers; without one, the default of the operation",
+              "description": "The model to ask, one of those GET /api/models offers; without one, the owner's preference for the operation",
               "title": "Model"
             }
           }
@@ -4806,7 +4944,7 @@
             }
           },
           {
-            "description": "The model to ask, one of those GET /api/models offers; without one, the default of the operation",
+            "description": "The model to ask, one of those GET /api/models offers; without one, the owner's preference for the operation",
             "in": "query",
             "name": "model",
             "required": false,
@@ -4819,7 +4957,7 @@
                   "type": "null"
                 }
               ],
-              "description": "The model to ask, one of those GET /api/models offers; without one, the default of the operation",
+              "description": "The model to ask, one of those GET /api/models offers; without one, the owner's preference for the operation",
               "title": "Model"
             }
           }
@@ -4871,7 +5009,7 @@
             }
           },
           {
-            "description": "The model to ask, one of those GET /api/models offers; without one, the default of the operation",
+            "description": "The model to ask, one of those GET /api/models offers; without one, the owner's preference for the operation",
             "in": "query",
             "name": "model",
             "required": false,
@@ -4884,7 +5022,7 @@
                   "type": "null"
                 }
               ],
-              "description": "The model to ask, one of those GET /api/models offers; without one, the default of the operation",
+              "description": "The model to ask, one of those GET /api/models offers; without one, the owner's preference for the operation",
               "title": "Model"
             }
           }
@@ -4950,7 +5088,7 @@
             }
           },
           {
-            "description": "The model to ask, one of those GET /api/models offers; without one, the default of the operation",
+            "description": "The model to ask, one of those GET /api/models offers; without one, the owner's preference for the operation",
             "in": "query",
             "name": "model",
             "required": false,
@@ -4963,7 +5101,7 @@
                   "type": "null"
                 }
               ],
-              "description": "The model to ask, one of those GET /api/models offers; without one, the default of the operation",
+              "description": "The model to ask, one of those GET /api/models offers; without one, the owner's preference for the operation",
               "title": "Model"
             }
           }
@@ -5031,6 +5169,24 @@
           }
         },
         "summary": "Retranslate Block"
+      }
+    },
+    "/api/languages": {
+      "get": {
+        "operationId": "languages_offered_api_languages_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LanguagesView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Languages Offered"
       }
     },
     "/api/models": {
@@ -5344,6 +5500,60 @@
           }
         },
         "summary": "Place"
+      }
+    },
+    "/api/preferences": {
+      "get": {
+        "operationId": "preferences_applied_api_preferences_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Preferences"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Preferences Applied"
+      },
+      "patch": {
+        "operationId": "change_preferences_api_preferences_patch",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PreferencesChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Preferences"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Change Preferences"
       }
     },
     "/api/subscriptions": {

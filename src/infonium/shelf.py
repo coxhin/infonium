@@ -208,11 +208,11 @@ class TranslationShelf:
             self.block_insert(document_id, language, block).on_conflict_do_nothing()
         )
 
-    def running(self, language: str) -> list[TranslationRecord]:
-        # The owner's translations into the language that are under way.
+    def running(self) -> list[TranslationRecord]:
+        # The owner's translations that are under way, into every language.
         bodies = self.connection.execute(
             sqlalchemy.select(translation_table.c.body).where(
-                translation_table.c.owner == self.owner, translation_table.c.language == language
+                translation_table.c.owner == self.owner
             )
         ).scalars()
         records = [TranslationRecord.model_validate_json(body) for body in bodies]

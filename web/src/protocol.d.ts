@@ -490,6 +490,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/languages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Languages Offered */
+        get: operations["languages_offered_api_languages_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/models": {
         parameters: {
             query?: never;
@@ -559,6 +576,24 @@ export interface paths {
         options?: never;
         head?: never;
         patch?: never;
+        trace?: never;
+    };
+    "/api/preferences": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Preferences Applied */
+        get: operations["preferences_applied_api_preferences_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Change Preferences */
+        patch: operations["change_preferences_api_preferences_patch"];
         trace?: never;
     };
     "/api/subscriptions": {
@@ -1017,6 +1052,11 @@ export interface components {
             /** Standing */
             standing: components["schemas"]["Found"] | components["schemas"]["Lost"];
         };
+        /**
+         * InterfaceLanguage
+         * @enum {string}
+         */
+        InterfaceLanguage: "zh" | "en";
         /** ItemEntry */
         ItemEntry: {
             /** Folder */
@@ -1073,6 +1113,20 @@ export interface components {
             media_type: string;
             /** Snapshot */
             snapshot: string;
+        };
+        /** LanguageView */
+        LanguageView: {
+            /** Name */
+            name: string;
+            /** Tag */
+            tag: string;
+        };
+        /** LanguagesView */
+        LanguagesView: {
+            /** Default */
+            default: string;
+            /** Languages */
+            languages: components["schemas"]["LanguageView"][];
         };
         /** Link */
         Link: {
@@ -1427,6 +1481,30 @@ export interface components {
             /** Title */
             title: string;
         };
+        /** Preferences */
+        Preferences: {
+            /** Answering Model */
+            answering_model: string;
+            interface_language: components["schemas"]["InterfaceLanguage"];
+            /** Reading Language */
+            reading_language: string;
+            /** Translate On Opening */
+            translate_on_opening: boolean;
+            /** Translation Model */
+            translation_model: string;
+        };
+        /** PreferencesChange */
+        PreferencesChange: {
+            /** Answering Model */
+            answering_model?: string | null;
+            interface_language?: components["schemas"]["InterfaceLanguage"] | null;
+            /** Reading Language */
+            reading_language?: string | null;
+            /** Translate On Opening */
+            translate_on_opening?: boolean | null;
+            /** Translation Model */
+            translation_model?: string | null;
+        };
         /** Question */
         Question: {
             /** Text */
@@ -1752,8 +1830,7 @@ export interface components {
             document: string;
             /** Input Tokens */
             input_tokens: number;
-            /** Language */
-            language: string;
+            language: components["schemas"]["LanguageView"];
             /** Output Tokens */
             output_tokens: number;
             /** Progress */
@@ -1874,7 +1951,7 @@ export interface operations {
     ask_about_library_api_conversation_post: {
         parameters: {
             query?: {
-                /** @description The model to ask, one of those GET /api/models offers; without one, the default of the operation */
+                /** @description The model to ask, one of those GET /api/models offers; without one, the owner's preference for the operation */
                 model?: string | null;
             };
             header?: never;
@@ -2447,7 +2524,7 @@ export interface operations {
     ask_about_item_api_items__item_id__conversation_post: {
         parameters: {
             query?: {
-                /** @description The model to ask, one of those GET /api/models offers; without one, the default of the operation */
+                /** @description The model to ask, one of those GET /api/models offers; without one, the owner's preference for the operation */
                 model?: string | null;
             };
             header?: never;
@@ -2559,7 +2636,7 @@ export interface operations {
     write_digest_api_items__item_id__digest_post: {
         parameters: {
             query?: {
-                /** @description The model to ask, one of those GET /api/models offers; without one, the default of the operation */
+                /** @description The model to ask, one of those GET /api/models offers; without one, the owner's preference for the operation */
                 model?: string | null;
             };
             header?: never;
@@ -3266,7 +3343,7 @@ export interface operations {
     ensure_translation_api_items__item_id__translation_put: {
         parameters: {
             query?: {
-                /** @description The model to ask, one of those GET /api/models offers; without one, the default of the operation */
+                /** @description The model to ask, one of those GET /api/models offers; without one, the owner's preference for the operation */
                 model?: string | null;
             };
             header?: never;
@@ -3309,7 +3386,7 @@ export interface operations {
     translate_anew_api_items__item_id__translation_post: {
         parameters: {
             query?: {
-                /** @description The model to ask, one of those GET /api/models offers; without one, the default of the operation */
+                /** @description The model to ask, one of those GET /api/models offers; without one, the owner's preference for the operation */
                 model?: string | null;
             };
             header?: never;
@@ -3352,7 +3429,7 @@ export interface operations {
     retranslate_block_api_items__item_id__translation_blocks__block_number__post: {
         parameters: {
             query?: {
-                /** @description The model to ask, one of those GET /api/models offers; without one, the default of the operation */
+                /** @description The model to ask, one of those GET /api/models offers; without one, the owner's preference for the operation */
                 model?: string | null;
             };
             header?: never;
@@ -3417,6 +3494,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Failure"];
+                };
+            };
+        };
+    };
+    languages_offered_api_languages_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LanguagesView"];
                 };
             };
         };
@@ -3688,6 +3785,59 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Failure"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    preferences_applied_api_preferences_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Preferences"];
+                };
+            };
+        };
+    };
+    change_preferences_api_preferences_patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PreferencesChange"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Preferences"];
                 };
             };
             /** @description Validation Error */

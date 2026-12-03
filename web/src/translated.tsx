@@ -322,7 +322,7 @@ export function TranslationNote({ translation }: { translation: TranslationState
       // language may have the document translated all the same.
       return (
         <p className="translation-note">
-          原文已是{language}，不用翻译，下面是原文。
+          原文已是{language.name}，不用翻译，下面是原文。
           <button className="bare" onClick={translation.anew}>
             仍然翻译
           </button>

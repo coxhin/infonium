@@ -85,6 +85,7 @@ from infonium.language_model import (
     glm_model,
     openai_model,
 )
+from infonium.languages import READING_LANGUAGES, offered_language, reading_language
 from infonium.library import (
     LOCAL_OWNER,
     Holding,
@@ -110,6 +111,13 @@ from infonium.library_conversation import (
 from infonium.model_connection import Ending, Pace
 from infonium.note import Edition, NoteDraft, Notes, ShownNote, StaleDraft
 from infonium.passage import Passage, PassageNotHeld, Standing, held_passage
+from infonium.preferences import (
+    Defaults,
+    InterfaceLanguage,
+    Preferences,
+    PreferenceShelf,
+    applied,
+)
 from infonium.reasons import failure_reason
 from infonium.recipe import CUSTOM_DESCRIPTION, CUSTOM_NAME, RECIPES, DigestStyle
 from infonium.refinding import standing_in
@@ -201,8 +209,8 @@ HEARD_PAGE = (
     " own run. Asked for by anything but a frame of infonium's own, it is served as it is without"
 )
 CHOSEN_MODEL = (
-    "The model to ask, one of those GET /api/models offers; without one, the default of the"
-    " operation"
+    "The model to ask, one of those GET /api/models offers; without one, the owner's preference"
+    " for the operation"
 )
 NAMES_BETWEEN = ", "
 # What an ASGI server's message says of itself, and the message that the connection is gone.
@@ -322,7 +330,7 @@ def answering() -> Answering:
 
 @cache
 def translator() -> Translator:
-    return Translator(store=library_store(), language=settings.language, models=language_model)
+    return Translator(store=library_store(), models=language_model)
 
 
 @asynccontextmanager
@@ -456,6 +464,20 @@ class DigestStyleView(BaseModel):
     custom: bool
 
 
+class LanguageView(BaseModel):
+    # A reading language: its name, which the models are told and the interface offers, and
+    # its tag of BCP 47, which marks text written in it.
+    name: str
+    tag: str
+
+
+class LanguagesView(BaseModel):
+    # The reading languages, in the order a reader is offered them, and the one an owner who
+    # chose none reads in, by its name.
+    languages: list[LanguageView]
+    default: str
+
+
 class TranslationView(BaseModel):
     # How far the translation of a document into a language has come, and the blocks
     # translated so far, in the order of the document. A block that is not among them is
@@ -465,7 +487,7 @@ class TranslationView(BaseModel):
     # document's blocks that a translation translates, in order, whatever its progress: the
     # rest are never translated.
     document: str
-    language: str
+    language: LanguageView
     progress: Progress
     input_tokens: int
     output_tokens: int
@@ -480,18 +502,42 @@ def offered_model(name: str) -> str:
     return name
 
 
-# The model a reader chose for what an operation asks of a model; none, the default.
+def is_ready(name: str) -> bool:
+    # Whether infonium has what it needs to reach the model: one of GLM's needs GLM's key.
+    return name not in settings.glm_models or settings.glm_api_key is not None
+
+
+def usable_model(name: str) -> str:
+    # A model an owner may prefer: one offered, which infonium can reach.
+    if not is_ready(offered_model(name)):
+        raise ValueError(NO_GLM_KEY.format(model=name))
+    return name
+
+
+# The model a reader chose for what an operation asks of a model; none, the owner's
+# preference.
 ChosenModel = Annotated[
     Annotated[str, AfterValidator(offered_model)] | None, Query(description=CHOSEN_MODEL)
 ]
 
 
-def translating_with(model: str | None) -> str:
-    return settings.translation_model if model is None else model
+class PreferencesChange(BaseModel):
+    # The preferences a change names, each to the value it gives, the others as they were; one
+    # given as null is unchosen, and follows its default again.
+    interface_language: InterfaceLanguage | None = None
+    reading_language: Annotated[str, AfterValidator(offered_language)] | None = None
+    translation_model: Annotated[str, AfterValidator(usable_model)] | None = None
+    answering_model: Annotated[str, AfterValidator(usable_model)] | None = None
+    translate_on_opening: bool | None = None
 
 
-def answering_with(model: str | None) -> str:
-    return settings.model if model is None else model
+def preference_defaults() -> Defaults:
+    return Defaults(
+        reading_language=settings.language,
+        translation_model=settings.translation_model,
+        answering_model=settings.model,
+        usable_models=[name for name in offered_models() if is_ready(name)],
+    )
 
 
 class ModelView(BaseModel):
@@ -503,8 +549,9 @@ class ModelView(BaseModel):
 
 class ModelsView(BaseModel):
     # The models a reader may choose, in the order a reader is offered them, and those asked
-    # where the reader chooses none: the one that translates a document, and the one that
-    # writes digests, answers questions and translates one block again.
+    # where neither a request nor the owner's preferences choose one: the one that translates
+    # a document, and the one that writes digests, answers questions and translates one block
+    # again.
     models: list[ModelView]
     translation: str
     answering: str
@@ -759,6 +806,23 @@ def current_owner() -> str:
 Owner = Annotated[str, Depends(current_owner)]
 
 
+def owner_preferences(owner: Owner) -> Preferences:
+    with library_store().read_transaction(owner) as transaction:
+        chosen = PreferenceShelf(transaction).chosen()
+    return applied(chosen, preference_defaults())
+
+
+OwnerPreferences = Annotated[Preferences, Depends(owner_preferences)]
+
+
+def translating_with(model: str | None, preferences: Preferences) -> str:
+    return preferences.translation_model if model is None else model
+
+
+def answering_with(model: str | None, preferences: Preferences) -> str:
+    return preferences.answering_model if model is None else model
+
+
 def questioned_item(item_id: str, owner: Owner) -> Iterator[Questioned]:
     # The item's conversation, held for a question until the question's response has been
     # sent, with what the question is asked of. A conversation that is answering, or an item
@@ -783,10 +847,10 @@ async def ended_on_leaving(request: Request, ending: Ending) -> None:
     ending.end()
 
 
-def chosen_answerer(model: ChosenModel = None) -> LanguageModel:
+def chosen_answerer(preferences: OwnerPreferences, model: ChosenModel = None) -> LanguageModel:
     # The model that answers a question, made before a line of the answer is sent, so that
     # one that cannot be reached is refused as the request.
-    return answering_model(answering_with(model))
+    return answering_model(answering_with(model, preferences))
 
 
 Answerer = Annotated[LanguageModel, Depends(chosen_answerer)]
@@ -873,7 +937,7 @@ def posting_view(shown: ShownPosting, placed: Placed) -> PostingView:
 def translation_view(standing: TranslationStanding) -> TranslationView:
     return TranslationView(
         document=standing.document,
-        language=standing.language,
+        language=LanguageView(name=standing.language.name, tag=standing.language.tag),
         progress=standing.progress,
         input_tokens=standing.input_tokens,
         output_tokens=standing.output_tokens,
@@ -895,10 +959,12 @@ def digest_view(digest: Digest) -> DigestView:
 
 
 def written_digest(
-    holding: Holding, owner: str, chosen: ChosenStyle, model: LanguageModel
+    holding: Holding, owner: str, chosen: ChosenStyle, model: LanguageModel, language: str
 ) -> Digest:
+    # Written in the reading language given, which the digest keeps whatever the owner reads
+    # in later.
     completion = model.structured(
-        instructions=digest_instructions(settings.language, chosen),
+        instructions=digest_instructions(language, chosen),
         prompt=numbered_blocks(holding.title, holding.document),
         output=DraftDigest,
     )
@@ -1104,51 +1170,61 @@ def item_digests(item_id: str, owner: Owner) -> list[DigestView]:
 
 @app.post("/api/items/{item_id}/digest", responses=NOT_IN_LIBRARY | UPSTREAM_FAILED | UNREACHABLE)
 def write_digest(
-    item_id: str, chosen: ChosenStyle, owner: Owner, model: ChosenModel = None
+    item_id: str,
+    chosen: ChosenStyle,
+    owner: Owner,
+    preferences: OwnerPreferences,
+    model: ChosenModel = None,
 ) -> DigestView:
-    # Writes the digest of the item's document in the style chosen with the model chosen, and
-    # keeps it in place of the one of that style kept before. A digest that cannot be written
-    # leaves that one as it was.
+    # Writes the digest of the item's document in the style chosen with the model chosen, in
+    # the owner's reading language, and keeps it in place of the one of that style kept
+    # before. A digest that cannot be written leaves that one as it was.
     with library_store().library(owner) as library:
         holding = library.holding(item_id)
-    model_asked = language_model(answering_with(model))
-    return digest_view(written_digest(holding, owner, chosen, model_asked))
+    model_asked = language_model(answering_with(model, preferences))
+    return digest_view(
+        written_digest(holding, owner, chosen, model_asked, preferences.reading_language)
+    )
 
 
 @app.get("/api/items/{item_id}/translation", responses=NOT_IN_LIBRARY)
-def item_translation(item_id: str, owner: Owner) -> TranslationView:
-    # The translation of the item's document into the language of digests, as far as it has
-    # come; nothing is started.
-    return translation_view(translator().standing(owner, item_id))
+def item_translation(item_id: str, owner: Owner, preferences: OwnerPreferences) -> TranslationView:
+    # The translation of the item's document into the owner's reading language, as far as it
+    # has come; nothing is started.
+    language = reading_language(preferences.reading_language)
+    return translation_view(translator().standing(owner, item_id, language))
 
 
 @app.get("/api/models")
 def models_offered() -> ModelsView:
     return ModelsView(
-        models=[
-            ModelView(
-                name=name,
-                ready=name not in settings.glm_models or settings.glm_api_key is not None,
-            )
-            for name in offered_models()
-        ],
+        models=[ModelView(name=name, ready=is_ready(name)) for name in offered_models()],
         translation=settings.translation_model,
         answering=settings.model,
     )
 
 
 @app.put("/api/items/{item_id}/translation", responses=NOT_IN_LIBRARY)
-def ensure_translation(item_id: str, owner: Owner, model: ChosenModel = None) -> TranslationView:
-    # Starts the translation with the model chosen unless it is under way, done or unneeded.
-    # One that stopped goes on from the blocks it has, with that model.
-    return translation_view(translator().ensure(owner, item_id, translating_with(model)))
+def ensure_translation(
+    item_id: str, owner: Owner, preferences: OwnerPreferences, model: ChosenModel = None
+) -> TranslationView:
+    # Starts the translation into the owner's reading language with the model chosen unless it
+    # is under way, done or unneeded. One that stopped goes on from the blocks it has, with
+    # that model.
+    language = reading_language(preferences.reading_language)
+    started = translator().ensure(owner, item_id, language, translating_with(model, preferences))
+    return translation_view(started)
 
 
 @app.post("/api/items/{item_id}/translation", responses=NOT_IN_LIBRARY)
-def translate_anew(item_id: str, owner: Owner, model: ChosenModel = None) -> TranslationView:
-    # Starts the translation from its first block with the model chosen, in place of what
-    # was translated before.
-    return translation_view(translator().anew(owner, item_id, translating_with(model)))
+def translate_anew(
+    item_id: str, owner: Owner, preferences: OwnerPreferences, model: ChosenModel = None
+) -> TranslationView:
+    # Starts the translation into the owner's reading language from its first block with the
+    # model chosen, in place of what was translated into it before.
+    language = reading_language(preferences.reading_language)
+    started = translator().anew(owner, item_id, language, translating_with(model, preferences))
+    return translation_view(started)
 
 
 @app.post(
@@ -1156,12 +1232,47 @@ def translate_anew(item_id: str, owner: Owner, model: ChosenModel = None) -> Tra
     responses=NOT_IN_LIBRARY | UPSTREAM_FAILED | NOT_ASKED | UNREACHABLE,
 )
 def retranslate_block(
-    item_id: str, block_number: BlockNumber, owner: Owner, model: ChosenModel = None
+    item_id: str,
+    block_number: BlockNumber,
+    owner: Owner,
+    preferences: OwnerPreferences,
+    model: ChosenModel = None,
 ) -> TranslatedBlock:
-    # Translates one block again with the model chosen for digests and answers, and keeps the
-    # result in place of the block's earlier translation. A translation that was never asked
-    # for, or that is not needed, has no block to translate again.
-    return translator().retranslated(owner, item_id, block_number, answering_with(model))
+    # Translates one block of the translation into the owner's reading language again with
+    # the model chosen for digests and answers, and keeps the result in place of the block's
+    # earlier translation. A translation that was never asked for, or that is not needed, has
+    # no block to translate again.
+    language = reading_language(preferences.reading_language)
+    return translator().retranslated(
+        owner, item_id, language, block_number, answering_with(model, preferences)
+    )
+
+
+@app.get("/api/preferences")
+def preferences_applied(preferences: OwnerPreferences) -> Preferences:
+    # The owner's preferences as they apply, each the owner's choice or its default.
+    return preferences
+
+
+@app.patch("/api/preferences")
+def change_preferences(change: PreferencesChange, owner: Owner) -> Preferences:
+    # The preferences the change names become what it gives; a language or a model that is
+    # not offered, or a model that cannot be reached, is refused.
+    with library_store().write_transaction(owner) as transaction:
+        shelf = PreferenceShelf(transaction)
+        chosen = shelf.chosen().model_copy(update=change.model_dump(exclude_unset=True))
+        shelf.keep(chosen)
+    return applied(chosen, preference_defaults())
+
+
+@app.get("/api/languages")
+def languages_offered() -> LanguagesView:
+    return LanguagesView(
+        languages=[
+            LanguageView(name=language.name, tag=language.tag) for language in READING_LANGUAGES
+        ],
+        default=settings.language,
+    )
 
 
 @cache
