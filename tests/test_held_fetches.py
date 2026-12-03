@@ -7,15 +7,18 @@ import pytest
 
 from infonium import egress, media
 from infonium.document import UnreadableSource
+from infonium.library import LOCAL_OWNER
 from infonium.subscriptions import program, route_hosts
 from infonium.subscriptions.discovery import (
     Discovered,
+    RoutesAsked,
     discovered_feed,
     named_channel,
     polled_route,
 )
 from infonium.subscriptions.feed import UnreadableFeed
 from infonium.subscriptions.fetcher import Fetched, Validators, fetched_feed
+from infonium.subscriptions.poller import routes_asked_by
 from infonium.subscriptions.program import Discovery, Poll
 from tests.feed_sites import FeedSites, answered, kind_of
 from tests.feed_sites import moved as moved_feed
@@ -176,15 +179,15 @@ ROUTES_LED_OFF = {
 }
 
 
-def discovered(route: str) -> Discovered:
-    return discovered_feed(route, RSSHUB)
+def discovered(route: str, routes: RoutesAsked) -> Discovered:
+    return discovered_feed(route, RSSHUB, None, routes)
 
 
-def polled(route: str) -> Fetched:
-    return polled_route(route, Validators(), RSSHUB, None)
+def polled(route: str, routes: RoutesAsked) -> Fetched:
+    return polled_route(route, Validators(), RSSHUB, None, routes)
 
 
-STEPS: dict[str, Callable[[str], Discovered | Fetched]] = {
+STEPS: dict[str, Callable[[str, RoutesAsked], Discovered | Fetched]] = {
     "a discovery": discovered,
     "a poll": polled,
 }
@@ -208,7 +211,7 @@ def test_a_route_of_rsshub_that_leads_off_the_public_internet_is_refused(
     route = ROUTES_LED_OFF[how]
     judged_instance.serve(f"{RSSHUB}/night/trains", moved_feed(REDIRECTED_TO, 302))
     with pytest.raises(egress.NotPublicAddress) as refused:
-        made = STEPS[step](route)
+        made = STEPS[step](route, RoutesAsked.EVERY)
         pytest.fail(f"{step} of a route that leads {how} gave {made}")
     operation = (
         Discovery(address=route, rsshub=RSSHUB)
@@ -233,7 +236,7 @@ def test_a_route_that_asks_rsshub_for_the_page_of_every_posting_is_not_asked(
     route = "rsshub://night/trains?mode=fulltext"
     judged_instance.serve(f"{RSSHUB}/night/trains?mode=fulltext", answered(FEED, kind_of(RSS_KIND)))
     with pytest.raises(UnreadableFeed) as refused:
-        made = STEPS[step](route)
+        made = STEPS[step](route, RoutesAsked.EVERY)
         pytest.fail(f"{step} of a route in full text gave {made}")
     told = str(refused.value)
     assert told.startswith(f"{route} asks RSSHub for the page of every posting"), (
@@ -302,7 +305,7 @@ def test_a_backslash_in_a_route_reaches_rsshub_escaped(
     judged_instance: FeedSites, route: str
 ) -> None:
     with pytest.raises(UnreadableFeed):
-        polled(route)
+        polled(route, RoutesAsked.EVERY)
     routed = [ada_url.URL(asked).pathname for asked in judged_instance.asked()]
     assert routed == ["/hexo%5Cnext%5C192.168.0.1"], (
         f"{route} reached RSSHub's server as the paths {routed}"
@@ -333,7 +336,37 @@ def test_the_instance_is_asked_unjudged_only_the_routes_it_may_be_asked(
         f"{RSSHUB}/night/trains", moved_feed("/mastodon/timeline/192.168.0.1", 302)
     )
     with pytest.raises(egress.NotPublicAddress):
-        made = polled_route(route, Validators(), instance, None)
+        made = polled_route(route, Validators(), instance, None, RoutesAsked.EVERY)
         pytest.fail(f"a route {how} gave {made}")
     asked = judged_instance.asked()
     assert asked == expected, f"a route {how} had the instance asked {asked}"
+
+
+# E3: a route that names a site's address, a public one among them, is asked of RSSHub for the
+# admin alone; another account is refused it, at subscribing and at every poll, unasked.
+ACCOUNT = "5c0e7d9a1b3f4e6a8c2d4f6b8a0c1e3d"
+NAMING_ROUTE = "/mastodon/acct/someone@social.test/statuses"
+ADMIN_ALONE = (
+    "rsshub:/{route} names a site's address for RSSHub to fetch from, and only the admin may"
+    " subscribe to a route of RSSHub that names one"
+)
+
+
+@pytest.mark.parametrize("step", sorted(STEPS))
+def test_a_route_that_names_a_host_is_asked_of_rsshub_for_the_admin_alone(
+    judged_instance: FeedSites, public_site: PublicSite, step: str
+) -> None:
+    public_site.names["social.test"] = ("93.184.215.15",)
+    judged_instance.serve(f"{RSSHUB}{NAMING_ROUTE}", answered(FEED, kind_of(RSS_KIND)))
+    route = f"rsshub:/{NAMING_ROUTE}"
+    with pytest.raises(UnreadableFeed) as refused:
+        made = STEPS[step](route, routes_asked_by(ACCOUNT))
+        pytest.fail(f"{step} of {route} for an account gave {made}")
+    told = str(refused.value)
+    assert told.startswith(ADMIN_ALONE.format(route=NAMING_ROUTE)), (
+        f"{step} of {route} for an account was told as {told!r}"
+    )
+    assert not judged_instance.asked(), f"{step} of {route} for an account asked RSSHub"
+    STEPS[step](route, routes_asked_by(LOCAL_OWNER))
+    asked = judged_instance.asked()
+    assert asked == [f"{RSSHUB}{NAMING_ROUTE}"], f"{step} of {route} for the admin asked {asked}"

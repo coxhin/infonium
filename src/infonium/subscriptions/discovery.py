@@ -1,5 +1,6 @@
 import re
 from collections.abc import Callable, Mapping
+from enum import StrEnum
 from functools import partial
 from http import HTTPStatus
 from typing import Annotated
@@ -252,6 +253,19 @@ FULL_TEXT_ASKED = (
     "{route} asks RSSHub for the page of every posting (mode=fulltext), which infonium cannot hold"
     " to the public internet"
 )
+ADMIN_ROUTES = (
+    "{route} names a site's address for RSSHub to fetch from, and only the admin may subscribe to"
+    " a route of RSSHub that names one"
+)
+
+
+class RoutesAsked(StrEnum):
+    # The routes of RSSHub that a reader's operation may ask: the admin's, every one; another
+    # account's, those that name no site's address. RSSHub fetches beyond a route without
+    # infonium's judgment, as it follows a redirect and reads the links of a page it fetched, so
+    # a route that names a host may reach this machine's networks whatever is judged of the host.
+    EVERY = "every"
+    NAMING_NO_HOST = "naming_no_host"
 
 
 class RSSHubFault(UnreadableFeed):
@@ -537,22 +551,25 @@ def said_by_rsshub(status: int, page: bytes) -> str:
     return SAID.format(status=named, message=said) if said else named
 
 
-def checked_route(address: str, route: str) -> None:
+def checked_route(address: str, routes: RoutesAsked, route: str) -> None:
     # Whether the RSSHub instance may be asked a route, which a request that the address a reader
-    # gave leads to asks of it: not one that asks for the page of every posting, nor one that
-    # names a host off the public internet.
+    # gave leads to asks of it: not one that asks for the page of every posting, not one that
+    # names a host where the reader may not ask that, and not one that names a host off the
+    # public internet.
     if route_hosts.asks_full_text(route):
         raise UnreadableFeed(FULL_TEXT_ASKED.format(route=address))
+    if routes is RoutesAsked.NAMING_NO_HOST and route_hosts.named_hosts(route):
+        raise UnreadableFeed(ADMIN_ROUTES.format(route=address))
     off_the_internet = route_hosts.refused_host(route)
     if off_the_internet is not None:
         said = NAMED_OFF_THE_INTERNET.format(host=off_the_internet, route=address)
         raise egress.NotPublicAddress(said)
 
 
-def rsshub_instance(rsshub: str, address: str) -> Instance:
+def rsshub_instance(rsshub: str, address: str, routes: RoutesAsked) -> Instance:
     # The RSSHub instance at the address given, as the fetches for an address a reader gave hold
-    # it.
-    return Instance(rsshub, partial(checked_route, address))
+    # it, asked only the routes given.
+    return Instance(rsshub, partial(checked_route, address, routes))
 
 
 def asked_of_rsshub(
@@ -611,12 +628,18 @@ def routed_feed(
     return discovered_of(answer, address, address)
 
 
-def polled_route(address: str, validators: Validators, rsshub: str, key: str | None) -> Fetched:
+def polled_route(
+    address: str,
+    validators: Validators,
+    rsshub: str,
+    key: str | None,
+    routes: RoutesAsked = RoutesAsked.NAMING_NO_HOST,
+) -> Fetched:
     # One poll of a route, as fetched_feed polls a feed, at the RSSHub instance given at the
-    # time of the poll, with its key; what RSSHub answers with an error is told as for a
-    # discovery.
+    # time of the poll, with its key, where the route is one of those given; what RSSHub answers
+    # with an error is told as for a discovery.
     allowance = Allowance(requests=1 + MOST_REDIRECTS, ends=ends_in(FEED_LIMIT_SECONDS))
-    instance = rsshub_instance(rsshub, address)
+    instance = rsshub_instance(rsshub, address, routes)
     answer = asked_of_rsshub(address, instance, key, validators, allowance, feed_limit)
     if answer.status == HTTPStatus.NOT_MODIFIED:
         return Unchanged()
@@ -741,17 +764,22 @@ def found_by_rules(address: str, instance: Instance, key: str | None) -> Discove
     return routed_feed(routes[0], instance, key, Allowance(requests=KEPT_FOR_RSSHUB, ends=ends))
 
 
-def discovered_feed(address: str, rsshub: str, key: str | None = None) -> Discovered:
+def discovered_feed(
+    address: str,
+    rsshub: str,
+    key: str | None = None,
+    routes: RoutesAsked = RoutesAsked.NAMING_NO_HOST,
+) -> Discovered:
     # The feed that an address a reader gave leads to: the feed itself, a page that names its
     # feed, a show or a channel whose site keeps its feed elsewhere, or a route of the RSSHub
-    # instance at the address given, asked with its key where it is given one. Shows on Apple
-    # Podcasts, and YouTube's channels and playlists named by their ids, are found by their
-    # addresses alone. Whichever rule refuses the address, the reader is told what they may give
-    # instead; where the instance itself is at fault, that is told, and no route is advised. A
-    # failure to connect is left as httpx raises it, and an address that leads off the public
-    # internet as egress does.
+    # instance at the address given, of the routes given, asked with its key where it is given
+    # one. Shows on Apple Podcasts, and YouTube's channels and playlists named by their ids, are
+    # found by their addresses alone. Whichever rule refuses the address, the reader is told what
+    # they may give instead; where the instance itself is at fault, that is told, and no route is
+    # advised. A failure to connect is left as httpx raises it, and an address that leads off the
+    # public internet as egress does.
     try:
-        return found_by_rules(address, rsshub_instance(rsshub, address), key)
+        return found_by_rules(address, rsshub_instance(rsshub, address, routes), key)
     except RSSHubFault:
         raise
     except UnreadableFeed as refusal:

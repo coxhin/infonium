@@ -3,6 +3,7 @@ from collections.abc import Callable
 from concurrent.futures import Future, ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from threading import Event, Lock
+from typing import Protocol
 
 import sqlalchemy
 from pydantic import AwareDatetime, BaseModel, ConfigDict
@@ -14,11 +15,12 @@ from infonium.library import (
     Library,
     LibraryStore,
     Subscribed,
+    is_admin,
     is_busy,
     item_identity,
 )
 from infonium.reasons import failure_reason
-from infonium.subscriptions.discovery import Discovered
+from infonium.subscriptions.discovery import Discovered, RoutesAsked
 from infonium.subscriptions.feed import UnreadableFeed
 from infonium.subscriptions.fetcher import Changed, Fetched, Unchanged, Validators
 from infonium.subscriptions.subscription import (
@@ -54,6 +56,23 @@ SCHEDULE_STOPPED = (
 )
 
 logger = logging.getLogger(__name__)
+
+
+class FindsFeeds(Protocol):
+    # How the poller finds the feed an address leads to, at the RSSHub instance given, asking it
+    # only the routes given.
+    def __call__(self, address: str, rsshub: str, *, routes: RoutesAsked) -> Discovered: ...
+
+
+class PollsFeeds(Protocol):
+    # How the poller polls a feed from where it stopped, asking RSSHub only the routes given.
+    def __call__(self, address: str, validators: Validators, *, routes: RoutesAsked) -> Fetched: ...
+
+
+def routes_asked_by(owner: str) -> RoutesAsked:
+    # The admin may subscribe to every route of RSSHub, and every other account to those that
+    # name no site's address.
+    return RoutesAsked.EVERY if is_admin(owner) else RoutesAsked.NAMING_NO_HOST
 
 
 class ScheduleStopped(Exception):
@@ -101,8 +120,8 @@ class Poller:
         self,
         store: LibraryStore,
         intake: Intake,
-        discovered: Callable[[str, str], Discovered],
-        fetched: Callable[[str, Validators], Fetched],
+        discovered: FindsFeeds,
+        fetched: PollsFeeds,
         rsshub: str,
         clock: Callable[[], datetime],
         interval: timedelta,
@@ -222,7 +241,11 @@ class Poller:
             asked = polled(Subscriptions(transaction), begun)
         for subscription in asked:
             try:
-                fetched = self.fetched(subscription.feed, subscription.validators)
+                fetched = self.fetched(
+                    subscription.feed,
+                    subscription.validators,
+                    routes=routes_asked_by(begun.owner),
+                )
             except Exception as failure:
                 self.keep_failure(begun, failure)
             else:
@@ -324,7 +347,9 @@ class Poller:
         # lists every posting the feed holds, the newest of them, as many as the draft says,
         # waiting to be admitted. A feed the owner is subscribed to already is that
         # subscription, unchanged and not polled.
-        discovered = self.discovered(subscribed_address(draft.address), self.rsshub)
+        discovered = self.discovered(
+            subscribed_address(draft.address), self.rsshub, routes=routes_asked_by(owner)
+        )
         feed = discovered.fetched.feed
         # The id follows from the owner and the feed's address, as an item's does from its own.
         subscription_id = item_identity(owner, discovered.address)

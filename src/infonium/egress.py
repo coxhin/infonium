@@ -150,8 +150,9 @@ class Refusal(BaseModel):
 
 
 class NotPublicAddress(Exception):
-    # A host that no connection is made to, as it has an address that is not public; what it
-    # says names the address, for this machine's log and no reader.
+    # A host that no connection is made to, as it has an address that is not public. What it
+    # says names the address, which no reader is told: whoever tells a reader of the refusal
+    # names the address the reader gave instead.
     pass
 
 

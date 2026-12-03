@@ -8,7 +8,7 @@ import pytest
 from pydantic import BaseModel
 
 from infonium import api
-from infonium.subscriptions.discovery import Discovered
+from infonium.subscriptions.discovery import Discovered, RoutesAsked
 from infonium.subscriptions.feed import Feed, UnreadableFeed
 from infonium.subscriptions.fetcher import Changed, Fetched, Unchanged, Validators
 from infonium.subscriptions.poller import Poller
@@ -205,7 +205,7 @@ class FeedStandin:
         with self.lock:
             return sum(self.running.values())
 
-    def discovered(self, address: str, rsshub: str) -> Discovered:
+    def discovered(self, address: str, rsshub: str, routes: RoutesAsked) -> Discovered:
         with self.lock:
             self.calls.append(
                 FeedCall(
@@ -230,7 +230,7 @@ class FeedStandin:
             fetched=Changed(feed=feed, validators=self.validators_of(feed_address)),
         )
 
-    def fetched(self, address: str, validators: Validators) -> Fetched:
+    def fetched(self, address: str, validators: Validators, routes: RoutesAsked) -> Fetched:
         with self.lock:
             self.calls.append(
                 FeedCall(
