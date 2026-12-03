@@ -631,7 +631,7 @@ The sidebar draws on three lists the page reads from infonium: the items, each w
 - On a phone in English the side column's tabs and its fold have 6 pixels at their sides instead of 10, so that the model's name fits beside them.
 - The menu of other styles is taller than a phone's screen and than a window 1024 pixels wide, and scrolls there: 661 pixels in English, 518 in Chinese.
 - In English the chat quotes the titles of its sources with “ ”, where Chinese uses 《》.
-- A reason given when something fails, as a note not saved, a service out of reach or a folder gone, stays in the language it was given in when the interface language changes while it shows; the words around it change at once.
+- A reason given when something fails, as a note not saved, a service out of reach or a folder gone, stays in the language it was given in when the interface language changes while it shows, until it is given again, as when what failed is tried again by itself; the words around it change at once.
 - A network failure during an import is told in the browser's own words, Failed to fetch in Chrome and Load failed in Safari, in either language.
 - The interface was tried in English in Chrome 1600, 1280 and 1024 pixels wide and in WebKit as an iPhone 15 Pro, light and dark, and in Chinese against the build before English, touch only in emulation and with no screen reader.
 
