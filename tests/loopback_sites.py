@@ -15,13 +15,13 @@ SITE_PORTS = frozenset({PORT, SITE_PORT, CLOSED_PORT})
 # The program as those tests run it: this stand-in in place, then the program itself.
 HELD_PROGRAM_MODULE = "tests.feed_program_on_loopback"
 
-Connect = Callable[[str, int], socket.socket]
+Connect = Callable[[str, int, float], socket.socket]
 
 
 def loopback_sites_judged(judged: Connect) -> Connect:
-    def connection(host: str, port: int) -> socket.socket:
+    def connection(host: str, port: int, limit: float) -> socket.socket:
         if host == HOST and port in SITE_PORTS:
-            return socket.create_connection((host, port))
-        return judged(host, port)
+            return socket.create_connection((host, port), limit)
+        return judged(host, port, limit)
 
     return connection

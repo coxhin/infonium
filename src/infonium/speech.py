@@ -45,6 +45,9 @@ SEGMENT_TIMES: Final = "segment"
 # The longest a recogniser may take over one piece, which covers loading its model first.
 RECOGNISER_TIMEOUT_SECONDS = 120.0
 RECOGNISER_RETRIES = 1
+# What a reader is told of a decoder that failed, with its first complaint; a reader other than
+# the admin, without.
+DECODER_FAILED = "the decoder failed"
 
 Probability = Annotated[float, Field(ge=0, le=1)]
 LogProbability = Annotated[float, Field(le=0, allow_inf_nan=False)]
@@ -121,7 +124,7 @@ def decoded(audio: AudioTrack) -> Generator[bytes]:
         written = complaints.decode(errors="replace").strip()
         first_complaint = COMPLAINER.sub("", written.partition("\n")[0])
         ending = subprocess.CalledProcessError(status, command[0])
-        return UnreadableSource(f"the decoder failed: {first_complaint or ending}")
+        return UnreadableSource(f"{DECODER_FAILED}: {first_complaint or ending}", DECODER_FAILED)
 
     with output_of(audio.file, command, decoder_failure) as decoder_output:
         sliver = decoder_output.read(SLIVER_BYTES)

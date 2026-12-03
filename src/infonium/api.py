@@ -76,6 +76,7 @@ from infonium.document import (
     SpeakerName,
     SpeakerNumber,
     Tagged,
+    ToldFailure,
     error_text,
     is_recording,
     speaker_numbers,
@@ -149,7 +150,7 @@ from infonium.preferences import (
     PreferenceShelf,
     applied,
 )
-from infonium.reasons import failure_reason
+from infonium.reasons import kept_reason, told_reason
 from infonium.recipe import CUSTOM_DESCRIPTION, CUSTOM_NAME, RECIPES, DigestStyle
 from infonium.refinding import standing_in
 from infonium.revalidation import Revalidation
@@ -239,6 +240,7 @@ OPENAI_LOGGER = "openai"
 NO_GLM_KEY = (
     "{model} is reached at GLM's endpoint with GLM's key, and INFONIUM_GLM_API_KEY is not set"
 )
+MODEL_AWAY = "{model} cannot be reached now; infonium's log holds why"
 NOT_OFFERED = "no model is offered by the name {model}; the models are {models}"
 # What the refusals of a model are called among the reasons a value is refused.
 UNOFFERED_MODEL = "unoffered_model"
@@ -361,7 +363,7 @@ def throttle() -> Throttle:
     return Throttle(clock=partial(datetime.now, UTC))
 
 
-class UnreachableModel(Exception):
+class UnreachableModel(ToldFailure):
     # infonium lacks what it needs to reach the model's endpoint.
     pass
 
@@ -377,7 +379,7 @@ def offered_models() -> list[str]:
 def glm_endpoint(name: str) -> GlmEndpoint:
     # GLM's endpoint, for one of its models, which cannot be reached without GLM's key.
     if settings.glm_api_key is None:
-        raise UnreachableModel(NO_GLM_KEY.format(model=name))
+        raise UnreachableModel(NO_GLM_KEY.format(model=name), MODEL_AWAY.format(model=name))
     return GlmEndpoint(
         base_url=settings.glm_base_url,
         api_key=settings.glm_api_key,
@@ -847,22 +849,58 @@ def explained(status: HTTPStatus) -> Callable[[Request, Exception], Response]:
     return explain
 
 
+def failed(status: HTTPStatus) -> Callable[[Request, Exception], Response]:
+    # A failure of what infonium relies on, a model, a feed's site or RSSHub, told as the reader
+    # whose request it is may be told it.
+    def tell(request: Request, error: Exception) -> Response:
+        return refusal(status, told_reason(error, request.state.owner))
+
+    return tell
+
+
 app.add_exception_handler(NotInLibrary, explained(HTTPStatus.NOT_FOUND))
 app.add_exception_handler(NamelessUpload, explained(HTTPStatus.BAD_REQUEST))
-app.add_exception_handler(openai.OpenAIError, explained(HTTPStatus.BAD_GATEWAY))
-app.add_exception_handler(UnstructuredCompletion, explained(HTTPStatus.BAD_GATEWAY))
-app.add_exception_handler(UnmeteredCompletion, explained(HTTPStatus.BAD_GATEWAY))
+app.add_exception_handler(openai.OpenAIError, failed(HTTPStatus.BAD_GATEWAY))
+app.add_exception_handler(UnstructuredCompletion, failed(HTTPStatus.BAD_GATEWAY))
+app.add_exception_handler(UnmeteredCompletion, failed(HTTPStatus.BAD_GATEWAY))
 app.add_exception_handler(ConversationBusy, explained(HTTPStatus.CONFLICT))
-app.add_exception_handler(UnusableTranslation, explained(HTTPStatus.BAD_GATEWAY))
+app.add_exception_handler(UnusableTranslation, failed(HTTPStatus.BAD_GATEWAY))
 app.add_exception_handler(TranslationNotAsked, explained(HTTPStatus.CONFLICT))
 app.add_exception_handler(PassageNotHeld, explained(HTTPStatus.CONFLICT))
 app.add_exception_handler(NothingToReadAgain, explained(HTTPStatus.CONFLICT))
 app.add_exception_handler(StaleDraft, explained(HTTPStatus.PRECONDITION_FAILED))
-app.add_exception_handler(UnreachableModel, explained(HTTPStatus.SERVICE_UNAVAILABLE))
-app.add_exception_handler(UnreadableFeed, explained(HTTPStatus.BAD_REQUEST))
+app.add_exception_handler(UnreachableModel, failed(HTTPStatus.SERVICE_UNAVAILABLE))
+app.add_exception_handler(UnreadableFeed, failed(HTTPStatus.BAD_REQUEST))
 app.add_exception_handler(ScheduleStopped, explained(HTTPStatus.SERVICE_UNAVAILABLE))
 app.add_exception_handler(FolderNameTaken, explained(HTTPStatus.CONFLICT))
 app.add_exception_handler(FollowsSubscription, explained(HTTPStatus.CONFLICT))
+
+
+def told_problem(problem: dict[str, Any], owner: str | None) -> dict[str, Any]:
+    # A value refused, as the reader of an owner is told of it: a model chosen that infonium
+    # cannot reach for want of GLM's key is a failure of what infonium relies on.
+    if problem["type"] != UNREACHABLE_MODEL:
+        return problem
+    away = UnreachableModel(problem["msg"], MODEL_AWAY.format(model=problem["input"]))
+    return problem | {"msg": told_reason(away, owner)}
+
+
+@app.exception_handler(RequestValidationError)
+def refused_values(request: Request, refused: RequestValidationError) -> Response:
+    # The answer FastAPI gives itself, which gives back what it refuses, with each value refused
+    # told as the reader may be told of it. A lone surrogate given cannot be written in UTF-8, and
+    # failed that answer with 500, so it alone is written as Python's backslashreplace writes it,
+    # which inside a JSON string is JSON's escape of it.
+    problems = [told_problem(problem, request.state.owner) for problem in refused.errors()]
+    written = json.dumps(
+        {"detail": jsonable_encoder(problems)}, ensure_ascii=False, separators=COMPACT
+    )
+    return Response(
+        content=written.encode(WRITTEN_AS, UNWRITABLE_ESCAPED),
+        status_code=HTTPStatus.UNPROCESSABLE_ENTITY,
+        media_type=JSON,
+    )
+
 
 # The status each refusal of an operation on accounts is answered with.
 REFUSAL_STATUS = {
@@ -903,21 +941,6 @@ def held_back(request: Request, held: HeldBack) -> Response:
     refused = account_refusal(held.kind, error_text(held))
     refused.headers[RETRY_AFTER] = str(held.seconds)
     return refused
-
-
-@app.exception_handler(RequestValidationError)
-def invalid_request(request: Request, invalid: RequestValidationError) -> Response:
-    # The answer FastAPI gives itself, which gives back what it refuses. A lone surrogate given
-    # cannot be written in UTF-8, and failed that answer with 500, so it alone is written as
-    # Python's backslashreplace writes it, which inside a JSON string is JSON's escape of it.
-    written = json.dumps(
-        {"detail": jsonable_encoder(invalid.errors())}, ensure_ascii=False, separators=COMPACT
-    )
-    return Response(
-        content=written.encode(WRITTEN_AS, UNWRITABLE_ESCAPED),
-        status_code=HTTPStatus.UNPROCESSABLE_ENTITY,
-        media_type=JSON,
-    )
 
 
 NOT_IN_LIBRARY: dict[int | str, dict[str, Any]] = {HTTPStatus.NOT_FOUND: {"model": Failure}}
@@ -1612,7 +1635,7 @@ def told(
                         kept(transaction).keep_turn(step)
                     yield Answered(turn=step)
     except MODEL_FAILURES as failure:
-        yield Unanswered(reason=failure_reason(failure))
+        yield Unanswered(reason=kept_reason(failure, owner))
     except IndexFailed:
         yield Unanswered(reason=SEARCH_FAILED)
 

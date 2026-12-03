@@ -330,9 +330,9 @@ def public_site(monkeypatch: pytest.MonkeyPatch) -> Iterator[PublicSite]:
     judged = egress.public_connection
     with unix_server(served, lifespan="off") as path:
 
-        def connection(host: str, port: int) -> socket.socket:
+        def connection(host: str, port: int, limit: float) -> socket.socket:
             if host not in served.public_names | served.servers.keys():
-                return judged(host, port)
+                return judged(host, port, limit)
             secure = served.secure if port == HTTPS_PORT else None
             local = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
             local.connect(str(served.servers.get(host, secure or path)))

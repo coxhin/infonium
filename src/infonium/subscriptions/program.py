@@ -14,14 +14,23 @@ import httpx
 from pydantic import Field, SecretStr, TypeAdapter, ValidationError
 
 from infonium import egress, lineage
-from infonium.document import NOT_PUBLIC_SOURCE, OVERDUE_SOURCE, Tagged, error_text
+from infonium.document import (
+    NOT_PUBLIC_SOURCE,
+    OVERDUE_SOURCE,
+    UNREACHABLE,
+    Tagged,
+    error_text,
+)
 from infonium.subscriptions.discovery import (
     Discovered,
+    RoutesAsked,
     discovered_feed,
     is_route,
     polled_route,
+    rsshub_instance,
     rsshub_query,
     with_advice,
+    without_instance,
 )
 from infonium.subscriptions.feed import UnreadableFeed
 from infonium.subscriptions.fetcher import Fetched, Validators, fetched_feed, shown, unreached
@@ -57,6 +66,9 @@ KEY_VARIABLE = "RSSHUB_ACCESS_KEY"
 KEY_SHOWN = "…"
 # What the service is told of an operation that ended without its result.
 OUTGROWN = "{source} holds more than infonium reads"
+# What a reader other than the admin is told of one that met a fault of infonium's own, which
+# goes to the service's log.
+FETCHER_FAULT = "{source} could not be read, for a fault of infonium's own"
 # Endings that polls meet all the time, and a bound that a feed or a host passed, whose place in
 # the code says nothing.
 EXPECTED_ENDINGS = (
@@ -76,18 +88,21 @@ class OperationKind(StrEnum):
 
 class Poll(Tagged):
     # A feed's address as a subscription keeps it, a web address or a route, where the poll
-    # starts from, and the RSSHub instance that serves a route.
+    # starts from, the RSSHub instance that serves a route, and the routes its reader may ask.
     kind: Literal[OperationKind.POLL] = OperationKind.POLL
     address: str
     validators: Validators
     rsshub: str
+    routes: RoutesAsked = RoutesAsked.NAMING_NO_HOST
 
 
 class Discovery(Tagged):
-    # The address a reader gave, and the RSSHub instance that serves a route.
+    # The address a reader gave, the RSSHub instance that serves a route, and the routes the
+    # reader may ask.
     kind: Literal[OperationKind.DISCOVERY] = OperationKind.DISCOVERY
     address: str
     rsshub: str
+    routes: RoutesAsked = RoutesAsked.NAMING_NO_HOST
 
 
 Operation = Annotated[Poll | Discovery, Field(discriminator="kind")]
@@ -111,9 +126,11 @@ class Found(Tagged):
 
 
 class Refused(Tagged):
-    # Why the operation ended without its result, in the words a reader is told.
+    # Why the operation ended without its result, in the words the admin is told, and in those
+    # any other reader is told.
     kind: Literal[AnswerKind.REFUSED] = AnswerKind.REFUSED
     reason: str
+    shared: str
 
 
 FetcherAnswer = Annotated[Polled | Found | Refused, Field(discriminator="kind")]
@@ -132,11 +149,13 @@ def nothing_left() -> None:
 def carried_out(operation: Operation, key: str | None) -> FetcherAnswer:
     match operation:
         case Poll(address=address, validators=validators, rsshub=rsshub) if is_route(address):
-            return Polled(fetched=polled_route(address, validators, rsshub, key))
-        case Poll(address=address, validators=validators):
-            return Polled(fetched=fetched_feed(address, validators))
+            fetched = polled_route(address, validators, rsshub, key, operation.routes)
+            return Polled(fetched=fetched)
+        case Poll(address=address, validators=validators, rsshub=rsshub):
+            instance = rsshub_instance(rsshub, address, operation.routes)
+            return Polled(fetched=fetched_feed(address, validators, instance))
         case Discovery(address=address, rsshub=rsshub):
-            return Found(discovered=discovered_feed(address, rsshub, key))
+            return Found(discovered=discovered_feed(address, rsshub, key, operation.routes))
 
 
 def failed_at(failure: httpx.HTTPError, address: str, key: str | None) -> str:
@@ -180,6 +199,25 @@ def told(operation: Operation, ending: Exception, key: str | None) -> str:
     return refusal(operation, said)
 
 
+def told_shared(operation: Operation, ending: Exception) -> str:
+    # What ended an operation, in the words a reader other than the admin is told: what it
+    # refused in that reader's form, with the route that an address at the RSSHub instance asks
+    # in place of the address; a failure of the connection and a host off the public internet
+    # alike, as the address the reader gave not reached; memory run out as it is; and a fault,
+    # as no more than that.
+    match ending:
+        case UnreadableFeed():
+            instance = rsshub_instance(operation.rsshub, operation.address, operation.routes)
+            return without_instance(ending.shared, instance, operation.address)
+        case httpx.HTTPError() | httpx.InvalidURL() | egress.NotPublicAddress():
+            said = UNREACHABLE.format(source=operation.address)
+        case MemoryError():
+            said = OUTGROWN.format(source=operation.address)
+        case _:
+            said = FETCHER_FAULT.format(source=operation.address)
+    return refusal(operation, said)
+
+
 def main() -> None:
     # What this module does when it is run as a program: it carries out the operation in the
     # folder it is given and writes its answer beside it. An exception does not cross from one
@@ -196,11 +234,17 @@ def main() -> None:
         answer = carried_out(operation, key)
     except EXPECTED_ENDINGS as ending:
         del room
-        answer = Refused(reason=without_key(told(operation, ending, key), key))
+        answer = Refused(
+            reason=without_key(told(operation, ending, key), key),
+            shared=without_key(told_shared(operation, ending), key),
+        )
     except Exception as ending:
         del room
         sys.stderr.write(without_key(traceback.format_exc(), key))
-        answer = Refused(reason=without_key(told(operation, ending, key), key))
+        answer = Refused(
+            reason=without_key(told(operation, ending, key), key),
+            shared=without_key(told_shared(operation, ending), key),
+        )
     (folder / ANSWER_FILE).write_bytes(FETCHER_ANSWER.dump_json(answer))
 
 
@@ -232,27 +276,39 @@ def answered_apart[Answer](
 
 
 def polled_apart(
-    address: str, validators: Validators, rsshub: str, key: SecretStr | None = None
+    address: str,
+    validators: Validators,
+    rsshub: str,
+    key: SecretStr | None = None,
+    routes: RoutesAsked = RoutesAsked.NAMING_NO_HOST,
 ) -> Fetched:
     # One poll of a feed by the fetcher, from where it stopped: a route is asked of the RSSHub
-    # instance given at the time of the poll, with its key. Whatever ends it without the feed
-    # is raised as an UnreadableFeed, a failure of the connection among them.
-    operation = Poll(address=address, validators=validators, rsshub=rsshub)
+    # instance given at the time of the poll, with its key, where it is one of the routes given.
+    # Whatever ends it without the feed is raised as an UnreadableFeed, a failure of the
+    # connection among them.
+    operation = Poll(address=address, validators=validators, rsshub=rsshub, routes=routes)
     match answered_apart(operation, POLL_ANSWER, key):
         case Polled(fetched=fetched):
             return fetched
-        case Refused(reason=reason):
-            raise UnreadableFeed(reason)
+        case Refused(reason=reason, shared=shared):
+            raise UnreadableFeed(reason, shared)
 
 
-def discovered_apart(address: str, rsshub: str, key: SecretStr | None = None) -> Discovered:
-    # The feed an address a reader gave leads to, found by the fetcher. Whatever ends it
-    # without a feed is raised as an UnreadableFeed that tells what to give instead.
-    match answered_apart(Discovery(address=address, rsshub=rsshub), DISCOVERY_ANSWER, key):
+def discovered_apart(
+    address: str,
+    rsshub: str,
+    key: SecretStr | None = None,
+    routes: RoutesAsked = RoutesAsked.NAMING_NO_HOST,
+) -> Discovered:
+    # The feed an address a reader gave leads to, found by the fetcher among the routes given.
+    # Whatever ends it without a feed is raised as an UnreadableFeed that tells what to give
+    # instead.
+    operation = Discovery(address=address, rsshub=rsshub, routes=routes)
+    match answered_apart(operation, DISCOVERY_ANSWER, key):
         case Found(discovered=discovered):
             return discovered
-        case Refused(reason=reason):
-            raise UnreadableFeed(reason)
+        case Refused(reason=reason, shared=shared):
+            raise UnreadableFeed(reason, shared)
 
 
 if __name__ == "__main__":

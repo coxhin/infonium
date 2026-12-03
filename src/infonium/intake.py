@@ -39,7 +39,9 @@ from infonium.document import (
     PAGE_MEDIA_TYPES,
     PDF_MEDIA_TYPE,
     UNDECLARED,
+    UNFETCHED,
     UNKNOWN_MEDIA_TYPE,
+    UNREACHABLE,
     USER_AGENT,
     Block,
     Extracted,
@@ -49,6 +51,7 @@ from infonium.document import (
     declared_media_type,
     document_of,
     error_status,
+    error_text,
     is_recording,
     turned_away,
     word_count,
@@ -78,7 +81,7 @@ from infonium.library import (
     reading_settled,
     reading_started,
 )
-from infonium.reasons import failure_reason
+from infonium.reasons import kept_reason
 from infonium.speakers.attribution import with_speakers
 from infonium.speakers.engine import heard_turns
 from infonium.speakers.given import GivenNames
@@ -89,6 +92,9 @@ from infonium.transcript import Transcript, transcript_blocks
 
 # The longest a fetch may take in all, and the most it may bring.
 FETCH_LIMIT_SECONDS = 600.0
+# A fetch that no connection was made for: the name of a host had no address, or the host did
+# not take the connection.
+UNCONNECTED = (httpx.ConnectError, httpx.ConnectTimeout)
 FETCH_LIMIT_BYTES = 2 * 1024**3
 FETCHED_FILE = "source"
 PAGE_OPENINGS = (b"<!doctype html", b"<html")
@@ -171,7 +177,9 @@ def media_type_of(file: Path, declared: str) -> str:
 
 def fetched(url: str, directory: Path) -> Source:
     # Every connection, that of each redirect among them, is made by egress's judgment; an
-    # address that leads off the public internet is refused as the address the reader gave.
+    # address that leads off the public internet is refused as the address the reader gave. A
+    # reader other than the admin is told that and a connection that was not made alike, and of
+    # any other failure of the fetch, that it failed.
     file = directory / FETCHED_FILE
     began = time.monotonic()
     try:
@@ -201,7 +209,12 @@ def fetched(url: str, directory: Path) -> Source:
             declared = response.headers.get(CONTENT_TYPE, UNDECLARED)
             reference = str(response.url.copy_with(fragment=None))
     except egress.NotPublicAddress as refused:
-        raise UnreadableSource(NOT_PUBLIC_SOURCE.format(source=url)) from refused
+        said = NOT_PUBLIC_SOURCE.format(source=url)
+        raise UnreadableSource(said, UNREACHABLE.format(source=url)) from refused
+    except UNCONNECTED as failure:
+        raise UnreadableSource(error_text(failure), UNREACHABLE.format(source=url)) from failure
+    except (httpx.HTTPError, httpx.InvalidURL) as failure:
+        raise UnreadableSource(error_text(failure), UNFETCHED.format(source=url)) from failure
     return Source(file=file, media_type=media_type_of(file, declared), reference=reference)
 
 
@@ -618,7 +631,7 @@ class Intake:
         error = None if finished.cancelled() else finished.exception()
         if error is not None:
             logger.error("reading item %s failed", item_id, exc_info=error)
-            self.changed(owner, item_id, partial(reading_failed, reason=failure_reason(error)))
+            self.changed(owner, item_id, partial(reading_failed, reason=kept_reason(error, owner)))
 
     def changed(self, owner: str, item_id: str, change: Callable[[Reading], Reading]) -> Item:
         # Puts an item's reading through one change. A reading that ends with it has no more

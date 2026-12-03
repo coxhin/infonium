@@ -2,12 +2,12 @@ import logging
 import time
 import zlib
 from collections.abc import Callable, Collection, Mapping
+from contextlib import ExitStack
 from enum import StrEnum
 from http import HTTPStatus
 from threading import Event, Thread
 from types import MappingProxyType
 from typing import Annotated, Literal
-from urllib.parse import unquote
 
 import httpx
 from pydantic import BaseModel, Field
@@ -25,7 +25,10 @@ from infonium.document import (
     error_text,
     turned_away,
 )
-from infonium.subscriptions.feed import SPACE, Feed, UnreadableFeed, read_feed
+from infonium.subscriptions import route_hosts
+from infonium.subscriptions.feed import Feed, UnreadableFeed, read_feed
+from infonium.subscriptions.radar import PATH_APART, QUERY
+from infonium.subscriptions.route_hosts import read_through
 
 # The most a feed may hold, counted as the bytes it inflates to, and the longest a poll may
 # take in all: its status, its headers and every redirect among it. A poll follows as many
@@ -87,7 +90,6 @@ LEADS_AWAY = (
     "{source} redirects to {target} with the key in the address, and infonium gives the key to"
     " {server} alone"
 )
-PLUS = "+"
 
 
 class Oversized(UnreadableFeed):
@@ -213,16 +215,55 @@ def server_of(url: httpx.URL) -> str:
     return f"{url.scheme}://{url.netloc.decode()}"
 
 
-def read_through(written: str) -> str:
-    # A text as it reads with its escapes undone until none is left, each undoing leaving it
-    # shorter, and a plus sign as a space.
-    while (read := unquote(written)) != written:
-        written = read
-    return written.replace(PLUS, SPACE)
+def routed_path_of(url: httpx.URL) -> str:
+    return route_hosts.routed_path(url.raw_path.decode().partition(QUERY)[0])
 
 
-def none_unjudged(url: httpx.URL) -> bool:
-    return False
+class Instance:
+    # The RSSHub instance, as a fetch that may come to it holds it: where it is, and the check of
+    # a route asked of it, which raises for a route it may not be asked. A request is at the
+    # instance where it goes to the instance's scheme, host and port, with a path under the
+    # instance's own once both are read as its server reads a path; it asks the route under that
+    # path, with its query. Every request at the instance is checked, however the fetch came to
+    # it; it is judged by egress as any other request, but where the instance was asked a route.
+    hidden: Mapping[str, str] = NOTHING_HIDDEN
+
+    def __init__(self, address: str, checked: Callable[[str], None]) -> None:
+        self.address = address
+        self.url = httpx.URL(address)
+        self.path = routed_path_of(self.url).rstrip(PATH_APART)
+        self.checked = checked
+
+    def route_at(self, url: httpx.URL) -> str | None:
+        # The route a request asks of the instance, without what is hidden in its query; none for
+        # a request elsewhere.
+        path = routed_path_of(url)
+        under = path == self.path or path.startswith(self.path + PATH_APART)
+        if not (same_server(url, self.url) and under):
+            return None
+        for name in self.hidden:
+            url = url.copy_remove_param(name)
+        route = path.removeprefix(self.path) or PATH_APART
+        query = url.query.decode()
+        return route + QUERY + query if query else route
+
+    def unjudged(self, url: httpx.URL) -> bool:
+        return False
+
+    def asked_with(self, hidden: Mapping[str, str]) -> "AskedInstance":
+        return AskedInstance(self, hidden)
+
+
+class AskedInstance(Instance):
+    # The instance asked a route, with what is hidden added to every request to its server: a
+    # request at the instance goes to it without egress's judgment, as long as every request
+    # before it did.
+    def __init__(self, instance: Instance, hidden: Mapping[str, str]) -> None:
+        super().__init__(instance.address, instance.checked)
+        self.hidden = hidden
+
+    def unjudged(self, url: httpx.URL) -> bool:
+        return self.route_at(url) is not None
 
 
 def holds_hidden(url: httpx.URL, hidden: Mapping[str, str]) -> bool:
@@ -287,41 +328,50 @@ def exchanged(
     validators: Validators,
     allowance: Allowance,
     limit_of: Callable[[int, str], Limit],
-    hidden: Mapping[str, str],
-    unjudged: Callable[[httpx.URL], bool],
+    instance: Instance | None,
 ) -> Answer:
     # One GET of an address, made as a source's fetch is made, by infonium's user agent and
     # given up once the server is silent for as long. Redirects are followed one at a time,
     # each a request of the allowance, but one that would take what is hidden to another
     # server. A guard's check is refused as the site turning infonium away. The answer is read
     # within the limit its status and the kind it declares are held to, and the allowance's
-    # time. Every request is made through egress's judgment, which raises NotPublicAddress for
-    # a host off the public internet, but for those the caller leaves unjudged as long as every
-    # request before them was: the RSSHub instance, asked a route as it is, and not led back to
-    # by a redirect from elsewhere. The instance's own client takes the proxies of the
-    # environment, as it always did; the judgment takes none.
+    # time. Every request at the RSSHub instance is checked as a route asked of it. Every request
+    # is made through egress's judgment, which raises NotPublicAddress for a host off the public
+    # internet, but those at an instance asked a route, as long as every request before them
+    # was: the instance is reached as it is, through a client of its own, which takes the proxies
+    # of the environment; the judgment takes none.
     began = time.monotonic()
     headers = request_headers(validators)
+    hidden = instance.hidden if instance is not None else NOTHING_HIDDEN
     HIDDEN_NAMES.update(hidden)
-    with (
-        httpx.Client(
-            transport=egress.public_transport(),
-            trust_env=False,
-            timeout=FETCH_TIMEOUT_SECONDS,
-            follow_redirects=False,
-        ) as judged,
-        httpx.Client(timeout=FETCH_TIMEOUT_SECONDS, follow_redirects=False) as instance,
-    ):
+    with ExitStack() as clients:
+        judged = clients.enter_context(
+            httpx.Client(
+                transport=egress.public_transport(),
+                trust_env=False,
+                timeout=FETCH_TIMEOUT_SECONDS,
+                follow_redirects=False,
+            )
+        )
         # The hidden query is added to the address's own: httpx, given a query apart, would
         # take it in place of the address's.
         first = judged.build_request(GET, address, headers=headers)
         first.url = first.url.copy_merge_params(hidden)
+        unjudged = (
+            clients.enter_context(
+                httpx.Client(timeout=FETCH_TIMEOUT_SECONDS, follow_redirects=False)
+            )
+            if instance is not None and instance.unjudged(first.url)
+            else judged
+        )
         request = first
         all_unjudged = True
         while True:
             allowance.spend(shown(request.url, hidden))
-            all_unjudged = all_unjudged and unjudged(request.url)
-            response = (instance if all_unjudged else judged).send(request, stream=True)
+            if instance is not None and (route := instance.route_at(request.url)) is not None:
+                instance.checked(route)
+            all_unjudged = all_unjudged and instance is not None and instance.unjudged(request.url)
+            response = (unjudged if all_unjudged else judged).send(request, stream=True)
             try:
                 if response.next_request is not None:
                     request = response.next_request
@@ -362,8 +412,7 @@ def answer_within(
     validators: Validators,
     allowance: Allowance,
     limit_of: Callable[[int, str], Limit],
-    hidden: Mapping[str, str] = NOTHING_HIDDEN,
-    unjudged: Callable[[httpx.URL], bool] = none_unjudged,
+    instance: Instance | None = None,
 ) -> Answer:
     # An exchange held to the allowance's time as a whole, its status, headers and redirects
     # among it: httpx bounds only each silence of a server, which one sending a byte at a time
@@ -374,7 +423,7 @@ def answer_within(
 
     def exchange() -> None:
         try:
-            outcome.append(exchanged(address, validators, allowance, limit_of, hidden, unjudged))
+            outcome.append(exchanged(address, validators, allowance, limit_of, instance))
         except BaseException as failure:
             outcome.append(failure)
         finally:
@@ -405,14 +454,15 @@ def changed(answer: Answer) -> Changed:
     )
 
 
-def fetched_feed(address: str, validators: Validators) -> Fetched:
+def fetched_feed(address: str, validators: Validators, instance: Instance | None = None) -> Fetched:
     # One poll of a feed: it is asked for from where the fetcher stopped, and read where the
     # server sends it. This is the shape of a fetcher: what it is set to and where it stopped
     # go in, what its source lists now and where it stops come out. A failure to connect, and
     # a server silent for too long, are left as httpx raises them, and a host off the public
-    # internet as egress does.
+    # internet as egress does. A request it is led to at the RSSHub instance given is checked as
+    # a route asked of it.
     allowance = Allowance(requests=1 + MOST_REDIRECTS, ends=ends_in(FEED_LIMIT_SECONDS))
-    answer = answer_within(address, validators, allowance, feed_limit)
+    answer = answer_within(address, validators, allowance, feed_limit, instance)
     if answer.status == HTTPStatus.NOT_MODIFIED:
         return Unchanged()
     if answer.status != HTTPStatus.OK:

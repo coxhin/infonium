@@ -6,7 +6,7 @@ import sys
 import time
 import traceback
 import urllib.request
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from enum import StrEnum
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -18,7 +18,10 @@ import psutil
 from pydantic import BaseModel, Field, TypeAdapter
 from yt_dlp import YoutubeDL
 from yt_dlp.extractor import get_info_extractor
-from yt_dlp.networking import Request, Response
+from yt_dlp.networking import Request, RequestDirector, RequestHandler, Response
+
+# yt-dlp ships no types of its urllib handler.
+from yt_dlp.networking._urllib import UrllibRH  # type: ignore[import-not-found]
 from yt_dlp.networking.exceptions import RequestError
 
 from infonium import lineage
@@ -36,12 +39,21 @@ from infonium.document import (
     NOT_PUBLIC_SOURCE,
     OVERDUE_SOURCE,
     OVERSIZE_SOURCE,
+    UNFETCHED,
+    UNREACHABLE,
     Tagged,
+    ToldFailure,
     UnreadableSource,
     error_text,
 )
-from infonium.egress import LOOPBACK, PublicProxy, RefusalKind
-from infonium.recording import AAC, AudioTrack, audio_length, audio_track
+from infonium.egress import LOOPBACK, PROXY_SCHEME, PublicProxy, Refusal, RefusalKind
+from infonium.recording import (
+    AAC,
+    PROTOCOL_WHITELIST,
+    AudioTrack,
+    audio_length,
+    audio_track,
+)
 from infonium.transcript import Transcript
 
 # yt-dlp also reads recordings out of news sites and blogs, whose pages are articles first,
@@ -126,13 +138,32 @@ REPORT_ROOM_BYTES = 4 * 1024**2
 # alone, and to which it hands each host by its name (socks5h): the proxy looks the name up once
 # and connects only to a public address, for the page, the site's API, the recording, its
 # fragments and captions, and each redirect among them. A request is sent only by a scheme that
-# yt-dlp's handlers send through a proxy: urllib opens ftp itself. A request yt-dlp would send
-# through a proxy of its own choosing, as its bypass of a region's block names one in a header,
-# goes through egress's instead.
-HELD_PROXY = "socks5h://{host}:{port}"
-HELD_SCHEMES = frozenset({"http", "https", "ws", "wss", "data"})
+# yt-dlp's handlers send through a proxy, of those the formats that are fetched use. A request
+# yt-dlp would send through a proxy of its own choosing, as its bypass of a region's block names
+# one in a header, goes through egress's instead.
+HELD_PROXY = PROXY_SCHEME + "h://{host}:{port}"
+HELD_SCHEMES = frozenset({"http", "https", "data"})
 REQUEST_PROXY_HEADER = "Ytdl-Request-Proxy"
 UNHELD_SCHEME = "yt-dlp was led to an address by {scheme}, which infonium does not fetch"
+UNHELD_REQUEST = "yt-dlp made a request of urllib's own, which infonium does not send"
+# The hold was proven with yt-dlp's requests handler, which yt-dlp sends a request by before
+# its urllib handler, and which a yt-dlp installed without it lacks: such a yt-dlp is not run.
+# Where the requests handler fails, yt-dlp hands the request on to its urllib handler, which
+# opens ftp and file addresses itself, around the proxy, as a redirect may lead it to: it is
+# run without the handlers of urllib's own that open them.
+REQUESTS_HANDLER = "Requests"
+NO_REQUESTS_HANDLER = (
+    "yt-dlp lacks its requests handler, through which infonium holds its connections to public"
+    " addresses"
+)
+UNHELD_HANDLERS = (urllib.request.FTPHandler, urllib.request.FileHandler)
+# What a reader is told of a page whose fetch failed where the proxy did not connect yt-dlp to
+# a host: a host off the public internet as the address the reader gave leading there, any
+# other by the host and why no connection was made to it; a reader other than the admin, each
+# as an address that could not be reached.
+UNREACHED_HOST = (
+    "{source} could not be fetched: {host} could not be reached on port {port} ({reason})"
+)
 # How often the proxy looks whether it is to stop.
 PROXY_WATCH_SECONDS = 0.05
 # Every download is made by yt-dlp's own downloaders, which send their requests as yt-dlp does. A
@@ -140,7 +171,7 @@ PROXY_WATCH_SECONDS = 0.05
 # held to the files of this machine and fails instead. And a format is chosen only from those
 # that yt-dlp's own downloaders fetch: rtmpdump would fetch a stream of RTMP around the proxy.
 NATIVE_DOWNLOADS = {"default": "native"}
-FFMPEG_HELD = {"ffmpeg_i": ["-protocol_whitelist", "file,crypto,data"]}
+FFMPEG_HELD = {"ffmpeg_i": [PROTOCOL_WHITELIST, "file,crypto,data"]}
 NATIVE_PROTOCOLS = "^(?:https?|m3u8_native|m3u8|http_dash_segments|http_dash_segments_generator)$"
 # A format without a picture before any with one, of those with a picture the smallest, and
 # sound in the coding that is kept before other sound: only the sound is kept.
@@ -216,9 +247,11 @@ class CompletedFetch(Tagged):
 
 class AbortedFetch(Tagged):
     # Why a media page was not fetched, in the words of what ended the fetch: a site or a
-    # rule of this module that refused the page, or a fault.
+    # rule of this module that refused the page, or a fault; and what a reader other than the
+    # admin is told of it.
     kind: Literal[FetchReportKind.ABORTED] = FetchReportKind.ABORTED
     reason: str
+    shared: str
 
 
 # What the fetcher tells the process that started it of how the fetch ended.
@@ -251,9 +284,32 @@ def this_process() -> list[psutil.Process]:
     return [psutil.Process()]
 
 
+class UnheldRequests(Exception):
+    # A yt-dlp whose requests infonium cannot hold to public addresses.
+    pass
+
+
+class HeldUrllibRH(UrllibRH):  # type: ignore[misc]
+    # yt-dlp's urllib handler, without the handlers of urllib's own that open ftp and file
+    # addresses around the proxy. It keeps the key yt-dlp knows its urllib handler by.
+    RH_KEY = UrllibRH.RH_KEY
+
+    def _create_instance(
+        self, proxies: Any, cookiejar: Any, legacy_ssl_support: Any = None
+    ) -> urllib.request.OpenerDirector:
+        built = super()._create_instance(proxies, cookiejar, legacy_ssl_support)
+        opener = urllib.request.OpenerDirector()
+        for handler in built.handlers:
+            if not isinstance(handler, UNHELD_HANDLERS):
+                opener.add_handler(handler)
+        opener.addheaders = built.addheaders
+        return opener
+
+
 class HeldDownloader(YoutubeDL):
     # yt-dlp with every connection it makes held to public addresses, through a proxy of its
-    # own that it starts with it and stops when it closes.
+    # own that it starts with it. Its request director is made as it starts, of handlers that
+    # the hold holds.
     def __init__(self, options: Mapping[str, Any]) -> None:
         self.proxy = PublicProxy(this_process)
         super().__init__(
@@ -266,12 +322,31 @@ class HeldDownloader(YoutubeDL):
                 "external_downloader_args": FFMPEG_HELD,
             }
         )
+        # yt-dlp makes its director as it sends its first request; it is made here instead, so
+        # that a yt-dlp whose requests are not held fails as it starts. yt-dlp's stubs do not
+        # name it.
+        try:
+            _ = self._request_director  # type: ignore[attr-defined]
+        except UnheldRequests:
+            self.proxy.server_close()
+            raise
         Thread(target=self.proxy.serve_forever, args=(PROXY_WATCH_SECONDS,), daemon=True).start()
+
+    def build_request_director(
+        self, handlers: Collection[RequestHandler], preferences: Collection[Any] | None = None
+    ) -> RequestDirector:
+        held = [HeldUrllibRH if handler is UrllibRH else handler for handler in handlers]
+        # yt-dlp's stubs type the handlers as made, where yt-dlp gives their classes.
+        director = super().build_request_director(held, preferences)  # type: ignore[arg-type]
+        if REQUESTS_HANDLER not in director.handlers:
+            director.close()
+            raise UnheldRequests(NO_REQUESTS_HANDLER)
+        return director
 
     def urlopen(self, req: Request | urllib.request.Request | str) -> Response:
         request = Request(req) if isinstance(req, str) else req
         if not isinstance(request, Request):
-            raise RequestError(UNHELD_SCHEME.format(scheme="urllib's own request"))
+            raise RequestError(UNHELD_REQUEST)
         scheme = urlsplit(request.url).scheme.casefold()
         if scheme not in HELD_SCHEMES:
             raise RequestError(UNHELD_SCHEME.format(scheme=scheme))
@@ -280,15 +355,25 @@ class HeldDownloader(YoutubeDL):
         # yt-dlp's stubs still name urllib's request, which yt-dlp has given up for its own.
         return super().urlopen(request)  # type: ignore[arg-type]
 
-    def was_led_off_the_internet(self) -> bool:
-        # Whether the proxy refused yt-dlp a host since it was last asked, as one with an
-        # address that is not public.
-        return any(refusal.kind == RefusalKind.NOT_PUBLIC for refusal in self.proxy.refusals())
+    def refused(self) -> Refusal | None:
+        # What the proxy refused yt-dlp since it was last asked: a host with an address that is
+        # not public before any other, and otherwise the first that no connection was made to.
+        refusals = self.proxy.refusals()
+        not_public = [refusal for refusal in refusals if refusal.kind == RefusalKind.NOT_PUBLIC]
+        return next(iter([*not_public, *refusals]), None)
 
     def close(self) -> None:
+        # The proxy takes no connection more. Those it carries end as either side closes them,
+        # or with the process: yt-dlp keeps a connection it may use again open past its close.
         super().close()
         self.proxy.shutdown()
         self.proxy.server_close()
+
+
+def unreached_host(source: str, refusal: Refusal) -> str:
+    return UNREACHED_HOST.format(
+        source=source, host=refusal.host, port=refusal.port, reason=refusal.reason
+    )
 
 
 def is_media_page(url: str) -> bool:
@@ -416,13 +501,20 @@ def fetched_page(downloader: YoutubeDL, url: str) -> CompletedFetch:
 def page_fetch(url: str, downloads: Path) -> CompletedFetch:
     # Where yt-dlp was refused a host as one off the public internet, the page led there, and
     # the fetch fails as that, told by the address the reader gave, whatever yt-dlp made of it.
+    # Where yt-dlp itself failed and the proxy made no connection to a host, the fetch fails as
+    # that host not reached, and why.
     with downloader_for(url, downloads) as downloader:
         try:
             return fetched_page(downloader, url)
         except Exception as failure:
-            if downloader.was_led_off_the_internet():
-                raise UnreadableSource(NOT_PUBLIC_SOURCE.format(source=url)) from failure
-            raise
+            match downloader.refused():
+                case Refusal(kind=RefusalKind.NOT_PUBLIC):
+                    said = NOT_PUBLIC_SOURCE.format(source=url)
+                case Refusal() as refusal if not isinstance(failure, UnreadableSource):
+                    said = unreached_host(url, refusal)
+                case _:
+                    raise
+            raise UnreadableSource(said, UNREACHABLE.format(source=url)) from failure
 
 
 def end_when_abandoned() -> None:
@@ -448,13 +540,19 @@ def main() -> None:
     Thread(target=end_when_abandoned, daemon=True).start()
     try:
         report: FetchReport = page_fetch(url, downloads)
+    except MemoryError:
+        del room
+        traceback.print_exc()
+        outgrown = OVERSIZE_SOURCE.format(source=url)
+        report = AbortedFetch(reason=outgrown, shared=outgrown)
+    except ToldFailure as ending:
+        del room
+        traceback.print_exc()
+        report = AbortedFetch(reason=error_text(ending), shared=ending.shared)
     except Exception as ending:
         del room
         traceback.print_exc()
-        outgrown = isinstance(ending, MemoryError)
-        report = AbortedFetch(
-            reason=OVERSIZE_SOURCE.format(source=url) if outgrown else error_text(ending)
-        )
+        report = AbortedFetch(reason=error_text(ending), shared=UNFETCHED.format(source=url))
     (downloads / FETCH_REPORT_FILE).write_bytes(FETCH_REPORT.dump_json(report))
 
 
@@ -473,8 +571,8 @@ def reported_fetch(url: str, downloads: Path) -> CompletedFetch:
     match FETCH_REPORT.validate_json((downloads / FETCH_REPORT_FILE).read_bytes()):
         case CompletedFetch() as fetch:
             return fetch
-        case AbortedFetch(reason=reason):
-            raise UnreadableSource(reason)
+        case AbortedFetch(reason=reason, shared=shared):
+            raise UnreadableSource(reason, shared)
 
 
 def fetch_media(url: str, directory: Path) -> FetchedMedia:

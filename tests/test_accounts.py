@@ -28,6 +28,7 @@ from infonium.library import LOCAL_OWNER, timestamp_text
 from tests.conversation import answered_turn, asking
 from tests.feed_standin import Clock, FeedStandin
 from tests.library_before_digest_styles import DATA_FOLDER
+from tests.model_standin import MODEL_BASE_URL, MODEL_HOST, Rejection
 from tests.notebook import passage
 from tests.service import OVERVIEW, SITE, App, keep_sources
 from tests.subscribing import served_feed, subscribed
@@ -246,6 +247,38 @@ def test_what_one_account_keeps_and_asks_is_out_of_anothers_reach(
     assert theirs.get("/api/preferences").json() == defaults(), (
         "another account does not have the default preferences"
     )
+
+
+# E11: a failure of the model, in a question's lines and in an answer of the service, names the
+# endpoint and what it answered to the admin alone.
+MODEL_DOWN = "the model is down behind the relay"
+
+
+def test_a_failure_of_the_model_names_its_endpoint_to_the_admin_alone(served: Served) -> None:
+    app = served.app
+    admin, theirs = app.client, served.browser(THERE)
+    signed_in(admin, ADMIN)
+    registered(theirs, served.code(datetime.now(UTC)), "bea")
+    owners = {account.name: account.owner for account in served.store.accounts()}
+    down = Rejection(status=HTTPStatus.INTERNAL_SERVER_ERROR, body=MODEL_DOWN)
+    app.model.reset(lambda asked: down)
+    told: dict[str, list[str]] = {}
+    for name, client in ((ADMIN, admin), ("bea", theirs)):
+        [source] = keep_sources(app.store, owners[name], [("Ferries", ["The ferry left at 9."])])
+        asked = asking(client, conversation_path(source.item), "When did the ferry leave?")
+        digest = client.post(f"/api/items/{source.item}/digest", json=OVERVIEW)
+        assert asked.events[-1]["kind"] == "unanswered" and digest.status_code == (
+            HTTPStatus.BAD_GATEWAY
+        ), f"a failure of the model was not told to {name}: {asked.events} {digest.text}"
+        told[name] = [asked.events[-1]["reason"], digest.json()["detail"]]
+    for reason in told[ADMIN]:
+        assert MODEL_BASE_URL in reason and MODEL_DOWN in reason, (
+            f"the admin was told a failure of the model as {reason!r}"
+        )
+    for reason in told["bea"]:
+        assert MODEL_HOST not in reason and MODEL_DOWN not in reason, (
+            f"another account was told a failure of the model as {reason!r}"
+        )
 
 
 def test_a_session_begins_with_signing_in_and_ends_with_signing_out_the_clock_or_a_new_password(

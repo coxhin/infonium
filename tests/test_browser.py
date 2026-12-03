@@ -62,7 +62,8 @@ def code_units(text: str) -> str:
 
 
 def ending_reason(ending: PlaywrightError | UnreadableSource) -> str:
-    return browser.PageRendering(URL, PROGRAM, proxy_that_refused([])).ending_reason(ending)
+    rendering = browser.PageRendering(URL, PROGRAM, proxy_that_refused([]))
+    return str(rendering.ending_reason(ending))
 
 
 @given(text=texts_with_surrogates)
@@ -168,7 +169,7 @@ def refused_hop_reason(hop: str, refused: Refusal) -> str:
     error = PlaywrightError(
         f"Page.goto: {browser.PROXY_FAILURE} at {hop}" + CALL_LOG.format(address=hop)
     )
-    return rendering.ending_reason(error)
+    return str(rendering.ending_reason(error))
 
 
 @pytest.mark.parametrize(
@@ -318,7 +319,7 @@ def test_a_completed_rendering_reaches_the_caller_as_reported(
 @given(reason=one_lines)
 def test_an_aborted_rendering_reaches_the_caller_with_its_reason(reason: str) -> None:
     def reported_rendering(url: str, work: Path, program: str) -> browser.RenderingReport:
-        return browser.AbortedRendering(reason=reason)
+        return browser.AbortedRendering(reason=reason, shared=reason)
 
     with (
         TemporaryDirectory() as folder,

@@ -4,7 +4,7 @@ from itertools import accumulate
 
 from pydantic import BaseModel
 
-from infonium.document import BlockNumber, Document
+from infonium.document import BlockNumber, Document, ToldFailure
 from infonium.glossary import Term, first_uses, occurring_terms
 from infonium.language_model import (
     MODEL_FAILURES,
@@ -47,7 +47,7 @@ UNUSABLE = "the model's replies could not be used in {attempts} attempts"
 logger = logging.getLogger(__name__)
 
 
-class UnusableTranslation(Exception):
+class UnusableTranslation(ToldFailure):
     # The model answered every request for some blocks, but none of its replies could be used.
     pass
 
