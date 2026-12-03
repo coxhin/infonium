@@ -6,6 +6,7 @@ import {
   type ReactNode,
   type RefObject,
 } from "react";
+import { useWords, type Words } from "./words";
 import "./cuttext.css";
 
 // One observer for every cut text, which says when its box changes size, as it does when the
@@ -24,6 +25,9 @@ function watchSize(element: Element, changed: () => void): () => void {
   };
 }
 
+const SHOW_ALL: Words = { zh: "展开全部", en: "Show all" };
+const SHOW_LESS: Words = { zh: "收起", en: "Show less" };
+
 export type Cut = {
   // Drawn around the text, which it cuts after the given lines until the whole is asked for.
   box: RefObject<HTMLSpanElement | null>;
@@ -34,6 +38,7 @@ export type Cut = {
 
 // A text cut after a few lines, with the rest in reach of a press.
 export function useCut(text: string): Cut {
+  const say = useWords();
   const box = useRef<HTMLSpanElement>(null);
   const [whole, setWhole] = useState(false);
   const [cut, setCut] = useState(false);
@@ -61,7 +66,7 @@ export function useCut(text: string): Cut {
   useEffect(() => () => watched.current?.stop(), []);
   const toggle = (cut || whole) && (
     <button className="cut-toggle bare" aria-expanded={whole} onClick={() => setWhole(!whole)}>
-      {whole ? "收起" : "展开全部"}
+      {say(whole ? SHOW_LESS : SHOW_ALL)}
     </button>
   );
   return { box, whole, toggle };

@@ -44,6 +44,17 @@ import { PageTranslation } from "./pagetranslation";
 import { positionOf, turnTo, usePagesZoom, type PagePosition } from "./pageturning";
 import { useStandingTold } from "./placekeeping";
 import { bringToMiddle, scrollerOf } from "./scrolling";
+import { useWords, wordsNow, type Words } from "./words";
+
+const RENDERER_UNLOADED: Words<(reason: string) => string> = {
+  zh: (reason) => `没能载入画页面的程序，请刷新页面再试（${reason}）`,
+  en: (reason) =>
+    `The program that draws the pages could not be loaded. Reload the page to try again (${reason}).`,
+};
+const SOURCE_PAGE: Words = { zh: "原文的这一页", en: "This page in the source" };
+const PAGE_UNDRAWN: Words = { zh: "这一页画不出来：", en: "This page could not be drawn: " };
+const OPENING: Words = { zh: "正在打开原件…", en: "Opening the original…" };
+const UNOPENED: Words = { zh: "原件打不开：", en: "The original could not be opened: " };
 
 // pdf.js draws the pages. It is as large as a third of all the app's script and only a PDF
 // needs it, so it is fetched apart from the rest, once, when it is first wanted. A fetch that
@@ -64,7 +75,7 @@ export function fetchRenderer(): Promise<typeof import("pdfjs-dist")> {
         return pdfjs;
       },
       (error: unknown) => {
-        throw new Error(`没能载入画页面的程序，请刷新页面再试（${reasonOf(error)}）`);
+        throw new Error(wordsNow(RENDERER_UNLOADED)(reasonOf(error)));
       },
     );
   }
@@ -304,6 +315,7 @@ function Page({
   onPlace: (place: Place) => void;
   onLinks: ((page: number, links: PageLink[]) => void) | undefined;
 }) {
+  const say = useWords();
   const frame = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const copy = useRef<HTMLCanvasElement>(null);
@@ -456,7 +468,7 @@ function Page({
         className="page"
         hidden={!paired}
         style={{ aspectRatio: `1 / ${shape}` }}
-        aria-label="原文的这一页"
+        aria-label={say(SOURCE_PAGE)}
         data-page={number}
       >
         <canvas ref={copy} />
@@ -486,7 +498,12 @@ function Page({
           under={translated}
         />
         <SelectionLayer drawing={drawing} page={number} under={translated} />
-        {failure !== undefined && <p className="status failed">这一页画不出来：{failure}</p>}
+        {failure !== undefined && (
+          <p className="status failed">
+            {say(PAGE_UNDRAWN)}
+            {failure}
+          </p>
+        )}
         {overlay !== undefined && near && drawn !== undefined && (
           <PageTranslation
             page={number}
@@ -714,11 +731,17 @@ export const PageViewer = memo(function PageViewer({
   onLinks: ((page: number, links: PageLink[]) => void) | undefined;
   onCounted: ((pages: number) => void) | undefined;
 }) {
+  const say = useWords();
   const file = useFile(source);
   return (
     <>
-      {file.state === "loading" && <p className="status">正在打开原件…</p>}
-      {file.state === "failed" && <p className="status failed">原件打不开：{file.reason}</p>}
+      {file.state === "loading" && <p className="status">{say(OPENING)}</p>}
+      {file.state === "failed" && (
+        <p className="status failed">
+          {say(UNOPENED)}
+          {file.reason}
+        </p>
+      )}
       {file.state === "ready" && (
         <Pages
           file={file.value}

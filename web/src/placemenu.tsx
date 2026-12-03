@@ -3,6 +3,22 @@ import type { Folder } from "./client";
 import { FolderNameField, type NameDone } from "./foldername";
 import { MenuItem, Popup, type Opening } from "./menu";
 import { usePress, type Press } from "./pressing";
+import { useWords, type Words } from "./words";
+
+const NAMING_FOLDER: Words<(what: string) => string> = {
+  zh: (what) => `把“${what}”移到新分类`,
+  en: (what) => `Move “${what}” to a new folder`,
+};
+const MOVING_WHAT: Words<(what: string) => string> = {
+  zh: (what) => `移动“${what}”`,
+  en: (what) => `Move “${what}”`,
+};
+const MOVE_TO_FOLDER: Words = { zh: "移到分类", en: "Move to folder" };
+const MOVE_TO_FOLDER_HEADING: Words = { zh: "移到分类…", en: "Move to folder…" };
+const NEW_FOLDER: Words = { zh: "新建分类…", en: "New folder…" };
+const OUT_OF_FOLDER: Words = { zh: "移出分类", en: "Move out of folder" };
+const MOVING: Words = { zh: "正在移动…", en: "Moving…" };
+const NOT_MOVED: Words = { zh: "没有移动：", en: "Not moved: " };
 
 // The menu of a subscription or of a hand-added item that moves it: to one of the folders, the
 // one it is in marked; to a folder made here, whose name the menu asks for in its place; or out
@@ -26,6 +42,7 @@ export function PlaceMenu({
   onMake: (name: string) => Promise<Folder>;
   onLeave: (refocus: boolean) => void;
 }) {
+  const say = useWords();
   const [naming, setNaming] = useState(false);
   const placing = usePress();
   const asking = placing.press.state === "asking";
@@ -58,7 +75,7 @@ export function PlaceMenu({
         key="naming"
         opening={opening}
         role="dialog"
-        label={`把“${what}”移到新分类`}
+        label={say(NAMING_FOLDER)(what)}
         onLeave={onLeave}
       >
         <FolderNameField asked={{ kind: "new" }} waiting={asking} onSend={onMake} onDone={named} />
@@ -67,11 +84,11 @@ export function PlaceMenu({
     );
   }
   return (
-    <Popup opening={opening} role="menu" label={`移动“${what}”`} onLeave={onLeave}>
+    <Popup opening={opening} role="menu" label={say(MOVING_WHAT)(what)} onLeave={onLeave}>
       <p className="menu-heading" aria-hidden="true">
-        移到分类…
+        {say(MOVE_TO_FOLDER_HEADING)}
       </p>
-      <div role="group" aria-label="移到分类">
+      <div role="group" aria-label={say(MOVE_TO_FOLDER)}>
         {folders.map((folder) => (
           <MenuItem
             key={folder.id}
@@ -85,14 +102,14 @@ export function PlaceMenu({
           </MenuItem>
         ))}
         <MenuItem disabled={asking} onChoose={() => setNaming(true)}>
-          新建分类…
+          {say(NEW_FOLDER)}
         </MenuItem>
       </div>
       {current !== null && (
         <>
           <div role="separator" />
           <MenuItem disabled={asking} onChoose={() => placeIn(null)}>
-            移出分类
+            {say(OUT_OF_FOLDER)}
           </MenuItem>
         </>
       )}
@@ -103,16 +120,18 @@ export function PlaceMenu({
 
 // What the menu says of a move: that it is under way, or why the service refused it.
 function PlacingSaid({ press }: { press: Press }) {
+  const say = useWords();
   if (press.state === "asking") {
     return (
       <p className="status" role="status">
-        正在移动…
+        {say(MOVING)}
       </p>
     );
   }
   return press.state === "refused" ? (
     <p className="status failed" role="alert">
-      没有移动：{press.reason}
+      {say(NOT_MOVED)}
+      {press.reason}
     </p>
   ) : null;
 }

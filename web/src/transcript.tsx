@@ -25,6 +25,7 @@ import {
   type TextRange,
 } from "./translated";
 import type { Again } from "./translation";
+import { useWords, type Words } from "./words";
 import "./transcript.css";
 
 // The element that holds the lines of one block carries the block's number in this
@@ -46,6 +47,11 @@ const SCROLLING_INPUTS = ["wheel", "touchmove", "keydown", "pointerdown"] as con
 const SCROLLING_KEYS = new Set(["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", " "]);
 // A key pressed in one of these does its own work there and scrolls nothing.
 const KEY_TAKERS = "input, textarea, select, button, a, audio, [contenteditable]";
+const PLAY_FROM: Words<(moment: string) => string> = {
+  zh: (moment) => `从 ${moment} 播放`,
+  en: (moment) => `Play from ${moment}`,
+};
+const BACK_TO_SPOKEN: Words = { zh: "回到正在播放的一句", en: "Back to the line being played" };
 
 function scrollsTheReader(event: Event, scroller: Element): boolean {
   const target = event.target;
@@ -168,6 +174,7 @@ const BlockLines = memo(function BlockLines({
   onAgain: (blockNumber: number) => void;
   onPlay: (place: TimePlace) => void;
 }) {
+  const say = useWords();
   const lang = useContext(TranslationLanguage);
   // A click that ends a selection of words is no request to play.
   function play(place: TimePlace | undefined) {
@@ -197,7 +204,7 @@ const BlockLines = memo(function BlockLines({
             <button
               className="moment"
               disabled={line.place === undefined}
-              aria-label={line.place && `从 ${clockTime(line.place.moment)} 播放`}
+              aria-label={line.place && say(PLAY_FROM)(clockTime(line.place.moment))}
               onClick={() => line.place && onPlay(line.place)}
               // The time is drawn by the stylesheet, so that a selection copies none of it.
               {...{ [MARK_ATTRIBUTE]: line.place ? clockTime(line.place.moment) : "" }}
@@ -227,7 +234,7 @@ const BlockLines = memo(function BlockLines({
 export function Transcript({
   documentId,
   blocks,
-  names,
+  speakers,
   translations,
   setting,
   again,
@@ -240,8 +247,8 @@ export function Transcript({
 }: {
   documentId: string;
   blocks: Block[];
-  // The names its speakers go by.
-  names: Speakers["names"];
+  // Its speakers, by the names and the numbers they go by.
+  speakers: Speakers;
   translations: ReadonlyMap<number, TranslatedBlock>;
   setting: Setting;
   again: ReadonlyMap<number, Again>;
@@ -254,6 +261,7 @@ export function Transcript({
   onAgain: (blockNumber: number) => void;
   onPlay: (place: TimePlace) => void;
 }) {
+  const say = useWords();
   const transcript = useRef<HTMLDivElement>(null);
   const groups = useMemo(() => {
     let first = 0;
@@ -344,7 +352,7 @@ export function Transcript({
         const pointedHere = pointed.get(number);
         return (
           <Fragment key={number}>
-            <SpeakerLabel name={speakerFrom(blocks, number, names)} />
+            <SpeakerLabel name={speakerFrom(blocks, number, speakers, say)} />
             <BlockLines
               number={number}
               lines={lines}
@@ -363,7 +371,7 @@ export function Transcript({
       })}
       {!following && spoken !== undefined && (
         <button className="follow" onClick={() => setFollowing(true)}>
-          回到正在播放的一句
+          {say(BACK_TO_SPOKEN)}
         </button>
       )}
     </div>

@@ -1,7 +1,8 @@
 import type { PDFDocumentProxy, PDFPageProxy } from "pdfjs-dist";
-import { useCallback, useEffect, useState, type RefObject } from "react";
+import { useCallback, useEffect, useState, type ReactNode, type RefObject } from "react";
 import { percent, type Box } from "./areas";
 import { positionOf, turnTo, type PagePosition } from "./pageturning";
+import { useWords, type Words } from "./words";
 import "./pagelinks.css";
 
 // The links a PDF's pages hold: where each lies on its page and where it leads, a place of the
@@ -26,6 +27,20 @@ type Annotation = {
 
 // pdf.js's AnnotationType.LINK.
 const LINK = 2;
+const TO_PAGE: Words<(page: number) => string> = {
+  zh: (page) => `跳到第 ${page} 页`,
+  en: (page) => `Go to page ${page}`,
+};
+const BEHIND: Words = { zh: "跳转前的位置", en: "Where you were before the link" };
+const BACK_HINT: Words = {
+  zh: "回到点链接之前看的位置",
+  en: "Back to where you were reading before you followed the link",
+};
+const BACK_TO_PAGE: Words<(page: number) => ReactNode> = {
+  zh: (page) => <>↩ 回到第 {page} 页</>,
+  en: (page) => <>↩ Back to page {page}</>,
+};
+const STAY: Words = { zh: "不用回去", en: "Stay here" };
 const WEB_PROTOCOLS = new Set(["http:", "https:"]);
 // The named actions of a link that turn the pages, and where each turns them from the page
 // the link stands on.
@@ -219,6 +234,7 @@ export function LinksLayer({
   under: boolean;
   onPlace: (place: Place) => void;
 }) {
+  const say = useWords();
   if (links.length === 0) {
     return null;
   }
@@ -247,8 +263,8 @@ export function LinksLayer({
             key={index}
             type="button"
             className={PAGE_LINK_CLASS}
-            title={`跳到第 ${target.place.page + 1} 页`}
-            aria-label={`跳到第 ${target.place.page + 1} 页`}
+            title={say(TO_PAGE)(target.place.page + 1)}
+            aria-label={say(TO_PAGE)(target.place.page + 1)}
             style={style}
             onClick={() => onPlace(target.place)}
           />
@@ -366,27 +382,23 @@ export function useGoingBack(viewer: RefObject<HTMLElement | null>): GoingBackSt
 // The way back from the places links led to, last first: a press returns to where the reader
 // stood before the last one, and the other gives them all up.
 export function GoingBack({ going }: { going: GoingBackState }) {
+  const say = useWords();
   const last = going.behind.at(-1);
   if (last === undefined) {
     return null;
   }
   return (
     <div className="going-back">
-      <div role="group" aria-label="跳转前的位置">
-        <button
-          type="button"
-          className="quiet"
-          onClick={going.back}
-          title="回到点链接之前看的位置"
-        >
-          ↩ 回到第 {last.page + 1} 页
+      <div role="group" aria-label={say(BEHIND)}>
+        <button type="button" className="quiet" onClick={going.back} title={say(BACK_HINT)}>
+          {say(BACK_TO_PAGE)(last.page + 1)}
         </button>
         <button
           type="button"
           className="icon"
           onClick={going.dismiss}
-          aria-label="不用回去"
-          title="不用回去"
+          aria-label={say(STAY)}
+          title={say(STAY)}
         >
           ×
         </button>

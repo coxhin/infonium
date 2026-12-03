@@ -26,13 +26,21 @@ import {
   Watched,
 } from "./translated";
 import type { TranslationState } from "./translation";
+import { useWords, wordsNow, type Words } from "./words";
 import { useWheelZoom, useZoom } from "./zoom";
 
 const DOCUMENT_ATTRIBUTE = "data-document";
 const NONE_LEFT_OUT: ReadonlySet<number> = new Set();
 const NONE_POINTED: ReadonlyMap<number, Anchor> = new Map();
-const NOT_ON_SHOW = "这段引文所在的原文不在当前页面上";
-const CHANGED = "原文已经变化，找不到这段引文";
+// Why a citation cannot be shown, said as it is refused.
+const NOT_ON_SHOW: Words = {
+  zh: "这段引文所在的原文不在当前页面上",
+  en: "The source this citation is in is not on show",
+};
+const CHANGED: Words = {
+  zh: "原文已经变化，找不到这段引文",
+  en: "The source has changed, and this citation is no longer in it",
+};
 
 // What the text view of a recording needs to show its transcript as lines that follow the
 // playing: the clock of the player, the stretches last played from, and a way to play.
@@ -69,6 +77,7 @@ export function Reader({
   playing: Playing | undefined;
   onShow: boolean;
 }) {
+  const say = useWords();
   const blocks = itemDocument.blocks;
   const [speakers, named] = useSpeakers(itemDocument);
   const asLines = playing !== undefined && setting !== "source";
@@ -165,7 +174,7 @@ export function Reader({
             <Transcript
               documentId={itemDocument.id}
               blocks={blocks}
-              names={speakers.names}
+              speakers={speakers}
               translations={translation.blocks}
               setting={setting}
               again={translation.again}
@@ -181,7 +190,7 @@ export function Reader({
           <Watched value={watched}>
             {blocks.map((block, number) => (
               <Fragment key={number}>
-                <SpeakerLabel name={speakerFrom(blocks, number, speakers.names)} />
+                <SpeakerLabel name={speakerFrom(blocks, number, speakers, say)} />
                 <Row
                   block={block}
                   documentId={itemDocument.id}
@@ -242,7 +251,7 @@ function blockElementOf(anchor: Anchor): Element {
     `[${DOCUMENT_ATTRIBUTE}="${anchor.document_id}"] [${BLOCK_ATTRIBUTE}="${anchor.block_number}"]`,
   );
   if (blockElement === null) {
-    throw new Error(NOT_ON_SHOW);
+    throw new Error(wordsNow(NOT_ON_SHOW));
   }
   return blockElement;
 }
@@ -252,19 +261,19 @@ function blockElementOf(anchor: Anchor): Element {
 // highlighted, may not have been drawn yet.
 export function checkAnchor(itemDocument: ItemDocument, anchor: Anchor): void {
   if (anchor.document_id !== itemDocument.id) {
-    throw new Error(NOT_ON_SHOW);
+    throw new Error(wordsNow(NOT_ON_SHOW));
   }
   const text = itemDocument.blocks[anchor.block_number]?.text;
   if (text === undefined) {
-    throw new Error(CHANGED);
+    throw new Error(wordsNow(CHANGED));
   }
   const offsets = unitOffsets(text);
   if (anchor.end >= offsets.length || anchor.start > anchor.end) {
-    throw new Error(CHANGED);
+    throw new Error(wordsNow(CHANGED));
   }
   const quoted = text.slice(unitOffset(offsets, anchor.start), unitOffset(offsets, anchor.end));
   if (quoted !== anchor.quote) {
-    throw new Error(CHANGED);
+    throw new Error(wordsNow(CHANGED));
   }
 }
 
@@ -279,7 +288,7 @@ function rangeOfAnchor(anchor: Anchor): Range {
   const end = unitOffset(offsets, anchor.end);
   // The range may hold a formula's drawing as well, so the quote is checked against the text.
   if (text.slice(start, end) !== anchor.quote) {
-    throw new Error(CHANGED);
+    throw new Error(wordsNow(CHANGED));
   }
   return rangeIn(blockElement, start, end);
 }

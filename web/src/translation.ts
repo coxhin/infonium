@@ -10,6 +10,7 @@ import {
 } from "./client";
 import { reasonOf, useWatched, type Loaded } from "./loading";
 import { preferencesSent, usePreferences } from "./preferences";
+import { wordsNow, type Words } from "./words";
 
 // How one block's second translation is going.
 export type Again = { state: "underway" } | { state: "failed"; reason: string };
@@ -53,22 +54,45 @@ type Kept = { translation: Translation; blocks: ReadonlyMap<number, TranslatedBl
 const NO_BLOCKS: ReadonlyMap<number, TranslatedBlock> = new Map();
 
 // Why translating one block again was refused, by the status of the refusal, in words a reader
-// understands, followed by the service's own words. The control stands only on a translated
-// block, so a block that is not found is one whose item has gone or been read anew.
+// understands, followed by the service's own words, said as the refusal arrives. The control
+// stands only on a translated block, so a block that is not found is one whose item has gone or
+// been read anew.
 const NOT_ASKED = 409;
 const NOT_FOUND = 404;
 const MODEL_FAILED = 502;
-const AGAIN_REFUSALS = new Map<number, string>([
-  [NOT_ASKED, "这篇的译文还没有请求过，或被判断为不用翻译，所以没有可以重译的段落。"],
-  [NOT_FOUND, "服务那里找不到这一段了：这一篇可能已被移除，或已重新读取。"],
-  [MODEL_FAILED, "模型这次没有给出可用的译文，可以稍后再试。"],
+const AGAIN_REFUSALS = new Map<number, Words>([
+  [
+    NOT_ASKED,
+    {
+      zh: "这篇的译文还没有请求过，或被判断为不用翻译，所以没有可以重译的段落。",
+      en: "This item's translation has not been asked for, or was judged not needed, so there is no paragraph to translate again.",
+    },
+  ],
+  [
+    NOT_FOUND,
+    {
+      zh: "服务那里找不到这一段了：这一篇可能已被移除，或已重新读取。",
+      en: "The service no longer has this paragraph: the item may have been removed or read again.",
+    },
+  ],
+  [
+    MODEL_FAILED,
+    {
+      zh: "模型这次没有给出可用的译文，可以稍后再试。",
+      en: "The model gave no usable translation this time. Try again later.",
+    },
+  ],
 ]);
+const SERVICE_SAID: Words<(said: string, message: string) => string> = {
+  zh: (said, message) => `${said}服务说：${message}`,
+  en: (said, message) => `${said} The service said: ${message}`,
+};
 
 function againFailed(error: unknown): string {
   if (error instanceof Refused) {
     const said = AGAIN_REFUSALS.get(error.status);
     if (said !== undefined) {
-      return `${said}服务说：${error.message}`;
+      return wordsNow(SERVICE_SAID)(wordsNow(said), error.message);
     }
   }
   return reasonOf(error);
