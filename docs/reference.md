@@ -755,10 +755,11 @@ Many routes write a part of theirs into the host of their site's address (`https
 - Back after signing out leads to the addresses the account had open, as an item's. The page shows the entrance there, and an account that signs in at such an address is told that the item is not in its library.
 - After signing out, the browser is asked to clear what it cached of infonium (`Clear-Site-Data`). Browsers do this only for a page that came over HTTPS or from this machine; elsewhere, what they cached of the account's answers stays in their cache, though the page no longer shows it.
 - A name may be written in any script, so two names that look alike, as a Latin a and a Cyrillic а, are two names.
+- The page's fields count characters as browsers do, in UTF-16 units, where infonium counts each character once. A letter beyond the Basic Multilingual Plane, as 𠀀, counts twice there, so the page takes a name of at most 16 such letters, though infonium allows 32.
 - The service's description of its requests, at `/docs` and `/openapi.json`, is open to anyone who reaches the service, signed in or not; it holds no account's data.
 - Signing in costs about 70 ms of the CPU and 64 MiB of memory, and infonium proves at most four passwords at once: more attempts at once wait their turn.
 - The page waits for infonium to say whom it is for before it draws the entrance or an account's app, so with accounts on a page is drawn one round trip later than without accounts. With them off, only a browser's first visit waits so: the browser notes that infonium serves one person, and later visits draw the app at once and ask after. Through a link emulated in Chrome at 200 ms and 4 Mbit/s, a first visit showed the list in 1.45 s, against 1.26 s before there were accounts, and a reload in 0.70 s either way. A browser that last saw infonium serve one person, after accounts are turned on, draws the app once, refused, before it loads again at the entrance.
-- The entrance, the welcome and the account's groups were tried in Chrome 1600, 1280 and 1024 pixels wide and in WebKit as an iPhone 15 Pro, light and dark, in both interface languages, touch only in emulation and with no screen reader.
+- The entrance, the welcome, the account's groups and the page held after a session ended were tried in Chrome 1600, 1280 and 1024 pixels wide and in WebKit as an iPhone 15 Pro, light and dark, in both interface languages, touch only in emulation and with no screen reader.
 
 ### In general
 
