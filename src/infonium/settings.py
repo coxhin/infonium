@@ -1,11 +1,32 @@
 from pathlib import Path
 from typing import Annotated
 
+import httpx
 from pydantic import AfterValidator, PositiveInt, SecretStr
+from pydantic_core import PydanticCustomError
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from infonium.document import WEB_SCHEMES
 from infonium.language_model import GlmReasoning, WireApi
 from infonium.languages import language_by_name_or_tag
+
+NO_INSTANCE = "no_rsshub_instance"
+NOT_AN_INSTANCE = (
+    "{given!r} is not the address of an RSSHub instance: give a web address that begins with"
+    " http:// or https:// and names the instance's host, as http://127.0.0.1:1200"
+)
+
+
+def instance_address(given: str) -> str:
+    # The address of the RSSHub instance, which every poll of a feed holds, a feed's as well as
+    # a route's: the service does not start with one that is no web address naming its host.
+    try:
+        host = httpx.URL(given).host
+    except httpx.InvalidURL:
+        host = ""
+    if not host or not given.casefold().startswith(WEB_SCHEMES):
+        raise PydanticCustomError(NO_INSTANCE, NOT_AN_INSTANCE.format(given=given))
+    return given
 
 
 class Settings(BaseSettings):
@@ -46,7 +67,7 @@ class Settings(BaseSettings):
     poll_minutes: PositiveInt = 60
     # The RSSHub instance that serves the routes a reader subscribes to as rsshub://; the
     # default is the one that engines/rsshub starts.
-    rsshub_base_url: str = "http://127.0.0.1:1200"
+    rsshub_base_url: Annotated[str, AfterValidator(instance_address)] = "http://127.0.0.1:1200"
     # The key that instance asks every request for, as its ACCESS_KEY: needed where others use
     # this machine, as engines/rsshub/README.md says; none by default.
     rsshub_access_key: SecretStr | None = None

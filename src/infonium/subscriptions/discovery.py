@@ -59,6 +59,7 @@ from infonium.subscriptions.radar import (
     FRAGMENT,
     PATH_APART,
     QUERY,
+    QUERY_APART,
     RADAR_RULES_PATH,
     HeldRules,
     RadarRoute,
@@ -71,7 +72,6 @@ from infonium.subscriptions.radar import (
 # RSSHub is kept as its route, and asked at the instance that INFONIUM_RSSHUB_BASE_URL names
 # when it is asked, so that the instance may move.
 RSSHUB_SCHEME = "rsshub://"
-QUERY_APART = "&"
 ROUTE_ADDRESS_PATTERN = rf"^{re.escape(RSSHUB_SCHEME)}\S+$"
 RouteAddress = Annotated[
     str, StringConstraints(pattern=ROUTE_ADDRESS_PATTERN, max_length=ADDRESS_CHARACTERS)
@@ -187,9 +187,13 @@ GIVE_A_FEED = (
 WITH_ADVICE = "{sentence}; " + GIVE_A_FEED
 # Where a fault of the instance kept its rules from being asked, the reader is told it after why
 # the address leads to no feed, and is advised a feed alone: a route would meet the same fault.
+GIVE_A_FEED_ALONE = "give the address of a feed instead"
 NO_FEED_NOR_ROUTE = (
-    "{refusal}; give the address of a feed instead. No route of RSSHub was looked for: {fault}"
+    "{refusal}; " + GIVE_A_FEED_ALONE + ". No route of RSSHub was looked for: {fault}"
 )
+# A route refused as the admin's alone is advised a feed alone as well: another route that names
+# a site's address would be refused alike.
+FEED_ADVISED = "{sentence}; " + GIVE_A_FEED_ALONE
 NOT_AN_ADDRESS = "{address} is neither a web address nor a route of RSSHub"
 NAMES_NO_FEED = (
     "{address} is a web page that names no feed, and none was found where its site would keep one"
@@ -294,6 +298,11 @@ class RoutesAsked(StrEnum):
 class RSSHubFault(UnreadableFeed):
     # What went wrong with the RSSHub instance, or with infonium's settings for it: told as it
     # is, without the advice to give another address.
+    pass
+
+
+class AdminsRoute(UnreadableFeed):
+    # A route of RSSHub that only the admin may subscribe to, refused to another account.
     pass
 
 
@@ -589,11 +598,15 @@ def checked_route(address: str, routes: RoutesAsked, route: str) -> None:
     # Whether the RSSHub instance may be asked a route, which a request that the address a reader
     # gave leads to asks of it: not one that asks for the page of every posting, not one that
     # names a host where the reader may not ask that, and not one that names a host off the
-    # public internet.
+    # public internet. Another account's route is refused where any of its parts may be read as
+    # a host, a part written into a site's host among them, before anything is looked up, so
+    # that its refusal tells nothing of how this machine resolves a name.
     if route_hosts.asks_full_text(route):
         raise UnreadableFeed(FULL_TEXT_ASKED.format(route=address))
-    if routes is RoutesAsked.NAMING_NO_HOST and route_hosts.named_hosts(route):
-        raise UnreadableFeed(ADMIN_ROUTES.format(route=address))
+    if routes is RoutesAsked.NAMING_NO_HOST:
+        if route_hosts.named_hosts(route) or route_hosts.hosts_written_out(route):
+            raise AdminsRoute(ADMIN_ROUTES.format(route=address))
+        return
     off_the_internet = route_hosts.refused_host(route)
     if off_the_internet is not None:
         said = NAMED_OFF_THE_INTERNET.format(host=off_the_internet, route=address)
@@ -602,8 +615,11 @@ def checked_route(address: str, routes: RoutesAsked, route: str) -> None:
 
 def rsshub_instance(rsshub: str, address: str, routes: RoutesAsked) -> Instance:
     # The RSSHub instance at the address given, as the fetches for an address a reader gave hold
-    # it, asked only the routes given.
-    return Instance(rsshub, partial(checked_route, address, routes))
+    # it, asked only the routes given. The admin's requests that egress judges are checked as
+    # routes as well where they come to the instance; another account's are judged as any other
+    # address is, so that its refusals do not tell which address the instance has.
+    checked = partial(checked_route, address, routes)
+    return Instance(rsshub, checked, checks_judged=routes is RoutesAsked.EVERY)
 
 
 def without_instance(said: str, instance: Instance, address: str) -> str:
@@ -841,5 +857,8 @@ def discovered_feed(
         return found_by_rules(address, rsshub_instance(rsshub, address, routes), key)
     except RSSHubFault:
         raise
+    except AdminsRoute as refusal:
+        advised = FEED_ADVISED.format(sentence=refusal)
+        raise UnreadableFeed(advised, FEED_ADVISED.format(sentence=refusal.shared)) from refusal
     except UnreadableFeed as refusal:
         raise UnreadableFeed(with_advice(str(refusal)), with_advice(refusal.shared)) from refusal

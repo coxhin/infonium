@@ -6,7 +6,7 @@ import ada_url
 
 from infonium import egress
 from infonium.subscriptions.feed import SPACE
-from infonium.subscriptions.radar import PATH_APART, QUERY
+from infonium.subscriptions.radar import PATH_APART, QUERY, QUERY_APART, VALUE_GIVEN
 
 # The hosts a route of RSSHub names for RSSHub to fetch from. An instance given
 # ALLOW_USER_SUPPLY_UNSAFE_DOMAIN fetches whatever host such a route names, this machine and its
@@ -15,15 +15,24 @@ from infonium.subscriptions.radar import PATH_APART, QUERY
 # it. Its path is read by the parser of addresses that the server runs on, WHATWG's, which
 # Node's is (ada, which infonium runs too): a backslash is a slash there, and dot segments are
 # resolved, escaped ones among them. Of its escapes, those of letters, digits and -._~ are read as
-# the characters, as every server reads them. What the route holds is then read with every escape
-# undone however many times over, since the host of an address may hold one more escape than
-# RSSHub undoes; and a host is read as that parser reads one, an IPv4 address in any of the forms
-# it takes one in. What RSSHub fetches beyond the route is its own: it looks a host up again,
-# follows a redirect, and reads the links of a page it fetched, none of them judged.
+# the characters, as every server reads them. What the route holds is then read as RSSHub's
+# server gives it to a route, its escapes undone once, as a route that undoes them again reads
+# it, however many times over, and with every escape undone: an escape that the server leaves,
+# as of a # or a /, ends no host in the address RSSHub makes, so that an @ after it begins the
+# host. A host is read from each reading as that parser reads one, an IPv4 address in any of the
+# forms it takes one in, and every host so read is judged. What RSSHub fetches beyond the route
+# is its own: it looks a host up again, follows a redirect, and reads the links of a page it
+# fetched, none of them judged.
 USER_APART = "@"
 OPENING_BRACKET = "["
 CLOSING_BRACKET = "]"
 PLUS = "+"
+# RSSHub's server, Hono, undoes the escapes of a route's part, and of a value of its query, a run
+# of them at a time: a run that reads as UTF-8 becomes the characters it reads as, and one that
+# does not stays as it is, an escaped # or @ in it among them. In a value of a query, a plus sign
+# is a space first.
+ESCAPE_RUN = re.compile(r"(?:%[0-9A-Fa-f]{2})+")
+ESCAPE_MARK = "%"
 # What the parser is given before a host, and before a path a host that names nothing.
 READ_AS_ADDRESS = "http://"
 READ_UNDER = "route.invalid"
@@ -64,6 +73,12 @@ ACCOUNT_PARTS = tuple(
         r"/lemmy/([^/?]+)",
     )
 )
+# Of those, the routes that take the user written with an @ before it, as @user@server: Mastodon
+# passes over every @ an account begins with, and Misskey over one. RSSHub takes the server of an
+# account as one of the pieces after its first @, which one by the route: lemmy the one after
+# the only @, the fediverse the one after the first, Mastodon the second piece of those that are
+# not empty, and Misskey the one after the user.
+MARKED_USERS = re.compile(r"/(?:mastodon/acct|misskey/users/notes)/", re.IGNORECASE)
 # Routes that take the domain of their site by their query, with the host RSSHub makes of it.
 DOMAIN_QUERIES = (
     (
@@ -83,6 +98,44 @@ def read_through(written: str) -> str:
     while (read := unquote(written)) != written:
         written = read
     return written.replace(PLUS, SPACE)
+
+
+def undone_once(written: str) -> str:
+    # A text with its escapes undone once, as RSSHub's server undoes them.
+    def undone(run: re.Match[str]) -> str:
+        try:
+            return bytes.fromhex(run[0].replace(ESCAPE_MARK, "")).decode()
+        except UnicodeDecodeError:
+            return run[0]
+
+    return ESCAPE_RUN.sub(undone, written)
+
+
+def readings(written: str) -> list[str]:
+    # The ways a part of a route, or a value of its query, may be read where RSSHub makes an
+    # address of it: as RSSHub's server gives it to a route, again and again as a route that
+    # undoes its escapes itself reads it, each undoing leaving it shorter, and read through.
+    read = [undone_once(written)]
+    while (again := undone_once(read[-1])) != read[-1]:
+        read.append(again)
+    return list(dict.fromkeys([*read, read_through(written)]))
+
+
+def asked_values(query: str) -> list[tuple[str, str]]:
+    # The names of a query, read as a server reads them, each with its value as it is written,
+    # with a plus sign as a space.
+    asked = [piece.partition(VALUE_GIVEN) for piece in query.split(QUERY_APART)]
+    return [
+        (unquote(name.replace(PLUS, SPACE)), value.replace(PLUS, SPACE)) for name, _, value in asked
+    ]
+
+
+def account_servers(account: str, user_marked: bool) -> list[str]:
+    # The servers one reading of an account names: every piece after its first @, empty ones
+    # aside, as RSSHub takes one of them for the server and which one depends on the route. An
+    # @ that a route takes before the user begins no server.
+    named = account.lstrip(USER_APART) if user_marked else account
+    return [piece for piece in named.split(USER_APART)[1:] if piece]
 
 
 def parsed(address: str) -> ada_url.URL | None:
@@ -131,53 +184,70 @@ def judged_parts(path: str) -> set[int]:
 
 
 def named_hosts(route: str) -> list[str]:
-    # The hosts a route names for RSSHub to fetch from, as the route writes them, read through:
-    # those of the addresses it writes with a scheme, those the parts of the routes that take a
-    # host or an account hold, and those RSSHub makes of the domain that a route of a site that
-    # takes one has in its query.
+    # The hosts a route names for RSSHub to fetch from, as each reading of the route writes them,
+    # each once: those of the addresses it writes with a scheme, those the parts of the routes
+    # that take a host or an account hold, and those RSSHub makes of the domain that a route of a
+    # site that takes one has in its query.
     path, _, query = route.partition(QUERY)
     routed = routed_path(path)
-    read = LEFT_OUT_OF_ADDRESSES.sub("", read_through(routed + QUERY + query))
-    written = WRITTEN_ADDRESS.findall(read)
-    held = [read_through(found[1]) for rule in HOST_PARTS if (found := rule.match(routed))]
+    written = [
+        host
+        for reading in readings(routed + QUERY + query)
+        for host in WRITTEN_ADDRESS.findall(LEFT_OUT_OF_ADDRESSES.sub("", reading))
+    ]
+    held = [
+        reading
+        for rule in HOST_PARTS
+        if (found := rule.match(routed))
+        for reading in readings(found[1])
+    ]
+    user_marked = MARKED_USERS.match(routed) is not None
     servers = [
         server
         for rule in ACCOUNT_PARTS
         if (found := rule.match(routed))
-        for server in [piece for piece in read_through(found[1]).split(USER_APART) if piece][1:]
+        for reading in readings(found[1])
+        for server in account_servers(reading, user_marked)
     ]
-    asked = parse_qsl(query, keep_blank_values=True)
     domains = [
-        made.format(read_through(value))
+        made.format(reading)
         for rule, made_of in DOMAIN_QUERIES
         if rule.match(routed)
-        for name, value in asked
+        for name, value in asked_values(query)
         if (made := made_of.get(name)) is not None
+        for reading in readings(value)
     ]
-    return [host for host in [*written, *held, *servers, *domains] if host]
+    return list(dict.fromkeys(host for host in [*written, *held, *servers, *domains] if host))
+
+
+def written_out_host(reading: str) -> str | None:
+    # The host a reading of a part names where RSSHub writes the part where an address's host
+    # goes: where it holds a /, ?, # or \, which ends the host there, before the site's own
+    # domain, the host before it, read as the parser reads it; none where it holds none of them,
+    # or is an address written with its scheme.
+    read = LEFT_OUT_OF_ADDRESSES.sub("", reading).lstrip(AUTHORITY_START)
+    if not AUTHORITY_END.search(read) or WRITTEN_ADDRESS.match(read):
+        return None
+    return read_host(read)
 
 
 def hosts_written_out(route: str) -> list[str]:
     # The hosts the parts of a route would name where RSSHub writes a part where an address's host
-    # goes, as many routes write the name of a site's own part (https://<part>.example.com): a
-    # part that holds a /, ?, # or \, which only an escape puts in a part, ends the host there,
-    # before the site's own domain, so the part names the host before it, read as the parser reads
-    # it. An @ alone does not: the site's domain still follows it. A part that named_hosts judges,
-    # and one that is an address written with its scheme, are not read again.
+    # goes, as many routes write the name of a site's own part (https://<part>.example.com), as
+    # each reading of the part names one, each once. Only an escape puts a /, ?, # or \ in a part.
+    # An @ alone names no host there: the site's domain still follows it. A part that
+    # named_hosts judges is not read again.
     routed = routed_path(route.partition(QUERY)[0])
     judged = judged_parts(routed)
-    parts = [
-        LEFT_OUT_OF_ADDRESSES.sub("", read_through(part)).lstrip(AUTHORITY_START)
-        for part in routed.split(PATH_APART)
-    ]
-    return [
-        host
-        for place, part in enumerate(parts)
-        if place not in judged
-        and AUTHORITY_END.search(part)
-        and not WRITTEN_ADDRESS.match(part)
-        and (host := read_host(part)) is not None
-    ]
+    return list(
+        dict.fromkeys(
+            host
+            for place, part in enumerate(routed.split(PATH_APART))
+            if place not in judged
+            for reading in readings(part)
+            if (host := written_out_host(reading)) is not None
+        )
+    )
 
 
 def refused_name(written: str) -> str | None:

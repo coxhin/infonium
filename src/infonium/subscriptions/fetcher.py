@@ -224,15 +224,18 @@ class Instance:
     # a route asked of it, which raises for a route it may not be asked. A request is at the
     # instance where it goes to the instance's scheme, host and port, with a path under the
     # instance's own once both are read as its server reads a path; it asks the route under that
-    # path, with its query. Every request at the instance is checked, however the fetch came to
-    # it; it is judged by egress as any other request, but where the instance was asked a route.
+    # path, with its query. A request at the instance is judged by egress as any other request,
+    # but where the instance was asked a route; one that goes to it unjudged is checked, and one
+    # that egress judges is checked as well where the instance checks those, however the fetch
+    # came to it.
     hidden: Mapping[str, str] = NOTHING_HIDDEN
 
-    def __init__(self, address: str, checked: Callable[[str], None]) -> None:
+    def __init__(self, address: str, checked: Callable[[str], None], checks_judged: bool) -> None:
         self.address = address
         self.url = httpx.URL(address)
         self.path = routed_path_of(self.url).rstrip(PATH_APART)
         self.checked = checked
+        self.checks_judged = checks_judged
 
     def route_at(self, url: httpx.URL) -> str | None:
         # The route a request asks of the instance, without what is hidden in its query; none for
@@ -250,6 +253,14 @@ class Instance:
     def unjudged(self, url: httpx.URL) -> bool:
         return False
 
+    def check(self, url: httpx.URL, judged: bool) -> None:
+        # A request at the instance, checked as the route it asks where it is to be checked.
+        if judged and not self.checks_judged:
+            return
+        route = self.route_at(url)
+        if route is not None:
+            self.checked(route)
+
     def asked_with(self, hidden: Mapping[str, str]) -> "AskedInstance":
         return AskedInstance(self, hidden)
 
@@ -259,7 +270,7 @@ class AskedInstance(Instance):
     # request at the instance goes to it without egress's judgment, as long as every request
     # before it did.
     def __init__(self, instance: Instance, hidden: Mapping[str, str]) -> None:
-        super().__init__(instance.address, instance.checked)
+        super().__init__(instance.address, instance.checked, instance.checks_judged)
         self.hidden = hidden
 
     def unjudged(self, url: httpx.URL) -> bool:
@@ -335,11 +346,11 @@ def exchanged(
     # each a request of the allowance, but one that would take what is hidden to another
     # server. A guard's check is refused as the site turning infonium away. The answer is read
     # within the limit its status and the kind it declares are held to, and the allowance's
-    # time. Every request at the RSSHub instance is checked as a route asked of it. Every request
-    # is made through egress's judgment, which raises NotPublicAddress for a host off the public
-    # internet, but those at an instance asked a route, as long as every request before them
-    # was: the instance is reached as it is, through a client of its own, which takes the proxies
-    # of the environment; the judgment takes none.
+    # time. A request at the RSSHub instance is checked as a route asked of it as the instance
+    # says. Every request is made through egress's judgment, which raises NotPublicAddress for a
+    # host off the public internet, but those at an instance asked a route, as long as every
+    # request before them was: the instance is reached as it is, through a client of its own,
+    # which takes the proxies of the environment; the judgment takes none.
     began = time.monotonic()
     headers = request_headers(validators)
     hidden = instance.hidden if instance is not None else NOTHING_HIDDEN
@@ -368,9 +379,9 @@ def exchanged(
         all_unjudged = True
         while True:
             allowance.spend(shown(request.url, hidden))
-            if instance is not None and (route := instance.route_at(request.url)) is not None:
-                instance.checked(route)
             all_unjudged = all_unjudged and instance is not None and instance.unjudged(request.url)
+            if instance is not None:
+                instance.check(request.url, judged=not all_unjudged)
             response = (unjudged if all_unjudged else judged).send(request, stream=True)
             try:
                 if response.next_request is not None:

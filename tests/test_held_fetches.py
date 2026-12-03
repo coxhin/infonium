@@ -1,6 +1,7 @@
 import socket
 from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
 import ada_url
 import httpx
@@ -14,11 +15,14 @@ from infonium.library import LOCAL_OWNER
 from infonium.reasons import told_reason
 from infonium.subscriptions import program, route_hosts
 from infonium.subscriptions.discovery import (
+    AdminsRoute,
     Discovered,
     RoutesAsked,
+    checked_route,
     discovered_feed,
     named_channel,
     polled_route,
+    rsshub_instance,
 )
 from infonium.subscriptions.feed import UnreadableFeed
 from infonium.subscriptions.fetcher import Fetched, Validators, fetched_feed
@@ -311,6 +315,10 @@ REFUSED_ROUTES = {
     "/misskey/users/notes/@someone@localhost": "localhost",
     "/fediverse/timeline/someone@192.168.1.20": "192.168.1.20",
     "/lemmy/trains@127.0.0.1": "127.0.0.1",
+    "/lemmy/@192.168.0.1": "192.168.0.1",
+    "/lemmy/%2540@127.0.0.1": "127.0.0.1",
+    "/fediverse/timeline/%2540@127.0.0.1": "127.0.0.1",
+    "/mastodon/acct/%2540@127.0.0.1/statuses": "127.0.0.1",
     "/gitlab/release/night/trains/10.1.2.3": "10.1.2.3",
     "/hexo/next/127.0.0.1:4000": "127.0.0.1",
     "/maccms/192.168.0.1": "192.168.0.1",
@@ -326,6 +334,9 @@ PASSED_ROUTES = (
     "/youtube/user/@nighttrains",
     "/rsshub/transform/html/https%3A%2F%2Fblog.test%2Fposts/item=article",
     "/mastodon/acct/someone@social.test/statuses",
+    "/misskey/users/notes/@someone@social.test",
+    "/fediverse/timeline/someone@social.test",
+    "/lemmy/trains@social.test",
     "/night/trains?limit=5",
 )
 
@@ -337,6 +348,9 @@ def test_a_route_that_names_a_host_off_the_public_internet_is_refused_by_that_ho
     public_site.names.update({"blog.test": ("93.184.215.14",), "social.test": ("93.184.215.15",)})
     refused = route_hosts.refused_host(route)
     assert refused == REFUSED_ROUTES[route], f"the route {route} was refused for {refused}"
+    with pytest.raises(AdminsRoute):
+        checked_route(f"rsshub:/{route}", routes_asked_by(ACCOUNT), route)
+        pytest.fail(f"the route {route} names no host for another account")
 
 
 @pytest.mark.parametrize("route", PASSED_ROUTES)
@@ -405,6 +419,10 @@ ADMIN_ALONE = (
 )
 
 
+# A discovery advises a feed alone: another route that names a site's address is refused alike.
+FEED_ALONE = "; give the address of a feed instead"
+
+
 @pytest.mark.parametrize("step", sorted(STEPS))
 def test_a_route_that_names_a_host_is_asked_of_rsshub_for_the_admin_alone(
     judged_instance: FeedSites, public_site: PublicSite, step: str
@@ -416,7 +434,8 @@ def test_a_route_that_names_a_host_is_asked_of_rsshub_for_the_admin_alone(
         made = STEPS[step](route, routes_asked_by(ACCOUNT))
         pytest.fail(f"{step} of {route} for an account gave {made}")
     told = str(refused.value)
-    assert told.startswith(ADMIN_ALONE.format(route=NAMING_ROUTE)), (
+    advice = FEED_ALONE if step == "a discovery" else ""
+    assert told == ADMIN_ALONE.format(route=NAMING_ROUTE) + advice, (
         f"{step} of {route} for an account was told as {told!r}"
     )
     assert not judged_instance.asked(), f"{step} of {route} for an account asked RSSHub"
@@ -468,3 +487,95 @@ def test_a_failure_of_rsshub_reaches_an_account_without_the_instances_address(
     assert all(named not in account for named in withheld), (
         f"{step} of {route}, RSSHub {failure}, was told another account as {account!r}"
     )
+
+
+# Verify-egress major 1: another account is refused a route a part of which RSSHub would write
+# where a site's host goes, before any name is looked up, so that a name that has an address
+# off the public internet here is refused as one that names nothing is.
+WRITTEN_OUT_NAMES = ("lan.test", "nowhere.test")
+WRITTEN_OUT_ROUTE = "rsshub://bilibili/user/video/{name}%2F"
+ROUTE_SHOWN = "<route>"
+
+
+@pytest.mark.parametrize("step", sorted(STEPS))
+def test_a_route_that_writes_out_a_host_is_refused_another_account_before_any_lookup(
+    judged_instance: FeedSites,
+    public_site: PublicSite,
+    monkeypatch: pytest.MonkeyPatch,
+    step: str,
+) -> None:
+    public_site.names["lan.test"] = (HOME_NETWORK,)
+    looked_up: list[str] = []
+    resolver = socket.getaddrinfo
+
+    def recorded(host: str, *given: Any, **options: Any) -> list[Any]:
+        looked_up.append(host)
+        return resolver(host, *given, **options)
+
+    monkeypatch.setattr(socket, "getaddrinfo", recorded)
+    told = {}
+    for name in WRITTEN_OUT_NAMES:
+        route = WRITTEN_OUT_ROUTE.format(name=name)
+        with pytest.raises(UnreadableFeed) as refused:
+            made = STEPS[step](route, routes_asked_by(ACCOUNT))
+            pytest.fail(f"{step} of {route} for an account gave {made}")
+        told[name] = str(refused.value).replace(route, ROUTE_SHOWN)
+    assert told["lan.test"] == told["nowhere.test"], (
+        f"{step} told a name with a home network's address apart from one with none: {told}"
+    )
+    assert not looked_up, f"{step} for an account looked up {looked_up}"
+    assert not judged_instance.asked(), f"{step} for an account asked RSSHub"
+
+
+# Verify-egress major 2: the RSSHub instance's own address, typed or reached by a redirect, is
+# judged for another account as any other address is, and is told as one off the public
+# internet: only a request infonium makes of a route goes to the instance without judgment.
+# The instance's name leads to this machine, as the owner's does, and so does another's.
+AT_INSTANCE = "/mastodon/timeline/social.test"
+BESIDE = "https://beside.test"
+TYPED_OR_LED = {
+    f"{RSSHUB}{AT_INSTANCE}": None,
+    f"{BESIDE}{AT_INSTANCE}": None,
+    "http://news.test/to-rsshub": f"{RSSHUB}{AT_INSTANCE}",
+    "http://news.test/to-beside": f"{BESIDE}{AT_INSTANCE}",
+}
+
+
+def polled_feed(address: str, routes: RoutesAsked) -> Fetched:
+    return fetched_feed(address, Validators(), rsshub_instance(RSSHUB, address, routes))
+
+
+ADDRESS_STEPS: dict[str, Callable[[str, RoutesAsked], Discovered | Fetched]] = {
+    "a discovery": discovered,
+    "a poll": polled_feed,
+}
+
+
+@pytest.mark.parametrize("step", sorted(ADDRESS_STEPS))
+def test_the_instances_own_address_reads_to_another_account_as_any_address_off_the_internet(
+    judged_instance: FeedSites, public_site: PublicSite, step: str
+) -> None:
+    public_site.names.update(
+        {
+            httpx.URL(RSSHUB).host: (LOOPBACK,),
+            httpx.URL(BESIDE).host: (LOOPBACK,),
+            "social.test": ("93.184.215.15",),
+        }
+    )
+    for address, led_to in TYPED_OR_LED.items():
+        if led_to is not None:
+            public_site.answers[httpx.URL(address).path] = moved(led_to)
+        with pytest.raises(egress.NotPublicAddress) as refused:
+            made = ADDRESS_STEPS[step](address, routes_asked_by(ACCOUNT))
+            pytest.fail(f"{step} of {address} for an account gave {made}")
+        operation = (
+            Discovery(address=address, rsshub=RSSHUB)
+            if step == "a discovery"
+            else Poll(address=address, validators=Validators(), rsshub=RSSHUB)
+        )
+        told = told_reason(told_apart(operation, refused.value), ACCOUNT)
+        advice = GIVE_INSTEAD if step == "a discovery" else ""
+        assert told == f"{address} could not be reached{advice}", (
+            f"{step} of {address} for an account was told as {told!r}"
+        )
+    assert not judged_instance.asked(), f"{step} for an account asked RSSHub"
