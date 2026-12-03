@@ -7,6 +7,7 @@ requires-python = ">=3.13"
 license = "AGPL-3.0-or-later"
 license-files = ["LICENSE"]
 dependencies = [
+    "argon2-cffi>=25.1.0",
     "fastapi>=0.163.0",
     # Exactly: reading a feed drives two of its parsers' own methods, which another version may change.
     "feedparser==6.0.14",
@@ -34,6 +35,7 @@ dependencies = [
 ]
 
 [project.scripts]
+infonium = "infonium.accounts.console:main"
 infonium-protocol = "infonium.openapi:main"
 
 [build-system]

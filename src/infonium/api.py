@@ -5,9 +5,9 @@ from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
 from enum import StrEnum
 from functools import cache, partial
-from http import HTTPStatus
+from http import HTTPMethod, HTTPStatus
 from pathlib import PurePath
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Final, Literal
 from urllib.parse import urldefrag, urlsplit
 
 import openai
@@ -23,8 +23,20 @@ from pydantic import (
     StrictBool,
 )
 from pydantic_core import PydanticCustomError
+from starlette.concurrency import run_in_threadpool
 from starlette.middleware.gzip import DEFAULT_EXCLUDED_CONTENT_TYPES, GZipMiddleware
 
+from infonium.accounts.account import (
+    Account,
+    AccountStore,
+    PasswordChange,
+    Registration,
+    SignIn,
+)
+from infonium.accounts.invite import InviteDraft, ListedInvite, NewInvite
+from infonium.accounts.refusal import AccountRefused, RefusalKind
+from infonium.accounts.session import SESSION_COOKIE, SESSION_LASTS, FoundSession, new_token
+from infonium.accounts.throttle import HeldBack, Throttle
 from infonium.asking import UnusableTranslation
 from infonium.blockholders import BLOCK_ATTRIBUTE, CELL_ATTRIBUTE, PAGE_ATTRIBUTE
 from infonium.chat import (
@@ -235,6 +247,37 @@ NAMES_BETWEEN = ", "
 # What an ASGI server's message says of itself, and the message that the connection is gone.
 MESSAGE_TYPE = "type"
 DISCONNECT = "http.disconnect"
+# The requests that need no session while accounts are on, which a visitor makes before signing
+# in: what the session is, signing in and registering. Every other request under API_PREFIX
+# needs one.
+API_PREFIX = "/api/"
+SESSION_PATH = "/api/session"
+ACCOUNTS_PATH = "/api/accounts"
+OPEN_REQUESTS = frozenset(
+    {
+        (HTTPMethod.GET, SESSION_PATH),
+        (HTTPMethod.POST, SESSION_PATH),
+        (HTTPMethod.POST, ACCOUNTS_PATH),
+    }
+)
+NO_SESSION = "nobody is signed in, or the sign-in has ended"
+ACCOUNTS_ARE_OFF = "accounts are off: infonium serves one person, who does not sign in"
+ADMIN_ALONE = "only the admin may make, list and revoke invite codes"
+# The cookie of a session goes with every request of infonium's own, and with a reader's
+# following a link to infonium, but with no request another site's page makes; no script reads
+# it, and one given over HTTPS goes over HTTPS alone.
+COOKIE_PATH = "/"
+COOKIE_SITES: Final = "lax"
+HTTPS = "https"
+SET_COOKIE = "set-cookie"
+RETRY_AFTER = "retry-after"
+# What a browser is told as an account signs out, or its session is found ended: to forget the
+# answers it keeps, which may be the account's.
+CLEAR_SITE_DATA = "clear-site-data"
+KEPT_ANSWERS = '"cache"'
+# The address that attempts are counted from where the server names no client, as one on a Unix
+# socket does not.
+UNNAMED_CLIENT = "unnamed"
 
 settings = Settings()
 
@@ -292,6 +335,16 @@ def block_index() -> BlockIndex:
             model=settings.embedding_model,
         ),
     )
+
+
+@cache
+def account_store() -> AccountStore:
+    return AccountStore(settings.data_dir)
+
+
+@cache
+def throttle() -> Throttle:
+    return Throttle(clock=partial(datetime.now, UTC))
 
 
 class UnreachableModel(Exception):
@@ -362,6 +415,10 @@ async def running(service: FastAPI) -> AsyncIterator[None]:
     # The openai client says at INFO when it sends a request again; a slow answer is
     # explained by that beside the times of each request.
     logging.getLogger(OPENAI_LOGGER).setLevel(logging.INFO)
+    if settings.accounts:
+        # The accounts' tables are made, and the hash that a name without an account is proven
+        # against, before the first request.
+        account_store()
     namer().resume()
     intake().resume()
     translator().resume()
@@ -375,10 +432,27 @@ async def running(service: FastAPI) -> AsyncIterator[None]:
     intake().close()
     namer().close()
     translator().close()
+    if settings.accounts:
+        account_store().close()
     library_store().close()
 
 
-app = FastAPI(title="infonium", lifespan=running)
+class AccountRefusal(BaseModel):
+    # An operation on accounts that was refused, and why: in a sentence, and by its kind, for a
+    # reader to say in its own words.
+    detail: str
+    kind: RefusalKind
+
+
+def account_refusals(*statuses: HTTPStatus) -> dict[int | str, dict[str, Any]]:
+    return {status: {"model": AccountRefusal} for status in statuses}
+
+
+# While accounts are on, every request but those of OPEN_REQUESTS is refused so where it carries
+# no session that lasts.
+app = FastAPI(
+    title="infonium", lifespan=running, responses=account_refusals(HTTPStatus.UNAUTHORIZED)
+)
 # An answer is compressed once its version is named, by what the service gives of it.
 # A PDF is sent as its bytes are: its streams are compressed already, and the reader's viewer
 # fetches it in parts, which it does only of a file sent uncompressed.
@@ -776,6 +850,47 @@ app.add_exception_handler(ScheduleStopped, explained(HTTPStatus.SERVICE_UNAVAILA
 app.add_exception_handler(FolderNameTaken, explained(HTTPStatus.CONFLICT))
 app.add_exception_handler(FollowsSubscription, explained(HTTPStatus.CONFLICT))
 
+# The status each refusal of an operation on accounts is answered with.
+REFUSAL_STATUS = {
+    RefusalKind.ACCOUNTS_OFF: HTTPStatus.FORBIDDEN,
+    RefusalKind.NOT_SIGNED_IN: HTTPStatus.UNAUTHORIZED,
+    RefusalKind.WRONG_DETAILS: HTTPStatus.UNAUTHORIZED,
+    RefusalKind.TOO_MANY_ATTEMPTS: HTTPStatus.TOO_MANY_REQUESTS,
+    RefusalKind.INVITE_UNKNOWN: HTTPStatus.FORBIDDEN,
+    RefusalKind.INVITE_USED: HTTPStatus.FORBIDDEN,
+    RefusalKind.INVITE_EXPIRED: HTTPStatus.FORBIDDEN,
+    RefusalKind.INVITE_REVOKED: HTTPStatus.FORBIDDEN,
+    RefusalKind.INVITE_NOT_OPEN: HTTPStatus.CONFLICT,
+    RefusalKind.NAME_TAKEN: HTTPStatus.CONFLICT,
+    RefusalKind.NAME_NOT_ALLOWED: HTTPStatus.BAD_REQUEST,
+    RefusalKind.PASSWORD_TOO_SHORT: HTTPStatus.BAD_REQUEST,
+    RefusalKind.PASSWORD_TOO_LONG: HTTPStatus.BAD_REQUEST,
+    RefusalKind.WRONG_PASSWORD: HTTPStatus.FORBIDDEN,
+    RefusalKind.NOT_ADMIN: HTTPStatus.FORBIDDEN,
+}
+
+
+def account_refusal(kind: RefusalKind, reason: str) -> Response:
+    return Response(
+        content=AccountRefusal(detail=reason, kind=kind).model_dump_json(),
+        status_code=REFUSAL_STATUS[kind],
+        media_type=JSON,
+    )
+
+
+@app.exception_handler(AccountRefused)
+def refused_account(request: Request, refused: AccountRefused) -> Response:
+    return account_refusal(refused.kind, error_text(refused))
+
+
+@app.exception_handler(HeldBack)
+def held_back(request: Request, held: HeldBack) -> Response:
+    # A refusal for too many failed attempts says when they may be made again.
+    refused = account_refusal(held.kind, error_text(held))
+    refused.headers[RETRY_AFTER] = str(held.seconds)
+    return refused
+
+
 NOT_IN_LIBRARY: dict[int | str, dict[str, Any]] = {HTTPStatus.NOT_FOUND: {"model": Failure}}
 NAMELESS: dict[int | str, dict[str, Any]] = {HTTPStatus.BAD_REQUEST: {"model": Failure}}
 SERVED_PAGE: dict[int | str, dict[str, Any]] = {
@@ -810,6 +925,75 @@ MOST_POSTINGS_LISTED = 200
 # What a model's failure to answer is told as, once the lines of an answer have begun.
 
 
+def give_session(response: Response, request: Request, token: str) -> None:
+    # The cookie that carries the session, which lasts as long as the session does unused.
+    response.set_cookie(
+        SESSION_COOKIE,
+        token,
+        max_age=int(SESSION_LASTS.total_seconds()),
+        path=COOKIE_PATH,
+        secure=request.url.scheme == HTTPS,
+        httponly=True,
+        samesite=COOKIE_SITES,
+    )
+
+
+def forget_session(response: Response, request: Request) -> None:
+    # The cookie of a session that has ended is cleared, and the browser forgets the answers it
+    # keeps, which may be the account's.
+    response.delete_cookie(
+        SESSION_COOKIE,
+        path=COOKIE_PATH,
+        secure=request.url.scheme == HTTPS,
+        httponly=True,
+        samesite=COOKIE_SITES,
+    )
+    response.headers[CLEAR_SITE_DATA] = KEPT_ANSWERS
+
+
+def needs_session(request: Request) -> bool:
+    return (
+        request.url.path.startswith(API_PREFIX)
+        and (request.method, request.url.path) not in OPEN_REQUESTS
+    )
+
+
+async def found_session(request: Request) -> FoundSession | None:
+    # The session the request's cookie carries, if it carries one that lasts. Finding it may
+    # write down its use, which waits for any other writer, so it is done beside the loop that
+    # serves the requests.
+    token = request.cookies.get(SESSION_COOKIE)
+    if token is None:
+        return None
+    return await run_in_threadpool(account_store().session, token, datetime.now(UTC))
+
+
+# The gate is added before refuse_other_sites, which so stands in front of it.
+@app.middleware("http")
+async def session_gate(
+    request: Request, answered: Callable[[Request], Awaitable[Response]]
+) -> Response:
+    # The one place that knows whose a request is, which every request passes, whatever route
+    # it is for. Accounts off, every request is the owner local's. On, a request is the owner's
+    # whose session its cookie carries; one that needs a session and carries none that lasts is
+    # refused, and the cookie of an ended one cleared. The cookie of a session whose use is
+    # written down now is given again, unless the answer gives or clears it itself.
+    if not settings.accounts:
+        request.state.owner = LOCAL_OWNER
+        return await answered(request)
+    found = await found_session(request)
+    request.state.owner = None if found is None else found.owner
+    if found is None and needs_session(request):
+        refused = account_refusal(RefusalKind.NOT_SIGNED_IN, NO_SESSION)
+        if SESSION_COOKIE in request.cookies:
+            forget_session(refused, request)
+        return refused
+    response = await answered(request)
+    if found is not None and found.renewed and SET_COOKIE not in response.headers:
+        give_session(response, request, found.token)
+    return response
+
+
 @app.middleware("http")
 async def refuse_other_sites(
     request: Request, answered: Callable[[Request], Awaitable[Response]]
@@ -829,8 +1013,12 @@ async def refuse_other_sites(
     return await answered(request)
 
 
-def current_owner() -> str:
-    return LOCAL_OWNER
+def current_owner(request: Request) -> str:
+    # The owner the gate found the request to be of, which a request that needs a session has.
+    owner: str | None = request.state.owner
+    if owner is None:
+        raise AccountRefused(RefusalKind.NOT_SIGNED_IN, NO_SESSION)
+    return owner
 
 
 Owner = Annotated[str, Depends(current_owner)]
@@ -1773,3 +1961,153 @@ def read_posting(subscription_id: str, number: PostingNumber, owner: Owner) -> P
 
 
 app.include_router(subscriptions)
+
+
+class AccountView(BaseModel):
+    # An account as the one signed in to it sees it.
+    name: str
+    admin: bool
+    welcomed: bool
+
+
+class SessionKind(StrEnum):
+    SINGLE_USER = "single_user"
+    SIGNED_OUT = "signed_out"
+    SIGNED_IN = "signed_in"
+
+
+class SingleUser(Tagged):
+    # Accounts are off: nobody signs in, and every request is the owner local's.
+    kind: Literal[SessionKind.SINGLE_USER] = SessionKind.SINGLE_USER
+
+
+class SignedOut(Tagged):
+    # Accounts are on, and the request carries no session that lasts.
+    kind: Literal[SessionKind.SIGNED_OUT] = SessionKind.SIGNED_OUT
+
+
+class SignedIn(Tagged):
+    kind: Literal[SessionKind.SIGNED_IN] = SessionKind.SIGNED_IN
+    account: AccountView
+
+
+SessionView = Annotated[SingleUser | SignedOut | SignedIn, Field(discriminator="kind")]
+
+
+def account_view(account: Account) -> AccountView:
+    return AccountView(name=account.name, admin=account.admin, welcomed=account.welcomed)
+
+
+def client_address(request: Request) -> str:
+    # The address a request's failed attempts are counted from: the client's, as the server
+    # names it, which behind a proxy the server trusts is the one the proxy names.
+    return UNNAMED_CLIENT if request.client is None else request.client.host
+
+
+def accounts_on() -> None:
+    if not settings.accounts:
+        raise AccountRefused(RefusalKind.ACCOUNTS_OFF, ACCOUNTS_ARE_OFF)
+
+
+def admin_alone(owner: Owner) -> None:
+    if not account_store().account(owner).admin:
+        raise AccountRefused(RefusalKind.NOT_ADMIN, ADMIN_ALONE)
+
+
+@app.get(SESSION_PATH)
+def session_now(request: Request) -> SessionView:
+    # Whether accounts are on, and whose session the request carries, if any.
+    if not settings.accounts:
+        return SingleUser()
+    owner: str | None = request.state.owner
+    if owner is None:
+        return SignedOut()
+    return SignedIn(account=account_view(account_store().account(owner)))
+
+
+# Every other operation on accounts is refused while accounts are off.
+accounts = APIRouter(
+    dependencies=[Depends(accounts_on)], responses=account_refusals(HTTPStatus.FORBIDDEN)
+)
+
+
+@accounts.post(SESSION_PATH, responses=account_refusals(HTTPStatus.TOO_MANY_REQUESTS))
+def sign_in(signing_in: SignIn, request: Request, response: Response) -> AccountView:
+    # Signs in, with a session of a new token, which its cookie carries.
+    token = new_token()
+    account = account_store().sign_in(
+        signing_in, client_address(request), throttle(), token, datetime.now(UTC)
+    )
+    give_session(response, request, token)
+    return account_view(account)
+
+
+@accounts.delete(SESSION_PATH, status_code=HTTPStatus.NO_CONTENT)
+def sign_out(request: Request, response: Response) -> None:
+    account_store().end_session(request.cookies[SESSION_COOKIE])
+    forget_session(response, request)
+
+
+@accounts.post(
+    ACCOUNTS_PATH,
+    responses=account_refusals(
+        HTTPStatus.BAD_REQUEST, HTTPStatus.CONFLICT, HTTPStatus.TOO_MANY_REQUESTS
+    ),
+)
+def register(registration: Registration, request: Request, response: Response) -> AccountView:
+    # Makes an account by an invite code, and signs in to it, with a session of a new token.
+    token = new_token()
+    account = account_store().register(
+        registration, client_address(request), throttle(), token, datetime.now(UTC)
+    )
+    give_session(response, request, token)
+    return account_view(account)
+
+
+@accounts.put(
+    "/api/account/password",
+    status_code=HTTPStatus.NO_CONTENT,
+    responses=account_refusals(HTTPStatus.BAD_REQUEST, HTTPStatus.TOO_MANY_REQUESTS),
+)
+def change_password(change: PasswordChange, request: Request, owner: Owner) -> None:
+    # The account's other sessions end; the request's goes on.
+    account_store().change_password(
+        owner, change, client_address(request), throttle(), request.cookies[SESSION_COOKIE]
+    )
+
+
+@accounts.post("/api/account/welcomed")
+def mark_welcomed(owner: Owner) -> AccountView:
+    return account_view(account_store().welcome(owner))
+
+
+# The invite codes, which the admin alone makes, lists and revokes.
+invites = APIRouter(
+    dependencies=[Depends(accounts_on), Depends(admin_alone)],
+    responses=account_refusals(HTTPStatus.FORBIDDEN),
+)
+
+
+@invites.get("/api/invites")
+def list_invites() -> list[ListedInvite]:
+    # Every code, the one made last first.
+    return account_store().invites(datetime.now(UTC))
+
+
+@invites.post("/api/invites")
+def make_invite(draft: InviteDraft, owner: Owner) -> NewInvite:
+    # A new code, shown in this answer alone: the library keeps only its hash.
+    return account_store().make_invite(owner, draft, datetime.now(UTC))
+
+
+@invites.delete(
+    "/api/invites/{invite_id}",
+    status_code=HTTPStatus.NO_CONTENT,
+    responses=NOT_IN_LIBRARY | account_refusals(HTTPStatus.CONFLICT),
+)
+def revoke_invite(invite_id: str) -> None:
+    account_store().revoke_invite(invite_id, datetime.now(UTC))
+
+
+app.include_router(accounts)
+app.include_router(invites)

@@ -1,0 +1,217 @@
+import argparse
+import sys
+from collections.abc import Callable
+from datetime import UTC, datetime
+from getpass import getpass
+
+from pydantic import ValidationError
+
+from infonium.accounts.account import Account, AccountStore
+from infonium.accounts.invite import (
+    DEFAULT_DAYS,
+    MOST_DAYS,
+    NOTE_CHARACTERS,
+    Expired,
+    InviteDraft,
+    ListedInvite,
+    Revoked,
+    UsedBy,
+)
+from infonium.accounts.refusal import AccountRefused
+from infonium.library import NotInLibrary
+from infonium.settings import Settings
+
+# The admin's commands, run beside the service as `uv run --env-file .env infonium …`. They find
+# the library where the service does, by INFONIUM_DATA_DIR, and work on its accounts' tables
+# alone, never waiting for the lock the service holds on the library. What they give is written
+# to standard output, and what they say of it to standard error.
+PROGRAM = "infonium"
+FAILED = 1
+COLUMNS_APART = "\t"
+PASSWORD_PROMPT = "Password for {name}: "
+AGAIN_PROMPT = "The same password again: "
+PASSWORDS_DIFFER = "the two passwords differ"
+ADMIN = "admin"
+USER = "user"
+WELCOMED = "welcomed"
+NOT_WELCOMED = "not welcomed yet"
+MADE_ADMIN = "made the account {name}, the admin, which holds the library's items as they stand"
+MADE = "made the account {name}"
+RESET = "changed the password of {name}, and ended its {sessions} sessions"
+INVITED = "made invite {id}, valid until {expires}"
+REVOKED = "revoked invite {id}"
+OPEN_STATE = "open"
+USED_STATE = "used by {name} at {at}"
+EXPIRED_STATE = "expired"
+REVOKED_STATE = "revoked at {at}"
+
+
+class PasswordsDiffer(Exception):
+    pass
+
+
+def asked_password(name: str) -> str:
+    # The password, asked twice without echo; two that differ are refused.
+    password = getpass(PASSWORD_PROMPT.format(name=name))
+    if getpass(AGAIN_PROMPT) != password:
+        raise PasswordsDiffer(PASSWORDS_DIFFER)
+    return password
+
+
+def account_line(account: Account) -> str:
+    return COLUMNS_APART.join(
+        (
+            account.name,
+            ADMIN if account.admin else USER,
+            account.made.isoformat(),
+            WELCOMED if account.welcomed else NOT_WELCOMED,
+        )
+    )
+
+
+def state_words(invite: ListedInvite) -> str:
+    match invite.state:
+        case UsedBy(name=name, at=at):
+            return USED_STATE.format(name=name, at=at.isoformat())
+        case Revoked(at=at):
+            return REVOKED_STATE.format(at=at.isoformat())
+        case Expired():
+            return EXPIRED_STATE
+        case _:
+            return OPEN_STATE
+
+
+def invite_line(invite: ListedInvite) -> str:
+    return COLUMNS_APART.join(
+        (invite.id, state_words(invite), invite.expires.isoformat(), invite.note)
+    )
+
+
+def say(message: str) -> None:
+    print(message, file=sys.stderr)
+
+
+def add_account(store: AccountStore, arguments: argparse.Namespace) -> None:
+    name = str(arguments.name)
+    account = store.add(name, asked_password(name), datetime.now(UTC))
+    print(account_line(account))
+    say((MADE_ADMIN if account.admin else MADE).format(name=account.name))
+
+
+def reset_password(store: AccountStore, arguments: argparse.Namespace) -> None:
+    name = str(arguments.name)
+    sessions = store.reset_password(name, asked_password(name))
+    say(RESET.format(name=name, sessions=sessions))
+
+
+def list_accounts(store: AccountStore, arguments: argparse.Namespace) -> None:
+    for account in store.accounts():
+        print(account_line(account))
+
+
+def make_invite(store: AccountStore, arguments: argparse.Namespace) -> None:
+    draft = InviteDraft(note=arguments.note, days=arguments.days)
+    made = store.make_invite(store.admin().owner, draft, datetime.now(UTC))
+    print(made.code)
+    say(INVITED.format(id=made.invite.id, expires=made.invite.expires.isoformat()))
+
+
+def list_invites(store: AccountStore, arguments: argparse.Namespace) -> None:
+    for invite in store.invites(datetime.now(UTC)):
+        print(invite_line(invite))
+
+
+def revoke_invite(store: AccountStore, arguments: argparse.Namespace) -> None:
+    invite_id = str(arguments.id)
+    store.revoke_invite(invite_id, datetime.now(UTC))
+    say(REVOKED.format(id=invite_id))
+
+
+Command = Callable[[AccountStore, argparse.Namespace], None]
+
+
+def command_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog=PROGRAM,
+        description=(
+            "The admin's commands for infonium's accounts, which work while the service runs."
+            " The library is the one INFONIUM_DATA_DIR names, as for the service."
+        ),
+    )
+    commands = parser.add_subparsers(required=True, metavar="COMMAND")
+    account = commands.add_parser("account", help="add, list and reset accounts")
+    accounts = account.add_subparsers(required=True, metavar="ACCOUNT_COMMAND")
+    add = accounts.add_parser(
+        "add",
+        help="make an account, asking for its password twice",
+        description=(
+            "Makes an account of the name, asking for its password twice without echo. The first"
+            " account ever made is the admin's and keeps the library's items as they stand."
+        ),
+    )
+    add.add_argument("name")
+    add.set_defaults(run=add_account)
+    password = accounts.add_parser(
+        "password",
+        help="give an account a new password and end its sessions",
+        description=(
+            "Gives the account of the name a new password, asked for twice without echo, and ends"
+            " every session of the account."
+        ),
+    )
+    password.add_argument("name")
+    password.set_defaults(run=reset_password)
+    listing = accounts.add_parser(
+        "list", help="list the accounts", description="Lists the accounts."
+    )
+    listing.set_defaults(run=list_accounts)
+    invite = commands.add_parser(
+        "invite",
+        help="make an invite code, or list or revoke them",
+        description=(
+            "Without a command, makes an invite code for one registration and prints it: this is"
+            " the only time it is shown."
+        ),
+    )
+    invite.add_argument(
+        "--days",
+        type=int,
+        default=DEFAULT_DAYS,
+        help=f"how many days the code is valid, 1 to {MOST_DAYS} (default {DEFAULT_DAYS})",
+    )
+    invite.add_argument(
+        "--note",
+        default="",
+        help=f"what the code is for, up to {NOTE_CHARACTERS} characters",
+    )
+    invite.set_defaults(run=make_invite)
+    invites = invite.add_subparsers(metavar="INVITE_COMMAND")
+    invite_listing = invites.add_parser(
+        "list",
+        help="list the invite codes",
+        description="Lists the invite codes, the newest first.",
+    )
+    invite_listing.set_defaults(run=list_invites)
+    revoke = invites.add_parser(
+        "revoke", help="revoke an open invite code", description="Revokes an open invite code."
+    )
+    revoke.add_argument("id")
+    revoke.set_defaults(run=revoke_invite)
+    return parser
+
+
+def main() -> None:
+    arguments = command_parser().parse_args()
+    run: Command = arguments.run
+    store = AccountStore(Settings().data_dir)
+    try:
+        run(store, arguments)
+    except (AccountRefused, NotInLibrary, PasswordsDiffer) as refusal:
+        say(f"{PROGRAM}: {refusal}")
+        sys.exit(FAILED)
+    except ValidationError as invalid:
+        for problem in invalid.errors():
+            say(f"{PROGRAM}: {'.'.join(map(str, problem['loc']))}: {problem['msg']}")
+        sys.exit(FAILED)
+    finally:
+        store.close()

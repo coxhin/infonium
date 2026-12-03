@@ -12,6 +12,9 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="INFONIUM_")
 
     data_dir: Path = Path("data")
+    # Whether infonium serves several people, each signed in to an account of their own: off,
+    # it serves one person without signing in, and every request is the owner local's.
+    accounts: bool = False
     model: str = "gpt-6.1-terra"
     wire_api: WireApi = WireApi.CHAT_COMPLETIONS
     # The reading language of an owner who has not chosen one, by its name or its tag; the
