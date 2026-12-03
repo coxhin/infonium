@@ -151,6 +151,14 @@
   .side .fold {
     padding-inline: 0.625rem;
   }
+
+  /* English words are wider than Chinese ones: with a finger's room at their sides, the tabs and
+     the fold would leave a phone's bar no room for the model's name. In English they leave less,
+     wide targets still for the width of their words. */
+  :root:lang(en) .side .tabs > button,
+  :root:lang(en) .side .fold {
+    padding-inline: 0.375rem;
+  }
 }
 
 /* In a window as low as a phone's on its side, what stands around the conversation takes less: what
