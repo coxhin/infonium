@@ -243,6 +243,13 @@ def known_by(talk: Talk, given_to: dict[int, str]) -> dict[str, str]:
     return talk.numbered() | {talk.ids[voice]: name for voice, name in given_to.items()}
 
 
+def numbers_known_by(talk: Talk, given_to: dict[int, str]) -> dict[str, int]:
+    # The numbers of the speakers of a recording who go by them where the voices given names go
+    # by those.
+    named = {talk.ids[voice] for voice in given_to}
+    return {speaker: number for speaker, number in talk.numbers().items() if speaker not in named}
+
+
 def at_once(*done: Callable[[], object]) -> None:
     # What is to be done is done at the same moment, each from a thread of its own.
     barrier = Barrier(len(done))

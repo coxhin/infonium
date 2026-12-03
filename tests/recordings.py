@@ -83,10 +83,13 @@ class Talk(BaseModel):
         # The ids of the voices, in the order they first speak.
         return [self.ids[voice] for voice in dict.fromkeys(said.voice for said in self.captions)]
 
+    def numbers(self) -> dict[str, int]:
+        # The number each voice goes by until it is named, in the order they first speak.
+        return {speaker: number for number, speaker in enumerate(self.speaking(), start=1)}
+
     def numbered(self) -> dict[str, str]:
         return {
-            speaker: NUMBERED.format(number=number)
-            for number, speaker in enumerate(self.speaking(), start=1)
+            speaker: NUMBERED.format(number=number) for speaker, number in self.numbers().items()
         }
 
     def transcript(self) -> Transcript:

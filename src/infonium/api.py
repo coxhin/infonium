@@ -58,9 +58,11 @@ from infonium.document import (
     MediaType,
     SpeakerId,
     SpeakerName,
+    SpeakerNumber,
     Tagged,
     error_text,
     is_recording,
+    speaker_numbers,
 )
 from infonium.embedding import EmbeddingEngine
 from infonium.folder import (
@@ -440,9 +442,12 @@ class ItemEntry(BaseModel):
 
 class SpeakersView(BaseModel):
     # The speakers of a recording by the names they go by, none where they are not told apart.
+    # A speaker nobody has named goes by a number, which their name holds in the words the models
+    # are told; the numbers are given apart as well, for a reader to say in its own language.
     # While names are awaited, a model is being asked who they are, and they may come to go by
     # others.
     names: dict[SpeakerId, SpeakerName]
+    numbers: dict[SpeakerId, SpeakerNumber]
     awaited: bool
 
 
@@ -1063,8 +1068,10 @@ def see_item(item_id: str, owner: Owner) -> ItemEntry:
 
 
 def speakers_view(transaction: OwnerTransaction, document: Document) -> SpeakersView:
+    numbers = speaker_numbers(document.blocks)
     return SpeakersView(
         names={id: speaker.name for id, speaker in document.speakers.items()},
+        numbers={id: numbers[id] for id, speaker in document.speakers.items() if speaker.numbered},
         awaited=AwaitedNames(transaction).holds(document.id),
     )
 

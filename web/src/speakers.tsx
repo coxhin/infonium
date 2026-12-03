@@ -12,7 +12,7 @@ import "./speakers.css";
 
 // How long a name may be, as the service holds it to.
 const NAME_LENGTH = 120;
-const NONE: Speakers = { names: {}, awaited: false };
+const NONE: Speakers = { names: {}, numbers: {}, awaited: false };
 // What a paragraph of a recording goes by that none of its speakers speaks: an announcer, a
 // sponsor, a clip that is played, a question from the hall.
 const OTHER_VOICES = "其他声音";

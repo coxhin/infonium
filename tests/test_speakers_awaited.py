@@ -27,6 +27,7 @@ from tests.naming import (
     naming_held,
     namings_asked,
     namings_ended,
+    numbers_known_by,
     read_again,
     speakers_view,
 )
@@ -163,7 +164,12 @@ def test_no_names_are_awaited_where_the_reader_named_every_speaker(
         imported(app, other)
         asked_to_name(app, other)
         view = speakers_view(app, read_again(app, read.item).document)
-    assert view == {"names": known_by(anew, given_to), "awaited": False}, (
+    named = {
+        "names": known_by(anew, given_to),
+        "numbers": numbers_known_by(anew, given_to),
+        "awaited": False,
+    }
+    assert view == named, (
         f"K2: names are awaited of a recording all of whose speakers a reader named: {view}"
     )
 
@@ -214,7 +220,10 @@ def test_every_answer_shows_the_names_or_says_that_they_are_awaited(
         view
         for view in seen
         if view
-        not in ({"names": talk.numbered(), "awaited": True}, {"names": names, "awaited": False})
+        not in (
+            {"names": talk.numbered(), "numbers": talk.numbers(), "awaited": True},
+            {"names": names, "numbers": {}, "awaited": False},
+        )
     ]
     assert not others, (
         "K2: a recording's speakers are answered neither by their numbers as names are awaited nor "

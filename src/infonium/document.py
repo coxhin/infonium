@@ -48,6 +48,16 @@ Seconds = Annotated[
 ]
 # A speaker of a recording by the voice the speaker engine tells them by: it tells eight apart.
 SpeakerId = Annotated[str, StringConstraints(pattern=r"^speaker_[0-7]$")]
+SpeakerNumber = Annotated[
+    int,
+    Field(
+        ge=1,
+        description=(
+            "The number a speaker goes by until they are named: their place, counted from 1, in"
+            " the order in which the speakers of a document first speak."
+        ),
+    ),
+]
 # A media type as it is registered: a type and a subtype in lower case, with no parameters.
 MEDIA_TYPE_PATTERN = r"^[a-z0-9][a-z0-9!#$&^_.+-]*/[a-z0-9][a-z0-9!#$&^_.+-]*$"
 MediaType = Annotated[str, StringConstraints(pattern=MEDIA_TYPE_PATTERN)]
@@ -466,11 +476,16 @@ def speakers_of(blocks: list[Block]) -> list[SpeakerId]:
     return list(dict.fromkeys(speaker for speaker in speaking if speaker is not None))
 
 
+def speaker_numbers(blocks: list[Block]) -> dict[SpeakerId, SpeakerNumber]:
+    # The number each speaker of a document's paragraphs goes by until they are named.
+    return {speaker: number for number, speaker in enumerate(speakers_of(blocks), start=1)}
+
+
 def numbered_speakers(blocks: list[Block]) -> dict[SpeakerId, Speaker]:
-    # The speakers of a document's paragraphs, numbered in the order in which they first speak.
+    # The speakers of a document's paragraphs, each going by their number.
     return {
         speaker: Speaker(name=NUMBERED_SPEAKER.format(number=number), numbered=True)
-        for number, speaker in enumerate(speakers_of(blocks), start=1)
+        for speaker, number in speaker_numbers(blocks).items()
     }
 
 

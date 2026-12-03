@@ -2354,10 +2354,22 @@
             },
             "title": "Names",
             "type": "object"
+          },
+          "numbers": {
+            "patternProperties": {
+              "^speaker_[0-7]$": {
+                "description": "The number a speaker goes by until they are named: their place, counted from 1, in the order in which the speakers of a document first speak.",
+                "minimum": 1.0,
+                "type": "integer"
+              }
+            },
+            "title": "Numbers",
+            "type": "object"
           }
         },
         "required": [
           "names",
+          "numbers",
           "awaited"
         ],
         "title": "SpeakersView",
