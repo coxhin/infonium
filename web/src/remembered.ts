@@ -1,4 +1,5 @@
 import { useCallback, useState } from "react";
+import { deviceKey } from "./devicekeys";
 import {
   ALL,
   MEDIA_CHOICES,
@@ -18,8 +19,9 @@ const SELECTION_KEY = "infonium.selection";
 const MEDIA_KEY = "infonium.media";
 const ORDER_KEY = "infonium.sidebarOrder";
 const FOLDED_FOLDERS_KEY = "infonium.foldedFolders";
-const SIDEBAR_KEY = "infonium.sidebar";
-const SIDE_COLUMN_KEY = "infonium.sideColumn";
+// Whether the panes are folded is the device's, and stays when an account signs out.
+const SIDEBAR_KEY = deviceKey("infonium.sidebar");
+const SIDE_COLUMN_KEY = deviceKey("infonium.sideColumn");
 
 const ORDERS: Order[] = ["name", "new"];
 

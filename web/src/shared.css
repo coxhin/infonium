@@ -208,7 +208,7 @@
 
   /* A field: where words are typed or one of a list is picked. Its wash while it holds the
      keyboard is a ring of one size, transparent until then, so that only its colour changes. */
-  input:where(:not([type]), [type="text"], [type="url"], [type="search"]),
+  input:where(:not([type]), [type="text"], [type="url"], [type="search"], [type="password"]),
   textarea,
   select {
     min-height: var(--ctl-h);
@@ -227,7 +227,7 @@
     opacity: 1;
   }
 
-  input:where(:not([type]), [type="text"], [type="url"], [type="search"]):focus-visible,
+  input:where(:not([type]), [type="text"], [type="url"], [type="search"], [type="password"]):focus-visible,
   textarea:focus-visible,
   select:focus-visible {
     outline: 0;

@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from "react";
+import { deviceKey } from "./devicekeys";
 import type { components } from "./protocol";
 
 // The words of the interface in the language the owner chose for it, Chinese or English. Every
@@ -22,7 +23,9 @@ export const FORMAT_LANGUAGES: Words = { zh: "zh-CN", en: "en-GB" };
 // Names listed in an English sentence: “a”, “b” and “c”.
 export const ENGLISH_LIST = new Intl.ListFormat(FORMAT_LANGUAGES.en, { type: "conjunction" });
 
-const LANGUAGE_KEY = "infonium.interfaceLanguage";
+// Where the browser keeps the language, which is the device's: it stays when an account signs
+// out, for the entrance.
+const LANGUAGE_KEY = deviceKey("infonium.interfaceLanguage");
 const DEFAULT_LANGUAGE: InterfaceLanguage = "zh";
 // The language the page says it is in, for the browser's choice of glyphs, hyphenation and
 // voice.

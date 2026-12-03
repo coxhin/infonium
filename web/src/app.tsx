@@ -1,4 +1,5 @@
 import { Component, useEffect, useRef, useState, type ReactNode } from "react";
+import { useVisitor, useVisitorAsked } from "./account";
 import {
   isUnanswered,
   listItems,
@@ -7,6 +8,7 @@ import {
   readEntry,
   readRevisionDocument,
   seeItem,
+  type Account,
   type ItemDocument,
   type ItemEntry,
   type ItemRevisions,
@@ -32,7 +34,9 @@ import { SeatingProvider, SideColumn, useCannotShow, useSeating } from "./side";
 import { SideFoldProvider } from "./sidefold";
 import { Sidebar } from "./sidebar";
 import { useSidebarLayout } from "./sidebarlayout";
+import { ServiceUnanswered, SignInPage } from "./signinpage";
 import { PDF_MEDIA_TYPE } from "./views";
+import { WelcomePage } from "./welcomepage";
 import { useWords, type Say, type Words } from "./words";
 
 const STILL_READING: Words = {
@@ -565,11 +569,35 @@ function Panes() {
   );
 }
 
-export function App() {
+// The library of whom the app is for: the panes, or for an account not yet welcomed, the welcome
+// in their place. Its preferences are kept from the first.
+function Library({ account }: { account: Account | undefined }) {
   usePreferencesKept();
-  return (
+  return account !== undefined && !account.welcomed ? (
+    <WelcomePage name={account.name} />
+  ) : (
     <SideFoldProvider>
       <Panes />
     </SideFoldProvider>
   );
+}
+
+// The app, as whom it is for: nothing until the service says, and why where it does not; the
+// entrance while nobody is signed in, with accounts on; and otherwise the library, of the one
+// person it serves with accounts off, or of the account signed in.
+export function App() {
+  const visitor = useVisitor();
+  useVisitorAsked();
+  switch (visitor.kind) {
+    case "asking":
+      return null;
+    case "unanswered":
+      return <ServiceUnanswered reason={visitor.reason} />;
+    case "signed_out":
+      return <SignInPage ended={visitor.ended} />;
+    case "single_user":
+      return <Library account={undefined} />;
+    case "signed_in":
+      return <Library account={visitor.account} />;
+  }
 }
