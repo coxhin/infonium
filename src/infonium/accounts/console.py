@@ -37,7 +37,7 @@ WELCOMED = "welcomed"
 NOT_WELCOMED = "not welcomed yet"
 MADE_ADMIN = "made the account {name}, the admin, which holds the library's items as they stand"
 MADE = "made the account {name}"
-RESET = "changed the password of {name}, and ended its {sessions} sessions"
+RESET = "changed the password of {name}, and ended its {sessions} {sessions_word}"
 INVITED = "made invite {id}, valid until {expires}"
 REVOKED = "revoked invite {id}"
 OPEN_STATE = "open"
@@ -101,7 +101,8 @@ def add_account(store: AccountStore, arguments: argparse.Namespace) -> None:
 def reset_password(store: AccountStore, arguments: argparse.Namespace) -> None:
     name = str(arguments.name)
     sessions = store.reset_password(name, asked_password(name))
-    say(RESET.format(name=name, sessions=sessions))
+    word = "session" if sessions == 1 else "sessions"
+    say(RESET.format(name=name, sessions=sessions, sessions_word=word))
 
 
 def list_accounts(store: AccountStore, arguments: argparse.Namespace) -> None:
