@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { kept } from "./browserkeeping";
 import {
   digestWritings,
   readDigestStyles,
@@ -37,8 +38,8 @@ const CUSTOM_INSTRUCTIONS_CHARACTERS = 2000;
 const SAID_SOMETHING = /\S/;
 // What the reader chose last, kept with the browser as the models chosen are: the style on
 // show, and the instructions of the custom style last written.
-const STYLE_KEY = "infonium.digestStyle";
-const INSTRUCTIONS_KEY = "infonium.customInstructions";
+const KEPT_STYLE = kept("digestStyle");
+const KEPT_INSTRUCTIONS = kept("customInstructions");
 
 const NOTE_STATEMENT: Words = {
   zh: `${ADD_TO_NOTE.zh}：这句摘要`,
@@ -331,7 +332,7 @@ function StylePane({
           <p className="description">{say(offer.description)}</p>
           {style === CUSTOM ? (
             <InstructionsBox
-              text={draft ?? failedInstructions ?? localStorage.getItem(INSTRUCTIONS_KEY) ?? ""}
+              text={draft ?? failedInstructions ?? KEPT_INSTRUCTIONS.read() ?? ""}
               disabled={busy}
               onChange={onDraft}
               onWrite={writeDraft}
@@ -465,7 +466,7 @@ function Digests({
   }, []);
 
   function choose(style: DigestStyle) {
-    localStorage.setItem(STYLE_KEY, style);
+    KEPT_STYLE.keep(style);
     setPicked(style);
   }
 
@@ -473,7 +474,7 @@ function Digests({
   // is taken off show with them.
   function write(asked: ChosenStyle) {
     if (asked.style === CUSTOM) {
-      localStorage.setItem(INSTRUCTIONS_KEY, asked.instructions);
+      KEPT_INSTRUCTIONS.keep(asked.instructions);
     }
     citing.hide();
     choose(asked.style);
@@ -482,7 +483,7 @@ function Digests({
     follow(asked.style, writing.end);
   }
 
-  const lastChosen = localStorage.getItem(STYLE_KEY);
+  const lastChosen = KEPT_STYLE.read();
   const latest = [...kept.values()].sort(
     (one, other) => Date.parse(other.written) - Date.parse(one.written),
   )[0];

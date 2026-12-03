@@ -12,7 +12,7 @@ import {
   type Registration,
   type Session,
 } from "./client";
-import { isDeviceKey } from "./devicekeys";
+import { forgetAccount, keepFor, kept, keptForOnePerson, type Keeper } from "./browserkeeping";
 
 // Whom the app is for in this browser, as the service tells it by the session the browser's
 // cookie carries: one person, where accounts are off; where they are on, nobody signed in, who
@@ -39,21 +39,14 @@ export type Visitor =
   | { kind: "signed_out"; ended: boolean }
   | { kind: "signed_in"; account: Account };
 
-// What the browser keeps under the app's names is the account's, but for the device's own
-// choices (devicekeys.ts).
-const KEY_PREFIX = "infonium.";
 // Set as the page is loaded again because the session ended, for the entrance to say so once.
-const ENDED_KEY = "infonium.sessionEnded";
-const ENDED = "ended";
-// Whom what the browser keeps was kept for: one person, or an account by its name.
-const KEPT_FOR_KEY = "infonium.keptFor";
-const ONE_PERSON = "one person";
+const ENDED = kept("sessionEnded");
+const ENDED_MARK = "ended";
 // Where the app's windows in this browser tell one another that the account changed.
 const WINDOWS = "infonium.account";
 const CHANGED = "changed";
 
-let visitor: Visitor =
-  localStorage.getItem(KEPT_FOR_KEY) === ONE_PERSON ? { kind: "single_user" } : { kind: "asking" };
+let visitor: Visitor = keptForOnePerson() ? { kind: "single_user" } : { kind: "asking" };
 // Whether the service was asked whom the app is for as the app was first drawn.
 let asked = false;
 // The page is being loaded again, or the account is signing out: a refusal for a session that has
@@ -72,17 +65,6 @@ function onVisitorChange(notify: () => void): () => void {
   return () => listeners.delete(notify);
 }
 
-function forgetAccount(): void {
-  for (const storage of [localStorage, sessionStorage]) {
-    const keys = Array.from({ length: storage.length }, (_, index) => storage.key(index));
-    for (const key of keys) {
-      if (key !== null && key.startsWith(KEY_PREFIX) && !isDeviceKey(key)) {
-        storage.removeItem(key);
-      }
-    }
-  }
-}
-
 // Loads the page again, at no item or note, with nothing of the account kept by the browser.
 // Where the browser asks before leaving the page, as for a note's text not kept, and the reader
 // stays, the next press lets a later refusal load it again.
@@ -90,7 +72,7 @@ function loadAgain(ended: boolean): void {
   leaving = true;
   forgetAccount();
   if (ended) {
-    sessionStorage.setItem(ENDED_KEY, ENDED);
+    ENDED.keep(ENDED_MARK);
   }
   history.replaceState(null, "", `${location.pathname}${location.search}`);
   location.reload();
@@ -105,34 +87,20 @@ function loadAgain(ended: boolean): void {
 
 // Whether the page was loaded again because the session ended, which is said once.
 function takeEnded(): boolean {
-  const ended = sessionStorage.getItem(ENDED_KEY) === ENDED;
-  sessionStorage.removeItem(ENDED_KEY);
+  const ended = ENDED.read() === ENDED_MARK;
+  ENDED.forget();
   return ended;
 }
 
-function keptFor(visitor: Visitor): string | undefined {
+// Whom what the browser keeps is kept for, as the visitor is.
+function keeperOf(visitor: Visitor): Keeper | undefined {
   switch (visitor.kind) {
     case "single_user":
-      return ONE_PERSON;
+      return { kind: "one person" };
     case "signed_in":
-      return `account ${visitor.account.name}`;
+      return { kind: "account", name: visitor.account.name };
     default:
       return undefined;
-  }
-}
-
-// Notes whom the browser keeps what it keeps for, having forgotten what it kept for another. What
-// a browser kept before there were accounts, for no one named, was one person's, and stays.
-function keepFor(next: Visitor): void {
-  const before = localStorage.getItem(KEPT_FOR_KEY) ?? undefined;
-  const now = keptFor(next);
-  if (before !== undefined && before !== now) {
-    forgetAccount();
-  }
-  if (now === undefined) {
-    localStorage.removeItem(KEPT_FOR_KEY);
-  } else {
-    localStorage.setItem(KEPT_FOR_KEY, now);
   }
 }
 
@@ -178,7 +146,7 @@ export function readVisitor(): void {
         loadAgain(false);
         return;
       }
-      keepFor(answered);
+      keepFor(keeperOf(answered));
       if (!drawn) {
         hold(answered);
       }
@@ -207,7 +175,7 @@ export function useVisitor(): Visitor {
 function enter(account: Account): void {
   const entered: Visitor = { kind: "signed_in", account };
   forgetAccount();
-  keepFor(entered);
+  keepFor(keeperOf(entered));
   windows.postMessage(CHANGED);
   hold(entered);
 }

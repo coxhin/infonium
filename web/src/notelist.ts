@@ -1,4 +1,5 @@
 import { useEffect, useSyncExternalStore } from "react";
+import { kept } from "./browserkeeping";
 import {
   listNotes,
   readNote,
@@ -32,8 +33,8 @@ const NOT_FOUND = 404;
 const listeners = new Set<() => void>();
 let notes: Loaded<NoteEntry[]> = LOADING;
 let listReadings = 0;
-const OPEN_NOTE_KEY = "infonium.openNote";
-let opened: string | undefined = sessionStorage.getItem(OPEN_NOTE_KEY) ?? undefined;
+const KEPT_OPEN_NOTE = kept("openNote");
+let opened: string | undefined = KEPT_OPEN_NOTE.read() ?? undefined;
 let openings = 0;
 let left: string | undefined;
 let justMade: string | undefined;
@@ -88,9 +89,9 @@ onKept(listed);
 function remember(): void {
   const session = opened === undefined ? undefined : sessionOf(opened);
   if (opened === undefined || (session?.state === "ready" && session.unborn)) {
-    sessionStorage.removeItem(OPEN_NOTE_KEY);
+    KEPT_OPEN_NOTE.forget();
   } else {
-    sessionStorage.setItem(OPEN_NOTE_KEY, opened);
+    KEPT_OPEN_NOTE.keep(opened);
   }
 }
 

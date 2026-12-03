@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from "react";
-import { deviceKey } from "./devicekeys";
+import { kept } from "./browserkeeping";
 import { useWords, type Words } from "./words";
 
 // Which words the reader shows a source in: those it was written in, their translation, or
@@ -15,7 +15,7 @@ const SETTINGS = Object.keys(SETTING_NAMES) as Setting[];
 const DEFAULT_SETTING: Setting = "source";
 // The setting is the reader's, not an item's: it stays as it was set when another item is
 // opened, over a reload of the page, and when an account signs out.
-const SETTING_KEY = deviceKey("infonium.setting");
+const KEPT_SETTING = kept("setting");
 const SWITCH_NAME: Words = { zh: "显示的语言", en: "Language shown" };
 
 const listeners = new Set<() => void>();
@@ -25,7 +25,7 @@ function isSetting(value: string | null): value is Setting {
 }
 
 function storedSetting(): Setting {
-  const value = localStorage.getItem(SETTING_KEY);
+  const value = KEPT_SETTING.read();
   return isSetting(value) ? value : DEFAULT_SETTING;
 }
 
@@ -40,7 +40,7 @@ function onSettingChange(notify: () => void): () => void {
 }
 
 function chooseSetting(setting: Setting): void {
-  localStorage.setItem(SETTING_KEY, setting);
+  KEPT_SETTING.keep(setting);
   listeners.forEach((notify) => notify());
 }
 

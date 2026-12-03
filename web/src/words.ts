@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from "react";
-import { deviceKey } from "./devicekeys";
+import { kept } from "./browserkeeping";
 import type { components } from "./protocol";
 
 // The words of the interface in the language the owner chose for it, Chinese or English. Every
@@ -25,7 +25,7 @@ export const ENGLISH_LIST = new Intl.ListFormat(FORMAT_LANGUAGES.en, { type: "co
 
 // Where the browser keeps the language, which is the device's: it stays when an account signs
 // out, for the entrance.
-const LANGUAGE_KEY = deviceKey("infonium.interfaceLanguage");
+const LANGUAGE = kept("interfaceLanguage");
 const DEFAULT_LANGUAGE: InterfaceLanguage = "zh";
 // The language the page says it is in, for the browser's choice of glyphs, hyphenation and
 // voice.
@@ -41,8 +41,8 @@ function isInterfaceLanguage(value: string | null): value is InterfaceLanguage {
 }
 
 function keptLanguage(): InterfaceLanguage {
-  const kept = localStorage.getItem(LANGUAGE_KEY);
-  return isInterfaceLanguage(kept) ? kept : DEFAULT_LANGUAGE;
+  const language = LANGUAGE.read();
+  return isInterfaceLanguage(language) ? language : DEFAULT_LANGUAGE;
 }
 
 let onShow = keptLanguage();
@@ -59,7 +59,7 @@ function show(language: InterfaceLanguage): void {
 
 // Another window of the app that changes the language changes it here too.
 addEventListener("storage", (event) => {
-  if (event.key === LANGUAGE_KEY) {
+  if (event.key === LANGUAGE.key) {
     show(keptLanguage());
   }
 });
@@ -71,7 +71,7 @@ function onLanguageChange(notify: () => void): () => void {
 
 // Shows the interface in the language, and keeps it for the next page this browser opens.
 export function setInterfaceLanguage(language: InterfaceLanguage): void {
-  localStorage.setItem(LANGUAGE_KEY, language);
+  LANGUAGE.keep(language);
   show(language);
 }
 
