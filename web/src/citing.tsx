@@ -6,6 +6,7 @@ import {
   readStanding,
   type Anchor,
   type Anchors,
+  type Digest,
   type Standing,
   type Statement,
 } from "./client";
@@ -13,6 +14,7 @@ import { itemLink, linkNow, revisionLink, useLink } from "./links";
 import { reasonOf } from "./loading";
 import { revisionTold } from "./revisionwords";
 import type { Seat, Unshown } from "./seat";
+import { FORMAT_LANGUAGES, useWords, type Words } from "./words";
 import "./citing.css";
 
 // How citations reach the source: showing a passage there, by its anchors, which fails at once
@@ -451,6 +453,30 @@ export function citationNumbers(statements: Statement[]): CitationNumbers {
 // The motion under which the numbers of what was just written appear (citing.css): the
 // keyframes of --appear.
 export const NUMBERS_APPEARING: Motion = { className: "appearing", keyframes: "appear" };
+
+const SPENT: Words<(model: string, input: string, output: string) => string> = {
+  zh: (model, input, output) => `${model} · 输入 ${input} · 输出 ${output} tokens`,
+  en: (model, input, output) => `${model} · in ${input} · out ${output} tokens`,
+};
+
+// What the model and its tokens cost, under a digest or an answer.
+export function Spent({
+  spent,
+}: {
+  spent: Pick<Digest, "model" | "input_tokens" | "output_tokens">;
+}) {
+  const say = useWords();
+  const format = say(FORMAT_LANGUAGES);
+  return (
+    <footer className="spent">
+      {say(SPENT)(
+        spent.model,
+        spent.input_tokens.toLocaleString(format),
+        spent.output_tokens.toLocaleString(format),
+      )}
+    </footer>
+  );
+}
 
 // A statement's citations as numbered chips, each titled with its quote. A chip whose passage
 // is being looked for in the document the item holds now is drawn as waiting, never as on

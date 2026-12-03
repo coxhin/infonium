@@ -473,11 +473,11 @@ class DigestView(BaseModel):
 
 
 class DigestStyleView(BaseModel):
-    # A style a reader may choose a digest in, with its name and what its digest holds; a
-    # custom one is written by the reader's own instructions.
+    # A style a reader may choose a digest in, with its name and what its digest holds in each
+    # interface language; a custom one is written by the reader's own instructions.
     id: DigestStyle
-    name: str
-    description: str
+    name: Words
+    description: Words
     custom: bool
 
 
