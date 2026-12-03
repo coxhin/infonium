@@ -10,6 +10,7 @@ import {
 import { readVisitor, register, signIn } from "./account";
 import { accountFailureText } from "./accountrefusals";
 import { Brand } from "./brand";
+import { TRY_AGAIN } from "./commonwords";
 import { interfaceParts, Parts } from "./preferencegroups";
 import { setInterfaceLanguage, useInterfaceLanguage, useWords, type Say } from "./words";
 import "./heard.css";
@@ -46,7 +47,6 @@ const ENDED = {
 const EMPTY = { zh: "每一项都要填。", en: "Fill in every field." };
 const DIFFER = { zh: "两次输入的密码不一样。", en: "The two passwords differ." };
 const UNANSWERED_HEADING = { zh: "打不开 infonium", en: "infonium cannot open" };
-const TRY_AGAIN = { zh: "再试一次", en: "Try again" };
 
 type Way = "sign in" | "register";
 

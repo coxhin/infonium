@@ -2,6 +2,7 @@ import { useState } from "react";
 import { finishWelcome } from "./account";
 import { accountFailureText } from "./accountrefusals";
 import { Brand } from "./brand";
+import { OPENING } from "./commonwords";
 import { PreferenceGroups } from "./preferencegroups";
 import { useWords } from "./words";
 import "./welcomepage.css";
@@ -16,7 +17,6 @@ const LINE = {
   en: "These are your account's defaults. Each choice is kept as you make it, and you can change it later in Settings.",
 };
 const START = { zh: "开始使用", en: "Start" };
-const STARTING = { zh: "正在打开…", en: "Opening…" };
 const NOT_STARTED = { zh: "打不开：", en: "Could not open: " };
 
 type Starting = { state: "idle" } | { state: "starting" } | { state: "failed"; error: unknown };
@@ -51,7 +51,7 @@ export function WelcomePage({ name }: { name: string }) {
         <PreferenceGroups />
         <div className="welcome-foot">
           <button className="primary" aria-disabled={busy} onClick={() => void start()}>
-            {say(busy ? STARTING : START)}
+            {say(busy ? OPENING : START)}
           </button>
           {starting.state === "failed" && (
             <p className="status failed" role="alert">
