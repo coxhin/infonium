@@ -270,6 +270,11 @@ OPEN_REQUESTS = frozenset(
     }
 )
 NO_SESSION = "nobody is signed in, or the sign-in has ended"
+# The owner id of the account a page of the app was drawn for, which it sends with every request
+# of its own: the browser's cookie may carry another account's session by then, signed in in
+# another of its windows, and the page's requests are then no longer that account's.
+PAGE_ACCOUNT = "x-infonium-account"
+ANOTHER_ACCOUNT = "this page was drawn for another account than the one signed in now"
 ACCOUNTS_ARE_OFF = "accounts are off: infonium serves one person, who does not sign in"
 ADMIN_ALONE = "only the admin may make, list and revoke invite codes"
 # The cookie of a session goes with every request of infonium's own, and with a reader's
@@ -1007,6 +1012,12 @@ async def session_gate(
         return await answered(request)
     found = await found_session(request)
     request.state.owner = None if found is None else found.owner
+    page_account = request.headers.get(PAGE_ACCOUNT)
+    if found is not None and page_account not in (None, found.owner) and needs_session(request):
+        # A page left open for an account whose cookie carries another's session now: refused as
+        # one whose session ended, so that it writes nothing to the other account's library, and
+        # loads again for the account signed in. The cookie is the other account's, and stays.
+        return account_refusal(RefusalKind.NOT_SIGNED_IN, ANOTHER_ACCOUNT)
     if found is None and needs_session(request):
         refused = account_refusal(RefusalKind.NOT_SIGNED_IN, NO_SESSION)
         if SESSION_COOKIE in request.cookies:
@@ -1988,7 +1999,9 @@ app.include_router(subscriptions)
 
 
 class AccountView(BaseModel):
-    # An account as the one signed in to it sees it.
+    # An account as the one signed in to it sees it, with its owner id, which a page sends with
+    # its requests to say whose they are (PAGE_ACCOUNT).
+    owner: str
     name: str
     admin: bool
     welcomed: bool
@@ -2019,7 +2032,9 @@ SessionView = Annotated[SingleUser | SignedOut | SignedIn, Field(discriminator="
 
 
 def account_view(account: Account) -> AccountView:
-    return AccountView(name=account.name, admin=account.admin, welcomed=account.welcomed)
+    return AccountView(
+        owner=account.owner, name=account.name, admin=account.admin, welcomed=account.welcomed
+    )
 
 
 def client_address(request: Request) -> str:

@@ -28,12 +28,17 @@
             "title": "Name",
             "type": "string"
           },
+          "owner": {
+            "title": "Owner",
+            "type": "string"
+          },
           "welcomed": {
             "title": "Welcomed",
             "type": "boolean"
           }
         },
         "required": [
+          "owner",
           "name",
           "admin",
           "welcomed"

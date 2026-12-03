@@ -1,5 +1,6 @@
 import { useEffect, useSyncExternalStore } from "react";
 import {
+  drawPageFor,
   markWelcomed,
   onSessionEnded,
   readSession,
@@ -68,6 +69,7 @@ const windows = new BroadcastChannel(WINDOWS);
 
 function hold(next: Visitor): void {
   visitor = next;
+  drawPageFor(next.kind === "signed_in" ? next.account.owner : null);
   listeners.forEach((notify) => notify());
 }
 

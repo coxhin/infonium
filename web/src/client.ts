@@ -92,10 +92,18 @@ const NOT_SIGNED_IN: RefusalKind = "not_signed_in";
 const sessionEndings = new Set<() => void>();
 // Whether the page still sends its requests; see stopSending.
 let sending = true;
+// The owner id of the account the page is drawn for, which goes with each of its requests, so that
+// the service refuses them, as it does where the session ended, once the browser's cookie carries
+// another account's session, signed in in another of its windows; none while nobody is signed in.
+const PAGE_ACCOUNT = "X-Infonium-Account";
+let drawnFor: string | null = null;
 api.use({
-  onRequest() {
+  onRequest({ request }) {
     if (sending) {
-      return undefined;
+      if (drawnFor !== null) {
+        request.headers.set(PAGE_ACCOUNT, drawnFor);
+      }
+      return request;
     }
     const answer: Schemas["AccountRefusal"] = {
       detail: wordsNow(SIGN_IN_ENDED),
@@ -115,6 +123,11 @@ api.use({
     return undefined;
   },
 });
+
+// Names the account the page is drawn for from now on, by its owner id, or none.
+export function drawPageFor(owner: string | null): void {
+  drawnFor = owner;
+}
 
 // Calls the function given whenever a request is refused because the session it carried has
 // ended; the function returned stops the calls.

@@ -274,7 +274,7 @@ def test_a_session_begins_with_signing_in_and_ends_with_signing_out_the_clock_or
     session = first.get(SESSION).json()
     assert session == {
         "kind": "signed_in",
-        "account": {"name": ADMIN, "admin": True, "welcomed": False},
+        "account": {"owner": LOCAL_OWNER, "name": ADMIN, "admin": True, "welcomed": False},
     }, f"the session is not told: {session}"
     signed_out = first.delete(SESSION)
     assert signed_out.status_code == HTTPStatus.NO_CONTENT and SESSION_COOKIE not in first.cookies
@@ -311,6 +311,26 @@ def test_a_session_begins_with_signing_in_and_ends_with_signing_out_the_clock_or
     assert not PASSWORDS.check_needs_rehash(served.store.account(LOCAL_OWNER).password_hash), (
         "a hash made with other parameters was not made again at the sign-in"
     )
+
+
+def test_a_page_drawn_for_one_account_writes_nothing_once_its_browser_signs_in_another(
+    served: Served,
+) -> None:
+    # Two windows of one browser share its cookie: one was drawn for ada, and bea then signed in
+    # in the other, before the first heard of it.
+    now, browser = datetime.now(UTC), served.browser()
+    ada = registered(browser, served.code(now), "ada")
+    bea = registered(browser, served.code(now), "bea")
+    folder = {"name": "Weather"}
+    stale = browser.post("/api/folders", json=folder, headers={api.PAGE_ACCOUNT: ada["owner"]})
+    assert is_refused(stale, HTTPStatus.UNAUTHORIZED, RefusalKind.NOT_SIGNED_IN), (
+        f"a page drawn for ada wrote with bea's session: {stale.status_code} {stale.text}"
+    )
+    assert SESSION_COOKIE not in stale.headers.get(api.SET_COOKIE, ""), "bea's cookie was let go"
+    hers = {api.PAGE_ACCOUNT: bea["owner"]}
+    assert browser.get("/api/folders", headers=hers).json() == [], "ada's folder went to bea"
+    made = browser.post("/api/folders", json=folder, headers=hers)
+    assert made.status_code == HTTPStatus.OK, f"a page drawn for bea could not write: {made.text}"
 
 
 def test_a_sign_in_whose_password_is_reset_while_it_is_proven_begins_no_session(

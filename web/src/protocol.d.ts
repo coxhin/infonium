@@ -838,6 +838,8 @@ export interface components {
             admin: boolean;
             /** Name */
             name: string;
+            /** Owner */
+            owner: string;
             /** Welcomed */
             welcomed: boolean;
         };
