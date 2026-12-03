@@ -21,7 +21,7 @@ const INTERFACE = {
   heading: { zh: "界面语言", en: "Interface language" },
   line: {
     zh: "菜单、按钮和提示用这种语言。",
-    en: "The language of the menus, the buttons and what the app tells you.",
+    en: "Menus, buttons and messages are in this language.",
   },
 };
 // Each language of the interface by its own name, whichever is on show.
@@ -30,18 +30,18 @@ const READING = {
   heading: { zh: "译文和摘要的语言", en: "Language of translations and digests" },
   line: {
     zh: "新的译文和摘要用这种语言写。每种语言的译文分开保存，已经写好的摘要不会重写；对话用提问的语言回答。",
-    en: "New translations and digests are written in it. Each language's translation is kept apart, and digests already written are not rewritten; the chat answers in the language of the question.",
+    en: "New translations and digests are written in this language. Each language's translation is kept apart, and digests already written are not rewritten; the chat answers in the language of the question.",
   },
 };
 const MODELS = {
   heading: { zh: "模型", en: "Models" },
-  line: { zh: "每种工作交给哪个模型做。", en: "Which model each kind of work is done by." },
+  line: { zh: "每种工作交给哪个模型做。", en: "The model that does each kind of work." },
 };
 const ON_OPENING = {
   heading: { zh: "打开时自动翻译", en: "Translate on opening" },
   line: {
     zh: "开：打开一篇时，开关在译文或对照上就开始翻译。关：打开时不翻译，在这一篇里按译文、对照或状态栏里的翻译，才开始翻译。",
-    en: "On: an item opened while the switch shows a translation is translated. Off: opening translates nothing; an item is translated once you ask in it, by the switch or the status line.",
+    en: "On: an item opened with the switch on Translation or Both is translated at once. Off: opening translates nothing; an item is translated when you press Translation or Both in it, or Translate in the status line.",
   },
 };
 const ON = { zh: "开", en: "On" };

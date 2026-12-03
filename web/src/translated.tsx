@@ -287,6 +287,7 @@ export function TranslationNote({ translation }: { translation: TranslationState
     );
   }
   const { progress, language } = loaded.value;
+  const languageName = say(language.interface_names);
   const interrupted = translation.interrupted && (
     <span className="interrupted">与服务的连接断了，正在重连…</span>
   );
@@ -296,8 +297,8 @@ export function TranslationNote({ translation }: { translation: TranslationState
       return (
         <p className="translation-note">
           {say({
-            zh: `还没有${language.name}的译文。`,
-            en: `No translation into ${language.name} yet.`,
+            zh: `还没有${languageName}的译文。`,
+            en: `No translation into ${languageName} yet.`,
           })}
           <button className="bare" onClick={translation.goOn}>
             {model === undefined
@@ -337,7 +338,7 @@ export function TranslationNote({ translation }: { translation: TranslationState
       // language may have the document translated all the same.
       return (
         <p className="translation-note">
-          原文已是{language.name}，不用翻译，下面是原文。
+          原文已是{languageName}，不用翻译，下面是原文。
           <button className="bare" onClick={translation.anew}>
             仍然翻译
           </button>

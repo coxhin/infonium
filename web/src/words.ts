@@ -15,6 +15,10 @@ export type Words<Value = string> = { readonly [Language in InterfaceLanguage]: 
 // What a component says, in the language on show, of words given in both.
 export type Say = <Value>(words: Words<Value>) => Value;
 
+// The tag Intl formats dates, times and numbers with in each language: English as Britain
+// writes it, as the project spells.
+export const FORMAT_LANGUAGES: Words = { zh: "zh-CN", en: "en-GB" };
+
 const LANGUAGE_KEY = "infonium.interfaceLanguage";
 const DEFAULT_LANGUAGE: InterfaceLanguage = "zh";
 // The language the page says it is in, for the browser's choice of glyphs, hyphenation and
