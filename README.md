@@ -7,7 +7,7 @@ infonium is a self-hosted app for keeping up with web articles, PDFs, podcasts a
 You follow more than you can read: papers, blogs, news, podcasts and talks, much of it in another language. infonium runs on a machine of yours, and you read through it in a browser, on a computer or a phone. Its interface is in Chinese or English, chosen on the settings page.
 
 1. Your subscriptions to blogs, news sites, podcasts and YouTube channels bring new posts into the library by themselves, and the sidebar counts what is new. Anything else you paste as a link or upload as a file.
-2. You open a new source and choose a digest style: 快讯 (one to three sentences) to decide whether it deserves your time, 论文精读 (problem, method, results, limits) for a paper, 章节速览 (section by section) for a long talk, or instructions of your own.
+2. You open a new source and choose a digest style: 快讯 or Flash (one to three sentences) to decide whether it deserves your time, 论文精读 or Paper close reading (problem, method, results, limits) for a paper, 章节速览 or Sections at a glance (section by section) for a long talk, or instructions of your own.
 3. You check a statement by clicking its citation, which opens the cited sentence in the article, the lines on the PDF page, or the moment in the recording.
 4. You read closely in your language: an article is translated in its own layout, a PDF on its own pages, a recording line by line as it plays, with the original beside it if you want.
 5. You ask about the source or the whole library, and the answers cite passages too. You highlight passages and write notes that link to them.

@@ -1,6 +1,6 @@
 # infonium reference
 
-What each part of infonium does, the programs it needs, its settings, how it works, where it stops, and how it is tested. The [README](../README.md) says what infonium is for and how to start it.
+What each part of infonium does, the programs it needs, its settings, how it works, where it stops, and how it is tested. The [README](../README.md) says what infonium is for and how to start it. This reference names the controls by their Chinese words; [the interface in English](#the-interface-in-english) gives the English of each.
 
 ## What it reads
 
@@ -13,7 +13,7 @@ What each part of infonium does, the programs it needs, its settings, how it wor
 
 A PDF opens as its pages, with the text read from them one tab away. A web article opens as its text, with the page it was read from one tab away. A recording opens as a player above its transcript. A PDF read for the first time shows its pages as soon as the file has arrived, while its text is still being read; the text, highlights, translation and questions come when the reading ends, and the pages then open where the reader stood.
 
-Where the optional [speaker engine](../engines/speakers) is installed, a recording's transcript says who speaks, above each stretch of one speaker's words. The speakers are numbered at first (说话人 1, 说话人 2; in the English interface Speaker 1, Speaker 2, while the name kept, and told to the models, stays 说话人 N). A model then looks for their names in what is told of the recording and in what is said in it, and a name that what is said bears out takes the place of the number, some seconds after the transcript is on show. Words that none of the speakers says, such as an advertisement or a clip that is played, stand under 其他声音. Under 说话人 · 修改名字, above the transcript, you change a speaker's name for the whole document and for the digests and answers written after. A recording read before the engine was installed gets its speakers when it is read again (重新读取). Without the engine nobody is told apart in a transcript, and digests and answers say who said something only where one person alone speaks in the whole recording.
+Where the optional [speaker engine](../engines/speakers) is installed, a recording's transcript says who speaks, above each stretch of one speaker's words. The speakers are numbered at first (说话人 1, 说话人 2). A model then looks for their names in what is told of the recording and in what is said in it, and a name that what is said bears out takes the place of the number, some seconds after the transcript is on show. Words that none of the speakers says, such as an advertisement or a clip that is played, stand under 其他声音. Under 说话人 · 修改名字, above the transcript, you change a speaker's name for the whole document and for the digests and answers written after. A recording read before the engine was installed gets its speakers when it is read again (重新读取). Without the engine nobody is told apart in a transcript, and digests and answers say who said something only where one person alone speaks in the whole recording.
 
 A subscription follows a feed, RSS, Atom or JSON Feed, and reads its postings as the table above reads a pasted address:
 
@@ -164,7 +164,7 @@ For the keyboard the sidebar is a tree: ↑ and ↓ move, → unfolds a folder o
 
 设置, a press with a gear at the sidebar's foot and at the foot of its rail, opens the settings page in the reader's place, at the address `#/settings`. In one column it stands under the list column, and a press on it in the sidebar over the page closes the sidebar. The browser's Back leaves it. A choice applies as it is made, with no press to save it, and infonium keeps it for every browser: another window of the same browser follows it at once, and another browser the next time its page is shown. A choice that infonium refuses is undone, and the page says why under it, in infonium's words, until a later choice is applied or the page is left.
 
-- 界面语言 (Interface language): 中文 or English, for every word of the interface. The words change at once, without a reload. Dates, times and counts are written as that language writes them: 2026年12月3日 09:21 and 10 分钟前 in Chinese, 3 December 2026 at 09:21, 10 minutes ago and 2,727 in English. This reference names the controls by their Chinese words; [the interface in English](#the-interface-in-english) gives the English of each.
+- 界面语言 (Interface language): 中文 or English, for every word of the interface. The words change at once, without a reload. Dates and times are written as that language writes them: 2026年12月3日 09:21 and 10 分钟前 in Chinese, 3 December 2026 at 09:21 and 10 minutes ago in English.
 - 译文和摘要的语言 (Language of translations and digests), the reading language: 简体中文, 繁體中文, English, 日本語, 한국어, Français, Español, Deutsch, Italiano, Português, Русский or Suomi. New translations and digests are made in it. Each language's translation of a source is kept apart, and a digest written stays as it was written. The chat answers in the language of the question.
 - 模型 (Models): 翻译模型, the model a translation is made with, and 摘要和对话的模型, the model that writes digests, answers questions and translates one block again; the same choices as under Aa and beside the side column's tabs. A GLM model is listed without GLM's key set, but cannot be chosen.
 - 打开时自动翻译 (Translate on opening), off until you turn it on. Off, opening a source translates nothing; on, a source opened while the switch stands on 译文 or 对照 is translated as it opens.
@@ -173,7 +173,7 @@ Until a reading language or a model is chosen, infonium uses its setting: `INFON
 
 ### The interface in English
 
-The controls this reference names, in the English interface:
+The English of the controls this reference names:
 
 | 中文 | English |
 | --- | --- |
@@ -181,9 +181,9 @@ The controls this reference names, in the English interface:
 | 文本, 原件 (the reader's views) | Text, Original |
 | 显示与翻译 (under Aa), 翻译模型 | Display and translation, Translation model |
 | 重新读取, 第 N 次读取 | Read again, Revision N |
-| 全部重新翻译, 仍然翻译, 继续翻译 | Translate all again, Translate anyway, Go on translating |
+| 用 … 翻译 (the status line's press), 全部重新翻译, 仍然翻译, 继续翻译 | Translate with …, Translate all again, Translate anyway, Go on translating |
 | ↻ (one block translated again) | Translate this paragraph again |
-| 说话人 · 修改名字, 其他声音 | Speakers · Change names, Other voices |
+| 说话人 N, 说话人 · 修改名字, 其他声音 | Speaker N, Speakers · Change names, Other voices |
 | 摘要, 对话, 笔记 (the side column's tabs) | Digest, Chat, Notes |
 | 收起右栏, 展开右栏 | Collapse side column, Expand side column |
 | 摘要和对话的模型 | Model for digests and chat |
@@ -191,22 +191,30 @@ The controls this reference names, in the English interface:
 | 整个库 (the chat's scope) | Whole library |
 | 高亮, 批注, 记到笔记 | Highlight, Comment, Add to note |
 | 出处找不到, 无出处 | Source not found, No source |
-| 另存为新笔记, 用这里的替换那边的, 放弃这里的，读入那边的 | Save as a new note, Replace the other with this, Drop this, load the other |
+| 文字与标记时略有不同 | The words differ slightly from those marked |
+| 另存为新笔记, 用这里的替换那边的, 放弃这里的，读入那边的 | Save as a new note, Replace the other version with this one, Discard this version and load the other |
 | 所有类型, 网页, PDF, 录音 (the sidebar's media) | All types, Web pages, PDFs, Recordings |
 | 全部, 新来源, 未分类 | All items, New items, Unfiled |
+| 正在打开… (the list column, while a page opens) | Opening… |
 | ＋ 订阅, 订阅, 订阅中… | + Subscribe, Subscribe, Subscribing… |
+| 订阅后先读取最新的 … 条 | On subscribing, read the newest … items |
 | 下次检查, 下次重试 | Next check, Next retry |
+| 载入更早的 … 条（还有 … 条） | Load … older items (… left) |
 | 立即检查, 更新方式, 全部标为已读, 取消订阅 | Check now, Updates, Mark all as read, Unsubscribe |
 | 自动读取新条目, 只列出新条目, 暂停 | Read new items automatically, Only list new items, Paused |
 | 读取中…, 读取失败, 等待读取, 读取, 重试 | Reading…, Reading failed, Waiting to be read, Read, Retry |
 | 检查中…, 已暂停, 检查失败 | Checking…, Paused, Check failed |
 | 按名称排列, 按新来源数排列 | By name, By number of new items |
-| ＋ 分类, 移到分类…, 新建分类…, 移出分类, 解散 | + Folder, Move to folder…, New folder…, Move out of folder, Dissolve |
+| ＋ 分类, 移到分类…, 新建分类…, 移出分类, 解散分类“…”？, 解散 | + Folder, Move to folder…, New folder…, Move out of folder, Dissolve the folder “…”?, Dissolve |
+| 放在这里，移出分类 | Drop here to move it out of its folder |
+| 没有移动：分类“…”已经不在了 | Not moved: the folder “…” is no longer there. |
 | 设置, 界面语言, 译文和摘要的语言, 模型, 打开时自动翻译 | Settings, Interface language, Language of translations and digests, Models, Translate on opening |
 
 The digest styles' English names stand beside their Chinese in [Digests](#digests). In English the import field's hint names the kinds alone: Article, PDF, video or podcast. In a sidebar 13rem wide the signs of the settings and of the order stand under + Subscribe and + Folder, at the right.
 
 Words infonium writes into a note follow the interface language of the moment they are written, and stay as written: a source whose title cannot be read is named 原文 or Source, a note made for an excerpt of a source with no title is called 摘录 or Excerpts, and a note saved apart from one changed elsewhere is called by its title with （另存） or (copy), or 无题 or Untitled where it has none.
+
+A speaker nobody has named is kept as 说话人 N in either language, and the models are told that name; the English interface shows it as Speaker N.
 
 ## Programs it needs
 
@@ -626,12 +634,12 @@ The sidebar draws on three lists the page reads from infonium: the items, each w
 
 ### The interface in English
 
-- On a phone in English the reader's bar takes two rows, the views above and the language switch beside Aa below, because its English is wider than the window; in Chinese, and in either language from 1024 pixels up, it keeps one row.
-- In the wide layout, with the column beside the reader open, the reader's choices fit in English from 1220 pixels wide. At 1200 pixels, where the column opens by itself, 7 pixels of the last choice scroll out of sight within the bar; narrower, where the column is opened by hand, 27 pixels at 1180 and 107 at 1100.
-- On a phone in English the side column's tabs and its fold have 6 pixels at their sides instead of 10, so that the model's name fits beside them.
-- The menu of other styles is taller than a phone's screen and than a window 1024 pixels wide, and scrolls there: 661 pixels in English, 518 in Chinese.
+- In English the reader's bar takes two rows in a window 480 pixels wide or narrower, as a phone's, because its English is wider than the window: the views above, the switch below, and Aa at their right. From 540 pixels up, and in Chinese at every width, it keeps one row.
+- In the wide layout, with the column beside the reader open, the reader's choices fit in English from 1207 pixels wide. At 1200 pixels, where the column opens by itself, 7 pixels of the last choice scroll out of sight within the bar; narrower, where the column is opened by hand, 27 pixels at 1180 and 107 at 1100.
+- On a phone in English the side column's tabs have 6 pixels at their sides instead of 15, and its fold 6 instead of 10, so that the model's name fits beside them.
+- The menu of other styles is about a quarter taller in English: 629 to 661 pixels, by the style on show, against 502 to 518 in Chinese. On a phone and in a window 1024 pixels wide it opens with about 380 and 430 pixels of room, and scrolls there in either language.
 - In English the chat quotes the titles of its sources with “ ”, where Chinese uses 《》.
-- A reason given when something fails, as a note not saved, a service out of reach or a folder gone, stays in the language it was given in when the interface language changes while it shows, until it is given again, as when what failed is tried again by itself; the words around it change at once.
+- A reason given when something fails, as a note not saved, a service out of reach or a folder gone, keeps the language it was given in when the interface language changes while it shows; the words around it change at once. The reason takes the new language the next time it is given: when you try again, or when infonium tries again by itself.
 - A network failure during an import is told in the browser's own words, Failed to fetch in Chrome and Load failed in Safari, in either language.
 - The interface was tried in English in Chrome 1600, 1280 and 1024 pixels wide and in WebKit as an iPhone 15 Pro, light and dark, and in Chinese against the build before English, touch only in emulation and with no screen reader.
 
