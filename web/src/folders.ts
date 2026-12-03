@@ -20,9 +20,10 @@ const NOT_FOUND = 404;
 // What a folder holds, as the question before dissolving it says it.
 export type Held = { subscriptions: number; items: number };
 
+// Said after 没有移动：, Not moved:, where the service's reasons stand.
 const GONE: Words<(folderName: string) => string> = {
   zh: (folderName) => `分类“${folderName}”已经不在了`,
-  en: (folderName) => `The folder “${folderName}” is no longer there`,
+  en: (folderName) => `the folder “${folderName}” is no longer there.`,
 };
 
 // A placing refused because its folder is there no more, as one dissolved in another window. The

@@ -23,9 +23,11 @@ const UPLOADABLE = "application/pdf,audio/*,video/*,text/html,.html,.htm";
 const UPLOAD: Words = { zh: "上传 PDF、音频或视频", en: "Upload a PDF, audio or video" };
 const IMPORTING: Words = { zh: "导入中…", en: "Importing…" };
 const IMPORT: Words = { zh: "导入", en: "Import" };
+// In English the kinds alone, beside the sign of a link: the whole sentence is wider than the
+// field of the list column.
 const PASTE: Words = {
   zh: "粘贴网址：文章、PDF、视频、播客",
-  en: "Paste a link: article, PDF, video, podcast",
+  en: "Article, PDF, video or podcast",
 };
 const ADDRESS: Words = { zh: "要导入的网址", en: "Address to import" };
 const ADDRESS_INTO: Words<(folderName: string) => string> = {

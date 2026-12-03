@@ -366,6 +366,13 @@
   margin-left: 0;
 }
 
+/* The English presses are wider than the row of a sidebar 13rem wide has room for beside the
+   signs, which would be pushed past its edge and hidden: there the signs go under the presses,
+   still at the right. The Chinese ones fit, and keep their one line. */
+.foot-row:lang(en) {
+  flex-wrap: wrap;
+}
+
 /* The press that opens the settings is washed while the page is open. */
 :is(.foot-row, .rail) .icon[aria-current="page"] {
   background: var(--active);
