@@ -138,6 +138,24 @@ main[data-pressed] > :is(.reading-head, .status-line) {
       display: none;
     }
   }
+
+  /* English choices are some 100 pixels wider than the Chinese, and at their usual spacing fill a
+     bar 36rem wide, beside the open column in a window of 1280 pixels, with nothing to spare: in
+     a narrower bar they stand as close as the Chinese do in the narrowest. */
+  @container reading-head (max-width: 36rem) {
+    .reading-bar:lang(en) {
+      gap: 0.25rem;
+      padding-inline: 0.5rem;
+    }
+
+    .reading-choices:lang(en) {
+      gap: 0.375rem;
+    }
+
+    .reading-bar:lang(en) .seg > :is(button, label) {
+      padding-inline: 0.5rem;
+    }
+  }
 }
 
 /* In one column the bar holds less, and is as wide as the window. No pane stands beside it there
