@@ -245,15 +245,16 @@ def looked_up(host: str) -> list[tuple[Any, ...]]:
         return []
 
 
-def public_connection(host: str, port: int) -> socket.socket:
-    # A connection to a host, made to an address that was judged: the name is looked up once.
-    # The addresses are tried in the order the lookup gives them, each with an equal share of
-    # the time left, as a browser goes on to the next address of a host it cannot reach at one.
+def public_connection(host: str, port: int, limit: float) -> socket.socket:
+    # A connection to a host, made to an address that was judged, within the time given: the
+    # name is looked up once. The addresses are tried in the order the lookup gives them, each
+    # with an equal share of the time left, as a browser goes on to the next address of a host
+    # it cannot reach at one. What is written is sent at once, as httpcore's own connections do.
     found = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM, flags=socket.AI_ADDRCONFIG)
     refused = not_public(found)
     if refused:
         raise NotPublicAddress(f"{refused[0]} is not a public address")
-    deadline = time.monotonic() + CONNECTION_LIMIT_SECONDS
+    deadline = time.monotonic() + limit
     failures: list[OSError] = []
     for tried, (family, kind, protocol, _, place) in enumerate(found):
         connection = socket.socket(family, kind, protocol)
@@ -265,6 +266,7 @@ def public_connection(host: str, port: int) -> socket.socket:
             failures.append(failure)
             continue
         connection.settimeout(None)
+        connection.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
         return connection
     raise failures[-1]
 
@@ -391,9 +393,13 @@ class PublicBackend(httpcore.NetworkBackend):
     ) -> httpcore.NetworkStream:
         with failing_as(httpcore.ConnectTimeout, httpcore.ConnectError):
             # No connection is begun once its thread's time is up; the making of one is given
+            # the time the caller gives it, as far as the thread's time allows, and otherwise
             # the time the judgment gives it.
-            within(timeout)
-            return JudgedStream(public_connection(host, port))
+            limit = within(timeout)
+            connected = public_connection(
+                host, port, CONNECTION_LIMIT_SECONDS if limit is None else limit
+            )
+            return JudgedStream(connected)
 
     def sleep(self, seconds: float) -> None:
         time.sleep(seconds)
@@ -596,7 +602,7 @@ class SocksConnection(BaseRequestHandler):
         # The program is told only that the connection was refused; the proxy keeps the
         # reason, for the report of a page that could not be opened.
         try:
-            upstream = public_connection(host, port)
+            upstream = public_connection(host, port, CONNECTION_LIMIT_SECONDS)
         except (OSError, NotPublicAddress) as refused:
             kind = (
                 RefusalKind.NOT_PUBLIC

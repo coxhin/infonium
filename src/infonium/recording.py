@@ -37,7 +37,8 @@ LOCAL_FILE = "file"
 OGG = "ogg"
 WAV = "wav"
 RECORDING_FORMATS = f"aac,aiff,amr,asf,avi,flac,flv,matroska,mov,mp3,mpeg,{OGG},{WAV}"
-HELD_TO_RECORDINGS = ["-protocol_whitelist", LOCAL_FILE, "-format_whitelist", RECORDING_FORMATS]
+PROTOCOL_WHITELIST = "-protocol_whitelist"
+HELD_TO_RECORDINGS = [PROTOCOL_WHITELIST, LOCAL_FILE, "-format_whitelist", RECORDING_FORMATS]
 # ffmpeg and ffprobe take, of infonium's environment, only the PATH they are found on. What
 # else they read colours their log, writes a report of their run, or serves fonts, presets and
 # protocols that these commands do not use.
@@ -249,6 +250,11 @@ def run_on(file: Path, command: list[str], limit: float) -> subprocess.Completed
     return subprocess.CompletedProcess(command, program.returncode, written, complaints)
 
 
+# What a reader is told of a recording that ffprobe cannot read, with what ffprobe said of it;
+# a reader other than the admin, without.
+UNREAD_RECORDING = "infonium cannot read the recording"
+
+
 def probed[Report: BaseModel](file: Path, entries: str, report: type[Report]) -> Report:
     # A file that ffprobe cannot read is a source with nothing to read. An ffprobe that ends
     # without an answer for any other reason fails as a program.
@@ -260,7 +266,7 @@ def probed[Report: BaseModel](file: Path, entries: str, report: type[Report]) ->
             if closed
             else UNDECODED_STREAM
         )
-        raise UnreadableSource(f"infonium cannot read the recording: {failure}")
+        raise UnreadableSource(f"{UNREAD_RECORDING}: {failure}", UNREAD_RECORDING)
     done.check_returncode()
     return report.model_validate_json(done.stdout)
 

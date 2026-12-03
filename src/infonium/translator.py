@@ -12,7 +12,7 @@ from infonium.document import BlockNumber, Document
 from infonium.language_model import LanguageModel, StructuredCompletion
 from infonium.languages import LANGUAGES_BY_NAME, ReadingLanguage
 from infonium.library import Library, LibraryStore, NotInLibrary, holds_document
-from infonium.reasons import failure_reason
+from infonium.reasons import failure_reason, kept_reason
 from infonium.shelf import (
     Course,
     Halted,
@@ -436,7 +436,7 @@ class Translator:
             case [], _:
                 self.course_changed(run, Translated())
             case _, [*_, last]:
-                self.course_changed(run, Halted(reason=failure_reason(last)))
+                self.course_changed(run, Halted(reason=kept_reason(last, run.owner)))
             case _:
                 logger.error(
                     "document %s ended its run %d into %s with blocks missing",
@@ -454,7 +454,7 @@ class Translator:
         error = None if finished.cancelled() else finished.exception()
         if error is not None:
             logger.error("translating document %s failed", run.document_id, exc_info=error)
-            self.course_changed(run, Halted(reason=failure_reason(error)))
+            self.course_changed(run, Halted(reason=kept_reason(error, run.owner)))
 
     def resume(self) -> None:
         # Translations that were under way when the service stopped go on from what they

@@ -1,13 +1,17 @@
+import socket
 from collections.abc import Callable
 from pathlib import Path
 
 import ada_url
 import httpx
 import pytest
+from yt_dlp.networking import common as networking_common
+from yt_dlp.networking.exceptions import RequestError
 
 from infonium import egress, media
 from infonium.document import UnreadableSource
 from infonium.library import LOCAL_OWNER
+from infonium.reasons import told_reason
 from infonium.subscriptions import program, route_hosts
 from infonium.subscriptions.discovery import (
     Discovered,
@@ -20,7 +24,9 @@ from infonium.subscriptions.feed import UnreadableFeed
 from infonium.subscriptions.fetcher import Fetched, Validators, fetched_feed
 from infonium.subscriptions.poller import routes_asked_by
 from infonium.subscriptions.program import Discovery, Poll
-from tests.feed_sites import FeedSites, answered, kind_of
+from tests.feed_server import RSSHUB_ERROR
+from tests.feed_sites import HTML, FeedSites, answered, failing, kind_of
+from tests.feed_sites import Answer as FeedAnswer
 from tests.feed_sites import moved as moved_feed
 from tests.public_sites import Answer, PublicSite, moved
 
@@ -80,6 +86,53 @@ def test_yt_dlp_is_refused_a_media_page_that_leads_off_the_public_internet(
     assert heard <= {f"{APPLE_PODCASTS}{EPISODE_PATH}"}, (
         f"a media page whose site leads {how} had the site asked for {heard}"
     )
+
+
+# E8: a media page whose site's name has no address is told by the host the proxy did not reach
+# and why, not by what yt-dlp makes of the proxy's refusal.
+NO_ADDRESS = "[Errno -2] Name or service not known"
+
+
+@pytest.mark.enable_socket
+def test_a_media_page_whose_host_is_not_reached_is_told_by_the_host_and_why(
+    public_site: PublicSite, tmp_path: Path
+) -> None:
+    with pytest.raises(UnreadableSource) as refused:
+        media.page_fetch(EPISODE, tmp_path)
+    told = str(refused.value)
+    unreached = f"{APPLE_PODCASTS} could not be reached on port 80 ({NO_ADDRESS})"
+    assert told == f"{EPISODE} could not be fetched: {unreached}", (
+        f"a media page whose host has no address was told as {told!r}"
+    )
+
+
+# E9: yt-dlp runs only with its requests handler, which the hold was proven with. Its urllib
+# handler, which yt-dlp falls back on, opens no ftp address itself, around the proxy, where a
+# redirect leads it to one.
+FTP_PATH = "/to-ftp"
+URLLIB_FIRST = {"compat_opts": ["prefer-legacy-http-handler"], "socket_timeout": 1}
+
+
+@pytest.mark.enable_socket
+def test_yt_dlp_runs_only_with_its_requests_handler_and_opens_no_ftp_address_around_the_proxy(
+    public_site: PublicSite,
+) -> None:
+    # yt-dlp keeps the handlers it installed with by their keys; its stubs do not name them.
+    installed = networking_common._REQUEST_HANDLERS  # type: ignore[attr-defined]
+    with pytest.MonkeyPatch.context() as patched:
+        patched.delitem(installed, media.REQUESTS_HANDLER)
+        with pytest.raises(media.UnheldRequests):
+            media.HeldDownloader({}).close()
+            pytest.fail("yt-dlp without its requests handler was run")
+    with socket.create_server((LOOPBACK, 0)) as listener:
+        listener.setblocking(False)
+        ftp = f"ftp://{LOOPBACK}:{listener.getsockname()[1]}/recording.mp3"
+        public_site.answers[FTP_PATH] = moved(ftp)
+        with media.HeldDownloader(URLLIB_FIRST) as downloader, pytest.raises(RequestError):
+            downloader.urlopen(f"http://news.test{FTP_PATH}")
+        with pytest.raises(BlockingIOError):
+            listener.accept()[0].close()
+            pytest.fail(f"yt-dlp's urllib handler, redirected to {ftp}, connected to it")
 
 
 YOUTUBE = "www.youtube.com"
@@ -370,3 +423,48 @@ def test_a_route_that_names_a_host_is_asked_of_rsshub_for_the_admin_alone(
     STEPS[step](route, routes_asked_by(LOCAL_OWNER))
     asked = judged_instance.asked()
     assert asked == [f"{RSSHUB}{NAMING_ROUTE}"], f"{step} of {route} for the admin asked {asked}"
+
+
+# E11: a failure of RSSHub, as the fetcher's process tells it, names the instance to the admin, and
+# reaches another account without the instance's address, the setting that names it, or what
+# RSSHub said of a host it fetched from.
+FAILING_ROUTE = "/night/trains"
+RSSHUB_SAID = "FetchError: request to http://10.1.2.3/timetable failed"
+RSSHUB_FAILURES: dict[str, FeedAnswer] = {
+    "not answering": failing(httpx.ConnectError, []),
+    "failing the route": answered(
+        RSSHUB_ERROR.format(message=RSSHUB_SAID, route=FAILING_ROUTE).encode(), kind_of(HTML), 503
+    ),
+}
+SETTING_NAMES = "INFONIUM_"
+
+
+def told_apart(operation: Discovery | Poll, ending: Exception) -> UnreadableFeed:
+    # What the service raises of an operation that ended so in the fetcher's process.
+    return UnreadableFeed(
+        program.told(operation, ending, None), program.told_shared(operation, ending)
+    )
+
+
+@pytest.mark.parametrize("step", sorted(STEPS))
+@pytest.mark.parametrize("failure", sorted(RSSHUB_FAILURES))
+def test_a_failure_of_rsshub_reaches_an_account_without_the_instances_address(
+    judged_instance: FeedSites, failure: str, step: str
+) -> None:
+    route = f"rsshub:/{FAILING_ROUTE}"
+    judged_instance.serve(f"{RSSHUB}{FAILING_ROUTE}", RSSHUB_FAILURES[failure])
+    with pytest.raises(UnreadableFeed) as refused:
+        made = STEPS[step](route, routes_asked_by(ACCOUNT))
+        pytest.fail(f"{step} of {route}, RSSHub {failure}, gave {made}")
+    operation = (
+        Discovery(address=route, rsshub=RSSHUB)
+        if step == "a discovery"
+        else Poll(address=route, validators=Validators(), rsshub=RSSHUB)
+    )
+    ended = told_apart(operation, refused.value)
+    admin, account = told_reason(ended, LOCAL_OWNER), told_reason(ended, ACCOUNT)
+    assert RSSHUB in admin, f"{step} of {route}, RSSHub {failure}, was told the admin as {admin!r}"
+    withheld = (httpx.URL(RSSHUB).host, SETTING_NAMES, RSSHUB_SAID)
+    assert all(named not in account for named in withheld), (
+        f"{step} of {route}, RSSHub {failure}, was told another account as {account!r}"
+    )

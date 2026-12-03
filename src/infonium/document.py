@@ -369,7 +369,17 @@ class Speaker(BaseModel):
     numbered: bool
 
 
-class UnreadableSource(Exception):
+class ToldFailure(Exception):
+    # A failure that infonium words itself, and what a reader other than the admin is told of
+    # it: the reason itself, or, where the reason names something of this machine or its
+    # services, as an engine's address, what a service answered or what a program wrote, the
+    # shorter form given, which names none of it.
+    def __init__(self, reason: str, shared: str | None = None) -> None:
+        super().__init__(reason)
+        self.shared = reason if shared is None else shared
+
+
+class UnreadableSource(ToldFailure):
     pass
 
 
@@ -389,6 +399,13 @@ STATUS_NAMES = {status.value: f"{status.value} {status.phrase}" for status in HT
 # a redirect, a page or a feed: infonium fetches from public addresses alone, and names no
 # address but the one the reader gave.
 NOT_PUBLIC_SOURCE = "{source} leads to an address that is not on the public internet"
+# What a reader other than the admin is told of it, and of a name that has no address and a
+# connection that failed, alike: told apart, they would tell which names this machine's
+# networks hold.
+UNREACHABLE = "{source} could not be reached"
+# What a reader other than the admin is told of a fetch of the address they gave that failed
+# otherwise, whose reason is in words that are not infonium's.
+UNFETCHED = "{source} could not be fetched; infonium's log holds why"
 
 
 def declared_media_type(declared: str) -> str:
@@ -404,10 +421,14 @@ def is_recording(media_type: str) -> bool:
     return media_type.startswith(RECORDING_MEDIA_TYPES)
 
 
-def error_status(source: str, status: int) -> str:
+def status_name(status: int) -> str:
     # A status is told by its number and the name HTTP gives it; a number that HTTP leaves
     # unnamed, such as one a single service made up, is told by itself.
-    return ERROR_STATUS.format(source=source, status=STATUS_NAMES.get(status, str(status)))
+    return STATUS_NAMES.get(status, str(status))
+
+
+def error_status(source: str, status: int) -> str:
+    return ERROR_STATUS.format(source=source, status=status_name(status))
 
 
 def turned_away(asked: str) -> str:

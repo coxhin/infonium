@@ -13,6 +13,7 @@ from hypothesis import strategies as st
 from pydantic import BaseModel
 
 from infonium import media
+from infonium.egress import Refusal
 from infonium.subscriptions.feed import Feed, Posting
 from tests.feed_standin import FeedStandin
 from tests.naming import (
@@ -187,8 +188,8 @@ class StandinYtDlp:
     def urlopen(self, url: str) -> Iterator[BytesIO]:
         yield BytesIO(self.captions)
 
-    def was_led_off_the_internet(self) -> bool:
-        return False
+    def refused(self) -> Refusal | None:
+        return None
 
 
 def page_fetched(told: Told) -> media.CompletedFetch:

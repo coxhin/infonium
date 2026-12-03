@@ -19,7 +19,7 @@ from infonium.library import (
     is_busy,
     item_identity,
 )
-from infonium.reasons import failure_reason
+from infonium.reasons import failure_reason, kept_reason
 from infonium.subscriptions.discovery import Discovered, RoutesAsked
 from infonium.subscriptions.feed import UnreadableFeed
 from infonium.subscriptions.fetcher import Changed, Fetched, Unchanged, Validators
@@ -292,7 +292,7 @@ class Poller:
             failing = polled(subscriptions, begun)
             for subscription in failing:
                 failed = poll_failed(
-                    subscription.poll, self.clock(), failure_reason(error), self.interval
+                    subscription.poll, self.clock(), kept_reason(error, begun.owner), self.interval
                 )
                 subscriptions.keep(subscription.model_copy(update={"poll": failed}))
         for subscription in failing:

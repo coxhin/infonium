@@ -30,6 +30,7 @@ from infonium.document import (
     NOT_PUBLIC_SOURCE,
     OVERDUE_SOURCE,
     OVERSIZE_SOURCE,
+    UNREACHABLE,
     WEB_SCHEMES,
     Tagged,
     UnreadableSource,
@@ -100,10 +101,16 @@ CHROME_ERRORS = {
     "net::ERR_UNSAFE_REDIRECT": "{source} led the browser to an address that is not a web page",
     "net::ERR_ABORTED": "loading {source} was broken off",
     "Download is starting": "{source} is a file to download, not a page",
-    "has been closed": "the browser {program} ended while {source} was loading",
 }
+CLOSED = "has been closed"
+CLOSED_BROWSER = "the browser {program} ended while {source} was loading"
 CHROME_ERROR = re.compile(r"net::ERR_\w+")
 OTHER_CHROME_ERROR = "the browser could not open {source}: {error}"
+# What a reader other than the admin is told of a browser that ended, and of a page it could not
+# open for a reason the browser, Playwright or a proof of the browser gave: neither the browser's
+# program nor what it wrote.
+BROWSER_ENDED = "the browser ended while {source} was loading"
+PAGE_UNOPENED = "the browser could not open {source}"
 # The longest a rendering may take in all, from the start of the browser to the kept file:
 # the waits above, the start of the browser, and the page's own work while it is read. The
 # renderer begins no attempt that would end later than a few seconds before it, which it
@@ -254,9 +261,10 @@ class CompletedRendering(Tagged):
 
 
 class AbortedRendering(Tagged):
-    # Why a page was not rendered, in one line a person reads.
+    # Why a page was not rendered, in one line a person reads: the admin, and any other reader.
     kind: Literal[RenderingReportKind.ABORTED] = RenderingReportKind.ABORTED
     reason: str
+    shared: str
 
 
 # What the renderer tells the process that started it of how the rendering ended.
@@ -324,29 +332,35 @@ class PageRendering:
         if breaks_page(request):
             self.broken.append(url)
 
-    def proxy_refusals(self) -> list[str]:
+    def proxy_refusals(self) -> list[UnreadableSource]:
         # Why the proxy refused the last address the page itself was asked at, when the
         # browser could not open it because the proxy did not connect it. An address that is
         # not public is told as the page's, the address the rendering was given, so that no
-        # address of this machine or its networks is named.
+        # address of this machine or its networks is named; a reader other than the admin is
+        # told it and a connection that failed alike.
         self.refusals.extend(self.proxy.refusals())
         hops = [urlsplit(hop.url) for hop in self.failed_hops[-1:] if hop.failure == PROXY_FAILURE]
         return [
-            NOT_PUBLIC_SOURCE.format(source=self.url)
-            if refusal.kind == RefusalKind.NOT_PUBLIC
-            else f"{hop.geturl()} could not be opened: {refusal.reason}"
+            UnreadableSource(
+                NOT_PUBLIC_SOURCE.format(source=self.url)
+                if refusal.kind == RefusalKind.NOT_PUBLIC
+                else f"{hop.geturl()} could not be opened: {refusal.reason}",
+                UNREACHABLE.format(source=self.url),
+            )
             for hop in hops
             for refusal in self.refusals[::-1]
             if (refusal.host, refusal.port)
             == (hop.hostname, hop.port or DEFAULT_PORTS.get(hop.scheme))
         ][:1]
 
-    def ending_reason(self, ending: PlaywrightError | UnreadableSource) -> str:
+    def ending_reason(self, ending: PlaywrightError | UnreadableSource) -> UnreadableSource:
         # Why a rendering ended, in one line: the module's own words where it raised; the
         # proxy's reason when the page's own address was not connected by the proxy; the last
         # line the browser wrote when it ended, or that it wrote none; infonium's limits and
         # the errors of Chrome's that a page meets, named; and otherwise the first line of the
-        # error, without the call log that follows an error of Playwright.
+        # error, without the call log that follows an error of Playwright. A reader other than
+        # the admin is told no more of the browser than that it ended, or could not open the
+        # page.
         said = wellformed(error_text(ending))
         first = said.splitlines()[0]
         marked = WEB_ADDRESS.sub("", first)
@@ -359,25 +373,40 @@ class PageRendering:
         ]
         named = [words for mark, words in CHROME_ERRORS.items() if mark in marked]
         other = CHROME_ERROR.search(marked)
-        if isinstance(ending, UnreadableSource) or refused:
-            return (refused or [first])[0]
+        ended = BROWSER_ENDED.format(source=self.url)
+        unopened = PAGE_UNOPENED.format(source=self.url)
+        if refused:
+            return refused[0]
+        if isinstance(ending, UnreadableSource):
+            return UnreadableSource(first, ending.shared)
         if written or BROWSER_LOGS in said:
-            return (
+            return UnreadableSource(
                 f"the browser {self.program} ended: {written[-1]}"
                 if written
-                else f"the browser {self.program} ended without saying why"
+                else f"the browser {self.program} ended without saying why",
+                ended,
             )
         if isinstance(ending, WaitOverdue):
-            return NO_ANSWER.format(source=self.url, seconds=ANSWER_LIMIT_MS / MS_PER_SECOND)
+            seconds = ANSWER_LIMIT_MS / MS_PER_SECOND
+            return UnreadableSource(NO_ANSWER.format(source=self.url, seconds=seconds))
         if named:
-            return named[0].format(source=self.url, program=self.program)
-        return OTHER_CHROME_ERROR.format(source=self.url, error=other.group()) if other else first
+            return UnreadableSource(named[0].format(source=self.url))
+        if CLOSED in marked:
+            return UnreadableSource(
+                CLOSED_BROWSER.format(program=self.program, source=self.url), ended
+            )
+        if other:
+            return UnreadableSource(
+                OTHER_CHROME_ERROR.format(source=self.url, error=other.group()), unopened
+            )
+        return UnreadableSource(first, unopened)
 
     def aborted(self, ending: PlaywrightError | UnreadableSource) -> AbortedRendering:
         # A rendering that failed, its reason in one line; where it arose goes to standard
         # error, which is that of the process that started the renderer.
         traceback.print_exception(ending)
-        return AbortedRendering(reason=self.ending_reason(ending))
+        told = self.ending_reason(ending)
+        return AbortedRendering(reason=error_text(told), shared=told.shared)
 
     def attempt(self, context: BrowserContext) -> TakenPage:
         # One attempt at the page, in a page of its own that is closed whatever comes of it.
@@ -389,9 +418,8 @@ class PageRendering:
             content = page_content(page, self.url)
             address = wellformed(page.url)
             if not address.startswith(WEB_SCHEMES):
-                raise UnreadableSource(
-                    (self.proxy_refusals() or [f"{self.url} led the browser to {address}"])[0]
-                )
+                led = UnreadableSource(f"{self.url} led the browser to {address}")
+                raise (self.proxy_refusals() or [led])[0]
             return TakenPage(
                 content=content,
                 address=urldefrag(address).url,
@@ -464,7 +492,8 @@ class PageRendering:
                 return self.aborted(ending)
             failures = confinement.proof_failures(context, self.proxy, self.program)
             if failures:
-                return AbortedRendering(reason=failures[0])
+                unopened = PAGE_UNOPENED.format(source=self.url)
+                return AbortedRendering(reason=failures[0], shared=unopened)
             try:
                 attempted = self.attempted_page(context, deadline)
             except (PlaywrightError, UnreadableSource) as ending:
@@ -473,7 +502,8 @@ class PageRendering:
         # both read before any charset the page declares in its head or a server in a header.
         kept = BOM_UTF8 + attempted.page.content.encode()
         if len(kept) > RENDERED_LIMIT_BYTES:
-            return AbortedRendering(reason=OVERSIZE_SOURCE.format(source=self.url))
+            outgrown = OVERSIZE_SOURCE.format(source=self.url)
+            return AbortedRendering(reason=outgrown, shared=outgrown)
         (work / RENDERED_FILE).write_bytes(kept)
         return CompletedRendering(
             address=attempted.page.address,
@@ -583,14 +613,15 @@ def rendered_page(url: str, directory: Path, browser: Path) -> RenderedPage:
         raise UnreadableSource(f"infonium renders only web pages, and {url} is not one")
     program = shutil.which(browser)
     if program is None:
-        raise UnreadableSource(f"the browser {browser} was not found")
+        unopened = PAGE_UNOPENED.format(source=url)
+        raise UnreadableSource(f"the browser {browser} was not found", unopened)
     file = directory / RENDERED_FILE
     with TemporaryDirectory(dir=directory) as work:
         match reported_rendering(url, Path(work), program):
             case CompletedRendering() as completed:
                 (Path(work) / RENDERED_FILE).replace(file)
-            case AbortedRendering(reason=reason):
-                raise UnreadableSource(reason)
+            case AbortedRendering(reason=reason, shared=shared):
+                raise UnreadableSource(reason, shared)
     return RenderedPage(
         file=file,
         address=completed.address,
