@@ -193,6 +193,50 @@ def test_japanese_is_shown_a_gloss_and_marks_of_its_own(app: App) -> None:
     )
 
 
+# L6 of the mends of step 1: each language that takes a gloss and is written with the marks of
+# Latin script, its example of a gloss and the language the instructions name that example in.
+OWN_GLOSSES = {
+    "한국어": ("Fresnel lens(프레넬 렌즈)", "Korean"),
+    "Français": ("Fresnel lens (lentille de Fresnel)", "French"),
+    "Español": ("Fresnel lens (lente de Fresnel)", "Spanish"),
+    "Deutsch": ("Fresnel lens (Fresnel-Linse)", "German"),
+    "Italiano": ("Fresnel lens (lente di Fresnel)", "Italian"),
+    "Português": ("Fresnel lens (lente de Fresnel)", "Portuguese"),
+    "Русский": ("Fresnel lens (линза Френеля)", "Russian"),
+    "Suomi": ("Fresnel lens (Fresnel-linssi)", "Finnish"),
+}
+# The word of the Chinese example of a gloss.
+CHINESE_GLOSS_WORD = "菲涅尔透镜"
+
+
+@pytest.mark.parametrize("language", OWN_GLOSSES)
+def test_a_language_written_in_latin_marks_is_shown_a_gloss_in_its_own_words(
+    app: App, language: str
+) -> None:
+    example, example_language = OWN_GLOSSES[language]
+    text = every_text(told_into(app, language))
+    assert f'"{example}" in {example_language}' in text, (
+        f"a translation into {language} is not shown its own gloss, {example}, in "
+        f"{example_language}"
+    )
+    assert CHINESE_GLOSS_WORD not in text, (
+        f"a translation into {language} is shown the Chinese gloss"
+    )
+    assert FIRST_USE.format(source=KEPT_TERM, number=2) in text, (
+        f"a translation into {language} does not name where a term kept in English is first "
+        "used, to be glossed there"
+    )
+
+
+@pytest.mark.parametrize("language", OWN_GLOSSES)
+def test_a_language_written_in_latin_marks_is_shown_no_marks(app: App, language: str) -> None:
+    told = told_into(app, language)
+    requests = [*told.passages, *told.digests.values()]
+    assert all(f"as {language} is written.\n" in request[0][1] for request in requests), (
+        f"a translation or a digest in {language} is shown marks to punctuate it with"
+    )
+
+
 # S3: the reading languages.
 
 

@@ -13,7 +13,7 @@ UNKNOWN_LANGUAGE = "{given!r} is not a reading language: the languages offered a
 # What a refusal of a language not offered is called among the reasons a value is refused.
 UNOFFERED_LANGUAGE = "unoffered_language"
 MARKS_RULE = ": in {language}, with the marks {marks} and never a comma or a colon of Latin script"
-# The languages the instructions name an example in.
+# The languages the instructions name both an example of a gloss and the marks in.
 CHINESE = "Chinese"
 JAPANESE = "Japanese"
 # The marks that Japanese is punctuated with, where Latin script has a comma, a full stop, a
@@ -48,6 +48,13 @@ class ReadingLanguage(BaseModel):
     marks: Marks | None
 
 
+# Each language that takes a gloss is shown one in its own words and brackets. Shown the
+# Chinese example, translations into 日本語 were punctuated with the Chinese comma and glossed
+# two terms with the terms themselves, Rabin fingerprint with Rabin fingerprint. A language
+# written with the marks of Latin script is shown none: told to write a digest of a Chinese
+# document in English, and one in Français, each punctuated as its language is written "in
+# Chinese, with the marks", the model wrote both in Chinese, and without those words the one
+# in English in English.
 SIMPLIFIED_CHINESE_GLOSS = Gloss(
     example="Fresnel lens\N{FULLWIDTH LEFT PARENTHESIS}菲涅尔透镜\N{FULLWIDTH RIGHT PARENTHESIS}",
     language=CHINESE,
@@ -56,14 +63,6 @@ TRADITIONAL_CHINESE_GLOSS = Gloss(
     example="Fresnel lens\N{FULLWIDTH LEFT PARENTHESIS}菲涅耳透鏡\N{FULLWIDTH RIGHT PARENTHESIS}",
     language=CHINESE,
 )
-# Japanese has examples of its own: shown the Chinese ones, translations into it were
-# punctuated with the Chinese comma and glossed two terms with the terms themselves, Rabin
-# fingerprint with Rabin fingerprint. A language written with the marks of Latin script is
-# shown none: told to write a digest of a Chinese document in English, and one in Français,
-# each punctuated as its language is written "in Chinese, with the marks", the model wrote
-# both in Chinese, and without those words the one in English in English. The languages
-# that take a gloss and have no example of their own are shown the Chinese one, which no
-# translation into them has tried.
 JAPANESE_GLOSS = Gloss(
     example=(
         "Fresnel lens\N{FULLWIDTH LEFT PARENTHESIS}フレネルレンズ\N{FULLWIDTH RIGHT PARENTHESIS}"
@@ -105,56 +104,56 @@ READING_LANGUAGES = (
         name="한국어",
         tag="ko",
         interface_names=Words(zh="韩文", en="Korean"),
-        gloss=SIMPLIFIED_CHINESE_GLOSS,
+        gloss=Gloss(example="Fresnel lens(프레넬 렌즈)", language="Korean"),
         marks=None,
     ),
     ReadingLanguage(
         name="Français",
         tag="fr",
         interface_names=Words(zh="法文", en="French"),
-        gloss=SIMPLIFIED_CHINESE_GLOSS,
+        gloss=Gloss(example="Fresnel lens (lentille de Fresnel)", language="French"),
         marks=None,
     ),
     ReadingLanguage(
         name="Español",
         tag="es",
         interface_names=Words(zh="西班牙文", en="Spanish"),
-        gloss=SIMPLIFIED_CHINESE_GLOSS,
+        gloss=Gloss(example="Fresnel lens (lente de Fresnel)", language="Spanish"),
         marks=None,
     ),
     ReadingLanguage(
         name="Deutsch",
         tag="de",
         interface_names=Words(zh="德文", en="German"),
-        gloss=SIMPLIFIED_CHINESE_GLOSS,
+        gloss=Gloss(example="Fresnel lens (Fresnel-Linse)", language="German"),
         marks=None,
     ),
     ReadingLanguage(
         name="Italiano",
         tag="it",
         interface_names=Words(zh="意大利文", en="Italian"),
-        gloss=SIMPLIFIED_CHINESE_GLOSS,
+        gloss=Gloss(example="Fresnel lens (lente di Fresnel)", language="Italian"),
         marks=None,
     ),
     ReadingLanguage(
         name="Português",
         tag="pt",
         interface_names=Words(zh="葡萄牙文", en="Portuguese"),
-        gloss=SIMPLIFIED_CHINESE_GLOSS,
+        gloss=Gloss(example="Fresnel lens (lente de Fresnel)", language="Portuguese"),
         marks=None,
     ),
     ReadingLanguage(
         name="Русский",
         tag="ru",
         interface_names=Words(zh="俄文", en="Russian"),
-        gloss=SIMPLIFIED_CHINESE_GLOSS,
+        gloss=Gloss(example="Fresnel lens (линза Френеля)", language="Russian"),
         marks=None,
     ),
     ReadingLanguage(
         name="Suomi",
         tag="fi",
         interface_names=Words(zh="芬兰文", en="Finnish"),
-        gloss=SIMPLIFIED_CHINESE_GLOSS,
+        gloss=Gloss(example="Fresnel lens (Fresnel-linssi)", language="Finnish"),
         marks=None,
     ),
 )
