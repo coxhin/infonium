@@ -1,5 +1,6 @@
 import { useId, useState, type FormEvent } from "react";
 import { signOut } from "./account";
+import { MOST_PASSWORD_CHARACTERS } from "./accountlimits";
 import { accountFailureText } from "./accountrefusals";
 import { changePassword, requestReason, type Account } from "./client";
 import { EVERY_FIELD, NOT_CHANGED, PASSWORD } from "./commonwords";
@@ -127,6 +128,7 @@ function PasswordChange({ name, say }: { name: string; say: Say }) {
       <Field
         label={say(CURRENT_PASSWORD)}
         type="password"
+        maxLength={MOST_PASSWORD_CHARACTERS}
         autoComplete="current-password"
         value={current}
         readOnly={busy}
@@ -135,6 +137,7 @@ function PasswordChange({ name, say }: { name: string; say: Say }) {
       <Field
         label={say(NEW_PASSWORD)}
         type="password"
+        maxLength={MOST_PASSWORD_CHARACTERS}
         autoComplete="new-password"
         value={next}
         readOnly={busy}
@@ -143,6 +146,7 @@ function PasswordChange({ name, say }: { name: string; say: Say }) {
       <Field
         label={say(NEW_AGAIN)}
         type="password"
+        maxLength={MOST_PASSWORD_CHARACTERS}
         autoComplete="new-password"
         value={again}
         readOnly={busy}

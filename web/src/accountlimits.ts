@@ -13,5 +13,7 @@ export const MOST_PASSWORD_CHARACTERS = 256;
 export const INVITE_DAYS = 7;
 export const INVITE_NOTE_CHARACTERS = 200;
 // How a code is written, as the field it is typed in shows: four groups of four letters or
-// digits (CODE_LENGTH and GROUP_LENGTH there), apart by hyphens.
+// digits (CODE_LENGTH and GROUP_LENGTH there), apart by hyphens. A code is typed in no more
+// characters than it is written in, spaces around it aside (WRITTEN_CODE_CHARACTERS there).
 export const CODE_PLACEHOLDER = "XXXX-XXXX-XXXX-XXXX";
+export const WRITTEN_CODE_CHARACTERS = CODE_PLACEHOLDER.length;

@@ -186,13 +186,15 @@ function refusalText(refusal: Refusal | undefined): string {
 // The service answered a request with a status other than success, so it did nothing of what
 // was asked. The status tells the kinds of refusal apart where a reader is told them apart;
 // explained, whether the answer said why, as the service's own answers do and a gateway's do not;
-// the kind, why an operation on accounts was refused, which a page says in its own words; and
-// for an attempt held back, in how many seconds it may be made again.
+// the kind, why an operation on accounts was refused, which a page says in its own words; for an
+// attempt held back, in how many seconds it may be made again; and for a request refused as
+// malformed, the fields of its body whose values the service could not take, by their names.
 export class Refused extends Error {
   readonly status: number;
   readonly explained: boolean;
   readonly kind: RefusalKind | undefined;
   readonly retryAfter: number | undefined;
+  readonly malformed: readonly string[];
 
   constructor(refusal: {
     message: string;
@@ -200,27 +202,40 @@ export class Refused extends Error {
     explained: boolean;
     kind: RefusalKind | undefined;
     retryAfter: number | undefined;
+    malformed: readonly string[];
   }) {
     super(refusal.message);
     this.status = refusal.status;
     this.explained = refusal.explained;
     this.kind = refusal.kind;
     this.retryAfter = refusal.retryAfter;
+    this.malformed = refusal.malformed;
   }
 }
 
+// The fields of a request's body that the service could not take: each problem it found names
+// its place, which ends in the field's name.
+function malformedFields(problems: readonly Schemas["ValidationError"][]): string[] {
+  return problems
+    .map((problem) => problem.loc[problem.loc.length - 1])
+    .filter((place) => typeof place === "string");
+}
+
 // What a request was answered with is a Failure where the service refused it, an AccountRefusal
-// where it refused an operation on accounts, and the bare text of a page where a gateway did.
+// where it refused an operation on accounts, an HTTPValidationError where it found the request
+// malformed, and the bare text of a page where a gateway did.
 function refused(refusal: Refusal | undefined, response: Response): Refused {
   const retryAfter = Number.parseInt(response.headers.get(RETRY_AFTER) ?? "", 10);
   // A gateway's text is a string, which holds no kind and cannot be asked for one.
   const answered = typeof refusal === "object" && refusal !== null;
+  const detail = refusal?.detail;
   return new Refused({
     message: refusalText(refusal),
     status: response.status,
-    explained: refusal?.detail !== undefined,
+    explained: detail !== undefined,
     kind: answered && "kind" in refusal ? refusal.kind : undefined,
     retryAfter: Number.isNaN(retryAfter) ? undefined : retryAfter,
+    malformed: Array.isArray(detail) ? malformedFields(detail) : [],
   });
 }
 

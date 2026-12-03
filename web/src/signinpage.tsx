@@ -1,10 +1,19 @@
-import { useId, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import {
+  useId,
+  useRef,
+  useState,
+  type ClipboardEvent,
+  type FormEvent,
+  type KeyboardEvent,
+} from "react";
 import { register, signIn } from "./account";
 import {
   CODE_PLACEHOLDER,
   LEAST_NAME_CHARACTERS,
   LEAST_PASSWORD_CHARACTERS,
   MOST_NAME_CHARACTERS,
+  MOST_PASSWORD_CHARACTERS,
+  WRITTEN_CODE_CHARACTERS,
 } from "./accountlimits";
 import { accountFailureText, SIGN_IN_AGAIN } from "./accountrefusals";
 import { EVERY_FIELD, PASSWORD } from "./commonwords";
@@ -15,7 +24,8 @@ import "./signinpage.css";
 
 // The entrance while nobody is signed in, with accounts on: signing in with a name and a
 // password, and registering with an invite code, in the language the entrance is shown in, which
-// a registration gives the account. Each refusal is said in the page's words.
+// a registration gives the account. Each refusal is said in the page's words. A field takes no
+// more characters than the service does.
 
 const WAYS = { zh: "登录或注册", en: "Sign in or register" };
 const SIGN_IN = { zh: "登录", en: "Sign in" };
@@ -40,6 +50,22 @@ const PASSWORD_HINT = {
 const DIFFER = { zh: "两次输入的密码不一样。", en: "The two passwords differ." };
 
 type Way = "sign in" | "register";
+
+// A code pasted with spaces or a line's end around it, as it may be copied from a message, goes in
+// without them, so that the field's limit, which a code fills, does not cut off its end.
+function pasteCode(event: ClipboardEvent<HTMLInputElement>, onPasted: (code: string) => void) {
+  const field = event.currentTarget;
+  const pasted = event.clipboardData.getData("text/plain");
+  const code = pasted.trim();
+  if (code === pasted || field.readOnly) {
+    return;
+  }
+  event.preventDefault();
+  const start = field.selectionStart ?? field.value.length;
+  const end = field.selectionEnd ?? start;
+  const typed = field.value.slice(0, start) + code + field.value.slice(end);
+  onPasted(typed.slice(0, WRITTEN_CODE_CHARACTERS));
+}
 
 type Sending =
   | { state: "idle" }
@@ -197,6 +223,7 @@ export function SignInPage({ ended }: { ended: boolean }) {
             <Field
               label={say(INVITE)}
               placeholder={CODE_PLACEHOLDER}
+              maxLength={WRITTEN_CODE_CHARACTERS}
               autoComplete="off"
               autoCapitalize="characters"
               autoCorrect="off"
@@ -204,12 +231,14 @@ export function SignInPage({ ended }: { ended: boolean }) {
               value={invite}
               readOnly={busy}
               onChange={(event) => setInvite(event.target.value)}
+              onPaste={(event) => pasteCode(event, setInvite)}
             />
           </>
         )}
         <Field
           label={say(NAME)}
           hint={way === "register" ? say(NAME_HINT) : undefined}
+          maxLength={MOST_NAME_CHARACTERS}
           autoComplete="username"
           autoCapitalize="none"
           autoCorrect="off"
@@ -224,6 +253,7 @@ export function SignInPage({ ended }: { ended: boolean }) {
           label={say(PASSWORD)}
           hint={way === "register" ? say(PASSWORD_HINT) : undefined}
           type="password"
+          maxLength={MOST_PASSWORD_CHARACTERS}
           autoComplete={way === "sign in" ? "current-password" : "new-password"}
           value={password}
           readOnly={busy}
@@ -233,6 +263,7 @@ export function SignInPage({ ended }: { ended: boolean }) {
           <Field
             label={say(AGAIN)}
             type="password"
+            maxLength={MOST_PASSWORD_CHARACTERS}
             autoComplete="new-password"
             value={again}
             readOnly={busy}

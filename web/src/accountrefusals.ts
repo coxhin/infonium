@@ -1,8 +1,11 @@
 import {
+  CODE_PLACEHOLDER,
+  INVITE_NOTE_CHARACTERS,
   LEAST_NAME_CHARACTERS,
   LEAST_PASSWORD_CHARACTERS,
   MOST_NAME_CHARACTERS,
   MOST_PASSWORD_CHARACTERS,
+  WRITTEN_CODE_CHARACTERS,
 } from "./accountlimits";
 import { Refused, requestReason, type RefusalKind } from "./client";
 import { SIGN_IN_ENDED } from "./commonwords";
@@ -59,11 +62,53 @@ const HELD_BACK: Words<(minutes: number) => string> = {
 const HELD_BACK_SECONDS = 15 * 60;
 const MINUTE_SECONDS = 60;
 
+// The status of a request the service refused as malformed, before it got to the operation: one
+// that holds a value it cannot take, as one longer than its field allows. The page's fields take
+// no more than the service does, so such a refusal comes where the two have fallen out of step.
+const MALFORMED = 422;
+// What each field of an account's request takes, by the name the request gives it, said for a
+// malformed request by the fields the service named.
+const FIELDS_TAKE: Record<string, Words> = {
+  name: REFUSALS.name_not_allowed,
+  password: REFUSALS.password_too_long,
+  current: REFUSALS.password_too_long,
+  new: REFUSALS.password_too_long,
+  invite: {
+    zh: `邀请码是 ${WRITTEN_CODE_CHARACTERS} 个字符，写成 ${CODE_PLACEHOLDER} 这样。`,
+    en: `An invite code is ${WRITTEN_CODE_CHARACTERS} characters, written as ${CODE_PLACEHOLDER}.`,
+  },
+  note: {
+    zh: `备注最多 ${INVITE_NOTE_CHARACTERS} 个字符。`,
+    en: `A note has at most ${INVITE_NOTE_CHARACTERS} characters.`,
+  },
+};
+// A malformed request whose fields the service named none of those above.
+const MALFORMED_ELSE: Words = {
+  zh: "服务不接受所填的内容。",
+  en: "The service does not take what was filled in.",
+};
+const SENTENCES_APART: Words = { zh: "", en: " " };
+
+// What the fields a malformed request was refused for take, each said once.
+function malformedText(fields: readonly string[], say: Say): string {
+  const said = new Set(fields.map((field) => FIELDS_TAKE[field] ?? MALFORMED_ELSE));
+  if (said.size === 0) {
+    said.add(MALFORMED_ELSE);
+  }
+  return Array.from(said, (words) => say(words)).join(say(SENTENCES_APART));
+}
+
 // Why an operation on accounts failed, said in the language on show: a refusal of the service's
-// by its kind, and any other failure, as a service that did not answer, as requests say it.
+// by its kind, a malformed request by what its fields take, and any other failure, as a service
+// that did not answer, as requests say it.
 export function accountFailureText(error: unknown, say: Say): string {
-  if (!(error instanceof Refused) || error.kind === undefined) {
+  if (!(error instanceof Refused)) {
     return requestReason(error);
+  }
+  if (error.kind === undefined) {
+    return error.status === MALFORMED
+      ? malformedText(error.malformed, say)
+      : requestReason(error);
   }
   if (error.kind === "too_many_attempts") {
     const seconds = error.retryAfter ?? HELD_BACK_SECONDS;
