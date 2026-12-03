@@ -1,6 +1,5 @@
 import time
 from collections.abc import Callable, Iterator
-from contextlib import contextmanager
 from typing import Any
 
 import httpx
@@ -9,8 +8,8 @@ from tests.yt_dlp_standin import YtDlpStandin
 
 # The sites that feeds and pages are fetched from while a test polls or finds a feed, answered
 # in the test's own process as each test scripts them: what each address answers, and every
-# request heard, each redirect a request of its own. httpx's client and httpx.stream answer from
-# them.
+# request heard, each redirect a request of its own. The transport egress judges requests by, and
+# httpx's client made without a transport, as the RSSHub instance's is, answer from them.
 
 Answer = Callable[[httpx.Request], httpx.Response]
 CONTENT_TYPE = "content-type"
@@ -63,21 +62,19 @@ class FeedSites:
     def asked(self) -> list[str]:
         return [str(request.url) for request in self.requests]
 
+    def transport(self) -> httpx.BaseTransport:
+        return httpx.MockTransport(self.answer)
+
     def client(self) -> type[httpx.Client]:
-        # httpx's client, answering every request from these sites, whatever transport or mounts
-        # the code that makes it gives it.
-        transport = httpx.MockTransport(self.answer)
+        # httpx's client, answering from these sites every request of a client made without a
+        # transport of its own, whatever mounts the code that makes it gives it.
+        transport = self.transport()
 
         class StandinClient(httpx.Client):
             def __init__(self, *given: Any, **options: Any) -> None:
-                super().__init__(*given, **(options | {"transport": transport, "mounts": None}))
+                super().__init__(*given, **({"transport": transport} | options | {"mounts": None}))
 
         return StandinClient
-
-    @contextmanager
-    def stream(self, method: str, url: httpx.URL | str, **options: Any) -> Iterator[httpx.Response]:
-        with self.client()() as client, client.stream(method, url, **options) as response:
-            yield response
 
 
 def answered(content: bytes, headers: httpx.Headers, status: int = 200) -> Answer:

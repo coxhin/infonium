@@ -1,12 +1,13 @@
-import os
 import re
+import select
 import socket
+import ssl
 import struct
 import sys
 import time
-from collections.abc import Sequence
-from contextlib import suppress
-from enum import IntEnum
+from collections.abc import Callable, Iterable, Iterator, Sequence
+from contextlib import contextmanager, suppress
+from enum import IntEnum, StrEnum
 from ipaddress import (
     IPv4Address,
     IPv4Network,
@@ -18,9 +19,11 @@ from ipaddress import (
 from pathlib import Path
 from queue import SimpleQueue
 from socketserver import BaseRequestHandler, ThreadingTCPServer
-from threading import BoundedSemaphore, Thread
+from threading import BoundedSemaphore, Thread, local
 from typing import Any
 
+import httpcore
+import httpx
 import psutil
 from pydantic import BaseModel
 
@@ -89,6 +92,33 @@ CLOSING_LIMIT_SECONDS = 5.0
 CONNECTIONS_AT_ONCE = 64
 RELAYED_BYTES = 64 * 1024
 
+# What a wait on a connection of the public transport says that would end at once, its
+# thread's time being up.
+TIME_UP = "the time of the fetch is up"
+# The failures of httpcore by the kinds of httpx that the callers of a client catch: httpx's
+# own transport raises those, and takes no network backend through which the judgment would
+# make its connections.
+HTTPX_FAILURES: dict[type[Exception], type[httpx.TransportError]] = {
+    httpcore.ConnectTimeout: httpx.ConnectTimeout,
+    httpcore.ReadTimeout: httpx.ReadTimeout,
+    httpcore.WriteTimeout: httpx.WriteTimeout,
+    httpcore.PoolTimeout: httpx.PoolTimeout,
+    httpcore.TimeoutException: httpx.TimeoutException,
+    httpcore.ConnectError: httpx.ConnectError,
+    httpcore.ReadError: httpx.ReadError,
+    httpcore.WriteError: httpx.WriteError,
+    httpcore.NetworkError: httpx.NetworkError,
+    httpcore.ProxyError: httpx.ProxyError,
+    httpcore.UnsupportedProtocol: httpx.UnsupportedProtocol,
+    httpcore.LocalProtocolError: httpx.LocalProtocolError,
+    httpcore.RemoteProtocolError: httpx.RemoteProtocolError,
+    httpcore.ProtocolError: httpx.ProtocolError,
+}
+
+# The moment, on the monotonic clock, by which every wait on a connection that a thread makes
+# through the public transport ends, where the thread set one.
+waits_end = local()
+
 
 class AddressKind(IntEnum):
     IPV4 = 1
@@ -104,15 +134,24 @@ class SocksReply(IntEnum):
     ADDRESS_KIND_NOT_SUPPORTED = 8
 
 
+class RefusalKind(StrEnum):
+    # Why the proxy did not make a connection: the host has an address that is not public, or
+    # the connection failed.
+    NOT_PUBLIC = "not-public"
+    FAILED = "failed"
+
+
 class Refusal(BaseModel):
-    # A connection the browser asked the proxy for and did not get, and why.
+    # A connection a program asked the proxy for and did not get, and why.
     host: str
     port: int
+    kind: RefusalKind
     reason: str
 
 
 class NotPublicAddress(Exception):
-    # An address the proxy does not connect to, named in what it says.
+    # A host that no connection is made to, as it has an address that is not public; what it
+    # says names the address, for this machine's log and no reader.
     pass
 
 
@@ -189,16 +228,30 @@ def own_networks() -> list[Network]:
     ]
 
 
-def public_connection(host: str, port: int) -> socket.socket:
-    # A connection to a host, made to an address that was judged: the name is looked up once,
-    # and the networks of this machine are read at each connection, since they change. The
-    # addresses are tried in the order the lookup gives them, each with an equal share of the
-    # time left, as a browser goes on to the next address of a host it cannot reach at one.
-    found = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM, flags=socket.AI_ADDRCONFIG)
+def not_public(found: list[tuple[Any, ...]]) -> list[str]:
+    # Of the addresses a lookup found, those that are not public, judged against the networks
+    # of this machine as they stand, since they change.
     networks = own_networks()
-    for *_, place in found:
-        if not is_public(ip_address(place[0]), networks):
-            raise NotPublicAddress(f"{place[0]} is not a public address")
+    return [place[0] for *_, place in found if not is_public(ip_address(place[0]), networks)]
+
+
+def looked_up(host: str) -> list[tuple[Any, ...]]:
+    # The addresses of every family that a lookup finds for a host another program connects to:
+    # none for a name that names nothing, or that no lookup takes.
+    try:
+        return socket.getaddrinfo(host, None, type=socket.SOCK_STREAM)
+    except (socket.gaierror, ValueError):
+        return []
+
+
+def public_connection(host: str, port: int) -> socket.socket:
+    # A connection to a host, made to an address that was judged: the name is looked up once.
+    # The addresses are tried in the order the lookup gives them, each with an equal share of
+    # the time left, as a browser goes on to the next address of a host it cannot reach at one.
+    found = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM, flags=socket.AI_ADDRCONFIG)
+    refused = not_public(found)
+    if refused:
+        raise NotPublicAddress(f"{refused[0]} is not a public address")
     deadline = time.monotonic() + CONNECTION_LIMIT_SECONDS
     failures: list[OSError] = []
     for tried, (family, kind, protocol, _, place) in enumerate(found):
@@ -213,6 +266,191 @@ def public_connection(host: str, port: int) -> socket.socket:
         connection.settimeout(None)
         return connection
     raise failures[-1]
+
+
+@contextmanager
+def waits_ending_by(moment: float) -> Iterator[None]:
+    # While it lasts, every wait on a connection that this thread makes through the public
+    # transport ends by the moment given on the monotonic clock.
+    waits_end.at = moment
+    try:
+        yield
+    finally:
+        del waits_end.at
+
+
+def within(timeout: float | None) -> float | None:
+    # A wait on a connection, cut to end when its thread's time is up, where the thread set a
+    # moment for it; one that would end at once has timed out.
+    ends: float | None = getattr(waits_end, "at", None)
+    if ends is None:
+        return timeout
+    left = ends - time.monotonic()
+    if left <= 0:
+        raise TimeoutError(TIME_UP)
+    return left if timeout is None else min(timeout, left)
+
+
+def is_readable(connection: socket.socket) -> bool:
+    # Whether a read would end at once, which for a connection that waits for its next request
+    # is its server having closed it.
+    if connection.fileno() < 0:
+        return True
+    poll = select.poll()
+    poll.register(connection, select.POLLIN)
+    return bool(poll.poll(0))
+
+
+@contextmanager
+def failing_as(overdue: type[Exception], broken: type[Exception]) -> Iterator[None]:
+    # A failure of a connection, as httpcore names it for the step that failed.
+    try:
+        yield
+    except TimeoutError as failure:
+        raise overdue(error_text(failure)) from failure
+    except OSError as failure:
+        raise broken(error_text(failure)) from failure
+
+
+@contextmanager
+def failing_as_httpx() -> Iterator[None]:
+    # A failure of httpcore's, as httpx's own transport names it.
+    try:
+        yield
+    except tuple(HTTPX_FAILURES) as failure:
+        named = next(kind for kind in type(failure).__mro__ if kind in HTTPX_FAILURES)
+        raise HTTPX_FAILURES[named](error_text(failure)) from failure
+
+
+class JudgedStream(httpcore.NetworkStream):
+    # A connection that egress's judgment made, or the secure connection made over it, as
+    # httpcore's own streams speak over a socket.
+    def __init__(self, connection: socket.socket) -> None:
+        self.connection = connection
+
+    def read(self, max_bytes: int, timeout: float | None = None) -> bytes:
+        with failing_as(httpcore.ReadTimeout, httpcore.ReadError):
+            self.connection.settimeout(within(timeout))
+            return self.connection.recv(max_bytes)
+
+    def write(self, buffer: bytes, timeout: float | None = None) -> None:
+        with failing_as(httpcore.WriteTimeout, httpcore.WriteError):
+            self.connection.settimeout(within(timeout))
+            self.connection.sendall(buffer)
+
+    def close(self) -> None:
+        self.connection.close()
+
+    def start_tls(
+        self,
+        ssl_context: ssl.SSLContext,
+        server_hostname: str | None = None,
+        timeout: float | None = None,
+    ) -> httpcore.NetworkStream:
+        # The certificate is checked for the host the address names, whatever address of it
+        # the connection was made to.
+        try:
+            with failing_as(httpcore.ConnectTimeout, httpcore.ConnectError):
+                self.connection.settimeout(within(timeout))
+                secured = ssl_context.wrap_socket(self.connection, server_hostname=server_hostname)
+        except BaseException:
+            self.connection.close()
+            raise
+        return JudgedStream(secured)
+
+    def get_extra_info(self, info: str) -> Any:
+        # httpcore asks of a secure connection the protocol agreed on, which the socket tells.
+        match info:
+            case "ssl_object" if isinstance(self.connection, ssl.SSLSocket):
+                return self.connection
+            case "socket":
+                return self.connection
+            case "client_addr":
+                return self.connection.getsockname()
+            case "server_addr":
+                return self.connection.getpeername()
+            case "is_readable":
+                return is_readable(self.connection)
+            case _:
+                return None
+
+
+class PublicBackend(httpcore.NetworkBackend):
+    # Every connection is made by egress's judgment, as the browser's are: the host's name is
+    # looked up once, every address it has must be public, and the connection is made to an
+    # address that was judged, in the time that judgment allows. A redirect to another host
+    # is a connection of its own, and judged as one.
+    def connect_tcp(
+        self,
+        host: str,
+        port: int,
+        timeout: float | None = None,
+        local_address: str | None = None,
+        socket_options: Iterable[Any] | None = None,
+    ) -> httpcore.NetworkStream:
+        with failing_as(httpcore.ConnectTimeout, httpcore.ConnectError):
+            # No connection is begun once its thread's time is up; the making of one is given
+            # the time the judgment gives it.
+            within(timeout)
+            return JudgedStream(public_connection(host, port))
+
+    def sleep(self, seconds: float) -> None:
+        time.sleep(seconds)
+
+
+class AnswerBytes(httpx.SyncByteStream):
+    # The body of an answer that httpcore read, for httpx.
+    def __init__(self, answer: httpcore.Response) -> None:
+        self.answer = answer
+
+    def __iter__(self) -> Iterator[bytes]:
+        with failing_as_httpx():
+            yield from self.answer.iter_stream()
+
+    def close(self) -> None:
+        self.answer.close()
+
+
+class PublicTransport(httpx.BaseTransport):
+    # httpx's requests sent over a pool of httpcore's connections, each made through
+    # PublicBackend. A secure connection's certificate is checked by httpx's own context: it
+    # must name the host, and an authority must have signed it that certifi lists, or the file
+    # SSL_CERT_FILE names. A host refused by the judgment is raised as NotPublicAddress.
+    def __init__(self) -> None:
+        self.pool = httpcore.ConnectionPool(
+            ssl_context=httpx.create_ssl_context(), network_backend=PublicBackend()
+        )
+
+    def handle_request(self, request: httpx.Request) -> httpx.Response:
+        with failing_as_httpx():
+            answer = self.pool.handle_request(
+                httpcore.Request(
+                    method=request.method,
+                    url=httpcore.URL(
+                        scheme=request.url.raw_scheme,
+                        host=request.url.raw_host,
+                        port=request.url.port,
+                        target=request.url.raw_path,
+                    ),
+                    headers=request.headers.raw,
+                    content=request.stream,
+                    extensions=request.extensions,
+                )
+            )
+        return httpx.Response(
+            status_code=answer.status,
+            headers=answer.headers,
+            stream=AnswerBytes(answer),
+            extensions=answer.extensions,
+        )
+
+    def close(self) -> None:
+        self.pool.close()
+
+
+def public_transport() -> httpx.BaseTransport:
+    # What every address that a reader gave, or that a source led to, is fetched through.
+    return PublicTransport()
 
 
 def socks_reply(reply: SocksReply) -> bytes:
@@ -280,16 +518,18 @@ def relayed(source: socket.socket, sink: socket.socket) -> None:
 
 
 class PublicProxy(ThreadingTCPServer):
-    # The proxy a browser connects through. It serves only the processes the renderer it
-    # runs in started, connects only to public addresses, and hands what it refused to the
-    # one who reads them, through a queue that each connection only writes to.
+    # The proxy a program of infonium's connects through: a browser, or yt-dlp. It serves only
+    # the processes it is given, as they stand when a connection comes, which infonium started;
+    # it connects only to public addresses, and hands what it refused to the one who reads
+    # them, through a queue that each connection only writes to.
     daemon_threads = True
     # Connections wait to be looked at, as many as are carried at once, rather than be turned
     # away while others are.
     request_queue_size = CONNECTIONS_AT_ONCE
 
-    def __init__(self) -> None:
+    def __init__(self, served: Callable[[], list[psutil.Process]]) -> None:
         super().__init__((LOOPBACK, EVERY_PORT), SocksConnection)
+        self.served = served
         self.refused: SimpleQueue[Refusal] = SimpleQueue()
         self.carried = BoundedSemaphore(CONNECTIONS_AT_ONCE)
         self.holders: list[psutil.Process] = []
@@ -309,13 +549,13 @@ class PublicProxy(ThreadingTCPServer):
 
     def verify_request(self, request: Any, client_address: Any) -> bool:
         # A connection is taken, before it holds any of the connections carried at once, only
-        # when the process that holds its other end is the one that held those before, the
-        # browser's process for the network, or, while none is known or it has ended, a
-        # process the renderer started. Another process of this machine, of any user, finds
+        # when the process that holds its other end is the one that held those before, as the
+        # browser's process for the network, or, while none is known or it has ended, one of
+        # the processes the proxy serves. Another process of this machine, of any user, finds
         # the proxy closed, and a look at one process is all its connection costs.
         sockets = connection_sockets(client_address, (LOOPBACK, self.port()))
         holders = [holder for holder in self.holders if lineage.is_alive(holder)]
-        for process in holders or lineage.descendants(os.getpid()):
+        for process in holders or self.served():
             if sockets & lineage.held_sockets(lineage.held_descriptors([process])):
                 self.holders = [process]
                 return True
@@ -342,7 +582,7 @@ class PublicProxy(ThreadingTCPServer):
 
 
 class SocksConnection(BaseRequestHandler):
-    # One connection the browser asks the proxy for, carried until either side closes it.
+    # One connection a program asks the proxy for, carried until either side closes it.
     server: PublicProxy
 
     def handle(self) -> None:
@@ -352,12 +592,17 @@ class SocksConnection(BaseRequestHandler):
         except MalformedRequest as malformed:
             client.sendall(socks_reply(malformed.reply))
             return
-        # The browser is told only that the connection was refused; the proxy keeps the
+        # The program is told only that the connection was refused; the proxy keeps the
         # reason, for the report of a page that could not be opened.
         try:
             upstream = public_connection(host, port)
         except (OSError, NotPublicAddress) as refused:
-            self.server.refuse(Refusal(host=host, port=port, reason=error_text(refused)))
+            kind = (
+                RefusalKind.NOT_PUBLIC
+                if isinstance(refused, NotPublicAddress)
+                else RefusalKind.FAILED
+            )
+            self.server.refuse(Refusal(host=host, port=port, kind=kind, reason=error_text(refused)))
             client.sendall(socks_reply(SocksReply.NOT_ALLOWED))
             return
         with upstream:

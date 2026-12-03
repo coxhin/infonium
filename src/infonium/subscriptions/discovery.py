@@ -1,5 +1,6 @@
 import re
 from collections.abc import Callable, Mapping
+from functools import partial
 from http import HTTPStatus
 from typing import Annotated
 from urllib.parse import parse_qs, urlencode, urljoin, urlsplit
@@ -8,7 +9,9 @@ import httpx
 import trafilatura
 from pydantic import BaseModel, Field, StringConstraints, ValidationError
 
+from infonium import egress
 from infonium.document import (
+    NOT_PUBLIC_SOURCE,
     PAGE_MEDIA_TYPES,
     STATUS_NAMES,
     WORD_GAP,
@@ -16,6 +19,7 @@ from infonium.document import (
     error_status,
     error_text,
 )
+from infonium.subscriptions import route_hosts
 from infonium.subscriptions.feed import (
     ADDRESS_CHARACTERS,
     ALTERNATE,
@@ -45,6 +49,7 @@ from infonium.subscriptions.fetcher import (
     changed,
     ends_in,
     feed_limit,
+    same_server,
     unreached,
 )
 from infonium.subscriptions.radar import (
@@ -230,6 +235,20 @@ YOUTUBE_CONSENT = (
 # What yt-dlp said is told after the sentence, where it said something.
 NO_CHANNEL = "YouTube names no channel at {address}"
 TOLD_WITH = "{sentence}: {said}"
+# A feed that a page names, or a place where its site would keep one, that leads off the public
+# internet is passed over as one that cannot be read, and is not named: it is no address the
+# reader gave.
+PASSED_OVER = NOT_PUBLIC_SOURCE.format(source="it")
+# What egress is told of a host off the public internet that leads it to refuse a discovery or a
+# poll, for this machine's log; the reader is told of the address they gave.
+NAMED_OFF_THE_INTERNET = "{host}, which {route} names, has no public address here"
+LED_OFF_THE_INTERNET = "yt-dlp was refused a host of {address} that is not public"
+# RSSHub fetches the page of every posting of a route asked in full text, wherever the posting
+# leads; infonium cannot hold that to the public internet.
+FULL_TEXT_ASKED = (
+    "{route} asks RSSHub for the page of every posting (mode=fulltext), which infonium cannot hold"
+    " to the public internet"
+)
 
 
 class RSSHubFault(UnreadableFeed):
@@ -398,32 +417,36 @@ def named_channel(address: str) -> str:
     # The id of the channel that an address names by its handle or an older name, as yt-dlp
     # finds it. Where yt-dlp fails, or what it reports holds no id of a channel's shape, the
     # address is refused, with what yt-dlp said on one line, without its prefix and colours.
-    # Loaded here, as loading yt-dlp at the fetcher's start would cost every poll 0.09 s.
+    # Loaded here, as loading yt-dlp at the fetcher's start would cost every poll 0.09 s. yt-dlp is
+    # held to public addresses as in fetching a media page; where it was refused a host off the
+    # public internet, the address led there.
     import yt_dlp.utils
 
-    from infonium.media import REQUEST_RETRIES, SILENCE_LIMIT_SECONDS, UNCOLOURED
+    from infonium.media import REQUEST_RETRIES, SILENCE_LIMIT_SECONDS, UNCOLOURED, HeldDownloader
 
     refused = NO_CHANNEL.format(address=address)
-    try:
-        with yt_dlp.YoutubeDL(
-            # yt-dlp takes False for no cache folder, where its stubs allow only a folder's path.
-            {  # type: ignore[arg-type]
-                "allowed_extractors": [re.escape(CHANNEL_EXTRACTOR)],
-                "playlist_items": NO_ENTRY,
-                "cachedir": False,
-                "socket_timeout": SILENCE_LIMIT_SECONDS,
-                "extractor_retries": REQUEST_RETRIES,
-                "color": {"stderr": UNCOLOURED, "stdout": UNCOLOURED},
-                "quiet": True,
-                "no_warnings": True,
-            }
-        ) as finder:
+    with HeldDownloader(
+        {
+            "allowed_extractors": [re.escape(CHANNEL_EXTRACTOR)],
+            "playlist_items": NO_ENTRY,
+            "cachedir": False,
+            "socket_timeout": SILENCE_LIMIT_SECONDS,
+            "extractor_retries": REQUEST_RETRIES,
+            "color": {"stderr": UNCOLOURED, "stdout": UNCOLOURED},
+            "quiet": True,
+            "no_warnings": True,
+        }
+    ) as finder:
+        try:
             found = finder.extract_info(address, download=False)
-    except yt_dlp.utils.DownloadError as failure:
-        uncoloured = yt_dlp.utils.remove_terminal_sequences(str(failure)).strip()
-        said = WORD_GAP.join(uncoloured.removeprefix(YTDLP_ERROR).split())
-        told = TOLD_WITH.format(sentence=refused, said=said) if said else refused
-        raise UnreadableFeed(told) from failure
+        except yt_dlp.utils.DownloadError as failure:
+            if finder.was_led_off_the_internet():
+                said = LED_OFF_THE_INTERNET.format(address=address)
+                raise egress.NotPublicAddress(said) from failure
+            uncoloured = yt_dlp.utils.remove_terminal_sequences(str(failure)).strip()
+            said = WORD_GAP.join(uncoloured.removeprefix(YTDLP_ERROR).split())
+            told = TOLD_WITH.format(sentence=refused, said=said) if said else refused
+            raise UnreadableFeed(told) from failure
     try:
         return NamedChannel.model_validate(found).channel_id
     except ValidationError as failure:
@@ -434,9 +457,10 @@ def discovered_at(address: str, allowance: Allowance) -> Discovered:
     # The feed itself, or the first that reads of the feeds a page names and then of the places
     # where its site would keep one: on YouTube the feed of the channel whose id the page
     # carries, elsewhere the places where feeds commonly are. A feed that cannot be fetched or
-    # read is passed over for the next. Where YouTube answers with its page that asks for
-    # consent, the feed is that of the channel the address names by its handle or an older
-    # name, found through yt-dlp; any other address is refused there.
+    # read, or that leads off the public internet, is passed over for the next. Where YouTube
+    # answers with its page that asks for consent, the feed is that of the channel the address
+    # names by its handle or an older name, found through yt-dlp; any other address is refused
+    # there.
     answer = fetched_answer(address, allowance)
     host = urlsplit(answer.address).hostname
     if host == YOUTUBE_CONSENT_HOST and is_named_channel(address):
@@ -459,6 +483,8 @@ def discovered_at(address: str, allowance: Allowance) -> Discovered:
             reasons.append(str(refusal))
         except (httpx.HTTPError, httpx.InvalidURL) as failure:
             reasons.append(unreached(feed, failure))
+        except egress.NotPublicAddress:
+            reasons.append(PASSED_OVER)
     if named:
         raise UnreadableFeed(NAMED_FEEDS_UNREADABLE.format(address=address, reason=reasons[0]))
     raise UnreadableFeed(NAMES_NO_FEED.format(address=address))
@@ -502,6 +528,18 @@ def said_by_rsshub(status: int, page: bytes) -> str:
     return SAID.format(status=named, message=said) if said else named
 
 
+def unjudged_at(instance: httpx.URL, url: httpx.URL) -> bool:
+    # Whether a request goes to the RSSHub instance without egress's judgment: one to the
+    # instance's own scheme, host and port, for a route that names no host off the public
+    # internet and asks for no posting's page.
+    route = url.raw_path.decode().removeprefix(instance.raw_path.decode().rstrip(ROUTE_APART))
+    return (
+        same_server(url, instance)
+        and not route_hosts.asks_full_text(route)
+        and route_hosts.refused_host(route) is None
+    )
+
+
 def asked_of_rsshub(
     address: str,
     rsshub: str,
@@ -513,11 +551,21 @@ def asked_of_rsshub(
     # What the RSSHub instance at the address given answers a route's address with, asked with
     # its key. An instance that does not answer, one that refuses the key, and one that would
     # lead the key away to another server, are told as what they are; the address with the key
-    # is in no sentence.
+    # is in no sentence. A route that names a host off the public internet, or asks for the page
+    # of every posting, is not asked; the instance is reached as it is, and every request a
+    # redirect of its leads to elsewhere is judged by egress.
     instance = rsshub.rstrip(ROUTE_APART)
     asked = served_at(address, rsshub)
+    route = route_of(address)
+    if route_hosts.asks_full_text(route):
+        raise UnreadableFeed(FULL_TEXT_ASKED.format(route=address))
+    off_the_internet = route_hosts.refused_host(route)
+    if off_the_internet is not None:
+        said = NAMED_OFF_THE_INTERNET.format(host=off_the_internet, route=address)
+        raise egress.NotPublicAddress(said)
+    unjudged = partial(unjudged_at, httpx.URL(rsshub))
     try:
-        answer = answer_within(asked, validators, allowance, limit_of, rsshub_query(key))
+        answer = answer_within(asked, validators, allowance, limit_of, rsshub_query(key), unjudged)
     except LedAway as failure:
         raise RSSHubFault(KEY_KEPT.format(said=failure)) from failure
     except NOT_REACHED as failure:
@@ -525,7 +573,6 @@ def asked_of_rsshub(
         raise SilentRSSHub(SILENT_RSSHUB.format(instance=instance, reason=reason)) from failure
     except httpx.TransportError as failure:
         reason = FAILED.format(kind=type(failure).__name__, said=error_text(failure))
-        route = route_of(address)
         said = ROUTE_BROKEN_OFF.format(instance=instance, route=route, reason=reason)
         raise UnreadableFeed(said) from failure
     refused = answer.status == HTTPStatus.FORBIDDEN
@@ -685,7 +732,8 @@ def discovered_feed(address: str, rsshub: str, key: str | None = None) -> Discov
     # Podcasts, and YouTube's channels and playlists named by their ids, are found by their
     # addresses alone. Whichever rule refuses the address, the reader is told what they may give
     # instead; where the instance itself is at fault, that is told, and no route is advised. A
-    # failure to connect is left as httpx raises it.
+    # failure to connect is left as httpx raises it, and an address that leads off the public
+    # internet as egress does.
     try:
         return found_by_rules(address, rsshub, key)
     except RSSHubFault:

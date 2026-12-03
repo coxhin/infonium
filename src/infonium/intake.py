@@ -14,7 +14,18 @@ import filetype
 import httpx
 from pydantic import BaseModel
 
-from infonium import browser, captions, guard, media, pdf, recording, speech, webpage, webpictures
+from infonium import (
+    browser,
+    captions,
+    egress,
+    guard,
+    media,
+    pdf,
+    recording,
+    speech,
+    webpage,
+    webpictures,
+)
 from infonium.announcement import Announcement
 from infonium.document import (
     BROKEN_OFF_SOURCE,
@@ -22,6 +33,7 @@ from infonium.document import (
     FETCH_TIMEOUT_SECONDS,
     HTML_MEDIA_TYPE,
     LITTLE_TEXT_WORDS,
+    NOT_PUBLIC_SOURCE,
     OVERDUE_SOURCE,
     OVERSIZE_SOURCE,
     PAGE_MEDIA_TYPES,
@@ -158,30 +170,38 @@ def media_type_of(file: Path, declared: str) -> str:
 
 
 def fetched(url: str, directory: Path) -> Source:
+    # Every connection, that of each redirect among them, is made by egress's judgment; an
+    # address that leads off the public internet is refused as the address the reader gave.
     file = directory / FETCHED_FILE
     began = time.monotonic()
-    with httpx.stream(
-        "GET",
-        url,
-        follow_redirects=True,
-        timeout=FETCH_TIMEOUT_SECONDS,
-        headers={"User-Agent": USER_AGENT},
-    ) as response:
-        if not response.is_success:
-            raise UnreadableSource(error_status(str(response.url), response.status_code))
-        if guard.is_guarded(response.headers):
-            raise UnreadableSource(turned_away(url))
-        with file.open("wb") as kept:
-            # Bytes are taken as they arrive, so that a source that only trickles is still
-            # held to the time a fetch may take.
-            for chunk in response.iter_bytes():
-                kept.write(chunk)
-                if kept.tell() > FETCH_LIMIT_BYTES:
-                    raise UnreadableSource(OVERSIZE_SOURCE.format(source=url))
-                if time.monotonic() - began > FETCH_LIMIT_SECONDS:
-                    raise UnreadableSource(OVERDUE_SOURCE.format(source=url))
-        declared = response.headers.get(CONTENT_TYPE, UNDECLARED)
-        reference = str(response.url.copy_with(fragment=None))
+    try:
+        with (
+            httpx.Client(transport=egress.public_transport(), trust_env=False) as client,
+            client.stream(
+                "GET",
+                url,
+                follow_redirects=True,
+                timeout=FETCH_TIMEOUT_SECONDS,
+                headers={"User-Agent": USER_AGENT},
+            ) as response,
+        ):
+            if not response.is_success:
+                raise UnreadableSource(error_status(str(response.url), response.status_code))
+            if guard.is_guarded(response.headers):
+                raise UnreadableSource(turned_away(url))
+            with file.open("wb") as kept:
+                # Bytes are taken as they arrive, so that a source that only trickles is still
+                # held to the time a fetch may take.
+                for chunk in response.iter_bytes():
+                    kept.write(chunk)
+                    if kept.tell() > FETCH_LIMIT_BYTES:
+                        raise UnreadableSource(OVERSIZE_SOURCE.format(source=url))
+                    if time.monotonic() - began > FETCH_LIMIT_SECONDS:
+                        raise UnreadableSource(OVERDUE_SOURCE.format(source=url))
+            declared = response.headers.get(CONTENT_TYPE, UNDECLARED)
+            reference = str(response.url.copy_with(fragment=None))
+    except egress.NotPublicAddress as refused:
+        raise UnreadableSource(NOT_PUBLIC_SOURCE.format(source=url)) from refused
     return Source(file=file, media_type=media_type_of(file, declared), reference=reference)
 
 

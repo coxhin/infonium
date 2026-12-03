@@ -18,7 +18,7 @@ from pydantic import BaseModel
 
 from infonium import browser
 from infonium.document import UnreadableSource
-from infonium.egress import LOOPBACK, PublicProxy, Refusal
+from infonium.egress import LOOPBACK, PublicProxy, Refusal, RefusalKind
 
 URL = "https://example.test/app"
 PROGRAM = "/opt/google/chrome/chrome"
@@ -154,27 +154,61 @@ def test_infoniums_own_reason_is_its_first_line(first: str, rest: str) -> None:
     )
 
 
+def refused_hop_reason(hop: str, refused: Refusal) -> str:
+    # Why a rendering ended whose page was led to the hop given, which the proxy refused as
+    # given, beside a refusal of another host.
+    other = Refusal(
+        host="elsewhere.test",
+        port=refused.port,
+        kind=RefusalKind.FAILED,
+        reason="elsewhere.test did not answer",
+    )
+    rendering = browser.PageRendering(URL, PROGRAM, proxy_that_refused([refused, other]))
+    rendering.failed_hops.append(browser.FailedHop(url=hop, failure=browser.PROXY_FAILURE))
+    error = PlaywrightError(
+        f"Page.goto: {browser.PROXY_FAILURE} at {hop}" + CALL_LOG.format(address=hop)
+    )
+    return rendering.ending_reason(error)
+
+
 @pytest.mark.parametrize(
     ("hop", "host", "port"),
     [
         ("http://127.0.0.1:28850/", "127.0.0.1", 28850),
         ("https://intranet.test/wiki", "intranet.test", 443),
         ("http://[::1]:8080/x", "::1", 8080),
-        ("http://router.test/", "router.test", 80),
+        ("http://192.168.0.1/", "192.168.0.1", 80),
     ],
 )
-def test_a_page_the_proxy_refused_is_given_the_proxys_reason(
+def test_a_page_led_off_the_public_internet_is_told_by_the_address_given(
     hop: str, host: str, port: int
 ) -> None:
-    refused = Refusal(host=host, port=port, reason=f"{host} is not a public address")
-    other = Refusal(host="elsewhere.test", port=port, reason="elsewhere.test did not answer")
-    rendering = browser.PageRendering(URL, PROGRAM, proxy_that_refused([refused, other]))
-    rendering.failed_hops.append(browser.FailedHop(url=hop, failure=browser.PROXY_FAILURE))
-    error = PlaywrightError(
-        f"Page.goto: {browser.PROXY_FAILURE} at {hop}" + CALL_LOG.format(address=hop)
+    refused = Refusal(
+        host=host,
+        port=port,
+        kind=RefusalKind.NOT_PUBLIC,
+        reason=f"{host} is not a public address",
     )
-    assert rendering.ending_reason(error) == f"{hop} could not be opened: {refused.reason}", (
-        "a page whose address the proxy refused was not given the proxy's reason"
+    assert refused_hop_reason(hop, refused) == (
+        f"{URL} leads to an address that is not on the public internet"
+    ), "a page led to an address that is not public was not told by its own address alone"
+
+
+@pytest.mark.parametrize(
+    ("hop", "host", "port"),
+    [
+        ("https://news.test/wiki", "news.test", 443),
+        ("http://pages.test:8080/x", "pages.test", 8080),
+    ],
+)
+def test_a_page_the_proxy_could_not_connect_is_given_the_proxys_reason(
+    hop: str, host: str, port: int
+) -> None:
+    failed = Refusal(
+        host=host, port=port, kind=RefusalKind.FAILED, reason="[Errno 111] Connection refused"
+    )
+    assert refused_hop_reason(hop, failed) == f"{hop} could not be opened: {failed.reason}", (
+        "a page whose connection the proxy could not make was not given the proxy's reason"
     )
 
 
@@ -323,7 +357,7 @@ def test_a_page_in_the_browser_does_not_reach_this_machine(chrome: Path, tmp_pat
         finally:
             server.shutdown()
     assert str(raised.value) == (
-        f"http://{LOOPBACK}:{LOCAL_PAGE_PORT}/ could not be opened: "
-        f"{LOOPBACK} is not a public address"
+        f"http://{LOOPBACK}:{LOCAL_PAGE_PORT}/ leads to an address that is not on the public "
+        "internet"
     ), f"a page of this machine was not refused by the proxy: {raised.value}"
     assert CountedRequests.heard == [], "the browser reached a page of this machine"

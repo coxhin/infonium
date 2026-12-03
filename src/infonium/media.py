@@ -5,16 +5,21 @@ import subprocess
 import sys
 import time
 import traceback
+import urllib.request
 from collections.abc import Mapping
 from enum import StrEnum
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Thread
 from typing import Annotated, Any, Final, Literal
+from urllib.parse import urlsplit
 
+import psutil
 from pydantic import BaseModel, Field, TypeAdapter
 from yt_dlp import YoutubeDL
 from yt_dlp.extractor import get_info_extractor
+from yt_dlp.networking import Request, Response
+from yt_dlp.networking.exceptions import RequestError
 
 from infonium import lineage
 from infonium.announcement import AnnouncedText, Announcement
@@ -28,12 +33,14 @@ from infonium.captions import (
     vtt_parts,
 )
 from infonium.document import (
+    NOT_PUBLIC_SOURCE,
     OVERDUE_SOURCE,
     OVERSIZE_SOURCE,
     Tagged,
     UnreadableSource,
     error_text,
 )
+from infonium.egress import LOOPBACK, PublicProxy, RefusalKind
 from infonium.recording import AAC, AudioTrack, audio_length, audio_track
 from infonium.transcript import Transcript
 
@@ -96,12 +103,10 @@ DOWNLOADED_BYTES = "downloaded_bytes"
 # group it leads. Started with a standard input that is at its end, it ends at once.
 FETCHER = [sys.executable, lineage.RUN_AS_MODULE, __spec__.name]
 # The fetcher takes, of infonium's environment, the PATH, on which yt-dlp finds ffmpeg, the
-# locale, the proxies, which yt-dlp reads as urllib does, and yt-dlp's own settings, such as
-# YTDLP_NO_PLUGINS; the ffmpeg it starts is given the same. Driven as here, yt-dlp reads no
-# configuration file, and its cache is a folder of the fetch.
-FETCHER_TAKES = re.compile(
-    "|".join((lineage.SEARCH_PATH, lineage.LOCALE, lineage.PROXIES, lineage.YTDLP_SETTINGS))
-)
+# locale, and yt-dlp's own settings, such as YTDLP_NO_PLUGINS; the ffmpeg it starts is given the
+# same. It takes no proxy: yt-dlp connects through egress's alone. Driven as here, yt-dlp reads
+# no configuration file, and its cache is a folder of the fetch.
+FETCHER_TAKES = re.compile("|".join((lineage.SEARCH_PATH, lineage.LOCALE, lineage.YTDLP_SETTINGS)))
 FETCH_REPORT_FILE = "fetch.json"
 # How long the process that started the fetcher lets pass between two looks at whether it
 # has ended.
@@ -117,9 +122,29 @@ FETCHER_MEMORY_BYTES = 512 * 1024**2
 # ran out of memory in small pieces that it still holds has none left to report the ending.
 REPORT_ROOM_BYTES = 4 * 1024**2
 
+# yt-dlp connects through a proxy of egress's in its own process, which serves that process
+# alone, and to which it hands each host by its name (socks5h): the proxy looks the name up once
+# and connects only to a public address, for the page, the site's API, the recording, its
+# fragments and captions, and each redirect among them. A request is sent only by a scheme that
+# yt-dlp's handlers send through a proxy: urllib opens ftp itself. A request yt-dlp would send
+# through a proxy of its own choosing, as its bypass of a region's block names one in a header,
+# goes through egress's instead.
+HELD_PROXY = "socks5h://{host}:{port}"
+HELD_SCHEMES = frozenset({"http", "https", "ws", "wss", "data"})
+REQUEST_PROXY_HEADER = "Ytdl-Request-Proxy"
+UNHELD_SCHEME = "yt-dlp was led to an address by {scheme}, which infonium does not fetch"
+# How often the proxy looks whether it is to stop.
+PROXY_WATCH_SECONDS = 0.05
+# Every download is made by yt-dlp's own downloaders, which send their requests as yt-dlp does. A
+# stream that they cannot read is handed to ffmpeg, which connects around the proxy, so it is
+# held to the files of this machine and fails instead. And a format is chosen only from those
+# that yt-dlp's own downloaders fetch: rtmpdump would fetch a stream of RTMP around the proxy.
+NATIVE_DOWNLOADS = {"default": "native"}
+FFMPEG_HELD = {"ffmpeg_i": ["-protocol_whitelist", "file,crypto,data"]}
+NATIVE_PROTOCOLS = "^(?:https?|m3u8_native|m3u8|http_dash_segments|http_dash_segments_generator)$"
 # A format without a picture before any with one, of those with a picture the smallest, and
 # sound in the coding that is kept before other sound: only the sound is kept.
-SOUND_FORMATS = "bestaudio/best"
+SOUND_FORMATS = f"bestaudio[protocol~='{NATIVE_PROTOCOLS}']/best[protocol~='{NATIVE_PROTOCOLS}']"
 FORMAT_ORDER = ["+res", f"acodec:{AAC}"]
 DOWNLOAD_NAME = "download.%(ext)s"
 CACHE_FOLDER = "cache"
@@ -222,6 +247,50 @@ class UncaptionedMedia(Tagged):
 FetchedMedia = Annotated[CaptionedMedia | UncaptionedMedia, Field(discriminator="kind")]
 
 
+def this_process() -> list[psutil.Process]:
+    return [psutil.Process()]
+
+
+class HeldDownloader(YoutubeDL):
+    # yt-dlp with every connection it makes held to public addresses, through a proxy of its
+    # own that it starts with it and stops when it closes.
+    def __init__(self, options: Mapping[str, Any]) -> None:
+        self.proxy = PublicProxy(this_process)
+        super().__init__(
+            # yt-dlp's stubs type its options as a dictionary of the keys it knows, which one
+            # built from another mapping cannot be shown to be.
+            {  # type: ignore[arg-type]
+                **options,
+                "proxy": HELD_PROXY.format(host=LOOPBACK, port=self.proxy.port()),
+                "external_downloader": NATIVE_DOWNLOADS,
+                "external_downloader_args": FFMPEG_HELD,
+            }
+        )
+        Thread(target=self.proxy.serve_forever, args=(PROXY_WATCH_SECONDS,), daemon=True).start()
+
+    def urlopen(self, req: Request | urllib.request.Request | str) -> Response:
+        request = Request(req) if isinstance(req, str) else req
+        if not isinstance(request, Request):
+            raise RequestError(UNHELD_SCHEME.format(scheme="urllib's own request"))
+        scheme = urlsplit(request.url).scheme.casefold()
+        if scheme not in HELD_SCHEMES:
+            raise RequestError(UNHELD_SCHEME.format(scheme=scheme))
+        request.headers.pop(REQUEST_PROXY_HEADER, None)
+        request.proxies = {}
+        # yt-dlp's stubs still name urllib's request, which yt-dlp has given up for its own.
+        return super().urlopen(request)  # type: ignore[arg-type]
+
+    def was_led_off_the_internet(self) -> bool:
+        # Whether the proxy refused yt-dlp a host since it was last asked, as one with an
+        # address that is not public.
+        return any(refusal.kind == RefusalKind.NOT_PUBLIC for refusal in self.proxy.refusals())
+
+    def close(self) -> None:
+        super().close()
+        self.proxy.shutdown()
+        self.proxy.server_close()
+
+
 def is_media_page(url: str) -> bool:
     return any(get_info_extractor(site).suitable(url) for site in MEDIA_SITES)
 
@@ -266,12 +335,12 @@ def hold_to_size(page_url: str, brought: int, limit: int) -> None:
         raise UnreadableSource(OVERSIZE_SOURCE.format(source=page_url))
 
 
-def downloader_for(url: str, downloads: Path) -> YoutubeDL:
+def downloader_for(url: str, downloads: Path) -> HeldDownloader:
     def hold_recording_to_size(progress: Mapping[str, Any]) -> None:
         # yt-dlp reports how a download goes as it goes, and a report that raises ends it.
         hold_to_size(url, progress.get(DOWNLOADED_BYTES) or 0, RECORDING_LIMIT_BYTES)
 
-    return YoutubeDL(
+    return HeldDownloader(
         {
             "allowed_extractors": [
                 re.escape(get_info_extractor(site).IE_NAME) for site in MEDIA_SITES
@@ -317,25 +386,22 @@ def fetched_parts(downloader: YoutubeDL, page_url: str, file: CaptionFile) -> li
     return vtt_parts(content, counts_from=0.0)
 
 
-def page_fetch(url: str, downloads: Path) -> CompletedFetch:
-    with downloader_for(url, downloads) as downloader:
-        found = downloader.extract_info(url, download=False)
-        if ENTRIES in found:
-            raise UnreadableSource(f"{url} lists recordings; give the address of one of them")
-        page = MediaPage.model_validate(found)
-        if page.is_live:
-            raise UnreadableSource(f"{url} is still being broadcast and has no recording yet")
-        if page.duration is not None and page.duration > LONGEST_RECORDING_SECONDS:
-            raise UnreadableSource(
-                f"{url} runs {page.duration / SECONDS_PER_HOUR:.1f} hours, and infonium fetches "
-                f"recordings of up to {LONGEST_RECORDING_SECONDS / SECONDS_PER_HOUR:g} hours"
-            )
-        parts = [
-            part
-            for file in usable_captions(page)[:1]
-            for part in fetched_parts(downloader, url, file)
-        ]
-        download = Download.model_validate(downloader.process_ie_result(found, download=True))
+def fetched_page(downloader: YoutubeDL, url: str) -> CompletedFetch:
+    found = downloader.extract_info(url, download=False)
+    if ENTRIES in found:
+        raise UnreadableSource(f"{url} lists recordings; give the address of one of them")
+    page = MediaPage.model_validate(found)
+    if page.is_live:
+        raise UnreadableSource(f"{url} is still being broadcast and has no recording yet")
+    if page.duration is not None and page.duration > LONGEST_RECORDING_SECONDS:
+        raise UnreadableSource(
+            f"{url} runs {page.duration / SECONDS_PER_HOUR:.1f} hours, and infonium fetches "
+            f"recordings of up to {LONGEST_RECORDING_SECONDS / SECONDS_PER_HOUR:g} hours"
+        )
+    parts = [
+        part for file in usable_captions(page)[:1] for part in fetched_parts(downloader, url, file)
+    ]
+    download = Download.model_validate(downloader.process_ie_result(found, download=True))
     return CompletedFetch(
         announcement=Announcement(
             title=page.title,
@@ -345,6 +411,18 @@ def page_fetch(url: str, downloads: Path) -> CompletedFetch:
         parts=parts,
         recording=download.requested_downloads[0].filepath,
     )
+
+
+def page_fetch(url: str, downloads: Path) -> CompletedFetch:
+    # Where yt-dlp was refused a host as one off the public internet, the page led there, and
+    # the fetch fails as that, told by the address the reader gave, whatever yt-dlp made of it.
+    with downloader_for(url, downloads) as downloader:
+        try:
+            return fetched_page(downloader, url)
+        except Exception as failure:
+            if downloader.was_led_off_the_internet():
+                raise UnreadableSource(NOT_PUBLIC_SOURCE.format(source=url)) from failure
+            raise
 
 
 def end_when_abandoned() -> None:

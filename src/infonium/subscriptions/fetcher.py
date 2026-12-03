@@ -12,7 +12,7 @@ from urllib.parse import unquote
 import httpx
 from pydantic import BaseModel, Field
 
-from infonium import guard
+from infonium import egress, guard
 from infonium.document import (
     CONTENT_TYPE,
     FETCH_TIMEOUT_SECONDS,
@@ -221,6 +221,10 @@ def read_through(written: str) -> str:
     return written.replace(PLUS, SPACE)
 
 
+def none_unjudged(url: httpx.URL) -> bool:
+    return False
+
+
 def holds_hidden(url: httpx.URL, hidden: Mapping[str, str]) -> bool:
     # Whether an address holds what is hidden, under whatever name and wherever in it.
     address = read_through(str(url))
@@ -284,25 +288,40 @@ def exchanged(
     allowance: Allowance,
     limit_of: Callable[[int, str], Limit],
     hidden: Mapping[str, str],
+    unjudged: Callable[[httpx.URL], bool],
 ) -> Answer:
     # One GET of an address, made as a source's fetch is made, by infonium's user agent and
     # given up once the server is silent for as long. Redirects are followed one at a time,
     # each a request of the allowance, but one that would take what is hidden to another
     # server. A guard's check is refused as the site turning infonium away. The answer is read
     # within the limit its status and the kind it declares are held to, and the allowance's
-    # time.
+    # time. Every request is made through egress's judgment, which raises NotPublicAddress for
+    # a host off the public internet, but for those the caller leaves unjudged as long as every
+    # request before them was: the RSSHub instance, asked a route as it is, and not led back to
+    # by a redirect from elsewhere. The instance's own client takes the proxies of the
+    # environment, as it always did; the judgment takes none.
     began = time.monotonic()
     headers = request_headers(validators)
     HIDDEN_NAMES.update(hidden)
-    with httpx.Client(timeout=FETCH_TIMEOUT_SECONDS, follow_redirects=False) as client:
+    with (
+        httpx.Client(
+            transport=egress.public_transport(),
+            trust_env=False,
+            timeout=FETCH_TIMEOUT_SECONDS,
+            follow_redirects=False,
+        ) as judged,
+        httpx.Client(timeout=FETCH_TIMEOUT_SECONDS, follow_redirects=False) as instance,
+    ):
         # The hidden query is added to the address's own: httpx, given a query apart, would
         # take it in place of the address's.
-        first = client.build_request(GET, address, headers=headers)
+        first = judged.build_request(GET, address, headers=headers)
         first.url = first.url.copy_merge_params(hidden)
         request = first
+        all_unjudged = True
         while True:
             allowance.spend(shown(request.url, hidden))
-            response = client.send(request, stream=True)
+            all_unjudged = all_unjudged and unjudged(request.url)
+            response = (instance if all_unjudged else judged).send(request, stream=True)
             try:
                 if response.next_request is not None:
                     request = response.next_request
@@ -344,6 +363,7 @@ def answer_within(
     allowance: Allowance,
     limit_of: Callable[[int, str], Limit],
     hidden: Mapping[str, str] = NOTHING_HIDDEN,
+    unjudged: Callable[[httpx.URL], bool] = none_unjudged,
 ) -> Answer:
     # An exchange held to the allowance's time as a whole, its status, headers and redirects
     # among it: httpx bounds only each silence of a server, which one sending a byte at a time
@@ -354,7 +374,7 @@ def answer_within(
 
     def exchange() -> None:
         try:
-            outcome.append(exchanged(address, validators, allowance, limit_of, hidden))
+            outcome.append(exchanged(address, validators, allowance, limit_of, hidden, unjudged))
         except BaseException as failure:
             outcome.append(failure)
         finally:
@@ -389,7 +409,8 @@ def fetched_feed(address: str, validators: Validators) -> Fetched:
     # One poll of a feed: it is asked for from where the fetcher stopped, and read where the
     # server sends it. This is the shape of a fetcher: what it is set to and where it stopped
     # go in, what its source lists now and where it stops come out. A failure to connect, and
-    # a server silent for too long, are left as httpx raises them.
+    # a server silent for too long, are left as httpx raises them, and a host off the public
+    # internet as egress does.
     allowance = Allowance(requests=1 + MOST_REDIRECTS, ends=ends_in(FEED_LIMIT_SECONDS))
     answer = answer_within(address, validators, allowance, feed_limit)
     if answer.status == HTTPStatus.NOT_MODIFIED:

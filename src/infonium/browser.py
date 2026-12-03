@@ -27,6 +27,7 @@ from pydantic import BaseModel, Field, TypeAdapter
 from infonium import confinement, lineage
 from infonium.document import (
     BROKEN_OFF_SOURCE,
+    NOT_PUBLIC_SOURCE,
     OVERDUE_SOURCE,
     OVERSIZE_SOURCE,
     WEB_SCHEMES,
@@ -35,7 +36,7 @@ from infonium.document import (
     error_status,
     error_text,
 )
-from infonium.egress import LOOPBACK, PROXY_SCHEME, PublicProxy, Refusal
+from infonium.egress import LOOPBACK, PROXY_SCHEME, PublicProxy, Refusal, RefusalKind
 
 RENDERED_FILE = "rendered"
 # A page's scripts can leave half of a UTF-16 pair in its text, which UTF-8 cannot hold. A
@@ -325,11 +326,15 @@ class PageRendering:
 
     def proxy_refusals(self) -> list[str]:
         # Why the proxy refused the last address the page itself was asked at, when the
-        # browser could not open it because the proxy did not connect it.
+        # browser could not open it because the proxy did not connect it. An address that is
+        # not public is told as the page's, the address the rendering was given, so that no
+        # address of this machine or its networks is named.
         self.refusals.extend(self.proxy.refusals())
         hops = [urlsplit(hop.url) for hop in self.failed_hops[-1:] if hop.failure == PROXY_FAILURE]
         return [
-            f"{hop.geturl()} could not be opened: {refusal.reason}"
+            NOT_PUBLIC_SOURCE.format(source=self.url)
+            if refusal.kind == RefusalKind.NOT_PUBLIC
+            else f"{hop.geturl()} could not be opened: {refusal.reason}"
             for hop in hops
             for refusal in self.refusals[::-1]
             if (refusal.host, refusal.port)
@@ -498,7 +503,7 @@ def main() -> None:
     lineage.hold_data_to(PROCESS_MEMORY_BYTES)
     reported = Event()
     lineage.hold_descendants(partial(remove_rendering, work, reported))
-    proxy = PublicProxy()
+    proxy = PublicProxy(partial(lineage.descendants, os.getpid()))
     Thread(target=proxy.serve_forever, daemon=True).start()
     try:
         report = PageRendering(url, program, proxy).report(work, float(deadline))
