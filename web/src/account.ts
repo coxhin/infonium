@@ -1,4 +1,4 @@
-import { useSyncExternalStore } from "react";
+import { useEffect, useSyncExternalStore } from "react";
 import {
   markWelcomed,
   onSessionEnded,
@@ -28,6 +28,12 @@ import { wordsNow, type Words } from "./words";
 // itself, and the next person at the browser starts from nothing of the last one. The browser's
 // other windows of the app load again as well when an account signs in or out in one of them:
 // they share its cookie, and would otherwise go on showing the account that was.
+//
+// The browser also keeps whom what it keeps was for. Where the service names another as the page
+// opens, as after accounts were turned on or off, or after a session ended while no page was
+// open, what was kept is forgotten before the app is drawn. Where it was one person, the page
+// draws the app at once as it next opens, as before there were accounts, and asks the service
+// only after.
 export type Visitor =
   | { kind: "asking" }
   | { kind: "unanswered"; reason: string }
@@ -41,6 +47,9 @@ const KEY_PREFIX = "infonium.";
 // Set as the page is loaded again because the session ended, for the entrance to say so once.
 const ENDED_KEY = "infonium.sessionEnded";
 const ENDED = "ended";
+// Whom what the browser keeps was kept for: one person, or an account by its name.
+const KEPT_FOR_KEY = "infonium.keptFor";
+const ONE_PERSON = "one person";
 // Where the app's windows in this browser tell one another that the account changed.
 const WINDOWS = "infonium.account";
 const CHANGED = "changed";
@@ -51,7 +60,10 @@ const NOT_KEPT_IN_TIME: Words = {
   en: "it is still not kept after 10 seconds",
 };
 
-let visitor: Visitor = { kind: "asking" };
+let visitor: Visitor =
+  localStorage.getItem(KEPT_FOR_KEY) === ONE_PERSON ? { kind: "single_user" } : { kind: "asking" };
+// Whether the service was asked whom the app is for as the app was first drawn.
+let asked = false;
 // The page is being loaded again, or the account is signing out: a refusal for a session that has
 // ended changes nothing more.
 let leaving = false;
@@ -106,6 +118,32 @@ function takeEnded(): boolean {
   return ended;
 }
 
+function keptFor(visitor: Visitor): string | undefined {
+  switch (visitor.kind) {
+    case "single_user":
+      return ONE_PERSON;
+    case "signed_in":
+      return `account ${visitor.account.name}`;
+    default:
+      return undefined;
+  }
+}
+
+// Notes whom the browser keeps what it keeps for, having forgotten what it kept for another. What
+// a browser kept before there were accounts, for no one named, was one person's, and stays.
+function keepFor(next: Visitor): void {
+  const before = localStorage.getItem(KEPT_FOR_KEY) ?? undefined;
+  const now = keptFor(next);
+  if (before !== undefined && before !== now) {
+    forgetAccount();
+  }
+  if (now === undefined) {
+    localStorage.removeItem(KEPT_FOR_KEY);
+  } else {
+    localStorage.setItem(KEPT_FOR_KEY, now);
+  }
+}
+
 function visitorOf(session: Session): Visitor {
   switch (session.kind) {
     case "single_user":
@@ -117,9 +155,11 @@ function visitorOf(session: Session): Visitor {
   }
 }
 
+// A request refused for want of a session ends what the page holds: the account's, whose session
+// ended, or one person's, where accounts were turned on since the page opened.
 onSessionEnded(() => {
-  if (visitor.kind === "signed_in" && !leaving) {
-    loadAgain(true);
+  if (!leaving && (visitor.kind === "signed_in" || visitor.kind === "single_user")) {
+    loadAgain(visitor.kind === "signed_in");
   }
 });
 
@@ -129,13 +169,43 @@ windows.addEventListener("message", (event: MessageEvent) => {
   }
 });
 
-// Asks the service whom the app is for, as the app starts and when a reader tries again.
+// Asks the service whom the app is for, as the app is first drawn and when a reader tries again.
+// Where the app was drawn at once for one person and the service names someone else now, the
+// page loads again: what it drew asked the service for one person. Where the service does not
+// answer, the app drawn for one person stays, and says so where it reads its lists, as it did
+// before there were accounts.
 export function readVisitor(): void {
-  hold({ kind: "asking" });
+  const drawn = visitor.kind === "single_user";
+  if (!drawn) {
+    hold({ kind: "asking" });
+  }
   readSession().then(
-    (session) => hold(visitorOf(session)),
-    (error: unknown) => hold({ kind: "unanswered", reason: requestReason(error) }),
+    (session) => {
+      const answered = visitorOf(session);
+      if (drawn && answered.kind !== "single_user") {
+        loadAgain(false);
+        return;
+      }
+      keepFor(answered);
+      if (!drawn) {
+        hold(answered);
+      }
+    },
+    (error: unknown) => drawn || hold({ kind: "unanswered", reason: requestReason(error) }),
   );
+}
+
+// Asks whom the app is for once, as the app is first drawn, from the component that draws it. The
+// components inside have sent their own requests by then, as their effects go first: where the app
+// is drawn at once for one person, the question would otherwise hold the last of those requests
+// back by a round trip, as the browser opens only a few connections to one service at a time.
+export function useVisitorAsked(): void {
+  useEffect(() => {
+    if (!asked) {
+      asked = true;
+      readVisitor();
+    }
+  }, []);
 }
 
 export function useVisitor(): Visitor {
@@ -143,9 +213,11 @@ export function useVisitor(): Visitor {
 }
 
 function enter(account: Account): void {
+  const entered: Visitor = { kind: "signed_in", account };
   forgetAccount();
+  keepFor(entered);
   windows.postMessage(CHANGED);
-  hold({ kind: "signed_in", account });
+  hold(entered);
 }
 
 // Signs in, or registers, and the app is the account's. What the browser kept of an earlier

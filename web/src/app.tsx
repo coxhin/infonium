@@ -1,5 +1,5 @@
 import { Component, useEffect, useRef, useState, type ReactNode } from "react";
-import { useVisitor } from "./account";
+import { useVisitor, useVisitorAsked } from "./account";
 import {
   isUnanswered,
   listItems,
@@ -587,6 +587,7 @@ function Library({ account }: { account: Account | undefined }) {
 // person it serves with accounts off, or of the account signed in.
 export function App() {
   const visitor = useVisitor();
+  useVisitorAsked();
   switch (visitor.kind) {
     case "asking":
       return null;
