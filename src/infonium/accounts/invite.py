@@ -7,9 +7,10 @@ from typing import Annotated, Literal
 import sqlalchemy
 from pydantic import AwareDatetime, BaseModel, Field, StringConstraints
 
+from infonium.accounts import account_metadata
 from infonium.accounts.refusal import AccountRefused, RefusalKind
 from infonium.document import Tagged
-from infonium.library import NotInLibrary, metadata, timestamp_text
+from infonium.library import NotInLibrary, timestamp_text
 
 # A code is Crockford's base32, the digits and the letters but I, L, O and U: sixteen of them,
 # 80 random bits, in four groups parted by hyphens.
@@ -121,7 +122,7 @@ class NewInvite(BaseModel):
 # of the code as read.
 invite_table = sqlalchemy.Table(
     "invite",
-    metadata,
+    account_metadata,
     sqlalchemy.Column("id", sqlalchemy.String, primary_key=True),
     sqlalchemy.Column("owner", sqlalchemy.String, nullable=False),
     sqlalchemy.Column("code", sqlalchemy.String, nullable=False, unique=True),

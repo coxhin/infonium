@@ -5,7 +5,8 @@ from hashlib import sha256
 import sqlalchemy
 from pydantic import BaseModel
 
-from infonium.library import TIMESTAMP, metadata, timestamp_text
+from infonium.accounts import account_metadata
+from infonium.library import TIMESTAMP, timestamp_text
 
 # The cookie that carries a session's token.
 SESSION_COOKIE = "infonium_session"
@@ -22,7 +23,7 @@ SESSION_FORMAT = 1
 # token itself, so that a copy of its file signs nobody in.
 session_table = sqlalchemy.Table(
     "session",
-    metadata,
+    account_metadata,
     sqlalchemy.Column("token", sqlalchemy.String, primary_key=True),
     sqlalchemy.Column("owner", sqlalchemy.String, nullable=False, index=True),
     sqlalchemy.Column("made", sqlalchemy.String, nullable=False),

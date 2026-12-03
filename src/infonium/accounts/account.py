@@ -13,6 +13,7 @@ from argon2 import PasswordHasher
 from argon2.exceptions import VerifyMismatchError
 from pydantic import AwareDatetime, BaseModel, StringConstraints
 
+from infonium.accounts import account_metadata
 from infonium.accounts.invite import (
     InviteCode,
     InviteDraft,
@@ -20,7 +21,6 @@ from infonium.accounts.invite import (
     ListedInvite,
     NewInvite,
     Used,
-    invite_table,
     listed_invite,
     new_code,
     new_invite,
@@ -28,7 +28,7 @@ from infonium.accounts.invite import (
     usable_invite,
 )
 from infonium.accounts.refusal import AccountRefused, RefusalKind
-from infonium.accounts.session import FoundSession, Sessions, session_table
+from infonium.accounts.session import FoundSession, Sessions
 from infonium.accounts.throttle import Throttle, address_key, name_key
 from infonium.library import (
     BEGIN_WRITING,
@@ -37,7 +37,6 @@ from infonium.library import (
     LOCAL_OWNER,
     NotInLibrary,
     OwnerTransaction,
-    metadata,
     set_up_connection,
 )
 from infonium.preferences import Chosen, PreferenceShelf
@@ -75,7 +74,7 @@ NO_SUCH_NAME = "no account is named {name}"
 # The accounts, by their owner ids, each name's form for comparing once among them.
 account_table = sqlalchemy.Table(
     "account",
-    metadata,
+    account_metadata,
     sqlalchemy.Column("owner", sqlalchemy.String, primary_key=True),
     sqlalchemy.Column("folded", sqlalchemy.String, nullable=False, unique=True),
     sqlalchemy.Column("format", sqlalchemy.Integer, nullable=False),
@@ -233,7 +232,7 @@ class AccountStore:
         directory.mkdir(parents=True, exist_ok=True)
         self.engine = sqlalchemy.create_engine(f"sqlite:///{directory / LIBRARY_FILE}")
         sqlalchemy.event.listen(self.engine, CONNECT, set_up_connection)
-        metadata.create_all(self.engine, tables=[account_table, session_table, invite_table])
+        account_metadata.create_all(self.engine)
         # A hash of no password anyone has, proven against for a name that has no account, so
         # that a wrong name takes as long to refuse as a wrong password.
         self.unknown_hash = password_hash(secrets.token_urlsafe())
