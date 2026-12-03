@@ -1,5 +1,6 @@
 import { memo, useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { anchorsOf, type Highlight, type Passage } from "./client";
+import { ADD_TO_NOTE } from "./commonwords";
 import { announce } from "./announce";
 import { CutText, useCut } from "./cuttext";
 import { CommentField, typingUnkept, type CommentNow } from "./highlightcomment";
@@ -187,7 +188,10 @@ const OPENED_SAID: Words<(opened: string, words: string, commenting: boolean) =>
 };
 const WRITE_COMMENT: Words = { zh: "写批注", en: "Add comment" };
 const EDIT_COMMENT: Words = { zh: "改批注", en: "Edit comment" };
-const NOTE_DOWN_HIGHLIGHT: Words = { zh: "记到笔记：这条高亮", en: "Add to note: this highlight" };
+const NOTE_DOWN_HIGHLIGHT: Words = {
+  zh: `${ADD_TO_NOTE.zh}：这条高亮`,
+  en: `${ADD_TO_NOTE.en}: this highlight`,
+};
 
 // An opened highlight is brought into view once its entry is on show; one opened from the
 // source is said, and one opened for a comment gets the comment's field. One the reader marked

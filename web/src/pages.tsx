@@ -17,6 +17,7 @@ import {
 } from "react";
 import { percent } from "./areas";
 import type { PagePlace } from "./client";
+import { OPENING_ORIGINAL } from "./commonwords";
 import { whenIdle } from "./idle";
 import { reasonOf, type Loaded } from "./loading";
 import type { PageText } from "./pagelines";
@@ -53,7 +54,6 @@ const RENDERER_UNLOADED: Words<(reason: string) => string> = {
 };
 const SOURCE_PAGE: Words = { zh: "原文的这一页", en: "This page in the source" };
 const PAGE_UNDRAWN: Words = { zh: "这一页画不出来：", en: "This page could not be drawn: " };
-const OPENING: Words = { zh: "正在打开原件…", en: "Opening the original…" };
 const UNOPENED: Words = { zh: "原件打不开：", en: "The original could not be opened: " };
 
 // pdf.js draws the pages. It is as large as a third of all the app's script and only a PDF
@@ -735,7 +735,7 @@ export const PageViewer = memo(function PageViewer({
   const file = useFile(source);
   return (
     <>
-      {file.state === "loading" && <p className="status">{say(OPENING)}</p>}
+      {file.state === "loading" && <p className="status">{say(OPENING_ORIGINAL)}</p>}
       {file.state === "failed" && (
         <p className="status failed">
           {say(UNOPENED)}

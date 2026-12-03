@@ -1,5 +1,6 @@
 import { useRef, useState } from "react";
 import type { Anchor, Statement } from "./client";
+import { ADD_TO_NOTE } from "./commonwords";
 import { announce } from "./announce";
 import { reasonOf } from "./loading";
 import { inTurn, showNote, type Cited, type Excerpt, type Noted, type PutDown } from "./notes";
@@ -96,7 +97,6 @@ const NOTE_THE_REST: Words<(rest: number) => string> = {
   zh: (rest) => `记下其余 ${rest} 句`,
   en: (rest) => (rest === 1 ? "Add the last sentence" : `Add the other ${rest} sentences`),
 };
-const NOTE_DOWN: Words = { zh: "记到笔记", en: "Add to note" };
 const NAMED_LEAVING_OUT: Words<(named: string, leftOut: string) => string> = {
   zh: (named, leftOut) => `${named}（${leftOut}）`,
   en: (named, leftOut) => `${named} (${leftOut})`,
@@ -159,7 +159,7 @@ function pressText(noting: Noting, rest: number, say: Say): string {
   if (noting.state === "writing") {
     return say(WRITING);
   }
-  return noting.state === "failed" && noting.taken > 0 ? say(NOTE_THE_REST)(rest) : say(NOTE_DOWN);
+  return noting.state === "failed" && noting.taken > 0 ? say(NOTE_THE_REST)(rest) : say(ADD_TO_NOTE);
 }
 
 // How the control is drawn: as its words, on a line or in a foot of its own, or as a mark in the
@@ -180,7 +180,7 @@ const MARK_WRITING = "…";
 // What the pointer is told of the control: a mark is named in words, and either says how many
 // citations it leaves out.
 function pressTitle(shape: NoteDownShape, leftOut: number, say: Say): string | undefined {
-  const named = shape === "mark" ? say(NOTE_DOWN) : undefined;
+  const named = shape === "mark" ? say(ADD_TO_NOTE) : undefined;
   if (leftOut === 0) {
     return named;
   }

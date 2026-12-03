@@ -2,7 +2,7 @@ import { useDeferredValue, useEffect, useId, useRef, useState, type KeyboardEven
 import { Brand } from "./brand";
 import type { Browsing } from "./browsing";
 import type { Folder, Subscription } from "./client";
-import { RETRY } from "./commonwords";
+import { RETRY, SETTINGS_PAGE } from "./commonwords";
 import { draggedOver } from "./dragging";
 import { FolderNameField, type NameDone } from "./foldername";
 import { Interruption } from "./interruption";
@@ -100,8 +100,6 @@ function SidebarBrand({ overlaid, layout }: { overlaid: boolean; layout: Sidebar
   );
 }
 
-const SETTINGS = { zh: "设置", en: "Settings" };
-
 // The press that opens the settings page in the reader's place, marked while the page is open.
 function SettingsPress({ className, onOpened }: { className: string; onOpened: () => void }) {
   const say = useWords();
@@ -109,9 +107,9 @@ function SettingsPress({ className, onOpened }: { className: string; onOpened: (
   return (
     <button
       className={className}
-      aria-label={say(SETTINGS)}
+      aria-label={say(SETTINGS_PAGE)}
       aria-current={open ? "page" : undefined}
-      title={say(SETTINGS)}
+      title={say(SETTINGS_PAGE)}
       onClick={() => {
         location.hash = SETTINGS_LINK;
         onOpened();

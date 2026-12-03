@@ -8,6 +8,7 @@ import {
 } from "react";
 import { announce } from "./announce";
 import { requestReason, type Highlight } from "./client";
+import { SAVING } from "./commonwords";
 import { CutText, useCut } from "./cuttext";
 import { highlightGone, noteOnHighlight } from "./highlights";
 import { ToldElsewhere } from "./notedown";
@@ -26,7 +27,7 @@ const GONE: Words = {
   en: "This highlight was removed elsewhere, and the comment was not saved.",
 };
 const UNKEPT: Words = { zh: "批注没有保存", en: "The comment was not saved" };
-const RETRY: Words = {
+const HOW_TO_RETRY: Words = {
   zh: "写下的内容还在，离开输入框或按 Ctrl+Enter 再试。",
   en: "What you wrote is still here: leave the field or press Ctrl+Enter to try again.",
 };
@@ -41,7 +42,6 @@ const TOLD_IN_FIELD: Words<(failure: string, reason: string, retry: string) => s
 };
 const FIELD_LABEL: Words = { zh: "对这条高亮的批注", en: "Comment on this highlight" };
 const FIELD_PLACEHOLDER: Words = { zh: "写下你的批注…", en: "Write your comment…" };
-const SAVING: Words = { zh: "正在保存…", en: "Saving…" };
 const FIELD_KEYS: Words = {
   zh: "离开输入框或 Ctrl+Enter 保存 · Esc 放弃修改",
   en: "Saved when you leave the field or press Ctrl+Enter · Esc gives up the change",
@@ -331,8 +331,8 @@ export function CommentField({
       {keeping.state === "failed" && (
         <p className="status failed" role={keeping.teller === "field" ? "alert" : undefined}>
           {keeping.teller === "field"
-            ? say(TOLD_IN_FIELD)(say(UNKEPT), keeping.reason, say(RETRY))
-            : say(RETRY)}
+            ? say(TOLD_IN_FIELD)(say(UNKEPT), keeping.reason, say(HOW_TO_RETRY))
+            : say(HOW_TO_RETRY)}
         </p>
       )}
       <small id={`comment-keys-${highlight.id}`}>

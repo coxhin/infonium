@@ -8,7 +8,7 @@ import {
   type RefObject,
 } from "react";
 import type { Anchor, Anchors, Turn } from "./client";
-import { CANCEL } from "./commonwords";
+import { ADD_TO_NOTE, CANCEL } from "./commonwords";
 import { useEntrance, type Motion } from "./entrance";
 import {
   Citations,
@@ -64,10 +64,13 @@ const UNSOURCED: Words = {
   en: "The answer does not say which item this citation is from.",
 };
 const NOTE_STATEMENT: Words = {
-  zh: "记到笔记：这句回答",
-  en: "Add to note: this sentence of the answer",
+  zh: `${ADD_TO_NOTE.zh}：这句回答`,
+  en: `${ADD_TO_NOTE.en}: this sentence of the answer`,
 };
-const NOTE_ANSWER: Words = { zh: "记到笔记：整个回答", en: "Add to note: the whole answer" };
+const NOTE_ANSWER: Words = {
+  zh: `${ADD_TO_NOTE.zh}：整个回答`,
+  en: `${ADD_TO_NOTE.en}: the whole answer`,
+};
 const SOURCES: Words = { zh: "出处：", en: "Sources: " };
 const SENT_ONCE_READ: Words = {
   zh: "对话读完后发出…",

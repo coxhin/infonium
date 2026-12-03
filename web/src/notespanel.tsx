@@ -11,7 +11,7 @@ import {
 import type { Opener } from "./chat";
 import type { Citing } from "./citing";
 import type { NoteEntry } from "./client";
-import { RETRY } from "./commonwords";
+import { ADD_TO_NOTE, RETRY } from "./commonwords";
 import { reasonOf } from "./loading";
 import { failureText, onSessions, strandedNotes } from "./notekeeping";
 import {
@@ -83,7 +83,7 @@ const READING_NOTES: Words = { zh: "正在读取笔记…", en: "Reading the not
 const NOTES_UNREAD: Words = { zh: "笔记没有读到：", en: "The notes could not be read: " };
 const NO_NOTES: Words = {
   zh: "还没有笔记。新建一篇，或把摘要、对话和高亮里的内容记到笔记。",
-  en: "No notes yet. Start a new one, or press Add to note in a digest, the chat or a highlight.",
+  en: `No notes yet. Start a new one, or press ${ADD_TO_NOTE.en} in a digest, the chat or a highlight.`,
 };
 const STRANDED: Words = {
   zh: "在别处删除、这里还有未保存内容的笔记",

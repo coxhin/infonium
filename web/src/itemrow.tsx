@@ -1,5 +1,6 @@
 import { memo, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 import type { ItemEntry } from "./client";
+import { MOVE_TO_FOLDER } from "./commonwords";
 import { endDrag, startDrag } from "./dragging";
 import { itemLink } from "./links";
 import { MediaIcon, MediaTag, NO_MEDIA_NAME } from "./mediaicon";
@@ -19,7 +20,6 @@ const MOVE: Words<(title: string) => string> = {
   zh: (title) => `移动“${title}”…`,
   en: (title) => `Move “${title}”…`,
 };
-const MOVE_TO_FOLDER: Words = { zh: "移到分类…", en: "Move to folder…" };
 
 // How long the pointer rests on a title, in milliseconds, before it is found whether the title's
 // end shows: less than a browser waits before it shows what is on hover, and longer than a title

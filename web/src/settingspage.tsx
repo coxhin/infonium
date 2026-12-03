@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { readReadingLanguages, requestReason, type ReadingLanguages } from "./client";
+import { SETTINGS_PAGE, TRY_AGAIN } from "./commonwords";
 import { movedAmong } from "./menu";
 import { MODEL_WORDS, ModelRows, useModelChoice } from "./modelchoice";
 import {
@@ -15,7 +16,6 @@ import { useOneColumn } from "./windowwidth";
 import { useWords, type InterfaceLanguage } from "./words";
 import "./settingspage.css";
 
-const TITLE = { zh: "设置", en: "Settings" };
 const INTERFACE = {
   heading: { zh: "界面语言", en: "Interface language" },
   line: {
@@ -52,7 +52,6 @@ const LANGUAGES_UNREAD = {
   en: "The languages offered could not be read: ",
 };
 const MODELS_UNREAD = { zh: "正在读取模型…", en: "Reading the models…" };
-const AGAIN = { zh: "再试一次", en: "Try again" };
 
 // The languages offered are the same until the service starts again, so they are asked for once.
 let languagesOnce: ReadingLanguages | undefined;
@@ -252,7 +251,7 @@ export function SettingsPage() {
     <ReaderPane
       bar={
         <h2 ref={title} className="settings-title" tabIndex={-1}>
-          {say(TITLE)}
+          {say(SETTINGS_PAGE)}
         </h2>
       }
     >
@@ -265,7 +264,7 @@ export function SettingsPage() {
               {say(UNREAD)}
               {unread}{" "}
               <button className="bare" onClick={readPreferences}>
-                {say(AGAIN)}
+                {say(TRY_AGAIN)}
               </button>
             </p>
           )

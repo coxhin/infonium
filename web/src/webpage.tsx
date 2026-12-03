@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { readPageBlocks, type Anchor, type Block, type PageBlocks } from "./client";
+import { OPENING_ORIGINAL, ORIGINAL } from "./commonwords";
 import { pageFrame } from "./framehearing";
 import {
   bringIntoFrame,
@@ -62,8 +63,6 @@ const WHOLE_IN_TEXT: Words = {
   zh: "。「文本」里有这一篇的全部内容。",
   en: ". “Text” has all of this item.",
 };
-const OPENING: Words = { zh: "正在打开原件…", en: "Opening the original…" };
-const ORIGINAL: Words = { zh: "原件", en: "Original" };
 // How many of the blocks have no element of their own in the page, and of the reader's
 // highlights run through them, as the note above the page tells it.
 type Unplaced = { total: number; unplaced: number; translated: boolean; marked: number };
@@ -458,7 +457,7 @@ export function WebpageView({
     );
   }
   if (ready === undefined) {
-    return <p className="status webpage-loading">{say(OPENING)}</p>;
+    return <p className="status webpage-loading">{say(OPENING_ORIGINAL)}</p>;
   }
   return (
     <div className="webpage">

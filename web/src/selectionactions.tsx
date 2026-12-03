@@ -8,6 +8,7 @@ import {
   type RefObject,
 } from "react";
 import type { Anchors } from "./client";
+import { ADD_TO_NOTE } from "./commonwords";
 import { markPassage, openHighlight, openMarkedAgain } from "./highlights";
 import { reasonOf } from "./loading";
 import type { Selected } from "./marking";
@@ -54,7 +55,6 @@ const COMMENT_TITLE: Words = {
   zh: "标为高亮，并在笔记本里写批注",
   en: "Mark them as a highlight and write a comment in the notebook",
 };
-const NOTE: Words = { zh: "记到笔记", en: "Add to note" };
 const NOTE_TITLE: Words = {
   zh: "把选中的文字摘进正在写的笔记",
   en: "Put the selected words into the note being written",
@@ -289,7 +289,7 @@ export function SelectionActions({
         {say(COMMENT)}
       </button>
       <button onClick={() => void note()} title={say(NOTE_TITLE)}>
-        {say(NOTE)}
+        {say(ADD_TO_NOTE)}
       </button>
       {problem !== undefined && problem.of === chosen && (
         <span className="status failed" role="alert">

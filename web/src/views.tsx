@@ -1,5 +1,6 @@
 import { useEffect, type ReactNode } from "react";
 import type { Anchors, ItemDocument, ItemEntry } from "./client";
+import { ORIGINAL } from "./commonwords";
 import { itemTitle } from "./entry";
 import { reasonOf } from "./loading";
 import type { Marking } from "./marking";
@@ -94,9 +95,6 @@ function TextView({
     />
   );
 }
-
-// The view of the kept page or of the PDF's pages.
-const ORIGINAL: Words = { zh: "原件", en: "Original" };
 
 const PAGES: View = {
   name: "pages",

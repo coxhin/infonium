@@ -8,6 +8,7 @@ import {
   type Follows,
   type Subscription,
 } from "./client";
+import { KEEP } from "./commonwords";
 import { usePress, type Press } from "./pressing";
 import { Moment, toldAhead, toldPast } from "./when";
 import { useWords, type Words } from "./words";
@@ -22,7 +23,6 @@ const FOLLOWS: Words = { zh: "更新方式", en: "Updates" };
 const FOLLOWS_UNCHANGED: Words = { zh: "没有改变更新方式：", en: "Updates not changed: " };
 const UNSUBSCRIBE: Words = { zh: "取消订阅", en: "Unsubscribe" };
 const UNSUBSCRIBING: Words = { zh: "正在取消…", en: "Unsubscribing…" };
-const KEEP: Words = { zh: "保留", en: "Keep" };
 const UNSUBSCRIBE_ASKED: Words<(title: string) => string> = {
   zh: (title) => `取消订阅“${title}”？`,
   en: (title) => `Unsubscribe from “${title}”? `,

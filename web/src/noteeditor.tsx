@@ -3,7 +3,7 @@ import { EditorContent, useEditor, useEditorState } from "@tiptap/react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type Ref } from "react";
 import type { Opener } from "./chat";
 import type { Citing } from "./citing";
-import { CANCEL, ENGLISH_LIST, RETRY } from "./commonwords";
+import { CANCEL, RETRY, SAVING } from "./commonwords";
 import {
   addLinked,
   attachWriter,
@@ -44,7 +44,7 @@ import {
 } from "./noteschema";
 import { NoteTools } from "./notetools";
 import type { Seat } from "./seat";
-import { useWords, type Say, type Words } from "./words";
+import { ENGLISH_LIST, useWords, type Say, type Words } from "./words";
 import "./noteeditor.css";
 
 // The editor a note is written in. It is fetched when a note is first opened, so that the
@@ -180,7 +180,6 @@ const LET_GO: Words = {
   zh: "放弃这里的，读入那边的",
   en: "Discard this version and load the other",
 };
-const SAVING: Words = { zh: "正在保存…", en: "Saving…" };
 const SAVED: Words = { zh: "已保存", en: "Saved" };
 const BACK_TO_LIST: Words = { zh: "回到笔记列表", en: "Back to the list of notes" };
 const NOTE_LIST: Words = { zh: "笔记列表", en: "Notes" };

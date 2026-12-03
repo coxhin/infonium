@@ -1,5 +1,6 @@
 import { useState } from "react";
 import type { Folder } from "./client";
+import { MOVE_TO_FOLDER } from "./commonwords";
 import { FolderNameField, type NameDone } from "./foldername";
 import { MenuItem, Popup, type Opening } from "./menu";
 import { usePress, type Press } from "./pressing";
@@ -13,8 +14,7 @@ const MOVING_WHAT: Words<(what: string) => string> = {
   zh: (what) => `移动“${what}”`,
   en: (what) => `Move “${what}”`,
 };
-const MOVE_TO_FOLDER: Words = { zh: "移到分类", en: "Move to folder" };
-const MOVE_TO_FOLDER_HEADING: Words = { zh: "移到分类…", en: "Move to folder…" };
+const FOLDER_CHOICES: Words = { zh: "移到分类", en: "Move to folder" };
 const NEW_FOLDER: Words = { zh: "新建分类…", en: "New folder…" };
 const OUT_OF_FOLDER: Words = { zh: "移出分类", en: "Move out of folder" };
 const MOVING: Words = { zh: "正在移动…", en: "Moving…" };
@@ -86,9 +86,9 @@ export function PlaceMenu({
   return (
     <Popup opening={opening} role="menu" label={say(MOVING_WHAT)(what)} onLeave={onLeave}>
       <p className="menu-heading" aria-hidden="true">
-        {say(MOVE_TO_FOLDER_HEADING)}
+        {say(MOVE_TO_FOLDER)}
       </p>
-      <div role="group" aria-label={say(MOVE_TO_FOLDER)}>
+      <div role="group" aria-label={say(FOLDER_CHOICES)}>
         {folders.map((folder) => (
           <MenuItem
             key={folder.id}

@@ -12,7 +12,7 @@ import {
   type StyleOffer,
   type WritingEnd,
 } from "./client";
-import { CANCEL } from "./commonwords";
+import { ADD_TO_NOTE, CANCEL } from "./commonwords";
 import { useEntrance, type Entrance } from "./entrance";
 import {
   Citations,
@@ -41,8 +41,8 @@ const STYLE_KEY = "infonium.digestStyle";
 const INSTRUCTIONS_KEY = "infonium.customInstructions";
 
 const NOTE_STATEMENT: Words = {
-  zh: "记到笔记：这句摘要",
-  en: "Add to note: this sentence of the digest",
+  zh: `${ADD_TO_NOTE.zh}：这句摘要`,
+  en: `${ADD_TO_NOTE.en}: this sentence of the digest`,
 };
 const INSTRUCTIONS: Words = { zh: "自定义摘要的要求", en: "Instructions for the custom digest" };
 const INSTRUCTIONS_EXAMPLE: Words = {

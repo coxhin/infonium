@@ -24,7 +24,7 @@ const NUMBERED_SPEAKER: Words<(number: number) => string> = {
   en: (number) => `Speaker ${number}`,
 };
 const SAVE: Words = { zh: "保存", en: "Save" };
-const SAVING: Words = { zh: "保存中…", en: "Saving…" };
+const SAVING_NAMES: Words = { zh: "保存中…", en: "Saving…" };
 const NOT_RENAMED: Words = { zh: "没有改名：", en: "Not renamed: " };
 const NAMING: Words = { zh: "说话人 · 修改名字", en: "Speakers · Change names" };
 const RECOGNISING: Words = { zh: "（正在辨认名字…）", en: " (recognising names…)" };
@@ -176,7 +176,7 @@ function SpeakerName({
         value={typed}
         onChange={(event) => setTyped(event.target.value)}
       />
-      <button aria-disabled={asking || nothingToSend}>{say(asking ? SAVING : SAVE)}</button>
+      <button aria-disabled={asking || nothingToSend}>{say(asking ? SAVING_NAMES : SAVE)}</button>
       {press.state === "refused" && (
         <p className="status failed" role="alert">
           {say(NOT_RENAMED)}

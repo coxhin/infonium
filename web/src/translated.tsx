@@ -10,7 +10,7 @@ import {
 } from "react";
 import { BlockForm, MarkedText, SourceBlock } from "./blocks";
 import type { Anchor, Block, Segment, TranslatedBlock } from "./client";
-import { CANCEL } from "./commonwords";
+import { CANCEL, TRY_AGAIN } from "./commonwords";
 import { TRANSLATION_ARRIVING, useEntrance } from "./entrance";
 import type { Setting } from "./setting";
 import { Figure } from "./statusline";
@@ -93,7 +93,6 @@ const COST: Words<(input: string, output: string) => ReactNode> = {
 };
 const LOADING: Words = { zh: "正在读取译文…", en: "Reading the translation…" };
 const UNLOADED: Words = { zh: "译文取不到：", en: "The translation could not be read: " };
-const TRY_AGAIN: Words = { zh: "再试一次", en: "Try again" };
 const RECONNECTING: Words = {
   zh: "与服务的连接断了，正在重连…",
   en: "The connection to the service was lost. Reconnecting…",

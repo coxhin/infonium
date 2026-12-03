@@ -1,5 +1,6 @@
 import { useState } from "react";
 import type { Folder } from "./client";
+import { KEEP } from "./commonwords";
 import type { Held } from "./folders";
 import { MenuItem, Popup, type Opening } from "./menu";
 import { usePress } from "./pressing";
@@ -13,7 +14,7 @@ const ADDED_ITEMS: Words<(count: number) => string> = {
   zh: (count) => `${count} 篇手动添加的文章`,
   en: (count) => (count === 1 ? "1 item you added" : `${count} items you added`),
 };
-const PARTS_APART: Words = { zh: "和 ", en: " and " };
+const AND: Words = { zh: "和 ", en: " and " };
 // The question asked before dissolving a folder, which says what stays.
 const DISSOLVE_EMPTY: Words<(name: string) => string> = {
   zh: (name) => `解散分类“${name}”？它是空的。`,
@@ -32,7 +33,6 @@ const ASK_DISSOLVE: Words = { zh: "解散分类…", en: "Dissolve folder…" };
 const DISSOLVE_FOLDER: Words = { zh: "解散分类", en: "Dissolve folder" };
 const DISSOLVING: Words = { zh: "正在解散…", en: "Dissolving…" };
 const DISSOLVE: Words = { zh: "解散", en: "Dissolve" };
-const KEEP: Words = { zh: "保留", en: "Keep" };
 const NOT_DISSOLVED: Words = { zh: "没有解散：", en: "Not dissolved: " };
 
 function heldText(folder: Folder, held: Held, say: Say): string {
@@ -42,7 +42,7 @@ function heldText(folder: Folder, held: Held, say: Say): string {
   ].filter((part) => part !== undefined);
   return parts.length === 0
     ? say(DISSOLVE_EMPTY)(folder.name)
-    : say(DISSOLVE_HOLDING)(folder.name, parts.join(say(PARTS_APART)));
+    : say(DISSOLVE_HOLDING)(folder.name, parts.join(say(AND)));
 }
 
 // A folder's menu: renaming it, which the sidebar does in the folder's place, and dissolving

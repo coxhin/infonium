@@ -19,6 +19,9 @@ export type Say = <Value>(words: Words<Value>) => Value;
 // writes it, as the project spells.
 export const FORMAT_LANGUAGES: Words = { zh: "zh-CN", en: "en-GB" };
 
+// Names listed in an English sentence: “a”, “b” and “c”.
+export const ENGLISH_LIST = new Intl.ListFormat(FORMAT_LANGUAGES.en, { type: "conjunction" });
+
 const LANGUAGE_KEY = "infonium.interfaceLanguage";
 const DEFAULT_LANGUAGE: InterfaceLanguage = "zh";
 // The language the page says it is in, for the browser's choice of glyphs, hyphenation and

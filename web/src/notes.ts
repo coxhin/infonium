@@ -1,6 +1,5 @@
 import { useSyncExternalStore } from "react";
 import { readEntry, writeNote, type Anchors } from "./client";
-import { ENGLISH_LIST } from "./commonwords";
 import { itemTitle } from "./entry";
 import { appended, quoteMarkdown, statementMarkdown } from "./notemarkdown";
 import {
@@ -26,7 +25,7 @@ import {
 } from "./notekeeping";
 import { noteName, openedNote, openNote } from "./notelist";
 import type { WordsPiece } from "./statementwords";
-import { wordsNow, type Words } from "./words";
+import { ENGLISH_LIST, wordsNow, type Words } from "./words";
 
 // What is put into a note from elsewhere in the app, the one way to put it there, and the one
 // way to ask for a note to be shown.
