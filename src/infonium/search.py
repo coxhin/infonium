@@ -503,6 +503,9 @@ class BlockIndex:
         self.stopped = Event()
         self.woken = Event()
         self.engine_answers = True
+        # The engine's refusals of the owners' blocks, by owner. A refusal stops that owner's
+        # part of the index alone, until infonium starts again. Only the worker writes it.
+        self.refusals: dict[str, openai.APIError] = {}
         self.pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="indexer")
         # No worker runs until the index is resumed.
         self.worker: Future[None] = Future()
@@ -533,9 +536,13 @@ class BlockIndex:
                 exc_info=error,
             )
 
-    def raise_failure(self) -> None:
-        # A worker that failed fails every search after it, so that a fault is not taken for a
-        # library that holds nothing.
+    def raise_failure(self, owner: str) -> None:
+        # A worker that failed fails every search after it, and the engine's refusal of the
+        # owner's blocks every search of the owner's, so that a fault is not taken for a library
+        # that holds nothing.
+        refusal = self.refusals.get(owner)
+        if refusal is not None:
+            raise IndexFailed(INDEX_FAILED) from refusal
         if self.worker.done() and not self.worker.cancelled():
             failure = self.worker.exception()
             if failure is not None:
@@ -606,10 +613,11 @@ class BlockIndex:
         )
 
     def embed_round(self, owners: list[str]) -> bool:
-        # One batch of each owner's blocks that wait for vectors; whether any was made. An engine
-        # that is away leaves the blocks waiting for a later round.
+        # One batch of each owner's blocks that wait for vectors, but those of an owner whose
+        # blocks the engine refused; whether any was made. An engine that is away leaves the
+        # blocks waiting for a later round.
         try:
-            made = [self.embed_batch(owner) for owner in owners]
+            made = [self.embed_owned(owner) for owner in owners if owner not in self.refusals]
         except ENGINE_AWAY as failure:
             if self.engine_answers:
                 logger.warning(
@@ -623,6 +631,23 @@ class BlockIndex:
                 logger.info("the embedding engine answers again")
             self.engine_answers = True
         return any(made)
+
+    def embed_owned(self, owner: str) -> bool:
+        # A batch of the owner's blocks. The engine's refusal of it, as one that says a block
+        # cannot be embedded, is kept as the owner's, and the round goes on with the others.
+        try:
+            return self.embed_batch(owner)
+        except ENGINE_AWAY:
+            raise
+        except openai.APIError as refusal:
+            logger.error(
+                "the embedding engine refused blocks of %s, whose searches fail until infonium "
+                "starts again",
+                owner,
+                exc_info=refusal,
+            )
+            self.refusals[owner] = refusal
+            return False
 
     def embed_batch(self, owner: str) -> bool:
         # The blocks indexed last are given vectors first, so that what was read just now is
@@ -674,7 +699,7 @@ class BlockIndex:
         # The best blocks of the owner's library for a query, best first: those that hold every
         # word of it, then those near it in meaning, where the engine answers, and those without
         # a vector to be near by that hold some of its words.
-        self.raise_failure()
+        self.raise_failure(owner)
         self.catch_up(owner)
         model = self.embedder.model
         with self.store.transaction(owner) as transaction:
