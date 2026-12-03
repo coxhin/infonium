@@ -26,14 +26,18 @@ const CLOCK_OPTIONS: Intl.DateTimeFormatOptions = {
   minute: "2-digit",
   hourCycle: "h23",
 };
-const CLOCK = dateFormats({ zh: CLOCK_OPTIONS, en: CLOCK_OPTIONS });
+// The time of day: 14:05.
+export const CLOCK = dateFormats({ zh: CLOCK_OPTIONS, en: CLOCK_OPTIONS });
 // A day of this year: 11月20日, 20 Nov.
-const DAY_OF_THIS_YEAR = dateFormats({
+export const DAY_OF_THIS_YEAR = dateFormats({
   zh: { month: "long", day: "numeric" },
   en: { day: "numeric", month: "short" },
 });
 // A day of another year: 2025年3月1日, 1 Mar 2025.
-const DAY = dateFormats({ zh: { dateStyle: "long" }, en: { dateStyle: "medium" } });
+export const DAY_OF_ANOTHER_YEAR = dateFormats({
+  zh: { dateStyle: "long" },
+  en: { dateStyle: "medium" },
+});
 const EXACT_OPTIONS: Intl.DateTimeFormatOptions = { dateStyle: "long", timeStyle: "medium" };
 const EXACT = dateFormats({ zh: EXACT_OPTIONS, en: EXACT_OPTIONS });
 // The days next to today that a language has a word for, by how far they lie from it.
@@ -74,7 +78,7 @@ function dayNumber(date: Date): number {
 function dayText(date: Date, now: Date, say: Say): string {
   return date.getFullYear() === now.getFullYear()
     ? say(DAY_OF_THIS_YEAR).format(date)
-    : say(DAY).format(date);
+    : say(DAY_OF_ANOTHER_YEAR).format(date);
 }
 
 // How long ago or how soon, where that is less than an hour or a few hours ago; otherwise

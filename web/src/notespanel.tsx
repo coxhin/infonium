@@ -28,36 +28,31 @@ import {
   useOpenings,
 } from "./notelist";
 import type { Seat } from "./seat";
+import { CLOCK, DAY_OF_ANOTHER_YEAR, DAY_OF_THIS_YEAR } from "./when";
 import { FORMAT_LANGUAGES, useWords, type Say, type Words } from "./words";
 import "./notes.css";
 
 // The editor is fetched when a note is first opened.
 const NoteEditor = lazy(() => import("./noteeditor"));
 
-// When a note was changed: the day and the time in this year, the date in another. English
-// names the month, as it writes a date, and tells the time after the day as the app's other
-// times are told (when.tsx): 3 Dec 13:05.
+// When a note was changed: the day and the time in this year, the date in another. Chinese
+// writes the day in figures, 12/3 13:05, and English as the app's other times are told
+// (when.tsx): 3 Dec 13:05, and 3 Dec 2025 in another year.
 const CHANGED_ZH = new Intl.DateTimeFormat(FORMAT_LANGUAGES.zh, {
   month: "numeric",
   day: "numeric",
   hour: "2-digit",
   minute: "2-digit",
 });
-const CHANGED_DAY_EN = new Intl.DateTimeFormat(FORMAT_LANGUAGES.en, {
-  day: "numeric",
-  month: "short",
+const CHANGED_ZH_IN_ANOTHER_YEAR = new Intl.DateTimeFormat(FORMAT_LANGUAGES.zh, {
+  dateStyle: "medium",
 });
-const CHANGED_TIME_EN = new Intl.DateTimeFormat(FORMAT_LANGUAGES.en, {
-  hour: "2-digit",
-  minute: "2-digit",
-});
-const CHANGED: Words<(date: Date) => string> = {
-  zh: (date) => CHANGED_ZH.format(date),
-  en: (date) => `${CHANGED_DAY_EN.format(date)} ${CHANGED_TIME_EN.format(date)}`,
-};
-const CHANGED_IN_ANOTHER_YEAR: Words<Intl.DateTimeFormat> = {
-  zh: new Intl.DateTimeFormat(FORMAT_LANGUAGES.zh, { dateStyle: "medium" }),
-  en: new Intl.DateTimeFormat(FORMAT_LANGUAGES.en, { dateStyle: "medium" }),
+const CHANGED: Words<(date: Date, thisYear: boolean) => string> = {
+  zh: (date, thisYear) => (thisYear ? CHANGED_ZH : CHANGED_ZH_IN_ANOTHER_YEAR).format(date),
+  en: (date, thisYear) =>
+    thisYear
+      ? `${DAY_OF_THIS_YEAR.en.format(date)} ${CLOCK.en.format(date)}`
+      : DAY_OF_ANOTHER_YEAR.en.format(date),
 };
 const SOURCES: Words<(count: number) => string> = {
   zh: (count) => (count === 0 ? "没有引文" : `引自 ${count} 篇`),
@@ -103,9 +98,7 @@ const IDLE: Doing = { state: "idle" };
 
 function changedText(changed: string, say: Say): string {
   const date = new Date(changed);
-  return date.getFullYear() === new Date().getFullYear()
-    ? say(CHANGED)(date)
-    : say(CHANGED_IN_ANOTHER_YEAR).format(date);
+  return say(CHANGED)(date, date.getFullYear() === new Date().getFullYear());
 }
 
 // What a note is called in the list, and whether that is its title or stands for one.
