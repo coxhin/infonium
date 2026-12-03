@@ -14,7 +14,14 @@ import {
   type Session,
 } from "./client";
 import { giveUpTexts, noteNotKept } from "./notekeeping";
-import { forgetAccount, keepFor, kept, keptForOnePerson, type Keeper } from "./browserkeeping";
+import {
+  forgetAccount,
+  forgetFor,
+  keepFor,
+  kept,
+  keptForOnePerson,
+  type Keeper,
+} from "./browserkeeping";
 
 // Whom the app is for in this browser, as the service tells it by the session the browser's
 // cookie carries: one person, where accounts are off; where they are on, nobody signed in, who
@@ -24,7 +31,8 @@ import { forgetAccount, keepFor, kept, keptForOnePerson, type Keeper } from "./b
 // What the page holds of an account is let go by loading the page again: as the account signs
 // out, and as the session is found to have ended, here or elsewhere, by a request refused for it.
 // The address loses the item or note it opened, and the browser forgets what it keeps of the
-// account; only the device's own choices stay. So no part of the app needs to forget anything by
+// account: only the device's own choices stay, and what another window has kept since for another
+// account signed in there. So no part of the app needs to forget anything by
 // itself, and the next person at the browser starts from nothing of the last one. The browser's
 // other windows of the app load again as well when an account signs in or out in one of them:
 // they share its cookie, and would otherwise go on showing the account that was. A page where a
@@ -83,7 +91,7 @@ function onVisitorChange(notify: () => void): () => void {
 // stays, the next press lets a later refusal load it again.
 function loadAgain(ended: boolean): void {
   leaving = true;
-  forgetAccount();
+  forgetFor(keeperOf(visitor));
   if (ended) {
     ENDED.keep(ENDED_MARK);
   }
@@ -108,7 +116,7 @@ function endHere(byRefusal: boolean): void {
     loadAgain(byRefusal);
     return;
   }
-  forgetAccount();
+  forgetFor(keeperOf(visitor));
   if (byRefusal) {
     ENDED.keep(ENDED_MARK);
   }
@@ -129,13 +137,18 @@ function takeEnded(): boolean {
   return ended;
 }
 
-// Whom what the browser keeps is kept for, as the visitor is.
+// Whom what the browser keeps is kept for, as the visitor is: for a page held for a note's text,
+// whom it was kept for as the session ended.
 function keeperOf(visitor: Visitor): Keeper | undefined {
   switch (visitor.kind) {
     case "single_user":
       return { kind: "one person" };
     case "signed_in":
       return { kind: "account", name: visitor.account.name };
+    case "ended":
+      return visitor.account === undefined
+        ? { kind: "one person" }
+        : { kind: "account", name: visitor.account.name };
     default:
       return undefined;
   }

@@ -67,10 +67,10 @@ export function kept(name: KeptName): Kept {
   };
 }
 
-// Forgets what the browser keeps of the account, for the browser and for the tab: every key of the
-// app's but the device's, those of earlier versions of the app too.
-export function forgetAccount(): void {
-  for (const storage of [localStorage, sessionStorage]) {
+// Forgets every key of the app's in the storages given but the device's, those of earlier versions
+// of the app too.
+function forgetIn(storages: Storage[]): void {
+  for (const storage of storages) {
     const keys = Array.from({ length: storage.length }, (_, index) => storage.key(index));
     for (const key of keys) {
       if (key !== null && key.startsWith(PREFIX) && !DEVICE_KEYS.has(key)) {
@@ -78,6 +78,11 @@ export function forgetAccount(): void {
       }
     }
   }
+}
+
+// Forgets what the browser keeps of the account, for the browser and for the tab.
+export function forgetAccount(): void {
+  forgetIn([localStorage, sessionStorage]);
 }
 
 // Whom what the browser keeps is kept for: one person, where accounts are off, or an account.
@@ -120,4 +125,13 @@ export function keepFor(keeper: Keeper | undefined): void {
       record.keep(now);
     }
   }
+}
+
+// Forgets, as a page drawn for the keeper given is left, what the tab keeps, and what the browser
+// keeps unless another window has kept it since for another: an account signed in there goes on
+// with what its window keeps.
+export function forgetFor(keeper: Keeper | undefined): void {
+  const now = BROWSER_KEPT_FOR.read();
+  const another = now !== null && now !== keptForOf(keeper);
+  forgetIn(another ? [sessionStorage] : [localStorage, sessionStorage]);
 }

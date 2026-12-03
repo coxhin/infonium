@@ -1,6 +1,7 @@
 import { useEffect, useSyncExternalStore } from "react";
 import {
   changePreferences as sendChange,
+  isSending,
   readPreferences as fetchPreferences,
   requestReason,
   type Preferences,
@@ -164,8 +165,10 @@ export function changePreferences(change: PreferencesChange): void {
   });
 }
 
+// A page whose session ended sends nothing more and follows no other window: what another window
+// keeps since is another account's, or nobody's.
 function followAnotherWindow(event: StorageEvent): void {
-  if (event.key === SHARED.key && event.newValue !== null) {
+  if (event.key === SHARED.key && event.newValue !== null && isSending()) {
     hold({ ...held, preferences: JSON.parse(event.newValue) as Preferences, unread: undefined });
   }
 }
