@@ -77,6 +77,12 @@ class Invite(BaseModel):
 # How many days a new code is valid, and the note the admin keeps with it.
 InviteDays = Annotated[int, Field(ge=1, le=MOST_DAYS)]
 InviteNote = Annotated[str, StringConstraints(max_length=NOTE_CHARACTERS)]
+# A code as typed is no longer than it is written, with its groups parted; what is typed before
+# or after it is not counted.
+WRITTEN_CODE_CHARACTERS = CODE_LENGTH + CODE_LENGTH // GROUP_LENGTH - 1
+InviteCode = Annotated[
+    str, StringConstraints(strip_whitespace=True, max_length=WRITTEN_CODE_CHARACTERS)
+]
 
 
 class InviteDraft(BaseModel):

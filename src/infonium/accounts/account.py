@@ -5,15 +5,16 @@ from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
 from threading import BoundedSemaphore
-from typing import Final
+from typing import Annotated, Final
 from uuid import uuid4
 
 import sqlalchemy
 from argon2 import PasswordHasher
 from argon2.exceptions import VerifyMismatchError
-from pydantic import AwareDatetime, BaseModel
+from pydantic import AwareDatetime, BaseModel, StringConstraints
 
 from infonium.accounts.invite import (
+    InviteCode,
     InviteDraft,
     Invites,
     ListedInvite,
@@ -84,6 +85,12 @@ account_table = sqlalchemy.Table(
 PASSWORDS = PasswordHasher()
 hashing = BoundedSemaphore(HASHES_AT_ONCE)
 
+# A name and a password as a request gives them, refused unless they are no longer than either
+# may be, before anything is counted or hashed. A string with a limit is read by pydantic as
+# text, which a lone surrogate is not, so that one is refused as well.
+AccountName = Annotated[str, StringConstraints(max_length=MOST_NAME_CHARACTERS)]
+Password = Annotated[str, StringConstraints(max_length=MOST_PASSWORD_CHARACTERS)]
+
 
 class Account(BaseModel):
     # An account: the owner id that the library's rows carry, its name as typed, the hash of its
@@ -98,23 +105,23 @@ class Account(BaseModel):
 
 class SignIn(BaseModel):
     # What a person signs in with.
-    name: str
-    password: str
+    name: AccountName
+    password: Password
 
 
 class Registration(BaseModel):
     # What a person registers with: an invite code, the new account's name and password, and the
     # interface language they see, which becomes the account's.
-    invite: str
-    name: str
-    password: str
+    invite: InviteCode
+    name: AccountName
+    password: Password
     interface_language: InterfaceLanguage
 
 
 class PasswordChange(BaseModel):
     # The password an account has, and the one it is to have.
-    current: str
-    new: str
+    current: Password
+    new: Password
 
 
 def folded(name: str) -> str:

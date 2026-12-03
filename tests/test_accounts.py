@@ -467,14 +467,19 @@ def test_names_and_passwords_are_held_to_their_rules(served: Served) -> None:
         "a name taken in another form": (fullwidth(ADMIN), PASSWORD, RefusalKind.NAME_TAKEN),
         "a name of one character": ("a", PASSWORD, RefusalKind.NAME_NOT_ALLOWED),
         "a name with a space": ("ada lovelace", PASSWORD, RefusalKind.NAME_NOT_ALLOWED),
-        "a name of 33 characters": ("a" * 33, PASSWORD, RefusalKind.NAME_NOT_ALLOWED),
         "a password of 7 characters": ("ada", "x" * 7, RefusalKind.PASSWORD_TOO_SHORT),
-        "a password of 257 characters": ("ada", "x" * 257, RefusalKind.PASSWORD_TOO_LONG),
     }
     for case, (name, password, kind) in refused.items():
         answer = registering(browser, code, name, password)
         assert answer.json()["kind"] == kind, f"{case} was answered {answer.text}"
         served.clock.advance(FAILURE_WINDOW)
+    too_long = {
+        "a name of 33 characters": ("a" * 33, PASSWORD),
+        "a password of 257 characters": ("ada", "x" * 257),
+    }
+    for case, (name, password) in too_long.items():
+        answer = registering(browser, code, name, password)
+        assert answer.status_code == HTTPStatus.UNPROCESSABLE_ENTITY, f"{case}: {answer.text}"
     assert registered(browser, code, "李白_Ōda-1.x")["name"] == "李白_Ōda-1.x"
 
 
