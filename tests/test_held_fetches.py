@@ -1,6 +1,7 @@
 from collections.abc import Callable
 from pathlib import Path
 
+import ada_url
 import httpx
 import pytest
 
@@ -261,6 +262,8 @@ REFUSED_ROUTES = {
     "/substack/127.0.0.1%23": "127.0.0.1",
     "/substack/%2F%2F192.168.0.1%2F": "192.168.0.1",
     "/substack/127.0.0.1%09%2F": "127.0.0.1",
+    "/hexo/next/192.168.0.1.%23@": "192.168.0.1",
+    "/notion/site/127.0.0.1.%23": "127.0.0.1",
 }
 PASSED_ROUTES = (
     "/bilibili/user/video/946974",
@@ -287,3 +290,50 @@ def test_a_route_that_names_no_host_off_the_public_internet_is_passed(
     public_site.names.update({"blog.test": ("93.184.215.14",), "social.test": ("93.184.215.15",)})
     refused = route_hosts.refused_host(route)
     assert refused is None, f"the route {route} was refused for {refused}"
+
+
+# E1: a backslash in a route, typed or escaped, reaches RSSHub escaped: its server reads a
+# backslash in a path as a slash, so one written as it is would part the route there.
+BACKSLASHED_ROUTES = ("rsshub://hexo%5Cnext%5C192.168.0.1", "rsshub://hexo\\next\\192.168.0.1")
+
+
+@pytest.mark.parametrize("route", BACKSLASHED_ROUTES)
+def test_a_backslash_in_a_route_reaches_rsshub_escaped(
+    judged_instance: FeedSites, route: str
+) -> None:
+    with pytest.raises(UnreadableFeed):
+        polled(route)
+    routed = [ada_url.URL(asked).pathname for asked in judged_instance.asked()]
+    assert routed == ["/hexo%5Cnext%5C192.168.0.1"], (
+        f"{route} reached RSSHub's server as the paths {routed}"
+    )
+
+
+# E4, E5: a request goes to the instance without egress's judgment only where it asks a route of
+# the instance, under the instance's own path, that the instance may be asked: a route that
+# leaves the instance's path, and one the instance redirects to that names a host off the public
+# internet, are not asked of it. The instance's name leads to this machine, as the owner's does.
+LEFT_ROUTES = {
+    "out of the instance's path": (f"{RSSHUB}/rsshub", "rsshub://../night/trains", []),
+    "through a redirect of the instance": (
+        RSSHUB,
+        "rsshub://night/trains",
+        [f"{RSSHUB}/night/trains"],
+    ),
+}
+
+
+@pytest.mark.parametrize("how", sorted(LEFT_ROUTES))
+def test_the_instance_is_asked_unjudged_only_the_routes_it_may_be_asked(
+    judged_instance: FeedSites, public_site: PublicSite, how: str
+) -> None:
+    instance, route, expected = LEFT_ROUTES[how]
+    public_site.names[httpx.URL(RSSHUB).host] = (LOOPBACK,)
+    judged_instance.serve(
+        f"{RSSHUB}/night/trains", moved_feed("/mastodon/timeline/192.168.0.1", 302)
+    )
+    with pytest.raises(egress.NotPublicAddress):
+        made = polled_route(route, Validators(), instance, None)
+        pytest.fail(f"a route {how} gave {made}")
+    asked = judged_instance.asked()
+    assert asked == expected, f"a route {how} had the instance asked {asked}"

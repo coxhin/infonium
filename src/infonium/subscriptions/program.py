@@ -20,6 +20,7 @@ from infonium.subscriptions.discovery import (
     discovered_feed,
     is_route,
     polled_route,
+    rsshub_instance,
     rsshub_query,
     with_advice,
 )
@@ -133,8 +134,9 @@ def carried_out(operation: Operation, key: str | None) -> FetcherAnswer:
     match operation:
         case Poll(address=address, validators=validators, rsshub=rsshub) if is_route(address):
             return Polled(fetched=polled_route(address, validators, rsshub, key))
-        case Poll(address=address, validators=validators):
-            return Polled(fetched=fetched_feed(address, validators))
+        case Poll(address=address, validators=validators, rsshub=rsshub):
+            instance = rsshub_instance(rsshub, address)
+            return Polled(fetched=fetched_feed(address, validators, instance))
         case Discovery(address=address, rsshub=rsshub):
             return Found(discovered=discovered_feed(address, rsshub, key))
 
