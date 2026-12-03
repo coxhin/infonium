@@ -11,22 +11,51 @@ import { requestReason, type Highlight } from "./client";
 import { CutText, useCut } from "./cuttext";
 import { highlightGone, noteOnHighlight } from "./highlights";
 import { ToldElsewhere } from "./notedown";
+import { FORMAT_LANGUAGES, useWords, wordsNow, type Words } from "./words";
 
 // The most the service keeps of one comment: COMMENT_CHARACTERS in src/infonium/highlight.py.
 // The service counts code points and the field counts UTF-16 units, so a field held to this
 // many never holds more than the service keeps.
 const COMMENT_CHARACTERS = 10_000;
-const AT_BOUND = `批注最多 ${COMMENT_CHARACTERS.toLocaleString()} 字，已经写满。`;
-const GONE = "这条高亮已在别处移除，批注没有保存。";
-const UNKEPT = "批注没有保存";
-const RETRY = "写下的内容还在，离开输入框或按 Ctrl+Enter 再试。";
+const AT_BOUND: Words<(characters: string) => string> = {
+  zh: (characters) => `批注最多 ${characters} 字，已经写满。`,
+  en: (characters) => `A comment holds ${characters} characters at most, and this one is full.`,
+};
+const GONE: Words = {
+  zh: "这条高亮已在别处移除，批注没有保存。",
+  en: "This highlight was removed elsewhere, and the comment was not saved.",
+};
+const UNKEPT: Words = { zh: "批注没有保存", en: "The comment was not saved" };
+const RETRY: Words = {
+  zh: "写下的内容还在，离开输入框或按 Ctrl+Enter 再试。",
+  en: "What you wrote is still here: leave the field or press Ctrl+Enter to try again.",
+};
+// A failure and why it failed; told in the field, the failure is followed by how to go on.
+const BECAUSE: Words<(failure: string, reason: string) => string> = {
+  zh: (failure, reason) => `${failure}：${reason}`,
+  en: (failure, reason) => `${failure}: ${reason}`,
+};
+const TOLD_IN_FIELD: Words<(failure: string, reason: string, retry: string) => string> = {
+  zh: (failure, reason, retry) => `${failure}：${reason}。${retry}`,
+  en: (failure, reason, retry) => `${failure}: ${reason}. ${retry}`,
+};
+const FIELD_LABEL: Words = { zh: "对这条高亮的批注", en: "Comment on this highlight" };
+const FIELD_PLACEHOLDER: Words = { zh: "写下你的批注…", en: "Write your comment…" };
+const SAVING: Words = { zh: "正在保存…", en: "Saving…" };
+const FIELD_KEYS: Words = {
+  zh: "离开输入框或 Ctrl+Enter 保存 · Esc 放弃修改",
+  en: "Saved when you leave the field or press Ctrl+Enter · Esc gives up the change",
+};
 // How long a press of 记到笔记 waits for its comment to be kept. The note's other presses wait
 // their turn behind it, and the client sets no bound on a request, so a keeping that never
 // answers would hold every later press in the tab. A keeping answers in milliseconds on a quiet
 // machine; 15 seconds leaves a loaded one room, and a keeping not answered by then is taken as
 // not answering for the press, while the reader can press again once it has.
 const PRESS_WAIT_MS = 15_000;
-const STILL_KEEPING = "批注还没有保存好，等保存好了再记";
+const STILL_KEEPING: Words = {
+  zh: "批注还没有保存好，等保存好了再记",
+  en: "The comment is not saved yet; add it to the note once it is",
+};
 // A comment on show is cut after this many lines, as the marked words are cut.
 const COMMENT_LINES = 6;
 // The key code a browser gives a key that an input method takes while it composes.
@@ -101,6 +130,7 @@ export function CommentField({
   // while it is closed.
   commentNow: RefObject<CommentNow | null>;
 }) {
+  const say = useWords();
   const [typed, setTyped] = useState<Typed | undefined>(() => unkept.get(highlight.id));
   const shown = typed?.text ?? highlight.comment;
   const [keeping, setKeeping] = useState<Keeping>({ state: "idle" });
@@ -169,14 +199,14 @@ export function CommentField({
       // A highlight removed elsewhere has left the list with its entry and this field.
       if (highlightGone(error)) {
         if (teller === "field") {
-          announce(GONE);
+          announce(wordsNow(GONE));
         }
-        return { kept: false, reason: GONE };
+        return { kept: false, reason: wordsNow(GONE) };
       }
       settled.current = false;
       const reason = requestReason(error);
       setKeeping({ state: "failed", reason, teller });
-      return { kept: false, reason: `${UNKEPT}：${reason}` };
+      return { kept: false, reason: wordsNow(BECAUSE)(wordsNow(UNKEPT), reason) };
     }
     setKeeping({ state: "idle" });
     close();
@@ -218,11 +248,11 @@ export function CommentField({
     }
     const sent = sending.current;
     if (sent === undefined) {
-      throw new Error(UNKEPT);
+      throw new Error(wordsNow(UNKEPT));
     }
     const outcome = await withinPressWait(sent.outcome);
     if (outcome === undefined) {
-      throw new Error(STILL_KEEPING);
+      throw new Error(wordsNow(STILL_KEEPING));
     }
     if (!outcome.kept) {
       throw sent.teller === "field" ? new ToldElsewhere(outcome.reason) : new Error(outcome.reason);
@@ -281,9 +311,9 @@ export function CommentField({
       <textarea
         ref={field}
         dir="auto"
-        aria-label="对这条高亮的批注"
+        aria-label={say(FIELD_LABEL)}
         aria-describedby={`comment-keys-${highlight.id}`}
-        placeholder="写下你的批注…"
+        placeholder={say(FIELD_PLACEHOLDER)}
         rows={3}
         maxLength={COMMENT_CHARACTERS}
         value={shown}
@@ -297,15 +327,21 @@ export function CommentField({
         onKeyDown={keyed}
         onBlur={() => settled.current || void keep("field")}
       />
-      {keeping.state === "keeping" && <p className="keeping">正在保存…</p>}
+      {keeping.state === "keeping" && <p className="keeping">{say(SAVING)}</p>}
       {keeping.state === "failed" && (
         <p className="status failed" role={keeping.teller === "field" ? "alert" : undefined}>
-          {keeping.teller === "field" ? `${UNKEPT}：${keeping.reason}。${RETRY}` : RETRY}
+          {keeping.teller === "field"
+            ? say(TOLD_IN_FIELD)(say(UNKEPT), keeping.reason, say(RETRY))
+            : say(RETRY)}
         </p>
       )}
       <small id={`comment-keys-${highlight.id}`}>
-        {shown.length >= COMMENT_CHARACTERS && <span className="at-bound">{AT_BOUND}</span>}
-        离开输入框或 Ctrl+Enter 保存 · Esc 放弃修改
+        {shown.length >= COMMENT_CHARACTERS && (
+          <span className="at-bound">
+            {say(AT_BOUND)(COMMENT_CHARACTERS.toLocaleString(say(FORMAT_LANGUAGES)))}
+          </span>
+        )}
+        {say(FIELD_KEYS)}
       </small>
     </div>
   );

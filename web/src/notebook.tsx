@@ -6,10 +6,15 @@ import { useOpenedHighlight } from "./highlights";
 import { useShownNote } from "./notes";
 import { NotesPanel } from "./notespanel";
 import type { Seat } from "./seat";
+import { useWords, type Words } from "./words";
 import "./notebook.css";
 
 type Part = "highlights" | "notes";
-const PART_NAMES: Record<Part, string> = { highlights: "高亮", notes: "笔记" };
+const PART_NAMES: Record<Part, Words> = {
+  highlights: { zh: "高亮", en: "Highlights" },
+  notes: { zh: "笔记", en: "Notes" },
+};
+const PARTS: Words = { zh: "笔记本的内容", en: "Contents of the notebook" };
 
 // Runs when the value becomes another one, not when the component is made with it.
 function useChanged<Value>(value: Value, changed: (value: Value) => void): void {
@@ -47,6 +52,7 @@ export function NotebookPanel({
   citing: Citing;
   onOpen: Opener;
 }) {
+  const say = useWords();
   const [part, setPart] = useState<Part>("highlights");
   const opened = useOpenedHighlight();
   const shownNote = useShownNote();
@@ -56,10 +62,10 @@ export function NotebookPanel({
 
   return (
     <div className="notebook">
-      <div className="parts seg" role="group" aria-label="笔记本的内容">
+      <div className="parts seg" role="group" aria-label={say(PARTS)}>
         {(Object.keys(PART_NAMES) as Part[]).map((name) => (
           <button key={name} aria-pressed={part === name} onClick={() => setPart(name)}>
-            {PART_NAMES[name]}
+            {say(PART_NAMES[name])}
           </button>
         ))}
       </div>

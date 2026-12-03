@@ -23,6 +23,7 @@ import {
   paragraphLine,
   passageLink,
 } from "./notemarkdown";
+import type { Words } from "./words";
 
 // What a note is written in: the editor's kinds of text, read from Markdown and written back to
 // it, and the links that lead to the note's passages, drawn as chips.
@@ -40,11 +41,14 @@ const LINK_OPENINGS: ReadonlySet<string> = new Set(["[", "<"]);
 // itself escaped.
 const ESCAPE = /\\([!-/:-@[-`{-~])/g;
 const CUT_ESCAPE = /(?<!\\)((?:\\\\)*)\\$/;
-const UNHELD_KINDS: Record<string, string | undefined> = {
-  table: "表格",
-  image: "图片",
-  html: "HTML",
+// The kinds of Markdown the editor cannot hold, by the name of their token, as a sentence names
+// them.
+const UNHELD_KINDS: Record<string, Words | undefined> = {
+  table: { zh: "表格", en: "tables" },
+  image: { zh: "图片", en: "pictures" },
+  html: { zh: "HTML", en: "HTML" },
 };
+const FOOTNOTES: Words = { zh: "脚注", en: "footnotes" };
 
 // How a passage link is drawn: as a chip of a passage the note holds, with what it is called
 // and where it stands now; a link that names no passage of the note is drawn as its words.
@@ -358,8 +362,8 @@ export function markdownOf(editor: Editor): string {
 
 // What of a note's Markdown the editor cannot hold, which an edit turns into plain text or
 // drops: tables, pictures and HTML.
-export function unheld(editor: Editor, markdown: string): string[] {
-  const kinds = new Set<string>();
+export function unheld(editor: Editor, markdown: string): Words[] {
+  const kinds = new Set<Words>();
   const visit = (tokens: MarkdownToken[]) => {
     for (const token of tokens) {
       const kind = UNHELD_KINDS[token.type ?? ""];
@@ -373,7 +377,7 @@ export function unheld(editor: Editor, markdown: string): string[] {
   // Markdown's reader here knows no footnotes; their definitions are read as plain text that
   // the editor drops.
   if (FOOTNOTE_DEFINITION.test(markdown)) {
-    kinds.add("脚注");
+    kinds.add(FOOTNOTES);
   }
   return [...kinds];
 }

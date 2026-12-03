@@ -104,7 +104,8 @@
   font-size: var(--fs-s);
 }
 
-.notes li .remove[aria-label^="确认"] {
+/* The press that confirms a removal. */
+.notes li .remove[data-confirming="true"] {
   color: var(--failure);
 }
 
