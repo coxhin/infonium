@@ -20,6 +20,7 @@ import { NotebookPanel, useNotebookAsked } from "./notebook";
 import { isOneColumn, useOneColumn, useWidthPassed } from "./windowwidth";
 import type { Seat, Unshown } from "./seat";
 import { SIDE_COLUMN_ID, SIDE_FOLD_CONTROL, useSideFold } from "./sidefold";
+import { useWords, wordsNow, type Words } from "./words";
 import "./side.css";
 
 // What the reader tells of itself: its item, the document it shows, the document the item
@@ -40,7 +41,7 @@ type Seating = {
 const SeatingContext = createContext<Seating | undefined>(undefined);
 export const SeatingProvider = SeatingContext.Provider;
 
-const NOT_ON_SHOW = "原文还没有打开";
+const NOT_ON_SHOW: Words = { zh: "原文还没有打开", en: "The source is not open yet." };
 
 // The column lives as long as the app, so that what it holds outlasts the reader of any one
 // item: the tab on show, the conversations and their places. The reader tells it, through
@@ -79,7 +80,7 @@ export function useSeating(): {
     () => ({
       show(anchors) {
         if (current.current === undefined) {
-          throw new Error(NOT_ON_SHOW);
+          throw new Error(wordsNow(NOT_ON_SHOW));
         }
         current.current.show(anchors);
       },
@@ -147,7 +148,17 @@ export function SidePanel({
 }
 
 type Tab = "digest" | "chat" | "notes";
-const TAB_NAMES: Record<Tab, string> = { digest: "摘要", chat: "对话", notes: "笔记" };
+const TAB_NAMES: Record<Tab, Words> = {
+  digest: { zh: "摘要", en: "Digest" },
+  chat: { zh: "对话", en: "Chat" },
+  notes: { zh: "笔记", en: "Notes" },
+};
+const EXPAND: Words = { zh: "展开", en: "Expand" };
+const COLLAPSE: Words = { zh: "收起", en: "Collapse" };
+const DIGEST_TO_COME: Words = {
+  zh: "原文打开后，这里显示它的摘要。",
+  en: "Once a source is open, its digest is shown here.",
+};
 // The tabs that are about one item, which cannot be chosen while none is open.
 const ITEM_TABS: ReadonlySet<Tab> = new Set(["digest"]);
 
@@ -173,6 +184,7 @@ export function SideColumn({
   pointer: Pointer;
   onOpen: (itemId: string) => void;
 }) {
+  const say = useWords();
   const seating = useSeatingContext();
   // What the reader chose. With no item open, the library's chat is on show in place of a tab
   // about one item without being chosen, so that an item opened from the list shows what was
@@ -183,8 +195,9 @@ export function SideColumn({
   // Until the reader shows the selected item, the column points at nothing.
   const seat = seated?.itemId === selected ? seated : undefined;
   const citing = useCiting(pointer, selected, seat, unshown);
+  // The reader says why a passage is lost in words it has said already.
   useLayoutEffect(() => {
-    seating.lose.current = citing.fail;
+    seating.lose.current = (reason) => citing.fail(() => reason);
   });
 
   // Opens an item at a passage, which is shown once the item's reader is on show.
@@ -284,17 +297,17 @@ export function SideColumn({
                 disabled={selected === undefined && ITEM_TABS.has(name)}
                 onClick={() => choose(name)}
               >
-                {TAB_NAMES[name]}
+                {say(TAB_NAMES[name])}
               </button>
             ))}
           </div>
           <ModelMenu
             choice={answeringChoice}
-            label={MODEL_WORDS.answering.label.zh}
-            explanation={MODEL_WORDS.answering.explanation.zh}
+            label={say(MODEL_WORDS.answering.label)}
+            explanation={say(MODEL_WORDS.answering.explanation)}
           />
           <button className="fold icon" aria-expanded={!folded} onClick={() => setFolded(!folded)}>
-            {folded ? "展开" : "收起"}
+            {say(folded ? EXPAND : COLLAPSE)}
           </button>
         </div>
         <CitingNote citing={citing} />
@@ -313,7 +326,7 @@ export function SideColumn({
               citing={citing}
             />
           ) : (
-            <p className="status">原文打开后，这里显示它的摘要。</p>
+            <p className="status">{say(DIGEST_TO_COME)}</p>
           )}
         </div>
         <div

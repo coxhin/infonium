@@ -100,6 +100,15 @@
   content: "》";
 }
 
+/* In an English interface the titles are quoted as English quotes a title. */
+:root:lang(en) .answer .sources span::before {
+  content: "“";
+}
+
+:root:lang(en) .answer .sources span::after {
+  content: "”";
+}
+
 /* The foot of an answer: what it cost, and the control that notes the whole answer down. The
    rule over it is the foot's, so that it runs under both; under the sources it is theirs. */
 .answer-foot {

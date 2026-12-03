@@ -13,6 +13,7 @@ import {
   type Turn,
 } from "./client";
 import { reasonOf, type Loaded } from "./loading";
+import { wordsNow, type Say, type Words } from "./words";
 
 // What a conversation is about: the open item, or the whole library.
 export type Scope = { kind: "item"; itemId: string } | { kind: "library" };
@@ -29,13 +30,18 @@ export type Pending = {
 
 export type Forgetting = "idle" | "confirming" | "underway";
 
+// Why a question went unanswered or a conversation was not cleared, said in the language on show
+// when it is drawn, with the reason the service or the browser gave where there is one.
+export type Problem = (say: Say) => string;
+
 // All the chat holds of one conversation, kept while another is on show. What is heard is
-// told to a screen reader once: the latest answer that arrived.
+// told to a screen reader once, in the language on show when it arrived: the latest answer
+// that arrived.
 export type Chat = {
   conversation: Loaded<Conversation>;
   pending: Pending | undefined;
   typed: string;
-  problem: string | undefined;
+  problem: Problem | undefined;
   forgetting: Forgetting;
   heard: string;
 };
@@ -55,13 +61,49 @@ const UNREAD: Chat = {
   forgetting: "idle",
   heard: "",
 };
-const CUT_OFF = "连接中断，回答没有写完。";
-const UNREACHED = "连不上服务，问题没有发出。";
-const NOT_READ_AGAIN = "对话也没能重新读取，刷新页面可以再读一次。";
+const CUT_OFF: Words = {
+  zh: "连接中断，回答没有写完。",
+  en: "The connection broke before the answer was finished.",
+};
+const UNREACHED: Words = {
+  zh: "连不上服务，问题没有发出。",
+  en: "Cannot reach the service. The question was not sent.",
+};
+// Said after what went wrong before it, as a sentence of its own.
+const NOT_READ_AGAIN: Words = {
+  zh: "对话也没能重新读取，刷新页面可以再读一次。",
+  en: " The conversation could not be read again either. Reload the page to read it again.",
+};
+const CONVERSATION_UNREAD: Words = {
+  zh: "对话没有读到，问题没有发出。",
+  en: "The conversation could not be read. The question was not sent.",
+};
+const UNANSWERED: Words<(reason: string) => string> = {
+  zh: (reason) => `没有回答：${reason}`,
+  en: (reason) => `Not answered: ${reason}`,
+};
+const NOT_ACCEPTED: Words<(reason: string) => string> = {
+  zh: (reason) => `问题没有被接受：${reason}`,
+  en: (reason) => `The question was not accepted: ${reason}`,
+};
+const NOT_CLEARED: Words<(reason: string) => string> = {
+  zh: (reason) => `没有清空：${reason}`,
+  en: (reason) => `Not cleared: ${reason}`,
+};
+const HEARD: Words<(answer: string) => string> = {
+  zh: (answer) => `回答已写好：${answer}`,
+  en: (answer) => `The answer is ready: ${answer}`,
+};
 // The service refuses a question, or a clearing, of a conversation that is answering.
 const ANSWERING_STATUS = 409;
-const ANSWERING = "这段对话正在回答另一个问题，等它答完再问。";
-const CLEARING_WHILE_ANSWERING = "这段对话正在回答一个问题，答完后才能清空。";
+const ANSWERING: Words = {
+  zh: "这段对话正在回答另一个问题，等它答完再问。",
+  en: "This conversation is answering another question. Ask once it has answered.",
+};
+const CLEARING_WHILE_ANSWERING: Words = {
+  zh: "这段对话正在回答一个问题，答完后才能清空。",
+  en: "This conversation is answering a question. It can be cleared once the answer is done.",
+};
 // A reading after a broken connection is tried this many times, this far apart, since the
 // connection may break when this machine's network changes, which settles within a second.
 const REREADS = 3;
@@ -95,7 +137,7 @@ function forgotten(scope: Scope): Promise<void> {
 }
 
 // A question that went unanswered goes back into the box, before anything typed since.
-function givenBack(chat: Chat, question: string, reason: string): Chat {
+function givenBack(chat: Chat, question: string, reason: Problem): Chat {
   const typed = chat.typed.trim() === "" ? question : `${question}\n${chat.typed}`;
   return { ...chat, pending: undefined, typed, problem: reason };
 }
@@ -109,7 +151,7 @@ function withTurns(chat: Chat, conversation: Conversation): Chat {
 }
 
 function heardOf(turn: Turn): string {
-  return `回答已写好：${turn.answer.statements.map((statement) => statement.text).join(" ")}`;
+  return wordsNow(HEARD)(turn.answer.statements.map((statement) => statement.text).join(" "));
 }
 
 export type Conversations = {
@@ -186,7 +228,7 @@ export function useConversations(model: string | undefined): Conversations {
 
   // The reading is in, or has failed: a question that waited for it is sent now, or given
   // back when there is no conversation to ask in.
-  function readingDone(scope: Scope, given: string | undefined) {
+  function readingDone(scope: Scope, given: Problem | undefined) {
     const key = scopeKey(scope);
     reading.current.delete(key);
     const question = waiting.current.get(key);
@@ -216,14 +258,17 @@ export function useConversations(model: string | undefined): Conversations {
         await paused(REREAD_PAUSE_MS);
       }
     }
-    update(scope, (chat) => ({ ...chat, problem: `${chat.problem ?? ""}${NOT_READ_AGAIN}` }));
+    update(scope, (chat) => {
+      const before = chat.problem;
+      return { ...chat, problem: (say) => `${before?.(say) ?? ""}${say(NOT_READ_AGAIN)}` };
+    });
     readingDone(scope, undefined);
   }
 
   // The browser's reason for a broken connection is a word of its own, such as "network
   // error", which tells a reader nothing more, so it is not shown.
   function cutOff(scope: Scope, question: string) {
-    update(scope, (chat) => givenBack(chat, question, CUT_OFF));
+    update(scope, (chat) => givenBack(chat, question, (say) => say(CUT_OFF)));
     void reread(scope);
   }
 
@@ -243,7 +288,7 @@ export function useConversations(model: string | undefined): Conversations {
           ...chat,
           conversation: { state: "failed", reason: reasonOf(error) },
         }));
-        readingDone(scope, "对话没有读到，问题没有发出。");
+        readingDone(scope, (say) => say(CONVERSATION_UNREAD));
       },
     );
   }
@@ -277,19 +322,24 @@ export function useConversations(model: string | undefined): Conversations {
             });
             return;
           case "unanswered":
-            update(scope, (chat) => givenBack(chat, question, `没有回答：${event.reason}`));
+            update(scope, (chat) =>
+              givenBack(chat, question, (say) => say(UNANSWERED)(event.reason)),
+            );
             return;
         }
       }
       cutOff(scope, question);
     } catch (error) {
       if (error instanceof Refused) {
-        const reason =
-          error.status === ANSWERING_STATUS ? ANSWERING : `问题没有被接受：${error.message}`;
+        const { message } = error;
+        const reason: Problem =
+          error.status === ANSWERING_STATUS
+            ? (say) => say(ANSWERING)
+            : (say) => say(NOT_ACCEPTED)(message);
         update(scope, (chat) => givenBack(chat, question, reason));
       } else if (error instanceof UnreachedService) {
         // The question was never received, so the conversation has nothing new to read.
-        update(scope, (chat) => givenBack(chat, question, UNREACHED));
+        update(scope, (chat) => givenBack(chat, question, (say) => say(UNREACHED)));
       } else {
         cutOff(scope, question);
       }
@@ -331,8 +381,8 @@ export function useConversations(model: string | undefined): Conversations {
           forgetting: "idle",
           problem:
             error instanceof Refused && error.status === ANSWERING_STATUS
-              ? CLEARING_WHILE_ANSWERING
-              : `没有清空：${reasonOf(error)}`,
+              ? (say) => say(CLEARING_WHILE_ANSWERING)
+              : (say) => say(NOT_CLEARED)(reasonOf(error)),
         })),
     );
   }

@@ -853,11 +853,9 @@ export interface components {
         DigestStyleView: {
             /** Custom */
             custom: boolean;
-            /** Description */
-            description: string;
+            description: components["schemas"]["Words"];
             id: components["schemas"]["DigestStyle"];
-            /** Name */
-            name: string;
+            name: components["schemas"]["Words"];
         };
         /** DigestView */
         DigestView: {

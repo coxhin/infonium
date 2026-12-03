@@ -298,15 +298,13 @@
             "type": "boolean"
           },
           "description": {
-            "title": "Description",
-            "type": "string"
+            "$ref": "#/components/schemas/Words"
           },
           "id": {
             "$ref": "#/components/schemas/DigestStyle"
           },
           "name": {
-            "title": "Name",
-            "type": "string"
+            "$ref": "#/components/schemas/Words"
           }
         },
         "required": [

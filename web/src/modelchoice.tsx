@@ -165,17 +165,19 @@ export function ModelRows({
 // A choice of the model as a press that says the one chosen and opens a menu of them; none where
 // there is nothing to choose.
 export function ModelMenu({ choice, label, explanation }: Named) {
+  const say = useWords();
   const { control, opening, leave } = useToggled("right");
   if (!offersModels(choice)) {
     return null;
   }
+  const named = say({ zh: `${label}：${choice.chosen}`, en: `${label}: ${choice.chosen}` });
   return (
     <>
       <button
         className="model-choice quiet"
-        aria-label={`${label}：${choice.chosen}`}
+        aria-label={named}
         aria-haspopup="menu"
-        title={`${label}：${choice.chosen}`}
+        title={named}
         {...control}
       >
         <span>{choice.chosen}</span>
