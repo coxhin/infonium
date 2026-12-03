@@ -197,9 +197,12 @@ class Accounts:
         ).scalars()
         return [Account.model_validate_json(body) for body in bodies]
 
+    def refuse_taken(self, name: str) -> None:
+        if self.named(name):
+            raise AccountRefused(RefusalKind.NAME_TAKEN, TAKEN_NAME.format(name=name))
+
     def make(self, account: Account) -> None:
-        if self.named(account.name):
-            raise AccountRefused(RefusalKind.NAME_TAKEN, TAKEN_NAME.format(name=account.name))
+        self.refuse_taken(account.name)
         self.connection.execute(
             sqlalchemy.insert(account_table).values(
                 {
@@ -264,6 +267,13 @@ class AccountStore:
         if not admins:
             raise NotInLibrary(NO_ADMIN)
         return admins[0]
+
+    def available_name(self, name: str) -> str:
+        # The name, where an account may be made of it now: one allowed, and no account's.
+        allowed_name(name)
+        with self.transaction() as connection:
+            Accounts(connection).refuse_taken(name)
+        return name
 
     def add(self, name: str, password: str, now: datetime) -> Account:
         # The first account ever made takes the owner id the library's rows already carry, and is

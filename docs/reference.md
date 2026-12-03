@@ -286,11 +286,11 @@ The first account is the admin, and it keeps the library as it stands: the items
 
 ### The admin's commands
 
-The command `infonium`, run as above, works beside the running service: it opens the library's file itself, touches only the accounts' tables, and does not wait for the lock the service holds. It finds the library by `INFONIUM_DATA_DIR`, as the service does. What a command answers goes to standard output and what it says to standard error; a command that fails exits with a code other than 0. Each command takes `--help`.
+The command `infonium`, run as above, works beside the running service: it opens the library's file itself, touches only the accounts' tables, and does not wait for the lock the service holds. It finds the library by `INFONIUM_DATA_DIR`, as the service does, and never makes one: where that folder holds no library yet, a command says so and fails. What a command answers goes to standard output and what it says to standard error; a command that fails exits with a code other than 0. Each command takes `--help`.
 
 | Command | What it does |
 | --- | --- |
-| `infonium account add NAME` | Makes an account, asking for its password twice without showing it. The first account ever made is the admin. |
+| `infonium account add NAME` | Makes an account: it checks that the name is allowed and not taken, then asks for the password twice without showing it. The first account ever made is the admin. |
 | `infonium account password NAME` | Gives the account a new password, asked for twice, and ends all its sessions: every browser signed in to it shows the entrance at its next request. |
 | `infonium account list` | Lists the accounts, one to a line: the name, `admin` or `user`, when it was made, and `welcomed` or `not welcomed yet`. |
 | `infonium invite [--days N] [--note TEXT]` | Prints a new invite code, valid for N days (7 unless given, 365 at most), with a note of up to 200 characters for the admin's list. |

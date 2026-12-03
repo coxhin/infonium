@@ -1,10 +1,13 @@
 import argparse
 import sys
 from collections.abc import Callable
+from contextlib import closing
 from datetime import UTC, datetime
 from getpass import getpass
+from pathlib import Path
 
 from pydantic import ValidationError
+from pydantic_settings import SettingsError
 
 from infonium.accounts.account import Account, AccountStore
 from infonium.accounts.invite import (
@@ -18,7 +21,7 @@ from infonium.accounts.invite import (
     UsedBy,
 )
 from infonium.accounts.refusal import AccountRefused
-from infonium.library import NotInLibrary
+from infonium.library import LIBRARY_FILE, NotInLibrary
 from infonium.settings import Settings
 
 # The admin's commands, run beside the service as `uv run --env-file .env infonium …`. They find
@@ -31,6 +34,11 @@ COLUMNS_APART = "\t"
 PASSWORD_PROMPT = "Password for {name}: "
 AGAIN_PROMPT = "The same password again: "
 PASSWORDS_DIFFER = "the two passwords differ"
+INPUT_ENDED = "the input ended before the password was given"
+NO_LIBRARY = (
+    "there is no library in {directory} yet: start infonium with INFONIUM_DATA_DIR naming that"
+    " folder first, and it makes one"
+)
 ADMIN = "admin"
 USER = "user"
 WELCOMED = "welcomed"
@@ -47,6 +55,10 @@ REVOKED_STATE = "revoked at {at}"
 
 
 class PasswordsDiffer(Exception):
+    pass
+
+
+class NoLibrary(Exception):
     pass
 
 
@@ -92,7 +104,8 @@ def say(message: str) -> None:
 
 
 def add_account(store: AccountStore, arguments: argparse.Namespace) -> None:
-    name = str(arguments.name)
+    # A name that is not allowed, or taken, is refused before its password is asked for.
+    name = store.available_name(str(arguments.name))
     account = store.add(name, asked_password(name), datetime.now(UTC))
     print(account_line(account))
     say((MADE_ADMIN if account.admin else MADE).format(name=account.name))
@@ -201,18 +214,26 @@ def command_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def opened_store(directory: Path) -> AccountStore:
+    # The accounts of the library the service keeps there; the commands never make a library.
+    if not (directory / LIBRARY_FILE).is_file():
+        raise NoLibrary(NO_LIBRARY.format(directory=directory))
+    return AccountStore(directory)
+
+
 def main() -> None:
     arguments = command_parser().parse_args()
     run: Command = arguments.run
-    store = AccountStore(Settings().data_dir)
     try:
-        run(store, arguments)
-    except (AccountRefused, NotInLibrary, PasswordsDiffer) as refusal:
+        with closing(opened_store(Settings().data_dir)) as store:
+            run(store, arguments)
+    except (AccountRefused, NotInLibrary, PasswordsDiffer, NoLibrary, SettingsError) as refusal:
         say(f"{PROGRAM}: {refusal}")
+        sys.exit(FAILED)
+    except EOFError:
+        say(f"{PROGRAM}: {INPUT_ENDED}")
         sys.exit(FAILED)
     except ValidationError as invalid:
         for problem in invalid.errors():
             say(f"{PROGRAM}: {'.'.join(map(str, problem['loc']))}: {problem['msg']}")
         sys.exit(FAILED)
-    finally:
-        store.close()
