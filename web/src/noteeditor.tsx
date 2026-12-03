@@ -43,6 +43,7 @@ import {
 } from "./noteschema";
 import { NoteTools } from "./notetools";
 import type { Seat } from "./seat";
+import { FORMAT_LANGUAGES, useWords, type Say, type Words } from "./words";
 import "./noteeditor.css";
 
 // The editor a note is written in. It is fetched when a note is first opened, so that the
@@ -52,38 +53,74 @@ type Shown = { noteId: string; seat: Seat | undefined; citing: Citing; onOpen: O
 
 // How long after the last key a change is kept.
 const MOMENT_MS = 800;
-const NO_WEB_ADDRESS = "链接只能指向其他网站的 http 或 https 网址。";
-const EDITOR_PROPS = {
-  attributes: {
-    class: "note-text",
-    role: "textbox",
-    "aria-multiline": "true",
-    "aria-label": "笔记正文",
-    "aria-description": "Esc 回到格式按钮；Alt+Enter 打开光标处的引文或链接",
-  },
+const NO_WEB_ADDRESS: Words = {
+  zh: "链接只能指向其他网站的 http 或 https 网址。",
+  en: "A link can lead only to an http or https address of another site.",
 };
 
-function chipTitle(linked: Linked): string {
+// What the editor's element is, for the editor to be told it at its making and again when the
+// language changes: the editor takes its props anew only when they are another object, so each
+// language has its own, made once.
+function editorProps(label: string, keys: string) {
+  return {
+    attributes: {
+      class: "note-text",
+      role: "textbox",
+      "aria-multiline": "true",
+      "aria-label": label,
+      "aria-description": keys,
+    },
+  };
+}
+
+const EDITOR_PROPS: Words<ReturnType<typeof editorProps>> = {
+  zh: editorProps("笔记正文", "Esc 回到格式按钮；Alt+Enter 打开光标处的引文或链接"),
+  en: editorProps(
+    "Note text",
+    "Esc goes back to the formatting buttons; Alt+Enter opens the citation or link at the cursor",
+  ),
+};
+// A few names in an English sentence: "a, b and c".
+const ENGLISH_LIST = new Intl.ListFormat(FORMAT_LANGUAGES.en, { type: "conjunction" });
+const ATTRIBUTION: Words<(title: string) => string> = {
+  zh: (title) => `——${title}`,
+  en: (title) => `— ${title}`,
+};
+const MOVED_SINCE: Words = {
+  zh: "原文后来略有改动，现在的字句与链接时略有不同。",
+  en: "The source changed a little later, and its words now differ slightly from those linked.",
+};
+const LOST_SINCE: Words<(revision: number) => string> = {
+  zh: (revision) => `这一篇重新读取后找不到这段了，按下打开链接时的第 ${revision} 版。`,
+  en: (revision) =>
+    `This passage was not found when the item was read again. Pressing it opens revision ${revision}, which it was linked in.`,
+};
+const REVISION: Words<(revision: number) => string> = {
+  zh: (revision) => `第 ${revision} 版`,
+  en: (revision) => `Revision ${revision}`,
+};
+
+function chipTitle(linked: Linked, say: Say): string {
   const lines = [
     linked.passage.anchors.map((anchor) => anchor.quote).join(" … "),
-    `——${linked.title}`,
+    say(ATTRIBUTION)(linked.title),
   ];
   const { whereabouts } = linked;
   if (whereabouts.kind === "found" && !whereabouts.exact) {
-    lines.push("原文后来略有改动，现在的字句与链接时略有不同。");
+    lines.push(say(MOVED_SINCE));
   }
   if (whereabouts.kind === "lost") {
-    lines.push(`这一篇重新读取后找不到这段了，按下打开链接时的第 ${whereabouts.revision} 版。`);
+    lines.push(say(LOST_SINCE)(whereabouts.revision));
   }
   return lines.join("\n");
 }
 
-function lookOf(linked: Linked, citing: Citing): ChipLook {
+function lookOf(linked: Linked, citing: Citing, say: Say): ChipLook {
   const { whereabouts } = linked;
   return {
-    title: chipTitle(linked),
+    title: chipTitle(linked, say),
     standing: whereabouts.kind === "lost" ? "lost" : whereabouts.exact ? "found" : "moved",
-    revision: whereabouts.kind === "lost" ? `第 ${whereabouts.revision} 版` : undefined,
+    revision: whereabouts.kind === "lost" ? say(REVISION)(whereabouts.revision) : undefined,
     pressed: whereabouts.kind === "found" && citing.isPressed(whereabouts.anchors[0]),
   };
 }
@@ -125,6 +162,25 @@ type Offers = {
   problem: string | undefined;
 };
 
+const NOT_DONE: Words = { zh: "没有做到：", en: "Not done: " };
+const NOT_SAVED: Words = { zh: "没有保存：", en: "Not saved: " };
+const SAVED_ON_RETURN: Words = {
+  zh: "，服务回来后会自动保存",
+  en: ". It will be saved once the service is back.",
+};
+const RETRY: Words = { zh: "重试", en: "Retry" };
+const ALL_STILL_HERE: Words<(why: string) => string> = {
+  zh: (why) => `${why}写下的内容都还在这里。`,
+  en: (why) => `${why} Everything written is still here.`,
+};
+const PUT_IN_PLACE: Words = { zh: "用这里的替换那边的", en: "Replace the other with this" };
+const KEEP_AS_NEW: Words = { zh: "另存为新笔记", en: "Save as a new note" };
+const LET_GO: Words = { zh: "放弃这里的，读入那边的", en: "Drop this, load the other" };
+const SAVING: Words = { zh: "正在保存…", en: "Saving…" };
+const SAVED: Words = { zh: "已保存", en: "Saved" };
+const BACK_TO_LIST: Words = { zh: "回到笔记列表", en: "Back to the list of notes" };
+const NOTE_LIST: Words = { zh: "笔记列表", en: "Notes" };
+
 function KeepingNote({
   noteId,
   keeping,
@@ -136,28 +192,36 @@ function KeepingNote({
   typing: boolean;
   offers: Offers;
 }) {
-  const said = offers.problem === undefined ? null : <p>没有做到：{offers.problem}</p>;
+  const say = useWords();
+  const said =
+    offers.problem === undefined ? null : (
+      <p>
+        {say(NOT_DONE)}
+        {offers.problem}
+      </p>
+    );
   switch (keeping.state) {
     case "unkept":
       return (
         <p className="keeping failed" role="alert">
-          没有保存：{keeping.reason}
-          {keeping.away && "，服务回来后会自动保存"}
-          <button onClick={() => keepAgain(noteId)}>重试</button>
+          {say(NOT_SAVED)}
+          {keeping.reason}
+          {keeping.away && say(SAVED_ON_RETURN)}
+          <button onClick={() => keepAgain(noteId)}>{say(RETRY)}</button>
         </p>
       );
     case "overtaken":
       return (
         <div className="keeping failed" role="alert" aria-busy={offers.offering}>
-          <p>{OVERTAKEN}写下的内容都还在这里。</p>
+          <p>{say(ALL_STILL_HERE)(say(OVERTAKEN))}</p>
           <button disabled={offers.offering} onClick={offers.putInPlace}>
-            用这里的替换那边的
+            {say(PUT_IN_PLACE)}
           </button>
           <button disabled={offers.offering} onClick={offers.keepAsNew}>
-            另存为新笔记
+            {say(KEEP_AS_NEW)}
           </button>
           <button disabled={offers.offering} onClick={offers.letGo}>
-            放弃这里的，读入那边的
+            {say(LET_GO)}
           </button>
           {said}
         </div>
@@ -165,9 +229,9 @@ function KeepingNote({
     case "removed":
       return (
         <div className="keeping failed" role="alert" aria-busy={offers.offering}>
-          <p>{REMOVED}写下的内容都还在这里。</p>
+          <p>{say(ALL_STILL_HERE)(say(REMOVED))}</p>
           <button disabled={offers.offering} onClick={offers.keepAsNew}>
-            另存为新笔记
+            {say(KEEP_AS_NEW)}
           </button>
           {said}
         </div>
@@ -176,21 +240,56 @@ function KeepingNote({
     case "keeping":
       return (
         <p className="keeping" role="status">
-          {typing || keeping.state === "keeping" ? "正在保存…" : "已保存"}
+          {typing || keeping.state === "keeping" ? say(SAVING) : say(SAVED)}
         </p>
       );
   }
 }
 
 function Back({ ref }: { ref?: Ref<HTMLButtonElement> }) {
+  const say = useWords();
   return (
-    <button ref={ref} className="back quiet" aria-label="回到笔记列表" onClick={() => openNote(undefined)}>
-      ←<span className="back-words"> 笔记列表</span>
+    <button
+      ref={ref}
+      className="back quiet"
+      aria-label={say(BACK_TO_LIST)}
+      onClick={() => openNote(undefined)}
+    >
+      ←<span className="back-words"> {say(NOTE_LIST)}</span>
     </button>
   );
 }
 
+const REFUSED_PASSAGES: Words<(quotes: string[]) => string> = {
+  zh: (quotes) =>
+    `服务没有收下引文${quotes.map((quote) => `「${quote}」`).join("、")}，它在笔记里只剩文字，可以找到后删去。`,
+  en: (quotes) => {
+    const named = ENGLISH_LIST.format(quotes.map((quote) => `“${quote}”`));
+    return quotes.length === 1
+      ? `The service did not take the citation ${named}. It is only words in the note now; you can find it and delete it.`
+      : `The service did not take the citations ${named}. They are only words in the note now; you can find them and delete them.`;
+  },
+};
+const LINK_ADDRESS: Words = { zh: "链接的网址", en: "Address of the link" };
+const CONFIRM: Words = { zh: "确定", en: "OK" };
+const UNLINK: Words = { zh: "去掉链接", en: "Remove link" };
+const CANCEL: Words = { zh: "取消", en: "Cancel" };
+const UNHELD: Words<(kinds: string[]) => string> = {
+  zh: (kinds) =>
+    `这篇笔记的 Markdown 里有编辑器不能显示的${kinds.join("、")}；编辑后它们会变成纯文字或丢失。`,
+  en: (kinds) =>
+    `This note's Markdown holds ${ENGLISH_LIST.format(kinds)}, which the editor cannot show; an edit turns them into plain text or drops them.`,
+};
+const TITLE: Words = { zh: "标题", en: "Title" };
+const CITATION_HERE: Words = { zh: "引文：", en: "Citation: " };
+const SHOW_PASSAGE: Words = { zh: "显示这段原文", en: "Show the passage" };
+const LINK_HERE: Words = { zh: "链接：", en: "Link: " };
+const OPEN_IN_TAB: Words = { zh: "在新标签页打开", en: "Open in a new tab" };
+const CHANGE_LINK: Words = { zh: "修改", en: "Edit" };
+const OPENING_NOTE: Words = { zh: "正在打开笔记…", en: "Opening the note…" };
+
 function Writing({ noteId, seat, citing, onOpen, ready }: Shown & { ready: Ready }) {
+  const say = useWords();
   const start = textOf(ready);
   const [title, setTitle] = useState(start.title);
   const [typing, setTyping] = useState(false);
@@ -244,7 +343,7 @@ function Writing({ noteId, seat, citing, onOpen, ready }: Shown & { ready: Ready
     contentType: "markdown",
     immediatelyRender: true,
     shouldRerenderOnTransaction: false,
-    editorProps: EDITOR_PROPS,
+    editorProps: say(EDITOR_PROPS),
     onUpdate: () => changed(),
     onBlur: () => handInTyped(false),
   });
@@ -388,7 +487,7 @@ function Writing({ noteId, seat, citing, onOpen, ready }: Shown & { ready: Ready
   const looks = new Map(
     [...ready.linked]
       .filter(([passageId]) => !ready.refused.has(passageId))
-      .map(([passageId, linked]) => [passageId, lookOf(linked, citing)]),
+      .map(([passageId, linked]) => [passageId, lookOf(linked, citing, say)]),
   );
   const lookKey = JSON.stringify([...looks]);
   useEffect(() => showChips(editor, looks), [lookKey, editor]);
@@ -482,7 +581,7 @@ function Writing({ noteId, seat, citing, onOpen, ready }: Shown & { ready: Ready
         />
         {refusals.length > 0 && (
           <p className="keeping failed" role="alert">
-            服务没有收下引文{refusals.join("、")}，它在笔记里只剩文字，可以找到后删去。
+            {say(REFUSED_PASSAGES)(refusals)}
           </p>
         )}
         <NoteTools
@@ -496,7 +595,7 @@ function Writing({ noteId, seat, citing, onOpen, ready }: Shown & { ready: Ready
             <input
               ref={addressField}
               type="url"
-              aria-label="链接的网址"
+              aria-label={say(LINK_ADDRESS)}
               placeholder="https://"
               value={linking.address}
               onChange={(event) => setLinking({ address: event.target.value, refused: false })}
@@ -507,10 +606,10 @@ function Writing({ noteId, seat, citing, onOpen, ready }: Shown & { ready: Ready
                 }
               }}
             />
-            <button className="primary">确定</button>
+            <button className="primary">{say(CONFIRM)}</button>
             {here.address !== undefined && (
               <button type="button" onClick={unlink}>
-                去掉链接
+                {say(UNLINK)}
               </button>
             )}
             <button
@@ -521,26 +620,24 @@ function Writing({ noteId, seat, citing, onOpen, ready }: Shown & { ready: Ready
                 editor.commands.focus();
               }}
             >
-              取消
+              {say(CANCEL)}
             </button>
             {linking.refused && (
               <p className="status failed" role="alert">
-                {NO_WEB_ADDRESS}
+                {say(NO_WEB_ADDRESS)}
               </p>
             )}
           </form>
         )}
       </header>
       {strange.length > 0 && (
-        <p className="status note-unheld">
-          这篇笔记的 Markdown 里有编辑器不能显示的{strange.join("、")}；编辑后它们会变成纯文字或丢失。
-        </p>
+        <p className="status note-unheld">{say(UNHELD)(strange.map((kind) => say(kind)))}</p>
       )}
       <input
         ref={titleField}
         className="note-title"
-        aria-label="标题"
-        placeholder="标题"
+        aria-label={say(TITLE)}
+        placeholder={say(TITLE)}
         maxLength={TITLE_CHARACTERS}
         value={title}
         onChange={(event) => retitle(event.target.value)}
@@ -558,21 +655,27 @@ function Writing({ noteId, seat, citing, onOpen, ready }: Shown & { ready: Ready
       <EditorContent editor={editor} className="note-body" />
       {chipLinked !== undefined && here.chip !== undefined && (
         <p className="note-here">
-          <span>引文：{chipLinked.title}</span>
+          <span>
+            {say(CITATION_HERE)}
+            {chipLinked.title}
+          </span>
           <button onClick={() => press(here.chip ?? "")} title="Alt+Enter">
-            显示这段原文
+            {say(SHOW_PASSAGE)}
           </button>
         </p>
       )}
       {here.address !== undefined && here.chip === undefined && (
         <p className="note-here">
-          <span>链接：{here.address}</span>
+          <span>
+            {say(LINK_HERE)}
+            {here.address}
+          </span>
           {isWebAddress(here.address) && (
             <a href={here.address} target="_blank" rel="noreferrer noopener">
-              在新标签页打开
+              {say(OPEN_IN_TAB)}
             </a>
           )}
-          <button onClick={() => acts.current?.askLink()}>修改</button>
+          <button onClick={() => acts.current?.askLink()}>{say(CHANGE_LINK)}</button>
         </p>
       )}
     </div>
@@ -580,6 +683,7 @@ function Writing({ noteId, seat, citing, onOpen, ready }: Shown & { ready: Ready
 }
 
 export default function NoteEditor({ noteId, seat, citing, onOpen }: Shown) {
+  const say = useWords();
   useOpening(noteId);
   const session = useSession(noteId);
   if (session?.state === "failed") {
@@ -591,7 +695,9 @@ export default function NoteEditor({ noteId, seat, citing, onOpen }: Shown) {
         <p className="status failed">
           {session.reason}
           {!session.gone && (
-            <button onClick={() => void freshen(noteId).catch(() => undefined)}>重试</button>
+            <button onClick={() => void freshen(noteId).catch(() => undefined)}>
+              {say(RETRY)}
+            </button>
           )}
         </p>
       </div>
@@ -603,7 +709,7 @@ export default function NoteEditor({ noteId, seat, citing, onOpen }: Shown) {
         <header>
           <Back />
         </header>
-        <p className="status">正在打开笔记…</p>
+        <p className="status">{say(OPENING_NOTE)}</p>
       </div>
     );
   }

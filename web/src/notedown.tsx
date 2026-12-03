@@ -4,6 +4,7 @@ import { announce } from "./announce";
 import { reasonOf } from "./loading";
 import { inTurn, showNote, type Cited, type Excerpt, type Noted, type PutDown } from "./notes";
 import type { WordsPiece } from "./statementwords";
+import { useWords, wordsNow, type Say, type Words } from "./words";
 import "./notedown.css";
 
 // One excerpt a press puts into a note, as it stands when the press comes: a highlight's
@@ -51,13 +52,64 @@ export function statementTaking(
   return { excerpts, leftOut };
 }
 
-function leftOutTitle(leftOut: number): string {
-  return `${leftOut} 处引文说不出出自哪一篇，记的时候不带上`;
-}
-
-function leftOutNote(leftOut: number): string {
-  return leftOut === 0 ? "" : `；${leftOut} 处引文说不出出自哪一篇，没有带上`;
-}
+const LEFT_OUT_TITLE: Words<(leftOut: number) => string> = {
+  zh: (leftOut) => `${leftOut} 处引文说不出出自哪一篇，记的时候不带上`,
+  en: (leftOut) =>
+    leftOut === 1
+      ? "1 citation from an unknown item will be left out"
+      : `${leftOut} citations from unknown items will be left out`,
+};
+const LEFT_OUT_NOTE: Words<(leftOut: number) => string> = {
+  zh: (leftOut) => (leftOut === 0 ? "" : `；${leftOut} 处引文说不出出自哪一篇，没有带上`),
+  en: (leftOut) =>
+    leftOut === 0
+      ? ""
+      : leftOut === 1
+        ? "; 1 citation from an unknown item was left out"
+        : `; ${leftOut} citations from unknown items were left out`,
+};
+const NOTHING_TO_NOTE: Words = { zh: "没有可以记下的内容", en: "There is nothing to add" };
+// What a failure says: of an excerpt in several, how many the note took, and that the rest were
+// not taken; and why, unless the reader was told why elsewhere.
+const FAILURE: Words<
+  (reason: string | undefined, noted: Noted | undefined, taken: number, rest: number) => string
+> = {
+  zh: (reason, noted, taken, rest) => {
+    const why = reason === undefined ? "" : `：${reason}`;
+    if (taken === 0 || noted === undefined) {
+      return `没有记下${why}`;
+    }
+    return `《${noted.title}》记下了前 ${taken} 句，其余 ${rest} 句没有记下${why}`;
+  },
+  en: (reason, noted, taken, rest) => {
+    const why = reason === undefined ? "" : `: ${reason}`;
+    if (taken === 0 || noted === undefined) {
+      return `Not added${why}`;
+    }
+    const first = taken === 1 ? "the first sentence" : `the first ${taken} sentences`;
+    const others = rest === 1 ? "the last one was" : `the other ${rest} were`;
+    return `“${noted.title}” took ${first}; ${others} not added${why}`;
+  },
+};
+const WRITING: Words = { zh: "正在记…", en: "Adding…" };
+const NOTE_THE_REST: Words<(rest: number) => string> = {
+  zh: (rest) => `记下其余 ${rest} 句`,
+  en: (rest) => (rest === 1 ? "Add the last sentence" : `Add the other ${rest} sentences`),
+};
+const NOTE_DOWN: Words = { zh: "记到笔记", en: "Add to note" };
+const NAMED_LEAVING_OUT: Words<(named: string, leftOut: string) => string> = {
+  zh: (named, leftOut) => `${named}（${leftOut}）`,
+  en: (named, leftOut) => `${named} (${leftOut})`,
+};
+const NOTED_ANNOUNCED: Words<(title: string, leftOut: string) => string> = {
+  zh: (title, leftOut) => `已记到笔记《${title}》${leftOut}`,
+  en: (title, leftOut) => `Added to the note “${title}”${leftOut}`,
+};
+const NOTED_SAID: Words<(title: string, leftOut: string) => string> = {
+  zh: (title, leftOut) => `已记到《${title}》${leftOut}`,
+  en: (title, leftOut) => `Added to “${title}”${leftOut}`,
+};
+const VIEW: Words = { zh: "查看", en: "View" };
 
 // Why the note took no more of the excerpts, unless the reader was told why elsewhere, and
 // how far it had come.
@@ -90,27 +142,24 @@ async function noteFrom(
     }
   }
   if (last === undefined) {
-    throw new StoppedPartWay("没有可以记下的内容", 0, undefined);
+    throw new StoppedPartWay(wordsNow(NOTHING_TO_NOTE), 0, undefined);
   }
   return last;
 }
 
-// What a failure says: of an excerpt in several, how many the note took and that the rest were
-// not taken.
-function failureNote(noting: Extract<Noting, { state: "failed" }>, count: number): string {
-  const why = noting.reason === undefined ? "" : `：${noting.reason}`;
-  if (noting.taken === 0 || noting.noted === undefined) {
-    return `没有记下${why}`;
-  }
-  const rest = count - noting.taken;
-  return `《${noting.noted.title}》记下了前 ${noting.taken} 句，其余 ${rest} 句没有记下${why}`;
+function failureNote(
+  noting: Extract<Noting, { state: "failed" }>,
+  count: number,
+  say: Say,
+): string {
+  return say(FAILURE)(noting.reason, noting.noted, noting.taken, count - noting.taken);
 }
 
-function pressText(noting: Noting, rest: number): string {
+function pressText(noting: Noting, rest: number, say: Say): string {
   if (noting.state === "writing") {
-    return "正在记…";
+    return say(WRITING);
   }
-  return noting.state === "failed" && noting.taken > 0 ? `记下其余 ${rest} 句` : "记到笔记";
+  return noting.state === "failed" && noting.taken > 0 ? say(NOTE_THE_REST)(rest) : say(NOTE_DOWN);
 }
 
 // How the control is drawn: as its words, on a line or in a foot of its own, or as a mark in the
@@ -130,12 +179,13 @@ const MARK_WRITING = "…";
 
 // What the pointer is told of the control: a mark is named in words, and either says how many
 // citations it leaves out.
-function pressTitle(shape: NoteDownShape, leftOut: number): string | undefined {
-  const named = shape === "mark" ? "记到笔记" : undefined;
+function pressTitle(shape: NoteDownShape, leftOut: number, say: Say): string | undefined {
+  const named = shape === "mark" ? say(NOTE_DOWN) : undefined;
   if (leftOut === 0) {
     return named;
   }
-  return named === undefined ? leftOutTitle(leftOut) : `${named}（${leftOutTitle(leftOut)}）`;
+  const leaving = say(LEFT_OUT_TITLE)(leftOut);
+  return named === undefined ? leaving : say(NAMED_LEAVING_OUT)(named, leaving);
 }
 
 // The control that puts what infonium wrote, or a highlight, into the note being written.
@@ -159,6 +209,7 @@ export function NoteDown({
   shape?: NoteDownShape;
   kind?: NoteDownKind;
 }) {
+  const say = useWords();
   const [noting, setNoting] = useState<Noting>({ state: "idle" });
   const pressButton = useRef<HTMLButtonElement>(null);
 
@@ -183,7 +234,7 @@ export function NoteDown({
     try {
       const noted = await inTurn((putExcerpt) => noteFrom(pending, taken, before, putExcerpt));
       setNoting({ state: "noted", noted, leftOut });
-      announce(`已记到笔记《${noted.title}》${leftOutNote(leftOut)}`);
+      announce(wordsNow(NOTED_ANNOUNCED)(noted.title, wordsNow(LEFT_OUT_NOTE)(leftOut)));
     } catch (error) {
       const failed =
         error instanceof StoppedPartWay
@@ -192,7 +243,7 @@ export function NoteDown({
       const next = { state: "failed" as const, ...failed };
       setNoting(next);
       if (next.reason !== undefined) {
-        announce(failureNote(next, excerpts.length));
+        announce(failureNote(next, excerpts.length, wordsNow));
       }
     }
   }
@@ -203,7 +254,7 @@ export function NoteDown({
         ref={pressButton}
         className={kind === "icon" ? "notedown-press icon small" : "notedown-press bare"}
         aria-label={taken === 0 ? label : undefined}
-        title={pressTitle(shape, leftOut)}
+        title={pressTitle(shape, leftOut, say)}
         aria-disabled={noting.state === "writing"}
         onMouseDown={(event) => event.preventDefault()}
         onClick={() => void press()}
@@ -211,19 +262,19 @@ export function NoteDown({
         {shape === "mark" ? (
           <span aria-hidden="true">{noting.state === "writing" ? MARK_WRITING : MARK}</span>
         ) : (
-          pressText(noting, rest)
+          pressText(noting, rest, say)
         )}
       </button>
       {noting.state === "noted" && (
         <span className="notedown-said">
-          已记到《{noting.noted.title}》{leftOutNote(noting.leftOut)}
+          {say(NOTED_SAID)(noting.noted.title, say(LEFT_OUT_NOTE)(noting.leftOut))}
           <button className="notedown-show bare" onClick={() => showNote(noting.noted.noteId)}>
-            查看
+            {say(VIEW)}
           </button>
         </span>
       )}
       {noting.state === "failed" && (
-        <span className="notedown-said failed">{failureNote(noting, excerpts.length)}</span>
+        <span className="notedown-said failed">{failureNote(noting, excerpts.length, say)}</span>
       )}
     </span>
   );

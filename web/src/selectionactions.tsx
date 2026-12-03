@@ -13,6 +13,7 @@ import { reasonOf } from "./loading";
 import type { Selected } from "./marking";
 import { noteDown, showNote, type Noted } from "./notes";
 import { uncovered } from "./scrolling";
+import { useWords, type Words } from "./words";
 import "./selectionactions.css";
 
 // What is offered on a passage the reader has selected in a view of the reader: to mark it, to
@@ -31,6 +32,33 @@ const WINDOW_MARGIN = 8;
 const FINGER = "(pointer: coarse)";
 
 type Place = { left: number; top: number };
+
+const NOTED_IN: Words<(title: string) => string> = {
+  zh: (title) => `已记到笔记「${title}」`,
+  en: (title) => `Added to the note “${title}”`,
+};
+const OPEN_NOTE: Words = { zh: "打开笔记", en: "Open note" };
+const CLOSE: Words = { zh: "关闭", en: "Close" };
+const NOT_MARKED: Words = { zh: "没有标上", en: "Not highlighted" };
+const NOT_NOTED: Words = { zh: "没有记到笔记", en: "Not added to the note" };
+// An action that failed, and why.
+const BECAUSE: Words<(failure: string, reason: string) => string> = {
+  zh: (failure, reason) => `${failure}：${reason}`,
+  en: (failure, reason) => `${failure}: ${reason}`,
+};
+const ACTIONS: Words = { zh: "对选中的文字", en: "Selected words" };
+const MARK: Words = { zh: "高亮", en: "Highlight" };
+const MARK_TITLE: Words = { zh: "把选中的文字标为高亮", en: "Mark the selected words as a highlight" };
+const COMMENT: Words = { zh: "批注", en: "Comment" };
+const COMMENT_TITLE: Words = {
+  zh: "标为高亮，并在笔记本里写批注",
+  en: "Mark them as a highlight and write a comment in the notebook",
+};
+const NOTE: Words = { zh: "记到笔记", en: "Add to note" };
+const NOTE_TITLE: Words = {
+  zh: "把选中的文字摘进正在写的笔记",
+  en: "Put the selected words into the note being written",
+};
 
 // Where the actions stand: below the selection's last line, else beside its end, else above
 // it; always wholly inside the window, and clear of what covers the reader's foot, its status line
@@ -142,6 +170,7 @@ function useAway(own: RefObject<HTMLDivElement | null>, on: boolean, away: () =>
 
 // Said once an excerpt has gone into a note: which note took it, with a way to see it there.
 function NotedSaying({ noted, at, onAway }: { noted: Noted; at: DOMRect; onAway: () => void }) {
+  const say = useWords();
   const { own, style } = usePlaced(at);
   useAway(own, true, onAway);
   return (
@@ -151,16 +180,16 @@ function NotedSaying({ noted, at, onAway }: { noted: Noted; at: DOMRect; onAway:
       role="status"
       style={style}
     >
-      <span>已记到笔记「{noted.title}」</span>
+      <span>{say(NOTED_IN)(noted.title)}</span>
       <button
         onClick={() => {
           showNote(noted.noteId);
           onAway();
         }}
       >
-        打开笔记
+        {say(OPEN_NOTE)}
       </button>
-      <button className="quiet" aria-label="关闭" onClick={onAway}>
+      <button className="quiet" aria-label={say(CLOSE)} onClick={onAway}>
         ×
       </button>
     </div>
@@ -174,9 +203,10 @@ export function SelectionActions({
   itemId: string;
   selected: Selected | undefined;
 }) {
+  const say = useWords();
   // What is said and done is of one passage: a view hands the same passage over again, with
   // where it stands now, after a scroll.
-  const [problem, setProblem] = useState<{ of: Anchors; reason: string }>();
+  const [problem, setProblem] = useState<{ of: Anchors; failed: Words; reason: string }>();
   const [awayFrom, setAwayFrom] = useState<Anchors>();
   const [working, setWorking] = useState(false);
   const [noted, setNoted] = useState<{ noted: Noted; at: DOMRect }>();
@@ -200,7 +230,7 @@ export function SelectionActions({
 
   // Each action uses the selection and lets it go only once it has done what it does; one
   // that fails says why and leaves the selection as it is.
-  async function act(doing: () => Promise<void>, failed: string) {
+  async function act(doing: () => Promise<void>, failed: Words) {
     if (working) {
       return;
     }
@@ -210,7 +240,7 @@ export function SelectionActions({
       await doing();
       clear();
     } catch (error) {
-      setProblem({ of: chosen, reason: `${failed}：${reasonOf(error)}` });
+      setProblem({ of: chosen, failed, reason: reasonOf(error) });
     } finally {
       setWorking(false);
     }
@@ -224,13 +254,13 @@ export function SelectionActions({
       if (already) {
         openMarkedAgain({ itemId, highlightId: highlight.id, commenting: false });
       }
-    }, "没有标上");
+    }, NOT_MARKED);
   const comment = () =>
     act(async () => {
       const { highlight, already } = await markPassage(itemId, passage, "");
       const opened = { itemId, highlightId: highlight.id, commenting: true };
       (already ? openMarkedAgain : openHighlight)(opened);
-    }, "没有标上");
+    }, NOT_MARKED);
   const note = () =>
     act(async () => {
       const done = await noteDown({
@@ -239,31 +269,31 @@ export function SelectionActions({
         comment: "",
       });
       setNoted({ noted: done, at });
-    }, "没有记到笔记");
+    }, NOT_NOTED);
 
   return (
     <div
       ref={own}
       className={SELECTION_ACTIONS_CLASS}
       role="toolbar"
-      aria-label="对选中的文字"
+      aria-label={say(ACTIONS)}
       aria-busy={working}
       style={style}
       // A press on the actions is not a press in the text, which would let the selection go.
       onMouseDown={(event) => event.preventDefault()}
     >
-      <button onClick={() => void mark()} title="把选中的文字标为高亮">
-        高亮
+      <button onClick={() => void mark()} title={say(MARK_TITLE)}>
+        {say(MARK)}
       </button>
-      <button onClick={() => void comment()} title="标为高亮，并在笔记本里写批注">
-        批注
+      <button onClick={() => void comment()} title={say(COMMENT_TITLE)}>
+        {say(COMMENT)}
       </button>
-      <button onClick={() => void note()} title="把选中的文字摘进正在写的笔记">
-        记到笔记
+      <button onClick={() => void note()} title={say(NOTE_TITLE)}>
+        {say(NOTE)}
       </button>
       {problem !== undefined && problem.of === chosen && (
         <span className="status failed" role="alert">
-          {problem.reason}
+          {say(BECAUSE)(say(problem.failed), problem.reason)}
         </span>
       )}
     </div>

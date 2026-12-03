@@ -22,9 +22,43 @@ import {
 import { itemLink } from "./links";
 import type { Loaded } from "./loading";
 import type { Seat } from "./seat";
+import { useWords, type Words } from "./words";
 
-const HOW_TO_MARK =
-  "在原文里选中一段文字，按出现的「高亮」就能标上；标上的段落会列在这里，可以写批注，也可以记到笔记。";
+const HOW_TO_MARK: Words = {
+  zh: "在原文里选中一段文字，按出现的「高亮」就能标上；标上的段落会列在这里，可以写批注，也可以记到笔记。",
+  en: "Select words in the source and press Highlight to mark them. Marked passages are listed here, where you can comment on them or add them to a note.",
+};
+const BEHIND: Words = {
+  zh: "没能重新读取高亮，下面的列表可能不是最新的。",
+  en: "The highlights could not be read again, so the list below may be out of date.",
+};
+const ONCE_OPEN: Words = {
+  zh: "原文打开后，这里列出它的高亮。",
+  en: "Once the item is open, its highlights are listed here.",
+};
+const READING: Words = { zh: "正在读取高亮…", en: "Reading the highlights…" };
+const ITEM_UNREAD: Words = {
+  zh: "读不到这一篇的高亮：",
+  en: "The highlights of this item could not be read: ",
+};
+const ITEM_UNMARKED: Words<(howTo: string) => string> = {
+  zh: (howTo) => `这一篇还没有高亮。${howTo}`,
+  en: (howTo) => `This item has no highlights yet. ${howTo}`,
+};
+const ITEM_LIST: Words = { zh: "这一篇的高亮", en: "Highlights of this item" };
+const LIBRARY_UNREAD: Words = {
+  zh: "读不到库里的高亮：",
+  en: "The highlights of the library could not be read: ",
+};
+const LIBRARY_UNMARKED: Words<(howTo: string) => string> = {
+  zh: (howTo) => `库里还没有高亮。打开一篇，${howTo}`,
+  en: (howTo) => `The library has no highlights yet. Open an item. ${howTo}`,
+};
+const LIBRARY_LIST: Words = { zh: "库里各篇的高亮", en: "Highlights of every item in the library" };
+const HIGHLIGHTS: Words<(count: number) => string> = {
+  zh: (count) => `${count} 条`,
+  en: (count) => (count === 1 ? "1 highlight" : `${count} highlights`),
+};
 
 // What an entry asks of its list, made once and reading the latest of what it needs, so that
 // a list drawn again does not draw its entries again. A list given an opener opens the item a
@@ -116,10 +150,11 @@ function ListPlace({
   behind: boolean;
   children: ReactNode;
 }) {
+  const say = useWords();
   return (
     <div className="highlight-list" ref={list} tabIndex={-1} role="region" aria-label={label}>
       <p className="behind" role="status">
-        {behind && "没能重新读取高亮，下面的列表可能不是最新的。"}
+        {behind && say(BEHIND)}
       </p>
       {children}
     </div>
@@ -135,17 +170,23 @@ function ItemHighlightsBody({
   highlights: Loaded<Highlight[]>;
   children: (highlights: Highlight[]) => ReactNode;
 }) {
+  const say = useWords();
   if (documentId === undefined) {
-    return <p className="status">原文打开后，这里列出它的高亮。</p>;
+    return <p className="status">{say(ONCE_OPEN)}</p>;
   }
   switch (highlights.state) {
     case "loading":
-      return <p className="status">正在读取高亮…</p>;
+      return <p className="status">{say(READING)}</p>;
     case "failed":
-      return <p className="status failed">读不到这一篇的高亮：{highlights.reason}</p>;
+      return (
+        <p className="status failed">
+          {say(ITEM_UNREAD)}
+          {highlights.reason}
+        </p>
+      );
     case "ready":
       return highlights.value.length === 0 ? (
-        <p className="status">这一篇还没有高亮。{HOW_TO_MARK}</p>
+        <p className="status">{say(ITEM_UNMARKED)(say(HOW_TO_MARK))}</p>
       ) : (
         children(highlights.value)
       );
@@ -164,6 +205,7 @@ export function ItemHighlights({
   citing: Citing;
   shown: boolean;
 }) {
+  const say = useWords();
   // Until the reader shows the item, the document its highlights stand in is not known. They
   // stand in what the item holds now, also while an earlier revision is on show, so turning to
   // one does not read them again.
@@ -180,7 +222,7 @@ export function ItemHighlights({
   const list = useRef<HTMLDivElement>(null);
   const actions = useEntryActions(() => ({ citing, onOpen: undefined }), list);
   return (
-    <ListPlace label="这一篇的高亮" list={list} behind={behind}>
+    <ListPlace label={say(ITEM_LIST)} list={list} behind={behind}>
       <ItemHighlightsBody documentId={documentId} highlights={highlights}>
         {(value) => (
           <ul className="highlights">
@@ -206,14 +248,20 @@ function LibraryHighlightsBody({
   library: Loaded<HeldHighlights[]>;
   children: (library: HeldHighlights[]) => ReactNode;
 }) {
+  const say = useWords();
   switch (library.state) {
     case "loading":
-      return <p className="status">正在读取高亮…</p>;
+      return <p className="status">{say(READING)}</p>;
     case "failed":
-      return <p className="status failed">读不到库里的高亮：{library.reason}</p>;
+      return (
+        <p className="status failed">
+          {say(LIBRARY_UNREAD)}
+          {library.reason}
+        </p>
+      );
     case "ready":
       return library.value.length === 0 ? (
-        <p className="status">库里还没有高亮。打开一篇，{HOW_TO_MARK}</p>
+        <p className="status">{say(LIBRARY_UNMARKED)(say(HOW_TO_MARK))}</p>
       ) : (
         children(library.value)
       );
@@ -231,20 +279,21 @@ export function LibraryHighlights({
   shown: boolean;
   onOpen: Opener;
 }) {
+  const say = useWords();
   const library = useLibraryHighlights(shown);
   const behind = useHighlightsBehind(undefined);
   const opened = useOpenedHighlight();
   const list = useRef<HTMLDivElement>(null);
   const actions = useEntryActions(() => ({ citing, onOpen }), list);
   return (
-    <ListPlace label="库里各篇的高亮" list={list} behind={behind}>
+    <ListPlace label={say(LIBRARY_LIST)} list={list} behind={behind}>
       <LibraryHighlightsBody library={library}>
         {(value) =>
           value.map((held) => (
             <section key={held.item} aria-labelledby={`highlights-of-${held.item}`}>
               <h3 id={`highlights-of-${held.item}`}>
                 <a href={itemLink(held.item)}>{held.title}</a>
-                <small>{held.highlights.length} 条</small>
+                <small>{say(HIGHLIGHTS)(held.highlights.length)}</small>
               </h3>
               <ul className="highlights">
                 <Entries

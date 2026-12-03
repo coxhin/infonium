@@ -22,6 +22,7 @@ import {
   startNote,
   textOf,
 } from "./notekeeping";
+import type { Say, Words } from "./words";
 
 // The notes of the library as the notebook lists them, and which of them is open.
 
@@ -53,9 +54,11 @@ function onChange(notify: () => void): () => void {
   };
 }
 
+export const EMPTY_NOTE: Words = { zh: "空白笔记", en: "Empty note" };
+
 // What a note is called where it is listed or named: its title, or its first words.
-export function noteName(title: string, markdown: string): string {
-  return title.trim() || firstWords(markdown) || "空白笔记";
+export function noteName(title: string, markdown: string, say: Say): string {
+  return title.trim() || firstWords(markdown) || say(EMPTY_NOTE);
 }
 
 // The note as a list shows it, after it was kept.
