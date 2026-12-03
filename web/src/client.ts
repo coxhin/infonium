@@ -1,5 +1,5 @@
 import createClient from "openapi-fetch";
-import { SERVICE_UNREACHED } from "./commonwords";
+import { SERVICE_UNREACHED, SIGN_IN_ENDED } from "./commonwords";
 import type { components, paths } from "./protocol";
 import { reasonOf } from "./loading";
 import { wordsNow, type Words } from "./words";
@@ -88,8 +88,24 @@ const api = createClient<paths>();
 const UNAUTHORIZED = 401;
 const RETRY_AFTER = "Retry-After";
 const SIGNING_IN = { method: "POST", path: "/api/session" satisfies keyof paths };
+const NOT_SIGNED_IN: RefusalKind = "not_signed_in";
 const sessionEndings = new Set<() => void>();
+// Whether the page still sends its requests; see stopSending.
+let sending = true;
 api.use({
+  onRequest() {
+    if (sending) {
+      return undefined;
+    }
+    const answer: Schemas["AccountRefusal"] = {
+      detail: wordsNow(SIGN_IN_ENDED),
+      kind: NOT_SIGNED_IN,
+    };
+    return new Response(JSON.stringify(answer), {
+      status: UNAUTHORIZED,
+      headers: { "Content-Type": "application/json" },
+    });
+  },
   onResponse({ request, response }) {
     const signingIn =
       request.method === SIGNING_IN.method && new URL(request.url).pathname === SIGNING_IN.path;
@@ -105,6 +121,18 @@ api.use({
 export function onSessionEnded(ended: () => void): () => void {
   sessionEndings.add(ended);
   return () => sessionEndings.delete(ended);
+}
+
+// From now on the page sends no request of its own: each is answered at once, as the service
+// answers one whose session has ended, and leaves the page no more. A page whose session ended
+// stays so for the rest of its visit, as one kept open for a note's text: its requests would carry
+// whatever session the browser holds next, as another account's signed in in another window.
+export function stopSending(): void {
+  sending = false;
+}
+
+export function isSending(): boolean {
+  return sending;
 }
 
 // Where the file an item's document was read from is served: the PDF, or the recording.

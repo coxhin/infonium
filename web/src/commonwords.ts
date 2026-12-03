@@ -22,6 +22,10 @@ export const OPENING: Words = { zh: "正在打开…", en: "Opening…" };
 export const OPENING_ORIGINAL: Words = { zh: "正在打开原件…", en: "Opening the original…" };
 export const SAVING: Words = { zh: "正在保存…", en: "Saving…" };
 
+// The session of the account signed in has ended: as the reason a request was refused, and where
+// the page says so.
+export const SIGN_IN_ENDED: Words = { zh: "登录已经结束", en: "The sign-in has ended" };
+
 // The service does not answer: as the reason of a request that failed, and while what failed is
 // tried again by itself.
 export const SERVICE_UNREACHED: Words = { zh: "连不上服务", en: "Cannot reach the service" };

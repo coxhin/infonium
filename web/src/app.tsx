@@ -15,6 +15,7 @@ import {
   type Revision,
 } from "./client";
 import { ArrivedPages } from "./arrival";
+import { EndedNotice } from "./endednotice";
 import { OPENING } from "./commonwords";
 import { fetchFormulaSetting, formulasReadyFor } from "./formula";
 import { fetchRenderer } from "./pages";
@@ -581,24 +582,40 @@ function readKeptNotes(): true {
   return true;
 }
 
-function Library({ account }: { account: Account | undefined }) {
+// The library, of the one person or of the account signed in; where its session ended while a
+// note held text not kept, the same library, kept as it was, under what the page says of it.
+function Library({
+  account,
+  unkeptNote,
+}: {
+  account: Account | undefined;
+  unkeptNote: string | undefined;
+}) {
   // Read as the library is first drawn, before anything in it reads them, and in the same pass:
   // a pass of its own would let the question of whom the page is for go before the panes'
   // requests (account.ts, useVisitorAsked).
   useState(readKeptNotes);
   usePreferencesKept();
-  return account !== undefined && !account.welcomed ? (
-    <WelcomePage name={account.name} />
-  ) : (
-    <SideFoldProvider>
-      <Panes />
-    </SideFoldProvider>
+  return (
+    <>
+      {unkeptNote !== undefined && (
+        <EndedNotice forAccount={account !== undefined} noteId={unkeptNote} />
+      )}
+      {account !== undefined && !account.welcomed ? (
+        <WelcomePage name={account.name} />
+      ) : (
+        <SideFoldProvider>
+          <Panes />
+        </SideFoldProvider>
+      )}
+    </>
   );
 }
 
 // The app, as whom it is for: nothing until the service says, and why where it does not; the
 // entrance while nobody is signed in, with accounts on; and otherwise the library, of the one
-// person it serves with accounts off, or of the account signed in.
+// person it serves with accounts off, or of the account signed in, which stays drawn where its
+// session ends while a note holds text not kept.
 export function App() {
   const visitor = useVisitor();
   useVisitorAsked();
@@ -610,8 +627,10 @@ export function App() {
     case "signed_out":
       return <SignInPage ended={visitor.ended} />;
     case "single_user":
-      return <Library account={undefined} />;
+      return <Library account={undefined} unkeptNote={undefined} />;
     case "signed_in":
-      return <Library account={visitor.account} />;
+      return <Library account={visitor.account} unkeptNote={undefined} />;
+    case "ended":
+      return <Library account={visitor.account} unkeptNote={visitor.note} />;
   }
 }
