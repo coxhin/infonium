@@ -1,4 +1,5 @@
 import asyncio
+import json
 import logging
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
 from contextlib import asynccontextmanager
@@ -12,6 +13,8 @@ from urllib.parse import urldefrag, urlsplit
 
 import openai
 from fastapi import APIRouter, Depends, FastAPI, Query, Request, Response, UploadFile
+from fastapi.encoders import jsonable_encoder
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse
 from pydantic import (
     AfterValidator,
@@ -23,6 +26,7 @@ from pydantic import (
     StrictBool,
 )
 from pydantic_core import PydanticCustomError
+from starlette._utils import get_route_path
 from starlette.concurrency import run_in_threadpool
 from starlette.middleware.gzip import DEFAULT_EXCLUDED_CONTENT_TYPES, GZipMiddleware
 
@@ -177,6 +181,11 @@ from infonium.translator import TranslationNotAsked, TranslationStanding, Transl
 from infonium.words import InterfaceLanguage, Words
 
 JSON = "application/json"
+# How a refusal of a malformed request is written: as FastAPI writes JSON, but for what UTF-8
+# cannot hold.
+WRITTEN_AS = "utf-8"
+UNWRITABLE_ESCAPED = "backslashreplace"
+COMPACT = (",", ":")
 # How many sources are read at once. A reading may hold a model on a graphics card for
 # minutes, so the number is small.
 READERS = 2
@@ -891,6 +900,21 @@ def held_back(request: Request, held: HeldBack) -> Response:
     return refused
 
 
+@app.exception_handler(RequestValidationError)
+def invalid_request(request: Request, invalid: RequestValidationError) -> Response:
+    # The answer FastAPI gives itself, which gives back what it refuses. A lone surrogate given
+    # cannot be written in UTF-8, and failed that answer with 500, so it alone is written as
+    # Python's backslashreplace writes it, which inside a JSON string is JSON's escape of it.
+    written = json.dumps(
+        {"detail": jsonable_encoder(invalid.errors())}, ensure_ascii=False, separators=COMPACT
+    )
+    return Response(
+        content=written.encode(WRITTEN_AS, UNWRITABLE_ESCAPED),
+        status_code=HTTPStatus.UNPROCESSABLE_ENTITY,
+        media_type=JSON,
+    )
+
+
 NOT_IN_LIBRARY: dict[int | str, dict[str, Any]] = {HTTPStatus.NOT_FOUND: {"model": Failure}}
 NAMELESS: dict[int | str, dict[str, Any]] = {HTTPStatus.BAD_REQUEST: {"model": Failure}}
 SERVED_PAGE: dict[int | str, dict[str, Any]] = {
@@ -952,10 +976,10 @@ def forget_session(response: Response, request: Request) -> None:
 
 
 def needs_session(request: Request) -> bool:
-    return (
-        request.url.path.startswith(API_PREFIX)
-        and (request.method, request.url.path) not in OPEN_REQUESTS
-    )
+    # By the path the router matches a route by: a server given a root path, as uvicorn's
+    # --root-path, puts it before the path, and the router takes it off again.
+    path = get_route_path(request.scope)
+    return path.startswith(API_PREFIX) and (request.method, path) not in OPEN_REQUESTS
 
 
 async def found_session(request: Request) -> FoundSession | None:

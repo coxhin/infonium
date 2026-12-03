@@ -1900,10 +1900,12 @@
       "PasswordChange": {
         "properties": {
           "current": {
+            "maxLength": 256,
             "title": "Current",
             "type": "string"
           },
           "new": {
+            "maxLength": 256,
             "title": "New",
             "type": "string"
           }
@@ -2382,14 +2384,17 @@
             "$ref": "#/components/schemas/InterfaceLanguage"
           },
           "invite": {
+            "maxLength": 19,
             "title": "Invite",
             "type": "string"
           },
           "name": {
+            "maxLength": 32,
             "title": "Name",
             "type": "string"
           },
           "password": {
+            "maxLength": 256,
             "title": "Password",
             "type": "string"
           }
@@ -2574,10 +2579,12 @@
       "SignIn": {
         "properties": {
           "name": {
+            "maxLength": 32,
             "title": "Name",
             "type": "string"
           },
           "password": {
+            "maxLength": 256,
             "title": "Password",
             "type": "string"
           }

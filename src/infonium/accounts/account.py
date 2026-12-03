@@ -5,21 +5,22 @@ from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
 from threading import BoundedSemaphore
-from typing import Final
+from typing import Annotated, Final
 from uuid import uuid4
 
 import sqlalchemy
 from argon2 import PasswordHasher
 from argon2.exceptions import VerifyMismatchError
-from pydantic import AwareDatetime, BaseModel
+from pydantic import AwareDatetime, BaseModel, StringConstraints
 
+from infonium.accounts import account_metadata
 from infonium.accounts.invite import (
+    InviteCode,
     InviteDraft,
     Invites,
     ListedInvite,
     NewInvite,
     Used,
-    invite_table,
     listed_invite,
     new_code,
     new_invite,
@@ -27,7 +28,7 @@ from infonium.accounts.invite import (
     usable_invite,
 )
 from infonium.accounts.refusal import AccountRefused, RefusalKind
-from infonium.accounts.session import FoundSession, Sessions, session_table
+from infonium.accounts.session import FoundSession, Sessions
 from infonium.accounts.throttle import Throttle, address_key, name_key
 from infonium.library import (
     BEGIN_WRITING,
@@ -36,7 +37,6 @@ from infonium.library import (
     LOCAL_OWNER,
     NotInLibrary,
     OwnerTransaction,
-    metadata,
     set_up_connection,
 )
 from infonium.preferences import Chosen, PreferenceShelf
@@ -74,7 +74,7 @@ NO_SUCH_NAME = "no account is named {name}"
 # The accounts, by their owner ids, each name's form for comparing once among them.
 account_table = sqlalchemy.Table(
     "account",
-    metadata,
+    account_metadata,
     sqlalchemy.Column("owner", sqlalchemy.String, primary_key=True),
     sqlalchemy.Column("folded", sqlalchemy.String, nullable=False, unique=True),
     sqlalchemy.Column("format", sqlalchemy.Integer, nullable=False),
@@ -83,6 +83,12 @@ account_table = sqlalchemy.Table(
 
 PASSWORDS = PasswordHasher()
 hashing = BoundedSemaphore(HASHES_AT_ONCE)
+
+# A name and a password as a request gives them, refused unless they are no longer than either
+# may be, before anything is counted or hashed. A string with a limit is read by pydantic as
+# text, which a lone surrogate is not, so that one is refused as well.
+AccountName = Annotated[str, StringConstraints(max_length=MOST_NAME_CHARACTERS)]
+Password = Annotated[str, StringConstraints(max_length=MOST_PASSWORD_CHARACTERS)]
 
 
 class Account(BaseModel):
@@ -98,23 +104,23 @@ class Account(BaseModel):
 
 class SignIn(BaseModel):
     # What a person signs in with.
-    name: str
-    password: str
+    name: AccountName
+    password: Password
 
 
 class Registration(BaseModel):
     # What a person registers with: an invite code, the new account's name and password, and the
     # interface language they see, which becomes the account's.
-    invite: str
-    name: str
-    password: str
+    invite: InviteCode
+    name: AccountName
+    password: Password
     interface_language: InterfaceLanguage
 
 
 class PasswordChange(BaseModel):
     # The password an account has, and the one it is to have.
-    current: str
-    new: str
+    current: Password
+    new: Password
 
 
 def folded(name: str) -> str:
@@ -191,9 +197,12 @@ class Accounts:
         ).scalars()
         return [Account.model_validate_json(body) for body in bodies]
 
+    def refuse_taken(self, name: str) -> None:
+        if self.named(name):
+            raise AccountRefused(RefusalKind.NAME_TAKEN, TAKEN_NAME.format(name=name))
+
     def make(self, account: Account) -> None:
-        if self.named(account.name):
-            raise AccountRefused(RefusalKind.NAME_TAKEN, TAKEN_NAME.format(name=account.name))
+        self.refuse_taken(account.name)
         self.connection.execute(
             sqlalchemy.insert(account_table).values(
                 {
@@ -226,7 +235,7 @@ class AccountStore:
         directory.mkdir(parents=True, exist_ok=True)
         self.engine = sqlalchemy.create_engine(f"sqlite:///{directory / LIBRARY_FILE}")
         sqlalchemy.event.listen(self.engine, CONNECT, set_up_connection)
-        metadata.create_all(self.engine, tables=[account_table, session_table, invite_table])
+        account_metadata.create_all(self.engine)
         # A hash of no password anyone has, proven against for a name that has no account, so
         # that a wrong name takes as long to refuse as a wrong password.
         self.unknown_hash = password_hash(secrets.token_urlsafe())
@@ -259,6 +268,13 @@ class AccountStore:
             raise NotInLibrary(NO_ADMIN)
         return admins[0]
 
+    def available_name(self, name: str) -> str:
+        # The name, where an account may be made of it now: one allowed, and no account's.
+        allowed_name(name)
+        with self.transaction() as connection:
+            Accounts(connection).refuse_taken(name)
+        return name
+
     def add(self, name: str, password: str, now: datetime) -> Account:
         # The first account ever made takes the owner id the library's rows already carry, and is
         # the admin; every later one has an owner id of its own.
@@ -283,23 +299,26 @@ class AccountStore:
     ) -> Account:
         # The account of the name, with a session of the token begun, once the password is
         # proven. A wrong name and a wrong password are refused alike, each after one proof, and
-        # count as failures of the name and the address.
-        keys = [name_key(folded(signing_in.name)), address_key(address)]
-        throttle.check(keys)
+        # count as attempts of the name and the address until one succeeds. The session begins
+        # only while the account's password is still the one proven, so that a change or a reset
+        # made during the proof, which ended the sessions of the password it replaced, is not
+        # passed by.
+        attempt = throttle.attempt([name_key(folded(signing_in.name)), address_key(address)])
         with self.transaction() as connection:
             found = Accounts(connection).named(signing_in.name)
         held = found[0].password_hash if found else self.unknown_hash
         if not proven(held, signing_in.password) or not found:
-            throttle.fail(keys)
             raise AccountRefused(RefusalKind.WRONG_DETAILS, WRONG_NAME_OR_PASSWORD)
-        throttle.succeed(keys[0])
         account = found[0]
-        if PASSWORDS.check_needs_rehash(held):
-            hashed = password_hash(signing_in.password)
-            with self.write_transaction() as connection:
-                Accounts(connection).keep_password_hash(account.owner, hashed)
-        with self.transaction() as connection:
+        kept = password_hash(signing_in.password) if PASSWORDS.check_needs_rehash(held) else held
+        with self.write_transaction() as connection:
+            accounts = Accounts(connection)
+            if accounts.owned(account.owner).password_hash != held:
+                raise AccountRefused(RefusalKind.WRONG_DETAILS, WRONG_NAME_OR_PASSWORD)
+            if kept != held:
+                accounts.keep_password_hash(account.owner, kept)
             Sessions(connection).start(account.owner, token, now)
+        throttle.forgive(attempt)
         return account
 
     def register(
@@ -312,51 +331,49 @@ class AccountStore:
     ) -> Account:
         # A new account, made by the code, which is used up, in the interface language given,
         # with a session of the token begun: all in one transaction, so that a code makes one
-        # account however many ask at once. Every refusal counts as a failure of the address.
-        keys = [address_key(address)]
-        throttle.check(keys)
-        try:
-            allowed_name(registration.name)
-            hashed = password_hash(allowed_password(registration.password))
-            with self.write_transaction() as connection:
-                invites = Invites(connection)
-                invite = usable_invite(invites.with_code(registration.invite), now)
-                account = Account(
-                    owner=uuid4().hex,
-                    name=registration.name,
-                    password_hash=hashed,
-                    admin=False,
-                    made=now,
-                    welcomed=False,
-                )
-                Accounts(connection).make(account)
-                invites.keep(invite.model_copy(update={"state": Used(owner=account.owner, at=now)}))
-                owned = OwnerTransaction(connection=connection, owner=account.owner)
-                PreferenceShelf(owned).keep(
-                    Chosen(interface_language=registration.interface_language)
-                )
-                Sessions(connection).start(account.owner, token, now)
-        except AccountRefused:
-            throttle.fail(keys)
-            raise
+        # account however many ask at once. Every registration counts as an attempt of the
+        # address until it succeeds, so that a refusal counts as a failure.
+        attempt = throttle.attempt([address_key(address)])
+        allowed_name(registration.name)
+        hashed = password_hash(allowed_password(registration.password))
+        with self.write_transaction() as connection:
+            invites = Invites(connection)
+            invite = usable_invite(invites.with_code(registration.invite), now)
+            account = Account(
+                owner=uuid4().hex,
+                name=registration.name,
+                password_hash=hashed,
+                admin=False,
+                made=now,
+                welcomed=False,
+            )
+            Accounts(connection).make(account)
+            invites.keep(invite.model_copy(update={"state": Used(owner=account.owner, at=now)}))
+            owned = OwnerTransaction(connection=connection, owner=account.owner)
+            PreferenceShelf(owned).keep(Chosen(interface_language=registration.interface_language))
+            Sessions(connection).start(account.owner, token, now)
+        throttle.forgive(attempt)
         return account
 
     def change_password(
         self, owner: str, change: PasswordChange, address: str, throttle: Throttle, token: str
     ) -> None:
         # The account's password becomes the new one once the current one is proven, and its
-        # sessions but the token's end. A wrong current password counts as a failure of the
-        # account's name and of the address, as a wrong sign-in does.
+        # sessions but the token's end. Giving the current password counts as an attempt of the
+        # account's name and of the address until it is proven, as a sign-in does. The new one is
+        # kept only while the account's password is still the one proven, so that a reset made
+        # during the proof is not undone by the password it replaced.
         account = self.account(owner)
-        keys = [name_key(folded(account.name)), address_key(address)]
-        throttle.check(keys)
+        attempt = throttle.attempt([name_key(folded(account.name)), address_key(address)])
         if not proven(account.password_hash, change.current):
-            throttle.fail(keys)
             raise AccountRefused(RefusalKind.WRONG_PASSWORD, WRONG_CURRENT_PASSWORD)
-        throttle.succeed(keys[0])
+        throttle.forgive(attempt)
         hashed = password_hash(allowed_password(change.new))
         with self.write_transaction() as connection:
-            Accounts(connection).keep_password_hash(owner, hashed)
+            accounts = Accounts(connection)
+            if accounts.owned(owner).password_hash != account.password_hash:
+                raise AccountRefused(RefusalKind.WRONG_PASSWORD, WRONG_CURRENT_PASSWORD)
+            accounts.keep_password_hash(owner, hashed)
             Sessions(connection).end_others(owner, token)
 
     def reset_password(self, name: str, password: str) -> int:

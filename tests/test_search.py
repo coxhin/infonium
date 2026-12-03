@@ -43,9 +43,9 @@ from tests.embedding_standin import (
     EmbeddingAsked,
     EmbeddingStandin,
 )
-from tests.service import SITE, App, article
+from tests.service import SITE, App, article, new_owner
 
-OTHER_OWNER = "another-reader"
+OTHER_OWNER = new_owner()
 # The index's rounds, lowered from ten seconds so that a test waits a fraction of one for the
 # work a round does; and how long a test waits for that work at most.
 ROUND_SECONDS = 0.02
@@ -887,7 +887,7 @@ def test_a_block_is_not_found_by_some_words_for_a_common_word_alone(
     # own requests are held, so that every block competes by its words and the query alone is
     # embedded.
     store, index = library_alone
-    owner = f"owner-{uuid4().hex}"
+    owner = new_owner()
     total, holders, headings = drawn
     texts = [BOTH_WORDS, RARE_ONLY, *[COMMON_ONLY] * (holders - 1)]
     texts += [NEITHER] * (total - len(texts))
@@ -958,6 +958,39 @@ def test_a_search_finds_only_blocks_of_the_owners_library(
         assert {block.item for block in found} <= own_items, (
             f"a search of {owner}'s library for {query!r} found another's blocks: {shown(found)}"
         )
+
+
+# A reader's blocks, of which "tavern" is the rarer word, so that the reader's own blocks rank
+# the tavern first for a query of both words; and how many blocks of another reader's hold it.
+RARER_WORD = "tavern"
+TAVERN = f"quillmoor harbor {RARER_WORD} ledger"
+KEEPERS = ["quillmoor harbor keeper ledger", "quillmoor harbor keeper lantern"]
+KEEPER_OR_TAVERN = f"keeper {RARER_WORD}"
+CROWDED_TAVERNS = 400
+
+
+def test_the_order_of_an_owners_blocks_is_made_by_the_owners_blocks_alone(
+    library_alone: tuple[LibraryStore, BlockIndex],
+) -> None:
+    store, index = library_alone
+    reader, other = new_owner(), new_owner()
+    kept_document(store, reader, example_url(), "Harbor notes", paragraphs([TAVERN, *KEEPERS]))
+    alone = index.search(reader, KEEPER_OR_TAVERN, EVERY_BLOCK)
+    assert [block.text for block in alone][:1] == [TAVERN], (
+        f"the reader's own blocks did not rank the block of the rarer word first: {shown(alone)}"
+    )
+    crowd = [
+        f"{RARER_WORD} near the pier number {number} served supper"
+        for number in range(CROWDED_TAVERNS)
+    ]
+    kept_document(store, other, example_url(), "Taverns", paragraphs(crowd))
+    # The other reader's search indexes the other reader's blocks.
+    assert index.search(other, RARER_WORD, EVERY_BLOCK), "the other reader's blocks were not found"
+    crowded = index.search(reader, KEEPER_OR_TAVERN, EVERY_BLOCK)
+    assert places(crowded) == places(alone), (
+        f"another reader's {CROWDED_TAVERNS} blocks that hold {RARER_WORD!r} changed the order of "
+        f"the reader's blocks from {shown(alone)} to {shown(crowded)}"
+    )
 
 
 FERRY_CROSSING = [

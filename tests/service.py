@@ -233,7 +233,8 @@ def as_owner(owner: str) -> Iterator[None]:
 
 
 def new_owner() -> str:
-    return f"reader-{uuid4().hex}"
+    # An owner id of the form an account's takes.
+    return uuid4().hex
 
 
 class App:

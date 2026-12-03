@@ -40,7 +40,7 @@ FIXTURE = Path(__file__).resolve().parent / "fixtures" / "library_before_folders
 KEPT_FILE = FIXTURE / LIBRARY_FILE
 ANSWERS = FIXTURE / "answers.json"
 # The owner beside the local one, by a name the judgments ask as.
-OTHER_OWNER = "reader-before-folders"
+OTHER_OWNER = "7b013874cde24ad58a84cb274f6b3780"
 STEP = timedelta(seconds=1)
 PDF_SAMPLE = "trap"
 RECORDING_PARAGRAPHS = (

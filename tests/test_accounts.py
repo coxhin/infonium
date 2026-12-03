@@ -8,6 +8,7 @@ from hashlib import sha256
 from http import HTTPStatus
 from pathlib import Path
 from statistics import median
+from threading import Event, Lock
 from typing import Any
 
 import httpx2
@@ -18,11 +19,11 @@ from fastapi.testclient import TestClient
 
 from infonium import api
 from infonium.accounts import console
-from infonium.accounts.account import PASSWORDS, Accounts, AccountStore
+from infonium.accounts.account import PASSWORDS, Accounts, AccountStore, proven
 from infonium.accounts.invite import InviteDraft
 from infonium.accounts.refusal import RefusalKind
 from infonium.accounts.session import SESSION_COOKIE, SESSION_LASTS, session_table
-from infonium.accounts.throttle import FAILURES_HELD_BACK, HELD_BACK_FOR, Throttle
+from infonium.accounts.throttle import FAILURE_WINDOW, FAILURES_HELD_BACK, Throttle
 from infonium.library import LOCAL_OWNER, timestamp_text
 from tests.conversation import answered_turn, asking
 from tests.feed_standin import Clock, FeedStandin
@@ -48,11 +49,18 @@ WRONG_PASSWORD = "a ferry at noon"
 HERE = ("192.0.2.1", 50000)
 THERE = ("192.0.2.2", 50000)
 PATH_PARAMETER = re.compile(r"\{[^}]*\}")
+# A path the server may be told it is served under, which the router takes off the paths.
+ROOT_PATH = "/prefix"
 # What sets a letter of ASCII apart from its fullwidth form, which NFKC makes it again.
 FULLWIDTH_OFFSET = 0xFEE0
 # Twice as long at most: a wrong name refused without proving a password takes a tenth of the
 # time of one that proves it.
 ALIKE_TIMES = 2.0
+# How many browsers sign in at once with a wrong password, and how long the proofs that begin
+# wait for the others' answers at most.
+BURST = 40
+BURST_WAIT_SECONDS = 20.0
+POLL_SECONDS = 0.01
 
 
 class Served:
@@ -166,6 +174,12 @@ def test_every_route_but_three_needs_a_session_and_none_is_open_to_other_sites(
     assert is_refused(
         browser.get("/api/no-such-route"), HTTPStatus.UNAUTHORIZED, RefusalKind.NOT_SIGNED_IN
     ), "a path under /api/ that no route serves is answered without a session"
+    under_root = TestClient(api.app, client=HERE, root_path=ROOT_PATH)
+    assert is_refused(
+        under_root.get(f"{ROOT_PATH}/api/models"),
+        HTTPStatus.UNAUTHORIZED,
+        RefusalKind.NOT_SIGNED_IN,
+    ), f"a route served under the root path {ROOT_PATH} is answered without a session"
     assert browser.get(SESSION).json() == {"kind": "signed_out"}, "nobody signed in is not told"
     for method, path in api.OPEN_REQUESTS - {(method, SESSION) for method in api.SAFE_METHODS}:
         crossed = browser.request(method, path, headers={api.FETCH_SITE: "cross-site"})
@@ -299,6 +313,24 @@ def test_a_session_begins_with_signing_in_and_ends_with_signing_out_the_clock_or
     )
 
 
+def test_a_sign_in_whose_password_is_reset_while_it_is_proven_begins_no_session(
+    served: Served, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def proven_then_reset(hashed: str, password: str) -> bool:
+        right = proven(hashed, password)
+        served.store.reset_password(ADMIN, NEW_PASSWORD)
+        return right
+
+    with monkeypatch.context() as patched:
+        patched.setattr("infonium.accounts.account.proven", proven_then_reset)
+        answer = signing_in(served.browser(), ADMIN, PASSWORD)
+    assert is_refused(answer, HTTPStatus.UNAUTHORIZED, RefusalKind.WRONG_DETAILS), (
+        f"a sign-in by a password reset while it was proven was answered {answer.text}"
+    )
+    assert kept_sessions(served) == [], "a sign-in by a password reset while it was proven began"
+    signed_in(served.browser(), ADMIN, NEW_PASSWORD)
+
+
 def test_a_wrong_name_and_a_wrong_password_are_answered_alike_and_held_back_after_five(
     served: Served,
 ) -> None:
@@ -327,7 +359,7 @@ def test_a_wrong_name_and_a_wrong_password_are_answered_alike_and_held_back_afte
     assert is_refused(held, HTTPStatus.TOO_MANY_REQUESTS, RefusalKind.TOO_MANY_ATTEMPTS), (
         f"a name with {FAILURES_HELD_BACK} failed sign-ins is not held back: {held.text}"
     )
-    assert held.headers["retry-after"] == str(int(HELD_BACK_FOR.total_seconds())), held.headers
+    assert held.headers["retry-after"] == str(int(FAILURE_WINDOW.total_seconds())), held.headers
     for number in range(FAILURES_HELD_BACK):
         signing_in(there, f"stranger{number}", PASSWORD)
     code = served.code(datetime.now(UTC))
@@ -336,9 +368,47 @@ def test_a_wrong_name_and_a_wrong_password_are_answered_alike_and_held_back_afte
         HTTPStatus.TOO_MANY_REQUESTS,
         RefusalKind.TOO_MANY_ATTEMPTS,
     ), "an address with five failed sign-ins may register"
-    served.clock.advance(HELD_BACK_FOR)
+    served.clock.advance(FAILURE_WINDOW)
     signed_in(here, ADMIN)
     registered(there, code, "cleo")
+
+
+def test_a_burst_of_wrong_passwords_has_no_more_than_five_of_them_proven(
+    served: Served, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The proofs that begin wait until the other sign-ins are answered, so that every sign-in of
+    # the burst has arrived before any proof ends.
+    proofs: list[str] = []
+    counting, others_answered = Lock(), Event()
+
+    def held_proof(hashed: str, password: str) -> bool:
+        with counting:
+            proofs.append(password)
+            held = len(proofs) <= FAILURES_HELD_BACK
+        if held:
+            others_answered.wait(BURST_WAIT_SECONDS)
+        return proven(hashed, password)
+
+    monkeypatch.setattr("infonium.accounts.account.proven", held_proof)
+    browsers = [served.browser() for _ in range(BURST)]
+    with ThreadPoolExecutor(BURST) as pool:
+        asked = [pool.submit(signing_in, browser, ADMIN, WRONG_PASSWORD) for browser in browsers]
+        deadline = time.monotonic() + BURST_WAIT_SECONDS
+        while (
+            sum(each.done() for each in asked) < BURST - FAILURES_HELD_BACK
+            and time.monotonic() < deadline
+        ):
+            time.sleep(POLL_SECONDS)
+        others_answered.set()
+        statuses = sorted(each.result().status_code for each in asked)
+    assert len(proofs) <= FAILURES_HELD_BACK, (
+        f"of {BURST} wrong passwords for one name from one address at once, {len(proofs)} were "
+        "proven"
+    )
+    assert statuses == sorted(
+        [HTTPStatus.UNAUTHORIZED] * FAILURES_HELD_BACK
+        + [HTTPStatus.TOO_MANY_REQUESTS] * (BURST - FAILURES_HELD_BACK)
+    ), f"a burst of wrong passwords was answered {statuses}"
 
 
 def test_an_invite_code_makes_one_account_until_it_expires_or_is_revoked(served: Served) -> None:
@@ -397,14 +467,19 @@ def test_names_and_passwords_are_held_to_their_rules(served: Served) -> None:
         "a name taken in another form": (fullwidth(ADMIN), PASSWORD, RefusalKind.NAME_TAKEN),
         "a name of one character": ("a", PASSWORD, RefusalKind.NAME_NOT_ALLOWED),
         "a name with a space": ("ada lovelace", PASSWORD, RefusalKind.NAME_NOT_ALLOWED),
-        "a name of 33 characters": ("a" * 33, PASSWORD, RefusalKind.NAME_NOT_ALLOWED),
         "a password of 7 characters": ("ada", "x" * 7, RefusalKind.PASSWORD_TOO_SHORT),
-        "a password of 257 characters": ("ada", "x" * 257, RefusalKind.PASSWORD_TOO_LONG),
     }
     for case, (name, password, kind) in refused.items():
         answer = registering(browser, code, name, password)
         assert answer.json()["kind"] == kind, f"{case} was answered {answer.text}"
-        served.clock.advance(HELD_BACK_FOR)
+        served.clock.advance(FAILURE_WINDOW)
+    too_long = {
+        "a name of 33 characters": ("a" * 33, PASSWORD),
+        "a password of 257 characters": ("ada", "x" * 257),
+    }
+    for case, (name, password) in too_long.items():
+        answer = registering(browser, code, name, password)
+        assert answer.status_code == HTTPStatus.UNPROCESSABLE_ENTITY, f"{case}: {answer.text}"
     assert registered(browser, code, "李白_Ōda-1.x")["name"] == "李白_Ōda-1.x"
 
 
