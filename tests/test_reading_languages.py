@@ -29,7 +29,7 @@ from tests.instructions_before_reading_languages import (
 )
 from tests.model_standin import TRANSLATION_MODEL, Asked
 from tests.service import LEDGER, OVERVIEW, SITE, App, digest_reply
-from tests.test_preferences import OFFERED_LANGUAGES, changed
+from tests.test_preferences import OFFERED_LANGUAGES, changed, language_view
 from tests.test_translation_run import SEVERAL_REQUESTS_PARAGRAPHS, again_or_first
 from tests.translation_standin import (
     TITLE,
@@ -262,7 +262,7 @@ def test_get_answers_the_translation_into_the_owners_reading_language_and_starts
     sent = len(app.model.asked())
     other = in_language(app, document.item_id, "English")
     assert (other["language"], other["progress"], other["blocks"]) == (
-        {"name": "English", "tag": "en"},
+        language_view("English"),
         {"kind": "unasked"},
         [],
     ), f"GET for an owner who reads in English answers {other}"

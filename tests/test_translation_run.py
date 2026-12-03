@@ -18,7 +18,6 @@ from infonium.document import (
     TimePlace,
 )
 from infonium.language_model import WireApi, openai_model
-from infonium.languages import reading_language
 from infonium.reasons import failure_reason
 from infonium.rendition import FIRST_USE, FIRST_USES
 from tests.model_standin import (
@@ -33,6 +32,7 @@ from tests.model_standin import (
     Responder,
 )
 from tests.service import LEDGER, OVERVIEW, REVISED, SITE, App
+from tests.test_preferences import language_view
 from tests.translation_standin import (
     RECORDING,
     SECTION_END,
@@ -595,10 +595,7 @@ def test_get_starts_nothing(app: App) -> None:
     view = translation(app, document.item_id)
     assert view == {
         "document": document.document_id,
-        "language": {
-            "name": api.settings.language,
-            "tag": reading_language(api.settings.language).tag,
-        },
+        "language": language_view(api.settings.language),
         "progress": {"kind": "unasked"},
         "input_tokens": 0,
         "output_tokens": 0,
@@ -1114,7 +1111,7 @@ def test_a_translation_is_kept_by_language_and_survives_a_restart(
     other = start_app(language="Suomi")
     elsewhere = translation(other, document.item_id)
     assert (elsewhere["language"], elsewhere["progress"], elsewhere["blocks"]) == (
-        {"name": "Suomi", "tag": "fi"},
+        language_view("Suomi"),
         {"kind": "unasked"},
         [],
     ), "a translation into one language shows in another"

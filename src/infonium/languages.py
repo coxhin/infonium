@@ -1,12 +1,17 @@
 from pydantic import BaseModel
+from pydantic_core import PydanticCustomError
 
 from infonium.document import CHINESE_MARKS
+from infonium.words import Words
 
 # The languages that translations are made into and digests are written in, in the order a
 # reader is offered them. A language is known by its name, which the models are told and
 # under which a translation is kept, so that the translations kept under 简体中文 before a
-# reader could choose stay theirs; its tag, of BCP 47, marks the text written in it.
+# reader could choose stay theirs; its tag, of BCP 47, marks the text written in it; and a
+# sentence of the interface names it in the interface's language.
 UNKNOWN_LANGUAGE = "{given!r} is not a reading language: the languages offered are {offered}"
+# What a refusal of a language not offered is called among the reasons a value is refused.
+UNOFFERED_LANGUAGE = "unoffered_language"
 MARKS_RULE = ": in {language}, with the marks {marks} and never a comma or a colon of Latin script"
 # The languages the instructions name an example in.
 CHINESE = "Chinese"
@@ -38,6 +43,7 @@ class ReadingLanguage(BaseModel):
     # written with the marks of Latin script is shown none.
     name: str
     tag: str
+    interface_names: Words
     gloss: Gloss | None
     marks: Marks | None
 
@@ -68,21 +74,89 @@ CHINESE_PUNCTUATION = Marks(example=CHINESE_MARKS, language=CHINESE)
 JAPANESE_PUNCTUATION = Marks(example=JAPANESE_MARKS, language=JAPANESE)
 READING_LANGUAGES = (
     ReadingLanguage(
-        name="简体中文", tag="zh-Hans", gloss=SIMPLIFIED_CHINESE_GLOSS, marks=CHINESE_PUNCTUATION
+        name="简体中文",
+        tag="zh-Hans",
+        interface_names=Words(zh="简体中文", en="Simplified Chinese"),
+        gloss=SIMPLIFIED_CHINESE_GLOSS,
+        marks=CHINESE_PUNCTUATION,
     ),
     ReadingLanguage(
-        name="繁體中文", tag="zh-Hant", gloss=TRADITIONAL_CHINESE_GLOSS, marks=CHINESE_PUNCTUATION
+        name="繁體中文",
+        tag="zh-Hant",
+        interface_names=Words(zh="繁体中文", en="Traditional Chinese"),
+        gloss=TRADITIONAL_CHINESE_GLOSS,
+        marks=CHINESE_PUNCTUATION,
     ),
-    ReadingLanguage(name="English", tag="en", gloss=None, marks=None),
-    ReadingLanguage(name="日本語", tag="ja", gloss=JAPANESE_GLOSS, marks=JAPANESE_PUNCTUATION),
-    ReadingLanguage(name="한국어", tag="ko", gloss=SIMPLIFIED_CHINESE_GLOSS, marks=None),
-    ReadingLanguage(name="Français", tag="fr", gloss=SIMPLIFIED_CHINESE_GLOSS, marks=None),
-    ReadingLanguage(name="Español", tag="es", gloss=SIMPLIFIED_CHINESE_GLOSS, marks=None),
-    ReadingLanguage(name="Deutsch", tag="de", gloss=SIMPLIFIED_CHINESE_GLOSS, marks=None),
-    ReadingLanguage(name="Italiano", tag="it", gloss=SIMPLIFIED_CHINESE_GLOSS, marks=None),
-    ReadingLanguage(name="Português", tag="pt", gloss=SIMPLIFIED_CHINESE_GLOSS, marks=None),
-    ReadingLanguage(name="Русский", tag="ru", gloss=SIMPLIFIED_CHINESE_GLOSS, marks=None),
-    ReadingLanguage(name="Suomi", tag="fi", gloss=SIMPLIFIED_CHINESE_GLOSS, marks=None),
+    ReadingLanguage(
+        name="English",
+        tag="en",
+        interface_names=Words(zh="英文", en="English"),
+        gloss=None,
+        marks=None,
+    ),
+    ReadingLanguage(
+        name="日本語",
+        tag="ja",
+        interface_names=Words(zh="日文", en="Japanese"),
+        gloss=JAPANESE_GLOSS,
+        marks=JAPANESE_PUNCTUATION,
+    ),
+    ReadingLanguage(
+        name="한국어",
+        tag="ko",
+        interface_names=Words(zh="韩文", en="Korean"),
+        gloss=SIMPLIFIED_CHINESE_GLOSS,
+        marks=None,
+    ),
+    ReadingLanguage(
+        name="Français",
+        tag="fr",
+        interface_names=Words(zh="法文", en="French"),
+        gloss=SIMPLIFIED_CHINESE_GLOSS,
+        marks=None,
+    ),
+    ReadingLanguage(
+        name="Español",
+        tag="es",
+        interface_names=Words(zh="西班牙文", en="Spanish"),
+        gloss=SIMPLIFIED_CHINESE_GLOSS,
+        marks=None,
+    ),
+    ReadingLanguage(
+        name="Deutsch",
+        tag="de",
+        interface_names=Words(zh="德文", en="German"),
+        gloss=SIMPLIFIED_CHINESE_GLOSS,
+        marks=None,
+    ),
+    ReadingLanguage(
+        name="Italiano",
+        tag="it",
+        interface_names=Words(zh="意大利文", en="Italian"),
+        gloss=SIMPLIFIED_CHINESE_GLOSS,
+        marks=None,
+    ),
+    ReadingLanguage(
+        name="Português",
+        tag="pt",
+        interface_names=Words(zh="葡萄牙文", en="Portuguese"),
+        gloss=SIMPLIFIED_CHINESE_GLOSS,
+        marks=None,
+    ),
+    ReadingLanguage(
+        name="Русский",
+        tag="ru",
+        interface_names=Words(zh="俄文", en="Russian"),
+        gloss=SIMPLIFIED_CHINESE_GLOSS,
+        marks=None,
+    ),
+    ReadingLanguage(
+        name="Suomi",
+        tag="fi",
+        interface_names=Words(zh="芬兰文", en="Finnish"),
+        gloss=SIMPLIFIED_CHINESE_GLOSS,
+        marks=None,
+    ),
 )
 LANGUAGES_BY_NAME = {language.name: language for language in READING_LANGUAGES}
 
@@ -97,21 +171,25 @@ def marks_rule(language: ReadingLanguage) -> str:
             return ""
 
 
-def named_language(given: str) -> str:
+def language_by_name_or_tag(given: str) -> str:
     # The name of the reading language given by its name, or by its tag in any letter case,
     # as BCP 47 compares tags.
     for language in READING_LANGUAGES:
         if given == language.name or given.casefold() == language.tag.casefold():
             return language.name
     offered = ", ".join(f"{language.name} ({language.tag})" for language in READING_LANGUAGES)
-    raise ValueError(UNKNOWN_LANGUAGE.format(given=given, offered=offered))
+    raise PydanticCustomError(
+        UNOFFERED_LANGUAGE, UNKNOWN_LANGUAGE.format(given=given, offered=offered)
+    )
 
 
-def offered_language(name: str) -> str:
-    # A reading language chosen by its name.
+def language_by_name(name: str) -> str:
+    # The name of a reading language given by its name alone.
     if name not in LANGUAGES_BY_NAME:
         offered = ", ".join(language.name for language in READING_LANGUAGES)
-        raise ValueError(UNKNOWN_LANGUAGE.format(given=name, offered=offered))
+        raise PydanticCustomError(
+            UNOFFERED_LANGUAGE, UNKNOWN_LANGUAGE.format(given=name, offered=offered)
+        )
     return name
 
 

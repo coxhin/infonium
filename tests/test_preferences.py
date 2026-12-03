@@ -51,6 +51,25 @@ OFFERED_LANGUAGES = [
     ("Русский", "ru"),
     ("Suomi", "fi"),
 ]
+# Each reading language's name in each interface language, Chinese and English, by which a
+# sentence of the interface names it (L1 of the mends of step 1).
+INTERFACE_NAMES = {
+    "简体中文": {"zh": "简体中文", "en": "Simplified Chinese"},
+    "繁體中文": {"zh": "繁体中文", "en": "Traditional Chinese"},
+    "English": {"zh": "英文", "en": "English"},
+    "日本語": {"zh": "日文", "en": "Japanese"},
+    "한국어": {"zh": "韩文", "en": "Korean"},
+    "Français": {"zh": "法文", "en": "French"},
+    "Español": {"zh": "西班牙文", "en": "Spanish"},
+    "Deutsch": {"zh": "德文", "en": "German"},
+    "Italiano": {"zh": "意大利文", "en": "Italian"},
+    "Português": {"zh": "葡萄牙文", "en": "Portuguese"},
+    "Русский": {"zh": "俄文", "en": "Russian"},
+    "Suomi": {"zh": "芬兰文", "en": "Finnish"},
+}
+# What pydantic says before the reason of a value its validator refused; the service says its
+# own reasons without it.
+PYDANTIC_VALUE_ERROR = "Value error, "
 PREFERENCE_NAMES = frozenset(
     {
         "interface_language",
@@ -84,6 +103,15 @@ def defaults() -> dict[str, Any]:
         "translation_model": TRANSLATION_MODEL,
         "answering_model": STANDIN_MODEL,
         "translate_on_opening": False,
+    }
+
+
+def language_view(name: str) -> dict[str, Any]:
+    # A reading language as the service answers it, by its name.
+    return {
+        "name": name,
+        "tag": dict(OFFERED_LANGUAGES)[name],
+        "interface_names": INTERFACE_NAMES[name],
     }
 
 
@@ -138,6 +166,12 @@ REFUSED_CHANGES: dict[str, dict[str, object]] = {
         "translate_on_opening": "sometimes",
         "reading_language": "English",
     },
+    "a switch given as a word for yes": {
+        "translate_on_opening": "yes",
+        "reading_language": "English",
+    },
+    "a switch given as a number": {"translate_on_opening": 1, "reading_language": "English"},
+    "a preference not known": {"reading_languag": "English", "translate_on_opening": True},
 }
 
 
@@ -164,6 +198,28 @@ def test_a_model_that_cannot_be_reached_is_refused_with_what_is_missing(app: App
     answered = app.client.patch(PREFERENCES_PATH, json={"translation_model": glm_model()})
     assert "INFONIUM_GLM_API_KEY" in answered.text, (
         f"the refusal of GLM without its key does not say what is missing: {answered.text}"
+    )
+
+
+# Values the service refuses with a reason of its own, each named in the reason.
+REFUSED_BY_THE_SERVICE: dict[str, dict[str, object]] = {
+    "a reading language not offered": {"reading_language": "Klingon"},
+    "a model not offered": {"translation_model": NOT_OFFERED},
+    "a model that cannot be reached": {"answering_model": "glm-5.3"},
+}
+
+
+@pytest.mark.parametrize("refused", REFUSED_BY_THE_SERVICE)
+def test_a_value_refused_is_answered_with_the_services_own_reason(app: App, refused: str) -> None:
+    change = REFUSED_BY_THE_SERVICE[refused]
+    answered = app.client.patch(PREFERENCES_PATH, json=change)
+    reasons = [problem["msg"] for problem in answered.json()["detail"]]
+    (value,) = change.values()
+    assert len(reasons) == 1 and str(value) in reasons[0], (
+        f"the refusal of {refused} does not give one reason that names it: {reasons}"
+    )
+    assert not reasons[0].startswith(PYDANTIC_VALUE_ERROR), (
+        f"the reason {refused} is refused for is not the service's own sentence: {reasons[0]}"
     )
 
 
@@ -276,9 +332,12 @@ def test_the_reading_languages_are_offered_in_order_with_their_tags_and_the_defa
     served = app.client.get(LANGUAGES_PATH)
     assert served.status_code == HTTPStatus.OK, f"GET of the languages failed: {served.text}"
     assert served.json() == {
-        "languages": [{"name": name, "tag": tag} for name, tag in OFFERED_LANGUAGES],
+        "languages": [language_view(name) for name, _ in OFFERED_LANGUAGES],
         "default": "繁體中文",
-    }, f"the reading languages offered are not those of S3 with the default: {served.json()}"
+    }, (
+        f"the reading languages offered are not those of S3, each with its names in the "
+        f"interface's languages, with the default: {served.json()}"
+    )
 
 
 # S6: the models asked where a request names none.

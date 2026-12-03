@@ -5,7 +5,7 @@ from pydantic import AfterValidator, PositiveInt, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from infonium.language_model import GlmReasoning, WireApi
-from infonium.languages import named_language
+from infonium.languages import language_by_name_or_tag
 
 
 class Settings(BaseSettings):
@@ -16,7 +16,7 @@ class Settings(BaseSettings):
     wire_api: WireApi = WireApi.CHAT_COMPLETIONS
     # The reading language of an owner who has not chosen one, by its name or its tag; the
     # service does not start with a language it does not offer.
-    language: Annotated[str, AfterValidator(named_language)] = "简体中文"
+    language: Annotated[str, AfterValidator(language_by_name_or_tag)] = "简体中文"
     # The model a document is translated with unless the reader chooses another. For a
     # translation, and for digests and answers, the reader may choose it, the model that
     # writes digests, or one of GLM's models, which are reached at GLM's endpoint with GLM's

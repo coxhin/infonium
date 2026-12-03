@@ -1116,6 +1116,7 @@ export interface components {
         };
         /** LanguageView */
         LanguageView: {
+            interface_names: components["schemas"]["Words"];
             /** Name */
             name: string;
             /** Tag */
@@ -1918,6 +1919,13 @@ export interface components {
             msg: string;
             /** Error Type */
             type: string;
+        };
+        /** Words */
+        Words: {
+            /** En */
+            en: string;
+            /** Zh */
+            zh: string;
         };
     };
     responses: never;

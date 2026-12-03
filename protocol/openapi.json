@@ -1066,6 +1066,9 @@
       },
       "LanguageView": {
         "properties": {
+          "interface_names": {
+            "$ref": "#/components/schemas/Words"
+          },
           "name": {
             "title": "Name",
             "type": "string"
@@ -1077,7 +1080,8 @@
         },
         "required": [
           "name",
-          "tag"
+          "tag",
+          "interface_names"
         ],
         "title": "LanguageView",
         "type": "object"
@@ -1954,6 +1958,7 @@
         "type": "object"
       },
       "PreferencesChange": {
+        "additionalProperties": false,
         "properties": {
           "answering_model": {
             "anyOf": [
@@ -3062,6 +3067,24 @@
           "type"
         ],
         "title": "ValidationError",
+        "type": "object"
+      },
+      "Words": {
+        "properties": {
+          "en": {
+            "title": "En",
+            "type": "string"
+          },
+          "zh": {
+            "title": "Zh",
+            "type": "string"
+          }
+        },
+        "required": [
+          "zh",
+          "en"
+        ],
+        "title": "Words",
         "type": "object"
       }
     }

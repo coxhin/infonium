@@ -3,13 +3,12 @@
 # none, and whether opening an item translates it. An owner keeps only what they chose; a
 # preference left unchosen follows its default, so that a change of the setting it defaults to
 # reaches every owner who never chose.
-from enum import StrEnum
-
 import sqlalchemy
 from pydantic import BaseModel
 
 from infonium.languages import LANGUAGES_BY_NAME
 from infonium.library import OwnerTransaction, metadata, replacing_insert
+from infonium.words import InterfaceLanguage
 
 # Stored with every row, as the library's tables do.
 PREFERENCE_FORMAT = 1
@@ -22,12 +21,6 @@ preference_table = sqlalchemy.Table(
     sqlalchemy.Column("format", sqlalchemy.Integer, nullable=False),
     sqlalchemy.Column("body", sqlalchemy.String, nullable=False),
 )
-
-
-class InterfaceLanguage(StrEnum):
-    # The language of the interface's own words.
-    CHINESE = "zh"
-    ENGLISH = "en"
 
 
 DEFAULT_INTERFACE_LANGUAGE = InterfaceLanguage.CHINESE
@@ -62,8 +55,9 @@ class Defaults(BaseModel):
     usable_models: list[str]
 
 
-def usable_model(chosen: str | None, default: str, usable: list[str]) -> str:
-    # A chosen model that is no longer offered, or cannot be reached, gives way to its default.
+def applied_model(chosen: str | None, default: str, usable: list[str]) -> str:
+    # The model that applies: the one chosen, unless it is no longer offered or cannot be
+    # reached, where it gives way to its default.
     match chosen:
         case str() if chosen in usable:
             return chosen
@@ -80,10 +74,10 @@ def applied(chosen: Chosen, defaults: Defaults) -> Preferences:
     return Preferences(
         interface_language=chosen.interface_language or DEFAULT_INTERFACE_LANGUAGE,
         reading_language=language,
-        translation_model=usable_model(
+        translation_model=applied_model(
             chosen.translation_model, defaults.translation_model, defaults.usable_models
         ),
-        answering_model=usable_model(
+        answering_model=applied_model(
             chosen.answering_model, defaults.answering_model, defaults.usable_models
         ),
         translate_on_opening=(

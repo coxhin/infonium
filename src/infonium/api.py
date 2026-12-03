@@ -13,7 +13,16 @@ from urllib.parse import urldefrag, urlsplit
 import openai
 from fastapi import APIRouter, Depends, FastAPI, Query, Request, Response, UploadFile
 from fastapi.responses import FileResponse
-from pydantic import AfterValidator, AwareDatetime, BaseModel, Field, HttpUrl
+from pydantic import (
+    AfterValidator,
+    AwareDatetime,
+    BaseModel,
+    ConfigDict,
+    Field,
+    HttpUrl,
+    StrictBool,
+)
+from pydantic_core import PydanticCustomError
 from starlette.middleware.gzip import DEFAULT_EXCLUDED_CONTENT_TYPES, GZipMiddleware
 
 from infonium.asking import UnusableTranslation
@@ -88,7 +97,7 @@ from infonium.language_model import (
 from infonium.languages import (
     READING_LANGUAGES,
     ReadingLanguage,
-    offered_language,
+    language_by_name,
     reading_language,
 )
 from infonium.library import (
@@ -118,7 +127,6 @@ from infonium.note import Edition, NoteDraft, Notes, ShownNote, StaleDraft
 from infonium.passage import Passage, PassageNotHeld, Standing, held_passage
 from infonium.preferences import (
     Defaults,
-    InterfaceLanguage,
     Preferences,
     PreferenceShelf,
     applied,
@@ -152,6 +160,7 @@ from infonium.subscriptions.subscription import (
 )
 from infonium.translation import Progress, TranslatedBlock
 from infonium.translator import TranslationNotAsked, TranslationStanding, Translator
+from infonium.words import InterfaceLanguage, Words
 
 JSON = "application/json"
 # How many sources are read at once. A reading may hold a model on a graphics card for
@@ -208,6 +217,9 @@ NO_GLM_KEY = (
     "{model} is reached at GLM's endpoint with GLM's key, and INFONIUM_GLM_API_KEY is not set"
 )
 NOT_OFFERED = "no model is offered by the name {model}; the models are {models}"
+# What the refusals of a model are called among the reasons a value is refused.
+UNOFFERED_MODEL = "unoffered_model"
+UNREACHABLE_MODEL = "unreachable_model"
 HEARD_PAGE = (
     "Whether the page is served so that Safari, too, lets the page that frames it listen to what"
     " happens in it: its sandbox then allows scripts, of which its policy lets none of the page's"
@@ -470,10 +482,12 @@ class DigestStyleView(BaseModel):
 
 
 class LanguageView(BaseModel):
-    # A reading language: its name, which the models are told and the interface offers, and
-    # its tag of BCP 47, which marks text written in it.
+    # A reading language: its name, which the models are told and the interface offers; its
+    # tag of BCP 47, which marks text written in it; and its name in each interface language,
+    # which a sentence of the interface names it by.
     name: str
     tag: str
+    interface_names: Words
 
 
 class LanguagesView(BaseModel):
@@ -503,7 +517,9 @@ class TranslationView(BaseModel):
 def offered_model(name: str) -> str:
     offered = offered_models()
     if name not in offered:
-        raise ValueError(NOT_OFFERED.format(model=name, models=NAMES_BETWEEN.join(offered)))
+        raise PydanticCustomError(
+            UNOFFERED_MODEL, NOT_OFFERED.format(model=name, models=NAMES_BETWEEN.join(offered))
+        )
     return name
 
 
@@ -512,10 +528,10 @@ def is_ready(name: str) -> bool:
     return name not in settings.glm_models or settings.glm_api_key is not None
 
 
-def usable_model(name: str) -> str:
+def reachable_model(name: str) -> str:
     # A model an owner may prefer: one offered, which infonium can reach.
     if not is_ready(offered_model(name)):
-        raise ValueError(NO_GLM_KEY.format(model=name))
+        raise PydanticCustomError(UNREACHABLE_MODEL, NO_GLM_KEY.format(model=name))
     return name
 
 
@@ -528,12 +544,16 @@ ChosenModel = Annotated[
 
 class PreferencesChange(BaseModel):
     # The preferences a change names, each to the value it gives, the others as they were; one
-    # given as null is unchosen, and follows its default again.
+    # given as null is unchosen, and follows its default again. A preference it does not know
+    # is refused, as a value not offered is, and so is anything but true or false for whether
+    # opening translates.
+    model_config = ConfigDict(extra="forbid")
+
     interface_language: InterfaceLanguage | None = None
-    reading_language: Annotated[str, AfterValidator(offered_language)] | None = None
-    translation_model: Annotated[str, AfterValidator(usable_model)] | None = None
-    answering_model: Annotated[str, AfterValidator(usable_model)] | None = None
-    translate_on_opening: bool | None = None
+    reading_language: Annotated[str, AfterValidator(language_by_name)] | None = None
+    translation_model: Annotated[str, AfterValidator(reachable_model)] | None = None
+    answering_model: Annotated[str, AfterValidator(reachable_model)] | None = None
+    translate_on_opening: StrictBool | None = None
 
 
 def preference_defaults() -> Defaults:
@@ -939,10 +959,16 @@ def posting_view(shown: ShownPosting, placed: Placed) -> PostingView:
     )
 
 
+def language_view(language: ReadingLanguage) -> LanguageView:
+    return LanguageView(
+        name=language.name, tag=language.tag, interface_names=language.interface_names
+    )
+
+
 def translation_view(standing: TranslationStanding) -> TranslationView:
     return TranslationView(
         document=standing.document,
-        language=LanguageView(name=standing.language.name, tag=standing.language.tag),
+        language=language_view(standing.language),
         progress=standing.progress,
         input_tokens=standing.input_tokens,
         output_tokens=standing.output_tokens,
@@ -1279,9 +1305,7 @@ def change_preferences(change: PreferencesChange, owner: Owner) -> Preferences:
 @app.get("/api/languages")
 def languages_offered() -> LanguagesView:
     return LanguagesView(
-        languages=[
-            LanguageView(name=language.name, tag=language.tag) for language in READING_LANGUAGES
-        ],
+        languages=[language_view(language) for language in READING_LANGUAGES],
         default=settings.language,
     )
 
