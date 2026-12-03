@@ -85,7 +85,12 @@ from infonium.language_model import (
     glm_model,
     openai_model,
 )
-from infonium.languages import READING_LANGUAGES, offered_language, reading_language
+from infonium.languages import (
+    READING_LANGUAGES,
+    ReadingLanguage,
+    offered_language,
+    reading_language,
+)
 from infonium.library import (
     LOCAL_OWNER,
     Holding,
@@ -959,7 +964,11 @@ def digest_view(digest: Digest) -> DigestView:
 
 
 def written_digest(
-    holding: Holding, owner: str, chosen: ChosenStyle, model: LanguageModel, language: str
+    holding: Holding,
+    owner: str,
+    chosen: ChosenStyle,
+    model: LanguageModel,
+    language: ReadingLanguage,
 ) -> Digest:
     # Written in the reading language given, which the digest keeps whatever the owner reads
     # in later.
@@ -1183,7 +1192,9 @@ def write_digest(
         holding = library.holding(item_id)
     model_asked = language_model(answering_with(model, preferences))
     return digest_view(
-        written_digest(holding, owner, chosen, model_asked, preferences.reading_language)
+        written_digest(
+            holding, owner, chosen, model_asked, reading_language(preferences.reading_language)
+        )
     )
 
 

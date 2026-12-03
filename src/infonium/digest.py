@@ -10,7 +10,8 @@ from infonium.citing import (
     Statement,
     grounded,
 )
-from infonium.document import CHINESE_MARKS, Document
+from infonium.document import Document
+from infonium.languages import ReadingLanguage, marks_rule
 from infonium.recipe import RECIPES, DigestStyle, RecipeStyle
 
 CUSTOM_INSTRUCTIONS_CHARACTERS = 2_000
@@ -25,8 +26,7 @@ You digest a document for a reader who wants to grasp it quickly and check every
 against the source.
 
 {blocks_explained}
-Write the digest in {language}, punctuated as {language} is written: in Chinese, with the \
-marks {chinese_marks} and never a comma or a colon of Latin script.
+Write the digest in {language}, punctuated as {language} is written{marks_rule}.
 
 Grounding rules:
 - Give every statement one to three citations.
@@ -154,7 +154,7 @@ class DraftDigest(BaseModel):
     sections: list[DraftSection]
 
 
-def digest_instructions(language: str, chosen: ChosenStyle) -> str:
+def digest_instructions(language: ReadingLanguage, chosen: ChosenStyle) -> str:
     # The style's section rules follow the rules every style shares. A reader's instructions
     # are joined on as they were written, whatever marks they hold.
     match chosen:
@@ -165,8 +165,8 @@ def digest_instructions(language: str, chosen: ChosenStyle) -> str:
     shared = INSTRUCTIONS.format(
         blocks_explained=BLOCKS_EXPLAINED,
         citing_rules=CITING_RULES,
-        language=language,
-        chinese_marks=CHINESE_MARKS,
+        language=language.name,
+        marks_rule=marks_rule(language),
     )
     return shared + section_rules
 

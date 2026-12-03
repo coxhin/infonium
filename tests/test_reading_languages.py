@@ -8,7 +8,13 @@ from typing import Any
 
 import pytest
 
-from infonium.languages import SIMPLIFIED_CHINESE_GLOSS, TRADITIONAL_CHINESE_GLOSS
+from infonium.document import CHINESE_MARKS
+from infonium.languages import (
+    JAPANESE_GLOSS,
+    JAPANESE_MARKS,
+    SIMPLIFIED_CHINESE_GLOSS,
+    TRADITIONAL_CHINESE_GLOSS,
+)
 from infonium.library import LOCAL_OWNER
 from infonium.rendition import FIRST_USE, FIRST_USES, GLOSS_RULE, INSTRUCTIONS
 from infonium.settings import Settings
@@ -132,7 +138,7 @@ def test_simplified_chinese_chosen_by_the_owner_is_told_as_when_it_is_the_settin
         )
 
 
-def test_english_takes_no_gloss_and_no_first_use_of_a_term_kept_in_english(app: App) -> None:
+def test_english_takes_no_gloss_no_first_use_and_no_marks_of_chinese(app: App) -> None:
     told = told_into(app, "English")
     text = every_text(told)
     assert GLOSS_RULE.split("{language}")[0] not in text, (
@@ -143,9 +149,13 @@ def test_english_takes_no_gloss_and_no_first_use_of_a_term_kept_in_english(app: 
         "a request of a translation into English does not name English"
     )
     for style, request in told.digests.items():
-        assert "Write the digest in English" in request[0][1], (
-            f"a {style} digest of an owner who reads in English is not asked for in English"
+        assert "Write the digest in English, punctuated as English is written." in request[0][1], (
+            f"a {style} digest of an owner who reads in English is not asked for in English, "
+            "punctuated as English is written and nothing more"
         )
+    assert CHINESE_MARKS not in text + "".join(
+        request[0][1] for request in told.digests.values()
+    ), "a translation or a digest in English is shown the marks of Chinese"
 
 
 def test_traditional_chinese_is_glossed_in_its_own_characters_with_first_uses_named(
@@ -160,6 +170,26 @@ def test_traditional_chinese_is_glossed_in_its_own_characters_with_first_uses_na
     )
     assert FIRST_USE.format(source=KEPT_TERM, number=2) in text, (
         "a translation into 繁體中文 does not name the first use of a term kept in English"
+    )
+
+
+def test_japanese_is_shown_a_gloss_and_marks_of_its_own(app: App) -> None:
+    told = told_into(app, "日本語")
+    text = every_text(told)
+    assert JAPANESE_GLOSS.example in text, "a translation into 日本語 is not shown its own gloss"
+    assert SIMPLIFIED_CHINESE_GLOSS.example not in text, (
+        "a translation into 日本語 is shown the gloss in Chinese"
+    )
+    assert FIRST_USE.format(source=KEPT_TERM, number=2) in text, (
+        "a translation into 日本語 does not name the first use of a term kept in English"
+    )
+    japanese_marks = f"in Japanese, with the marks {JAPANESE_MARKS} "
+    requests = [*told.passages, *told.digests.values()]
+    assert all(japanese_marks in request[0][1] for request in requests), (
+        "a translation or a digest in 日本語 is not shown the marks of Japanese"
+    )
+    assert CHINESE_MARKS not in "\n".join(request[0][1] for request in requests), (
+        "a translation or a digest in 日本語 is shown the marks of Chinese"
     )
 
 

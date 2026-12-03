@@ -10,7 +10,6 @@ from typing import Final
 from pydantic import BaseModel
 
 from infonium.document import (
-    CHINESE_MARKS,
     FormulaMark,
     LinkMark,
     Mark,
@@ -19,7 +18,7 @@ from infonium.document import (
 )
 from infonium.glossary import TERMS_KEPT_IN_ENGLISH, Term, occurring_terms
 from infonium.language_model import LanguageModel
-from infonium.languages import Gloss, ReadingLanguage
+from infonium.languages import Gloss, ReadingLanguage, marks_rule
 
 # A passage is written into a request with its marks as tags around the words they mark, each
 # tag named for what its mark is and numbered, so that the model can carry it over to the
@@ -113,8 +112,7 @@ same in every passage. Where the request lists terms, translate a listed term as
 listed wherever a passage uses it in that sense; words that only look like a listed term \
 are translated for what they say.
 - {terms_kept_in_english}{gloss_rule}
-- Punctuate the translation as {language} is written: in Chinese, with the marks \
-{chinese_marks} and never a comma or a colon of Latin script.
+- Punctuate the translation as {language} is written{marks_rule}.
 - Keep the value of every number, and write numbers and units the way {language} writes \
 them.
 - Some words are enclosed in tags such as <b1>...</b1>, <a2>...</a2> or <code3>...</code3>. \
@@ -529,7 +527,7 @@ def renditions(model: LanguageModel, language: ReadingLanguage, passages: Passag
             language=language.name,
             terms_kept_in_english=TERMS_KEPT_IN_ENGLISH.format(language=language.name),
             gloss_rule=gloss_rule(language),
-            chinese_marks=CHINESE_MARKS,
+            marks_rule=marks_rule(language),
         ),
         prompt=prompt(passages),
         output=Reply,
