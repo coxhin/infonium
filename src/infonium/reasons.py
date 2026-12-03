@@ -94,13 +94,16 @@ def shared_reason(error: BaseException) -> str:
 
 def told_reason(error: BaseException, owner: str | None) -> str:
     # What the reader of an owner is told of a failure: the admin, its whole reason; any other
-    # reader, its shared form, the whole reason going to the log with the owner's id.
+    # reader, its shared form, the whole reason going to the log with the owner's id, as a
+    # reason is kept.
     said = said_of(error)
     if is_admin(owner):
         return said
     shared = shared_reason(error)
     if shared != said:
-        logger.info("the owner %s is told of a failure only that %s: %s", owner, shared, said)
+        logger.info(
+            "the owner %s is told of a failure only that %s: %s", owner, shared, one_line(said)
+        )
     return shared
 
 

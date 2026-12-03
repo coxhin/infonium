@@ -23,6 +23,8 @@ PATH_APART = "/"
 # and is passed over.
 FRAGMENT = "#"
 QUERY = "?"
+QUERY_APART = "&"
+VALUE_GIVEN = "="
 ANY_VALUE = "*"
 SOURCE_PART = re.compile(r":(?P<parameter>\w+)(?P<optional>\?)?|\*(?P<rest>\w*)")
 # A source's pattern is matched in time linear in the path, as the path is matched part by part

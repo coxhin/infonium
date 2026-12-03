@@ -1,6 +1,7 @@
 import asyncio
 import json
 import logging
+import math
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
@@ -183,10 +184,16 @@ from infonium.words import InterfaceLanguage, Words
 
 JSON = "application/json"
 # How a refusal of a malformed request is written: as FastAPI writes JSON, but for what UTF-8
-# cannot hold.
+# cannot hold, and without the values refused, which may be a password, as that FastAPI gives
+# under its input. A number that is not finite, for which JSON has no form, is written as the
+# text a request writes it as.
 WRITTEN_AS = "utf-8"
 UNWRITABLE_ESCAPED = "backslashreplace"
 COMPACT = (",", ":")
+VALUE_REFUSED = "input"
+NOT_A_NUMBER = "NaN"
+INFINITY = "Infinity"
+NEGATIVE_INFINITY = "-Infinity"
 # How many sources are read at once. A reading may hold a model on a graphics card for
 # minutes, so the number is small.
 READERS = 2
@@ -877,23 +884,43 @@ app.add_exception_handler(FollowsSubscription, explained(HTTPStatus.CONFLICT))
 
 
 def told_problem(problem: dict[str, Any], owner: str | None) -> dict[str, Any]:
-    # A value refused, as the reader of an owner is told of it: a model chosen that infonium
-    # cannot reach for want of GLM's key is a failure of what infonium relies on.
+    # A value refused, as the reader of an owner is told of it, without the value: a model
+    # chosen that infonium cannot reach for want of GLM's key is a failure of what infonium
+    # relies on.
+    told = {name: said for name, said in problem.items() if name != VALUE_REFUSED}
     if problem["type"] != UNREACHABLE_MODEL:
-        return problem
-    away = UnreachableModel(problem["msg"], MODEL_AWAY.format(model=problem["input"]))
-    return problem | {"msg": told_reason(away, owner)}
+        return told
+    away = UnreachableModel(problem["msg"], MODEL_AWAY.format(model=problem[VALUE_REFUSED]))
+    return told | {"msg": told_reason(away, owner)}
+
+
+def finite(value: Any) -> Any:
+    # A value as JSON holds it, a number that is not finite written as text.
+    match value:
+        case float() if math.isnan(value):
+            return NOT_A_NUMBER
+        case float() if math.isinf(value):
+            return INFINITY if value > 0 else NEGATIVE_INFINITY
+        case dict():
+            return {name: finite(held) for name, held in value.items()}
+        case list():
+            return [finite(held) for held in value]
+        case _:
+            return value
 
 
 @app.exception_handler(RequestValidationError)
 def refused_values(request: Request, refused: RequestValidationError) -> Response:
-    # The answer FastAPI gives itself, which gives back what it refuses, with each value refused
-    # told as the reader may be told of it. A lone surrogate given cannot be written in UTF-8, and
-    # failed that answer with 500, so it alone is written as Python's backslashreplace writes it,
-    # which inside a JSON string is JSON's escape of it.
+    # The answer FastAPI gives itself, with each problem told as the reader may be told of it,
+    # without the value refused. A lone surrogate given cannot be written in UTF-8, and failed
+    # that answer with 500, so it alone is written as Python's backslashreplace writes it, which
+    # inside a JSON string is JSON's escape of it.
     problems = [told_problem(problem, request.state.owner) for problem in refused.errors()]
     written = json.dumps(
-        {"detail": jsonable_encoder(problems)}, ensure_ascii=False, separators=COMPACT
+        {"detail": finite(jsonable_encoder(problems))},
+        ensure_ascii=False,
+        separators=COMPACT,
+        allow_nan=False,
     )
     return Response(
         content=written.encode(WRITTEN_AS, UNWRITABLE_ESCAPED),
@@ -1040,13 +1067,14 @@ async def session_gate(
         # A page left open for an account whose cookie carries another's session now: refused as
         # one whose session ended, so that it writes nothing to the other account's library, and
         # loads again for the account signed in. The cookie is the other account's, and stays.
-        return account_refusal(RefusalKind.NOT_SIGNED_IN, ANOTHER_ACCOUNT)
-    if found is None and needs_session(request):
+        response = account_refusal(RefusalKind.NOT_SIGNED_IN, ANOTHER_ACCOUNT)
+    elif found is None and needs_session(request):
         refused = account_refusal(RefusalKind.NOT_SIGNED_IN, NO_SESSION)
         if SESSION_COOKIE in request.cookies:
             forget_session(refused, request)
         return refused
-    response = await answered(request)
+    else:
+        response = await answered(request)
     if found is not None and found.renewed and SET_COOKIE not in response.headers:
         give_session(response, request, found.token)
     return response

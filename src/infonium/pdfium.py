@@ -13,7 +13,7 @@ from PIL import Image
 from pydantic import BaseModel, ConfigDict, Field
 from pypdfium2 import PdfBitmap, PdfDocument, PdfiumError, PdfTextPage, raw
 
-from infonium.document import WORD_GAP
+from infonium.document import WORD_GAP, UnreadableSource
 
 # PDFium may be used by one thread at a time, whatever the file. infonium calls it in this
 # module and nowhere else, and every function here holds this lock for as long as it has a
@@ -30,6 +30,10 @@ Quarters = Annotated[int, Field(ge=0, lt=WHOLE_TURN)]
 # cosine of a quarter turn, worked out, does not.
 CLOCKWISE = {1: (0, -1, 1, 0), 2: (-1, 0, 0, -1), 3: (0, 1, -1, 0)}
 UNFLATTENED = "PDFium could not draw the annotations of a page into its content"
+# What a reader is told of a file PDFium does not open as a PDF, as one that is no PDF, is
+# damaged or is locked with a password, with what PDFium said of it; a reader other than the
+# admin, without. A file PDFium cannot get at is no fault of the file's, and is not told so.
+UNREAD_PDF = "the file could not be read as a PDF"
 # How far a letter reaches is told to a thousandth of the size it is drawn at, so that a
 # letter drawn alike at several sizes is counted as one.
 REACH_DIGITS = 3
@@ -110,6 +114,16 @@ def upright_matrix(
     return (*CLOCKWISE[righting], *lands[righting])
 
 
+def opened_as_given(file: Path) -> PdfDocument:
+    # A file as a reader gave it, opened in PDFium, by the holder of PDFIUM_IN_USE.
+    try:
+        return PdfDocument(file)
+    except PdfiumError as failure:
+        if failure.err_code == raw.FPDF_ERR_FILE:
+            raise
+        raise UnreadableSource(f"{UNREAD_PDF}: {failure}", UNREAD_PDF) from failure
+
+
 def upright_file(file: Path, copy: Path) -> UprightFile:
     # A file for a reader that misreads a turned page: the file itself when it turns no page,
     # and otherwise a copy, written where it is asked for, in which every page has a rotation
@@ -122,8 +136,8 @@ def upright_file(file: Path, copy: Path) -> UprightFile:
     # stored. A file may list one page more than once. Every listing is decided from the
     # file as it is given, before any page is edited. A page is edited where it is first
     # listed, and a later listing, which finds it without the rotation the file gave it,
-    # leaves it as it is.
-    with PDFIUM_IN_USE, PdfDocument(file) as document:
+    # leaves it as it is. The file is the reader's as given, opened here first.
+    with PDFIUM_IN_USE, opened_as_given(file) as document:
         rotations: list[Quarters] = []
         rightings: list[Quarters] = []
         for page in document:

@@ -58,6 +58,9 @@ MOST_PASSWORD_CHARACTERS = 256
 HASHES_AT_ONCE = 4
 # Stored with every row, as the library's tables do.
 ACCOUNT_FORMAT = 1
+# A password is proven once more where the hash it was proven against changed during the proof,
+# as another sign-in that made it again with new parameters changes it, against the new hash.
+MOST_PROOFS = 2
 
 WRONG_NAME_OR_PASSWORD = "the name or the password is wrong"
 NAME_RULE = (
@@ -306,27 +309,30 @@ class AccountStore:
     ) -> Account:
         # The account of the name, with a session of the token begun, once the password is
         # proven. A wrong name and a wrong password are refused alike, each after one proof, and
-        # count as attempts of the name and the address until one succeeds. The session begins
-        # only while the account's password is still the one proven, so that a change or a reset
-        # made during the proof, which ended the sessions of the password it replaced, is not
-        # passed by.
-        attempt = throttle.attempt([name_key(folded(signing_in.name)), address_key(address)])
-        with self.transaction() as connection:
-            found = Accounts(connection).named(signing_in.name)
-        held = found[0].password_hash if found else self.unknown_hash
-        if not proven(held, signing_in.password) or not found:
+        # are attempts of the name and the address. The session begins only while the account's
+        # password is still the one proven, so that a change or a reset made during the proof,
+        # which ended the sessions of the password it replaced, is not passed by; where the hash
+        # changed meanwhile, the password is proven against the new one.
+        with throttle.attempting([name_key(folded(signing_in.name)), address_key(address)]):
+            with self.transaction() as connection:
+                found = Accounts(connection).named(signing_in.name)
+            held = found[0].password_hash if found else self.unknown_hash
+            for _ in range(MOST_PROOFS):
+                if not proven(held, signing_in.password) or not found:
+                    break
+                account = found[0]
+                rehashed = PASSWORDS.check_needs_rehash(held)
+                kept = password_hash(signing_in.password) if rehashed else held
+                with self.write_transaction() as connection:
+                    accounts = Accounts(connection)
+                    stored = accounts.owned(account.owner).password_hash
+                    if stored == held:
+                        if kept != held:
+                            accounts.keep_password_hash(account.owner, kept)
+                        Sessions(connection).start(account.owner, token, now)
+                        return account
+                held = stored
             raise AccountRefused(RefusalKind.WRONG_DETAILS, WRONG_NAME_OR_PASSWORD)
-        account = found[0]
-        kept = password_hash(signing_in.password) if PASSWORDS.check_needs_rehash(held) else held
-        with self.write_transaction() as connection:
-            accounts = Accounts(connection)
-            if accounts.owned(account.owner).password_hash != held:
-                raise AccountRefused(RefusalKind.WRONG_DETAILS, WRONG_NAME_OR_PASSWORD)
-            if kept != held:
-                accounts.keep_password_hash(account.owner, kept)
-            Sessions(connection).start(account.owner, token, now)
-        throttle.forgive(attempt)
-        return account
 
     def register(
         self,
@@ -338,50 +344,58 @@ class AccountStore:
     ) -> Account:
         # A new account, made by the code, which is used up, in the interface language given,
         # with a session of the token begun: all in one transaction, so that a code makes one
-        # account however many ask at once. Every registration counts as an attempt of the
-        # address until it succeeds, so that a refusal counts as a failure.
-        attempt = throttle.attempt([address_key(address)])
-        allowed_name(registration.name)
-        hashed = password_hash(allowed_password(registration.password))
-        with self.write_transaction() as connection:
-            invites = Invites(connection)
-            invite = usable_invite(invites.with_code(registration.invite), now)
-            account = Account(
-                owner=uuid4().hex,
-                name=registration.name,
-                password_hash=hashed,
-                admin=False,
-                made=now,
-                welcomed=False,
-            )
-            Accounts(connection).make(account)
-            invites.keep(invite.model_copy(update={"state": Used(owner=account.owner, at=now)}))
-            owned = OwnerTransaction(connection=connection, owner=account.owner)
-            PreferenceShelf(owned).keep(Chosen(interface_language=registration.interface_language))
-            Sessions(connection).start(account.owner, token, now)
-        throttle.forgive(attempt)
+        # account however many ask at once. Every registration is an attempt of the address, so
+        # that a refusal counts as a failure.
+        with throttle.attempting([address_key(address)]):
+            allowed_name(registration.name)
+            hashed = password_hash(allowed_password(registration.password))
+            with self.write_transaction() as connection:
+                invites = Invites(connection)
+                invite = usable_invite(invites.with_code(registration.invite), now)
+                account = Account(
+                    owner=uuid4().hex,
+                    name=registration.name,
+                    password_hash=hashed,
+                    admin=False,
+                    made=now,
+                    welcomed=False,
+                )
+                Accounts(connection).make(account)
+                used = Used(owner=account.owner, at=now)
+                invites.keep(invite.model_copy(update={"state": used}))
+                owned = OwnerTransaction(connection=connection, owner=account.owner)
+                chosen = Chosen(interface_language=registration.interface_language)
+                PreferenceShelf(owned).keep(chosen)
+                Sessions(connection).start(account.owner, token, now)
         return account
 
     def change_password(
         self, owner: str, change: PasswordChange, address: str, throttle: Throttle, token: str
     ) -> None:
         # The account's password becomes the new one once the current one is proven, and its
-        # sessions but the token's end. Giving the current password counts as an attempt of the
-        # account's name and of the address until it is proven, as a sign-in does. The new one is
-        # kept only while the account's password is still the one proven, so that a reset made
-        # during the proof is not undone by the password it replaced.
+        # sessions but the token's end. A new password the rules refuse is refused first. Giving
+        # the current password is an attempt of the account's name and of the address, as a
+        # sign-in is. The new one is kept only while the account's password is still the one
+        # proven, so that a reset made during the proof is not undone by the password it
+        # replaced; where the hash changed meanwhile, the current password is proven against the
+        # new one.
+        allowed_password(change.new)
         account = self.account(owner)
-        attempt = throttle.attempt([name_key(folded(account.name)), address_key(address)])
-        if not proven(account.password_hash, change.current):
+        with throttle.attempting([name_key(folded(account.name)), address_key(address)]):
+            held = account.password_hash
+            for _ in range(MOST_PROOFS):
+                if not proven(held, change.current):
+                    break
+                hashed = password_hash(change.new)
+                with self.write_transaction() as connection:
+                    accounts = Accounts(connection)
+                    stored = accounts.owned(owner).password_hash
+                    if stored == held:
+                        accounts.keep_password_hash(owner, hashed)
+                        Sessions(connection).end_others(owner, token)
+                        return
+                held = stored
             raise AccountRefused(RefusalKind.WRONG_PASSWORD, WRONG_CURRENT_PASSWORD)
-        throttle.forgive(attempt)
-        hashed = password_hash(allowed_password(change.new))
-        with self.write_transaction() as connection:
-            accounts = Accounts(connection)
-            if accounts.owned(owner).password_hash != account.password_hash:
-                raise AccountRefused(RefusalKind.WRONG_PASSWORD, WRONG_CURRENT_PASSWORD)
-            accounts.keep_password_hash(owner, hashed)
-            Sessions(connection).end_others(owner, token)
 
     def reset_password(self, name: str, password: str) -> int:
         # The admin's reset: the account's password becomes the one given, and every session of
