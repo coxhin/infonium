@@ -5,7 +5,65 @@ import type { Loaded } from "./loading";
 import { Popup, useToggled } from "./menu";
 import { revisionName, revisionTold, whenRead } from "./revisionwords";
 import { Chevron } from "./signs";
+import { useWords, type Say, type Words } from "./words";
 import "./revisions.css";
+
+const UNCHANGED: Words<(name: string) => string> = {
+  zh: (name) => `重新读取完了：内容没有变，仍是${name}的版本。`,
+  en: (name) => `Reading again is done: nothing has changed, and this is still ${name}.`,
+};
+const SAME_AS: Words<(name: string) => string> = {
+  zh: (name) => `重新读取完了：内容和${name}的版本相同，现在显示的是它。`,
+  en: (name) => `Reading again is done: the content is that of ${name}, which is now on show.`,
+};
+const NEW_REVISION: Words<(told: string) => string> = {
+  zh: (told) => `重新读取完了：得到了新的版本，${told}。`,
+  en: (told) => `Reading again is done: it gave a new revision, ${told}.`,
+};
+const CURRENT: Words = { zh: "现在的版本", en: "the current revision" };
+const EARLIER: Words = { zh: "较早的版本", en: "an earlier revision" };
+const PICKED: Words<(name: string, when: string, which: string, count: number) => string> = {
+  zh: (name, when, which, count) => `版本：${name} · ${when}，${which}。共 ${count} 个版本`,
+  en: (name, when, which, count) =>
+    `${name} · ${when}, ${which}. ${count === 1 ? "1 revision" : `${count} revisions`} in all`,
+};
+const EARLIER_MARK: Words = { zh: "较早", en: "Earlier" };
+const REVISIONS_MENU: Words = { zh: "这一篇的各次读取", en: "Revisions of this item" };
+const CURRENT_MARK: Words = { zh: "现在的版本", en: "Current" };
+const READ_ONLY: Words = { zh: "只能阅读，不能标注", en: "Read only, cannot be marked" };
+const BACK_TO_CURRENT: Words = { zh: "回到现在的版本", en: "Back to the current revision" };
+const NAMED_AFTER: Words<(name: string) => string> = {
+  zh: (name) => `（${name}）`,
+  en: (name) => ` (${name})`,
+};
+const UNSTARTED: Words<(reason: string) => string> = {
+  zh: (reason) => `没能开始重新读取：${reason}`,
+  en: (reason) => `Reading again could not start: ${reason}`,
+};
+const REVISIONS_UNREAD: Words<(reason: string) => string> = {
+  zh: (reason) => `读不到这一篇的各次读取，不知道还有没有别的版本：${reason}`,
+  en: (reason) =>
+    `The revisions of this item could not be read, so whether there are others is not known: ${reason}`,
+};
+const RECONNECTING: Words = {
+  zh: "连接不上服务，正在重试…",
+  en: "Cannot reach the service. Trying again…",
+};
+const UNDERSTOOD: Words = { zh: "知道了", en: "OK" };
+const EARLIER_LINE: Words<(told: string) => ReactNode> = {
+  zh: (told) => (
+    <>
+      这是这一篇较早的一次读取：{told}
+      。这里只显示它当时读到的原文，没有译文和原件。
+    </>
+  ),
+  en: (told) => (
+    <>
+      This is an earlier reading of this item: {told}. Only the source as it was read then is
+      shown here, with no translation and no original.
+    </>
+  ),
+};
 
 // Where a reading of the item that the reader started, or found under way, stands as the head
 // tells it: being asked for, refused, under way from the document the item held and the
@@ -45,18 +103,19 @@ export function isRereading({ underway, rereading }: Revising): boolean {
 function settledText(
   rereading: Rereading & { state: "settled" },
   revisions: ItemRevisions,
+  say: Say,
 ): string | undefined {
   const holding = revisions.revisions.find((revision) => revision.number === revisions.current);
   if (holding?.document !== rereading.after) {
     return undefined;
   }
   if (rereading.after === rereading.before) {
-    return `重新读取完了：内容没有变，仍是${revisionName(holding)}的版本。`;
+    return say(UNCHANGED)(revisionName(holding, say));
   }
   if (rereading.known?.includes(rereading.after) === true) {
-    return `重新读取完了：内容和${revisionName(holding)}的版本相同，现在显示的是它。`;
+    return say(SAME_AS)(revisionName(holding, say));
   }
-  return `重新读取完了：得到了新的版本，${revisionTold(holding)}。`;
+  return say(NEW_REVISION)(revisionTold(holding, say));
 }
 
 // The revisions of the item, as a control that says which one is on show and opens a menu of them
@@ -72,25 +131,28 @@ function RevisionPicker({
   revisions: ItemRevisions;
   shown: Revision;
 }) {
+  const say = useWords();
   const { control, opening, leave } = useToggled("left");
-  const name = revisionName(shown);
-  const when = whenRead(shown);
-  const which = shown.number === revisions.current ? "现在的版本" : "较早的版本";
+  const name = revisionName(shown, say);
+  const when = whenRead(shown, say);
+  const which = say(shown.number === revisions.current ? CURRENT : EARLIER);
   return (
     <>
       <button
         className="revision-picker bare"
         aria-haspopup="menu"
-        aria-label={`版本：${name} · ${when}，${which}。共 ${revisions.revisions.length} 个版本`}
+        aria-label={say(PICKED)(name, when, which, revisions.revisions.length)}
         {...control}
       >
         {name}
         <span className="when"> · {when}</span>
-        {shown.number !== revisions.current && <span className="earlier-mark">较早</span>}
+        {shown.number !== revisions.current && (
+          <span className="earlier-mark">{say(EARLIER_MARK)}</span>
+        )}
         <Chevron />
       </button>
       {opening !== undefined && (
-        <Popup opening={opening} role="menu" label="这一篇的各次读取" onLeave={leave}>
+        <Popup opening={opening} role="menu" label={say(REVISIONS_MENU)} onLeave={leave}>
           {[...revisions.revisions].reverse().map((revision) => (
             <a
               key={revision.number}
@@ -106,10 +168,10 @@ function RevisionPicker({
               aria-current={revision === shown ? "page" : undefined}
               onClick={() => leave(true)}
             >
-              <span>{revisionName(revision)}</span>
-              <time dateTime={revision.read}>{whenRead(revision)}</time>
+              <span>{revisionName(revision, say)}</span>
+              <time dateTime={revision.read}>{whenRead(revision, say)}</time>
               {revision.number === revisions.current && (
-                <span className="holding-mark">现在的版本</span>
+                <span className="holding-mark">{say(CURRENT_MARK)}</span>
               )}
             </a>
           ))}
@@ -126,7 +188,7 @@ function revisionsRead({ revisions }: Revising): ItemRevisions | undefined {
 // What the status line tells of the revisions, if anything: which one is on show and the others,
 // where there are others; and of an earlier one, that it can be read and not marked, and the way
 // back, which so stay on show while the line above its text scrolls away.
-export function toldOfRevision(revising: Revising): ReactNode {
+export function toldOfRevision(revising: Revising, say: Say): ReactNode {
   const { itemId, earlier, shownDocument } = revising;
   const revisions = revisionsRead(revising);
   const shown = revisions?.revisions.find((revision) => revision.document === shownDocument);
@@ -140,9 +202,10 @@ export function toldOfRevision(revising: Revising): ReactNode {
       {several && <RevisionPicker itemId={itemId} revisions={revisions} shown={shown} />}
       {earlier && (
         <>
-          <span className="read-only">只能阅读，不能标注</span>
+          <span className="read-only">{say(READ_ONLY)}</span>
           <a className="back-to-holding" href={itemLink(itemId)}>
-            回到现在的版本{holding === undefined ? "" : `（${revisionName(holding)}）`}
+            {say(BACK_TO_CURRENT)}
+            {holding === undefined ? "" : say(NAMED_AFTER)(revisionName(holding, say))}
           </a>
         </>
       )}
@@ -154,6 +217,7 @@ export function toldOfRevision(revising: Revising): ReactNode {
 // start; why the revisions could not be read; that the watch of a reading has lost the service
 // and is trying again, as the library says it; and what the last reading gave.
 export function RevisionLines({ revising }: { revising: Revising }) {
+  const say = useWords();
   const { revisions: loaded, rereading } = revising;
   const revisions = revisionsRead(revising);
   // Told once the document the reading gave is on show, not while the one before it stays.
@@ -161,13 +225,12 @@ export function RevisionLines({ revising }: { revising: Revising }) {
     rereading.state === "settled" &&
     revisions !== undefined &&
     revising.shownDocument === rereading.after
-      ? settledText(rereading, revisions)
+      ? settledText(rereading, revisions, say)
       : undefined;
   const failures = [
-    rereading.state === "refused" && `没能开始重新读取：${rereading.reason}`,
-    loaded.state === "failed" &&
-      `读不到这一篇的各次读取，不知道还有没有别的版本：${loaded.reason}`,
-    revising.interrupted && "连接不上服务，正在重试…",
+    rereading.state === "refused" && say(UNSTARTED)(rereading.reason),
+    loaded.state === "failed" && say(REVISIONS_UNREAD)(loaded.reason),
+    revising.interrupted && say(RECONNECTING),
   ];
   return (
     <>
@@ -184,7 +247,7 @@ export function RevisionLines({ revising }: { revising: Revising }) {
         {told}
         {told !== undefined && (
           <button className="bare" onClick={revising.onTold}>
-            知道了
+            {say(UNDERSTOOD)}
           </button>
         )}
       </p>
@@ -196,10 +259,6 @@ export function RevisionLines({ revising }: { revising: Revising }) {
 // the text only. The way back, and that it cannot be marked, are in the status line, which stays
 // on show while the line scrolls away.
 export function EarlierLine({ earlier }: { earlier: Revision }) {
-  return (
-    <p className="earlier-line">
-      这是这一篇较早的一次读取：{revisionTold(earlier)}
-      。这里只显示它当时读到的原文，没有译文和原件。
-    </p>
-  );
+  const say = useWords();
+  return <p className="earlier-line">{say(EARLIER_LINE)(revisionTold(earlier, say))}</p>;
 }

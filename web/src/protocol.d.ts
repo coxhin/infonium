@@ -1626,6 +1626,10 @@ export interface components {
             names: {
                 [key: string]: string;
             };
+            /** Numbers */
+            numbers: {
+                [key: string]: number;
+            };
         };
         /** Statement */
         Statement: {

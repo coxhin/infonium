@@ -965,7 +965,8 @@ def without_speakers(document: dict[str, Any]) -> dict[str, Any]:
         {**block, "speaker": None} if block["kind"] == "paragraph" else block
         for block in document["blocks"]
     ]
-    return {**document, "blocks": blocks, "speakers": {"names": {}, "awaited": False}}
+    speakers = {"names": {}, "numbers": {}, "awaited": False}
+    return {**document, "blocks": blocks, "speakers": speakers}
 
 
 def test_a_library_kept_before_digest_styles_opens_with_all_else_it_held_as_it_was(

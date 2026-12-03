@@ -1,5 +1,6 @@
 import { unitOffset, unitOffsets } from "./blocktext";
 import { FORMULA_ATTRIBUTE } from "./formula";
+import { wordsNow, type Words } from "./words";
 
 // How the words of a block, or of its translation, lie in the element that draws them: the
 // reader's own walk over the element's text, and the ways between offsets of that text and
@@ -14,6 +15,10 @@ export type TextPiece = { node: Text; text: string } | { formula: Element; text:
 export type Side = "start" | "end";
 
 const FORMULA_SELECTOR = `[${FORMULA_ATTRIBUTE}]`;
+const SHORTER: Words = {
+  zh: "页面上的这一段比引文的位置短，找不到这段引文。",
+  en: "This paragraph on the page ends before the place of the citation, so the citation cannot be found.",
+};
 
 // The node after the walker's current one and all it holds, or none at the end of the walk.
 function nextOutside(walker: TreeWalker): Node | null {
@@ -78,7 +83,7 @@ export function rangeIn(element: Element, start: number, end: number): Range {
     }
     passed += length;
   }
-  throw new Error("页面上的这一段比引文的位置短，找不到这段引文。");
+  throw new Error(wordsNow(SHORTER));
 }
 
 function nodeRange(node: Node, whole: boolean): Range {

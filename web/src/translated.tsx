@@ -14,7 +14,7 @@ import { TRANSLATION_ARRIVING, useEntrance } from "./entrance";
 import type { Setting } from "./setting";
 import { Figure } from "./statusline";
 import type { Again, TranslationState } from "./translation";
-import { useWords } from "./words";
+import { FORMAT_LANGUAGES, useWords, type Say, type Words } from "./words";
 import "./translated.css";
 
 // The element that holds a block's translation carries the block's number in this attribute,
@@ -31,6 +31,123 @@ const AGAIN_MARK = "↻";
 export const MARK_ATTRIBUTE = "data-mark";
 const TRANSLATED_CLASS = "translated";
 const BESIDE_CLASS = "beside";
+
+const MISSING_HINT: Words = {
+  zh: "这一段没能译出，用摘要和对话的模型单独翻译这一段",
+  en: "This paragraph was not translated. Translate it on its own with the model for digests and chat",
+};
+const AGAIN_HINT: Words = {
+  zh: "用摘要和对话的模型重新翻译这一段",
+  en: "Translate this paragraph again with the model for digests and chat",
+};
+const MISSING_LABEL: Words = { zh: "单独翻译这一段", en: "Translate this paragraph on its own" };
+const AGAIN_LABEL: Words = { zh: "重新翻译这一段", en: "Translate this paragraph again" };
+const MISSING_UNDERWAY: Words = {
+  zh: "正在单独翻译这一段…",
+  en: "Translating this paragraph on its own…",
+};
+const AGAIN_UNDERWAY: Words = { zh: "正在重新翻译这一段…", en: "Translating this paragraph again…" };
+const AGAIN_FAILED: Words = { zh: "重新翻译没有成功：", en: "Translating again failed: " };
+
+// Where a translation stopped, as the status line tells it.
+type Stop = { model: string; total: number; translated: number; left: number };
+const STOPPED: Words<(stop: Stop) => ReactNode> = {
+  zh: ({ model, total, translated, left }) => (
+    <>
+      用 {model} 的翻译停在了半路：<Figure>{total}</Figure> 段中已译{" "}
+      <Figure>{translated}</Figure> 段，其余 <Figure>{left}</Figure>{" "}
+      段先显示原文。在「文本」里，没译的段落旁有 ↻，可以单独翻译它。
+    </>
+  ),
+  en: ({ model, total, translated, left }) => (
+    <>
+      The translation with {model} stopped halfway: <Figure>{translated}</Figure> of{" "}
+      <Figure>{total}</Figure> {total === 1 ? "paragraph" : "paragraphs"} translated,{" "}
+      <Figure>{left}</Figure> left in the source for now. In “Text”, ↻ beside a paragraph not
+      translated translates it on its own.
+    </>
+  ),
+};
+const GO_ON: Words = { zh: "继续翻译", en: "Go on translating" };
+const GO_ON_WITH: Words<(model: string) => string> = {
+  zh: (model) => `改用 ${model} 继续翻译`,
+  en: (model) => `Go on translating with ${model}`,
+};
+const REASON: Words = { zh: "原因：", en: "Reason: " };
+// What stands between the names of the models that made a translation.
+const MODELS_GAP: Words = { zh: "、", en: ", " };
+// What a finished translation cost, in tokens counted in the interface language's way.
+const COST: Words<(input: string, output: string) => ReactNode> = {
+  zh: (input, output) => (
+    <>
+      输入 <Figure>{input}</Figure> · 输出{" "}
+      <Figure>{output}</Figure> tokens
+    </>
+  ),
+  en: (input, output) => (
+    <>
+      in <Figure>{input}</Figure> · out <Figure>{output}</Figure> tokens
+    </>
+  ),
+};
+const LOADING: Words = { zh: "正在读取译文…", en: "Loading the translation…" };
+const UNLOADED: Words = { zh: "译文取不到：", en: "The translation could not be loaded: " };
+const TRY_AGAIN: Words = { zh: "再试一次", en: "Try again" };
+const RECONNECTING: Words = {
+  zh: "与服务的连接断了，正在重连…",
+  en: "The connection to the service was lost. Reconnecting…",
+};
+const AWAITING_FIRST: Words<(model: string) => ReactNode> = {
+  zh: (model) => <>正在用 {model} 翻译，第一批译文还没有到，通常要等几十秒</>,
+  en: (model) => (
+    <>Translating with {model}. The first paragraphs usually take some tens of seconds.</>
+  ),
+};
+const TRANSLATING: Words<(model: string, translated: number, total: number) => ReactNode> = {
+  zh: (model, translated, total) => (
+    <>
+      正在用 {model} 翻译：已译 <Figure>{translated}</Figure> /{" "}
+      <Figure>{total}</Figure> 段
+    </>
+  ),
+  en: (model, translated, total) => (
+    <>
+      Translating with {model}: <Figure>{translated}</Figure> / <Figure>{total}</Figure>{" "}
+      {total === 1 ? "paragraph" : "paragraphs"}
+    </>
+  ),
+};
+const UNNEEDED: Words<(language: string) => ReactNode> = {
+  zh: (language) => <>原文已是{language}，不用翻译，下面是原文。</>,
+  en: (language) => (
+    <>The source is already in {language} and needs no translation; below is the source.</>
+  ),
+};
+const ANYWAY: Words = { zh: "仍然翻译", en: "Translate anyway" };
+const FINISHED: Words<(models: string) => ReactNode> = {
+  zh: (models) => <>已译完 · {models}</>,
+  en: (models) => <>Translated · {models}</>,
+};
+const ANEW: Words = { zh: "全部重新翻译", en: "Translate all again" };
+const ASKING_ANEW: Words = { zh: "确认全部重新翻译", en: "Confirm translating all again" };
+// What translating all again loses, and with which model it is to be done, if one is chosen.
+const LOST_ANEW: Words<(model: string | undefined, kept: number) => ReactNode> = {
+  zh: (model, kept) => (
+    <>
+      {model === undefined ? "" : `用 ${model} `}重新翻译会丢掉现有的{" "}
+      <Figure>{kept}</Figure> 段译文，要等新的译文从头译出。
+    </>
+  ),
+  en: (model, kept) => (
+    <>
+      Translating again{model === undefined ? "" : ` with ${model}`} discards the{" "}
+      <Figure>{kept}</Figure> {kept === 1 ? "paragraph" : "paragraphs"} translated so far, and
+      the new translation starts from the beginning.
+    </>
+  ),
+};
+const DISCARD: Words = { zh: "丢掉并重新翻译", en: "Discard and translate again" };
+const CANCEL: Words = { zh: "取消", en: "Cancel" };
 
 // Whether the reader is watching the text a block's translation comes into: the view stands on
 // show, having arrived (reader.tsx keeps it). A translation that comes in while it is watched,
@@ -72,25 +189,25 @@ export function AgainControl({
   onAgain: (blockNumber: number) => void;
   missing?: boolean;
 }) {
+  const say = useWords();
   return (
     <>
       <button
         className="again"
         disabled={again?.state === "underway"}
-        title={
-          missing
-            ? "这一段没能译出，用摘要和对话的模型单独翻译这一段"
-            : "用摘要和对话的模型重新翻译这一段"
-        }
-        aria-label={missing ? "单独翻译这一段" : "重新翻译这一段"}
+        title={say(missing ? MISSING_HINT : AGAIN_HINT)}
+        aria-label={say(missing ? MISSING_LABEL : AGAIN_LABEL)}
         onClick={() => onAgain(number)}
         {...{ [MARK_ATTRIBUTE]: AGAIN_MARK }}
       />
       {again?.state === "underway" && (
-        <p className="again-note">{missing ? "正在单独翻译这一段…" : "正在重新翻译这一段…"}</p>
+        <p className="again-note">{say(missing ? MISSING_UNDERWAY : AGAIN_UNDERWAY)}</p>
       )}
       {again?.state === "failed" && (
-        <p className="again-note failed">重新翻译没有成功：{again.reason}</p>
+        <p className="again-note failed">
+          {say(AGAIN_FAILED)}
+          {again.reason}
+        </p>
       )}
     </>
   );
@@ -231,37 +348,43 @@ function StoppedNote({
   model: string | undefined;
   onGoOn: () => void;
 }) {
+  const say = useWords();
   const left = progress.total - progress.translated;
   const changed = model !== undefined && model !== progress.model;
   return (
     <p className="translation-note failed">
       <span>
-        用 {progress.model} 的翻译停在了半路：<Figure>{progress.total}</Figure> 段中已译{" "}
-        <Figure>{progress.translated}</Figure> 段，其余 <Figure>{left}</Figure>{" "}
-        段先显示原文。在「文本」里，没译的段落旁有 ↻，可以单独翻译它。
+        {say(STOPPED)({
+          model: progress.model,
+          total: progress.total,
+          translated: progress.translated,
+          left,
+        })}
       </span>
       <button className="bare" onClick={onGoOn}>
-        {changed ? `改用 ${model} 继续翻译` : "继续翻译"}
+        {changed ? say(GO_ON_WITH)(model) : say(GO_ON)}
       </button>
-      <span className="stopped-reason">原因：{progress.reason}</span>
+      <span className="stopped-reason">
+        {say(REASON)}
+        {progress.reason}
+      </span>
     </p>
   );
 }
 
 // The models that made the blocks on show, a translation's own and the one that translates a
 // block again, in the order they first come.
-function modelsOf(blocks: ReadonlyMap<number, TranslatedBlock>): string {
-  return [...new Set(Array.from(blocks.values(), (block) => block.model))].join("、");
+function modelsOf(blocks: ReadonlyMap<number, TranslatedBlock>, say: Say): string {
+  return [...new Set(Array.from(blocks.values(), (block) => block.model))].join(say(MODELS_GAP));
 }
 
 // What the translation on show cost, once it is finished.
-export function translationCost({ loaded }: TranslationState): ReactNode {
-  return loaded?.state === "ready" && loaded.value.progress.kind === "translated" ? (
-    <>
-      输入 <Figure>{loaded.value.input_tokens.toLocaleString()}</Figure> · 输出{" "}
-      <Figure>{loaded.value.output_tokens.toLocaleString()}</Figure> tokens
-    </>
-  ) : undefined;
+export function translationCost({ loaded }: TranslationState, say: Say): ReactNode {
+  if (loaded?.state !== "ready" || loaded.value.progress.kind !== "translated") {
+    return undefined;
+  }
+  const counted = (tokens: number) => tokens.toLocaleString(say(FORMAT_LANGUAGES));
+  return say(COST)(counted(loaded.value.input_tokens), counted(loaded.value.output_tokens));
 }
 
 // How far the translation has come, and what can be done about it from there, in the status line.
@@ -274,14 +397,15 @@ export function TranslationNote({ translation }: { translation: TranslationState
     return null;
   }
   if (loaded.state === "loading") {
-    return <p className="translation-note">正在读取译文…</p>;
+    return <p className="translation-note">{say(LOADING)}</p>;
   }
   if (loaded.state === "failed") {
     return (
       <p className="translation-note failed">
-        译文取不到：{loaded.reason}
+        {say(UNLOADED)}
+        {loaded.reason}
         <button className="bare" onClick={translation.readAgain}>
-          再试一次
+          {say(TRY_AGAIN)}
         </button>
       </p>
     );
@@ -289,7 +413,7 @@ export function TranslationNote({ translation }: { translation: TranslationState
   const { progress, language } = loaded.value;
   const languageName = say(language.interface_names);
   const interrupted = translation.interrupted && (
-    <span className="interrupted">与服务的连接断了，正在重连…</span>
+    <span className="interrupted">{say(RECONNECTING)}</span>
   );
   switch (progress.kind) {
     case "unasked": {
@@ -315,16 +439,13 @@ export function TranslationNote({ translation }: { translation: TranslationState
       // nothing to count.
       return progress.translated === 0 ? (
         <p className="translation-note">
-          <span>正在用 {progress.model} 翻译，第一批译文还没有到，通常要等几十秒</span>
+          <span>{say(AWAITING_FIRST)(progress.model)}</span>
           <progress />
           {interrupted}
         </p>
       ) : (
         <p className="translation-note">
-          <span>
-            正在用 {progress.model} 翻译：已译 <Figure>{progress.translated}</Figure> /{" "}
-            <Figure>{progress.total}</Figure> 段
-          </span>
+          <span>{say(TRANSLATING)(progress.model, progress.translated, progress.total)}</span>
           <progress value={progress.translated} max={Math.max(progress.total, 1)} />
           {interrupted}
         </p>
@@ -338,22 +459,24 @@ export function TranslationNote({ translation }: { translation: TranslationState
       // language may have the document translated all the same.
       return (
         <p className="translation-note">
-          原文已是{languageName}，不用翻译，下面是原文。
+          {say(UNNEEDED)(languageName)}
           <button className="bare" onClick={translation.anew}>
-            仍然翻译
+            {say(ANYWAY)}
           </button>
         </p>
       );
-    case "translated":
+    case "translated": {
+      const models = modelsOf(translation.blocks, say);
       return (
         <p className="translation-note finished">
-          <span className="made-by" title={modelsOf(translation.blocks)}>
-            已译完 · {modelsOf(translation.blocks)}
-            <span className="cost"> · {translationCost(translation)}</span>
+          <span className="made-by" title={models}>
+            {say(FINISHED)(models)}
+            <span className="cost"> · {translationCost(translation, say)}</span>
           </span>
           <AnewControl translation={translation} kept={translation.blocks.size} />
         </p>
       );
+    }
   }
 }
 
@@ -361,12 +484,13 @@ export function TranslationNote({ translation }: { translation: TranslationState
 // first press says what is lost, and only the second translates anew. The question takes the
 // keyboard, and given up, hands it back to the press that asked.
 function AnewControl({ translation, kept }: { translation: TranslationState; kept: number }) {
+  const say = useWords();
   const [asking, setAsking] = useState<"not yet" | "now" | "given up">("not yet");
   const giveUp = () => setAsking("given up");
   if (asking !== "now") {
     return (
       <button className="bare" autoFocus={asking === "given up"} onClick={() => setAsking("now")}>
-        全部重新翻译
+        {say(ANEW)}
       </button>
     );
   }
@@ -374,13 +498,10 @@ function AnewControl({ translation, kept }: { translation: TranslationState; kep
     <span
       className="anew-asking"
       role="group"
-      aria-label="确认全部重新翻译"
+      aria-label={say(ASKING_ANEW)}
       onKeyDown={(event) => event.key === "Escape" && giveUp()}
     >
-      <span>
-        {translation.model === undefined ? "" : `用 ${translation.model} `}重新翻译会丢掉现有的{" "}
-        <Figure>{kept}</Figure> 段译文，要等新的译文从头译出。
-      </span>
+      <span>{say(LOST_ANEW)(translation.model, kept)}</span>
       <button
         className="primary"
         onClick={() => {
@@ -388,10 +509,10 @@ function AnewControl({ translation, kept }: { translation: TranslationState; kep
           translation.anew();
         }}
       >
-        丢掉并重新翻译
+        {say(DISCARD)}
       </button>
       <button className="quiet" autoFocus onClick={giveUp}>
-        取消
+        {say(CANCEL)}
       </button>
     </span>
   );

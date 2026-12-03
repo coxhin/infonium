@@ -4,8 +4,15 @@ import { PageText } from "./pagelines";
 import { PageViewer, type PageMarks } from "./pages";
 import type { PagePosition } from "./pageturning";
 import { ReaderPane } from "./readerpane";
+import { useWords, type Words } from "./words";
 
 const NO_PLACES: PagePlace[] = [];
+const RECOGNISING: Words = {
+  zh: "正在识别文字，PDF 可能需要几分钟。识别完后可以看文本、高亮、翻译和提问。",
+  en:
+    "Recognising the text. A PDF may take a few minutes. Once that is done, you can read the " +
+    "text, highlight, translate and ask questions.",
+};
 
 // Where the reader last stood in the pages of each item's file as it arrived, for the pages
 // shown again, and those of the document read from it, to open at.
@@ -15,6 +22,7 @@ const arrivalPositions = new Map<string, PagePosition>();
 // nothing to mark, translate or point at until its document is read. Shown again, the pages
 // open where the reader stood.
 export function ArrivedPages({ itemId }: { itemId: string }) {
+  const say = useWords();
   const [opening] = useState(() => arrivalPositions.get(itemId));
   const marks = useMemo<PageMarks>(
     () => ({ text: new PageText([]), onPages: new Map(), blocks: new Map(), selecting: undefined }),
@@ -26,9 +34,7 @@ export function ArrivedPages({ itemId }: { itemId: string }) {
   );
   return (
     <ReaderPane>
-      <p className="pages-note">
-        正在识别文字，PDF 可能需要几分钟。识别完后可以看文本、高亮、翻译和提问。
-      </p>
+      <p className="pages-note">{say(RECOGNISING)}</p>
       <PageViewer
         source={sourceLink(itemId)}
         pointed={NO_PLACES}
