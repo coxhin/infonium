@@ -142,7 +142,7 @@ const REFUSALS: Record<number, Words | undefined> = {
 };
 const REFUSED: Words<(status: number) => string> = {
   zh: (status) => `服务没有收下（${status}）`,
-  en: (status) => `The service did not take it (${status})`,
+  en: (status) => `The service answered with an error (${status})`,
 };
 
 // A text overtaken by one kept elsewhere, or of a note removed elsewhere; the session says

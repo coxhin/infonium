@@ -166,7 +166,7 @@ const NOT_DONE: Words = { zh: "没有做到：", en: "Not done: " };
 const NOT_SAVED: Words = { zh: "没有保存：", en: "Not saved: " };
 const SAVED_ON_RETURN: Words = {
   zh: "，服务回来后会自动保存",
-  en: ". It is saved by itself once the service is back.",
+  en: ". It will be saved once the service is back.",
 };
 const RETRY: Words = { zh: "重试", en: "Retry" };
 const ALL_STILL_HERE: Words<(why: string) => string> = {
