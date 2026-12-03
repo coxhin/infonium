@@ -19,7 +19,8 @@ export const SIGN_IN_AGAIN: Words = {
 };
 
 // Why an operation on accounts was refused, in the page's own words, by the kind of refusal the
-// service gives. An attempt held back says in how many minutes it may be made again.
+// service gives. An attempt held back says in how many minutes it may be made again, or, where
+// that is less than a minute, as where attempts under way hold it back, to try again in a moment.
 const REFUSALS: Record<Exclude<RefusalKind, "too_many_attempts">, Words> = {
   accounts_off: {
     zh: "账号没有开启：这里只为一个人服务，不用登录。",
@@ -57,6 +58,10 @@ const HELD_BACK: Words<(minutes: number) => string> = {
     minutes === 1
       ? "Too many failed attempts. Try again in a minute."
       : `Too many failed attempts. Try again in ${minutes} minutes.`,
+};
+const HELD_BACK_MOMENT: Words = {
+  zh: "尝试的次数太多，请稍后再试。",
+  en: "Too many attempts. Try again in a moment.",
 };
 // How long an attempt is held back at most, where the answer did not say.
 const HELD_BACK_SECONDS = 15 * 60;
@@ -112,7 +117,9 @@ export function accountFailureText(error: unknown, say: Say): string {
   }
   if (error.kind === "too_many_attempts") {
     const seconds = error.retryAfter ?? HELD_BACK_SECONDS;
-    return say(HELD_BACK)(Math.max(1, Math.ceil(seconds / MINUTE_SECONDS)));
+    return seconds < MINUTE_SECONDS
+      ? say(HELD_BACK_MOMENT)
+      : say(HELD_BACK)(Math.ceil(seconds / MINUTE_SECONDS));
   }
   return say(REFUSALS[error.kind]);
 }
