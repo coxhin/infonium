@@ -18,7 +18,7 @@ from fastapi.testclient import TestClient
 
 from infonium import api
 from infonium.accounts import console
-from infonium.accounts.account import PASSWORDS, Accounts, AccountStore
+from infonium.accounts.account import PASSWORDS, Accounts, AccountStore, proven
 from infonium.accounts.invite import InviteDraft
 from infonium.accounts.refusal import RefusalKind
 from infonium.accounts.session import SESSION_COOKIE, SESSION_LASTS, session_table
@@ -297,6 +297,24 @@ def test_a_session_begins_with_signing_in_and_ends_with_signing_out_the_clock_or
     assert not PASSWORDS.check_needs_rehash(served.store.account(LOCAL_OWNER).password_hash), (
         "a hash made with other parameters was not made again at the sign-in"
     )
+
+
+def test_a_sign_in_whose_password_is_reset_while_it_is_proven_begins_no_session(
+    served: Served, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def proven_then_reset(hashed: str, password: str) -> bool:
+        right = proven(hashed, password)
+        served.store.reset_password(ADMIN, NEW_PASSWORD)
+        return right
+
+    with monkeypatch.context() as patched:
+        patched.setattr("infonium.accounts.account.proven", proven_then_reset)
+        answer = signing_in(served.browser(), ADMIN, PASSWORD)
+    assert is_refused(answer, HTTPStatus.UNAUTHORIZED, RefusalKind.WRONG_DETAILS), (
+        f"a sign-in by a password reset while it was proven was answered {answer.text}"
+    )
+    assert kept_sessions(served) == [], "a sign-in by a password reset while it was proven began"
+    signed_in(served.browser(), ADMIN, NEW_PASSWORD)
 
 
 def test_a_wrong_name_and_a_wrong_password_are_answered_alike_and_held_back_after_five(

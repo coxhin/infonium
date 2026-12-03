@@ -283,7 +283,9 @@ class AccountStore:
     ) -> Account:
         # The account of the name, with a session of the token begun, once the password is
         # proven. A wrong name and a wrong password are refused alike, each after one proof, and
-        # count as failures of the name and the address.
+        # count as failures of the name and the address. The session begins only while the
+        # account's password is still the one proven, so that a change or a reset made during
+        # the proof, which ended the sessions of the password it replaced, is not passed by.
         keys = [name_key(folded(signing_in.name)), address_key(address)]
         throttle.check(keys)
         with self.transaction() as connection:
@@ -292,14 +294,17 @@ class AccountStore:
         if not proven(held, signing_in.password) or not found:
             throttle.fail(keys)
             raise AccountRefused(RefusalKind.WRONG_DETAILS, WRONG_NAME_OR_PASSWORD)
-        throttle.succeed(keys[0])
         account = found[0]
-        if PASSWORDS.check_needs_rehash(held):
-            hashed = password_hash(signing_in.password)
-            with self.write_transaction() as connection:
-                Accounts(connection).keep_password_hash(account.owner, hashed)
-        with self.transaction() as connection:
+        kept = password_hash(signing_in.password) if PASSWORDS.check_needs_rehash(held) else held
+        with self.write_transaction() as connection:
+            accounts = Accounts(connection)
+            if accounts.owned(account.owner).password_hash != held:
+                throttle.fail(keys)
+                raise AccountRefused(RefusalKind.WRONG_DETAILS, WRONG_NAME_OR_PASSWORD)
+            if kept != held:
+                accounts.keep_password_hash(account.owner, kept)
             Sessions(connection).start(account.owner, token, now)
+        throttle.succeed(keys[0])
         return account
 
     def register(
