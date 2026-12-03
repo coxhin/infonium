@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import type { Motion } from "./entrance";
+import type { Motion } from "./comingin";
 import {
   anchorsOf,
   readRevisions,

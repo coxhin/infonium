@@ -1,7 +1,8 @@
 import { useEffect, useRef } from "react";
 import { useVisitor } from "./account";
-import { AccountGroups } from "./accountgroups";
+import { AccountGroup } from "./accountgroup";
 import { SETTINGS_PAGE } from "./commonwords";
+import { InviteGroup } from "./invitegroup";
 import { PreferenceGroups } from "./preferencegroups";
 import { ReaderPane } from "./readerpane";
 import { setRoomAside } from "./scrolling";
@@ -10,10 +11,11 @@ import { useWords } from "./words";
 import "./settingspage.css";
 
 // The settings page, in the reader's place: the owner's preferences, each applied as it is
-// chosen, with no press to save them, and with accounts on, the account's own groups. In one
-// column, where the page stands under the list column, it is brought into view as it opens; it
-// takes the keyboard to its title, as a press that opened it from the sidebar over the page
-// leaves with the sidebar. Why a choice was refused is not said again once the page is left.
+// chosen, with no press to save them, and with accounts on, the account's own group, and for the
+// admin the invite codes. In one column, where the page stands under the list column, it is
+// brought into view as it opens; it takes the keyboard to its title, as a press that opened it
+// from the sidebar over the page leaves with the sidebar. Why a choice was refused is not said
+// again once the page is left.
 export function SettingsPage() {
   const say = useWords();
   const oneColumn = useOneColumn();
@@ -43,7 +45,8 @@ export function SettingsPage() {
     >
       <div ref={page} className="settings-page setting-groups">
         <PreferenceGroups />
-        {visitor.kind === "signed_in" && <AccountGroups account={visitor.account} />}
+        {visitor.kind === "signed_in" && <AccountGroup account={visitor.account} />}
+        {visitor.kind === "signed_in" && visitor.account.admin && <InviteGroup />}
       </div>
     </ReaderPane>
   );

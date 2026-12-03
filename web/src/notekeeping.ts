@@ -1,6 +1,7 @@
 import { useEffect, useSyncExternalStore } from "react";
 import {
   anchorsOf,
+  isSending,
   readNote,
   Refused,
   rewriteNote,
@@ -12,7 +13,7 @@ import {
   type NoteDraft,
   type Passage,
 } from "./client";
-import { SERVICE_UNREACHED } from "./commonwords";
+import { SERVICE_UNREACHED, SIGN_IN_ENDED } from "./commonwords";
 import { wordsNow, type Words } from "./words";
 
 // What is written in each note this visit, and its keeping: a note is read, what is typed in
@@ -130,6 +131,7 @@ const GATEWAY_STATUSES: ReadonlySet<number> = new Set([502, 503, 504]);
 // What the reader is told of the refusals a reader can act on, by the service's status, and of
 // any other.
 const REFUSALS: Record<number, Words | undefined> = {
+  401: SIGN_IN_ENDED,
   404: {
     zh: "引文所在的原文已经不在库里了",
     en: "The source of a citation is no longer in the library",
@@ -154,6 +156,8 @@ const listeners = new Set<() => void>();
 const keptListeners = new Set<(note: Note) => void>();
 let writer: { noteId: string; writer: Writer } | undefined;
 let watching = false;
+// The reader leaves the page knowing that what was not kept is lost.
+let givenUp = false;
 let readCount = 0;
 // The notes started here that the service keeps now, by the id they went by before.
 const born = new Map<string, string>();
@@ -898,6 +902,24 @@ export function everyTextKept(): Promise<void> {
   ).then(() => undefined);
 }
 
+// The note that holds text this visit that the service is not known to keep, once what was typed
+// is handed in: the one open in the editor first; none where every text is kept.
+export function noteNotKept(): string | undefined {
+  const composing = writer?.writer.flush(false) ?? false;
+  const open = writer?.noteId;
+  const openSession = open === undefined ? undefined : sessions.get(open);
+  if (open !== undefined && (composing || (openSession?.state === "ready" && unkept(openSession)))) {
+    return open;
+  }
+  return [...sessions].find(([, session]) => session.state === "ready" && unkept(session))?.[0];
+}
+
+// Gives up the texts of this visit that are not kept, as the reader leaves the page told that they
+// are not: the browser asks no more before the page goes.
+export function giveUpTexts(): void {
+  givenUp = true;
+}
+
 function unkeptDrafts(): Text[] {
   return [...sessions.values()].flatMap((session) =>
     session.state === "ready" && session.latest !== undefined && unkept(session)
@@ -923,8 +945,11 @@ function leaving(): void {
 }
 
 // Where what is not kept cannot outlive the page, being too large, refused or the service
-// away, the browser asks before the page goes.
+// away, or the page sending nothing more, the browser asks before the page goes.
 function warnBeforeLeaving(event: BeforeUnloadEvent): void {
+  if (givenUp) {
+    return;
+  }
   leaving();
   const drafts = unkeptDrafts();
   const stuck = [...sessions.values()].some(
@@ -935,7 +960,9 @@ function warnBeforeLeaving(event: BeforeUnloadEvent): void {
   );
   if (
     drafts.length > 0 &&
-    (stuck || drafts.some((text) => !outlives({ ...text, edition: Number.MAX_SAFE_INTEGER })))
+    (stuck ||
+      !isSending() ||
+      drafts.some((text) => !outlives({ ...text, edition: Number.MAX_SAFE_INTEGER })))
   ) {
     event.preventDefault();
   }

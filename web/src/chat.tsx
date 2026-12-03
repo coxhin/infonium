@@ -9,7 +9,7 @@ import {
 } from "react";
 import type { Anchor, Anchors, Turn } from "./client";
 import { ADD_TO_NOTE, CANCEL } from "./commonwords";
-import { useEntrance, type Motion } from "./entrance";
+import { useComingIn, type Motion } from "./comingin";
 import {
   Citations,
   citationNumbers,
@@ -285,7 +285,7 @@ function Thread({
   // thread is on show arrives, with the answer that begins under it; one that is drawn again,
   // as the thread is shown or opened again, is there already.
   const asked = useRef(pending?.question);
-  const arriving = useEntrance(QUESTION_ARRIVING);
+  const arriving = useComingIn(QUESTION_ARRIVING);
   useLayoutEffect(() => {
     if (pending !== undefined && pending.statements.length === 0) {
       moveTo({ ...place.current, following: true });
@@ -307,7 +307,7 @@ function Thread({
   // so that it is read from its start; the thread then stays there. One that arrives while the
   // thread is on show has its numbers appear.
   const heard = useRef(chat.heard);
-  const appearing = useEntrance(NUMBERS_APPEARING);
+  const appearing = useComingIn(NUMBERS_APPEARING);
   useLayoutEffect(() => {
     if (chat.heard !== heard.current) {
       appearing.begin();

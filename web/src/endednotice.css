@@ -1,0 +1,37 @@
+/* What the page says where its session ended while a note held text not kept: a card held at the
+   top of the window, over the bars, which leaves the panes under it to be used. */
+.ended-notice {
+  position: fixed;
+  z-index: 30;
+  top: 0.75rem;
+  inset-inline: 0;
+  width: min(34rem, calc(100vw - 1.5rem));
+  margin-inline: auto;
+  padding: 0.875rem 1rem;
+  border: 1px solid var(--line-2);
+  border-radius: var(--r-pop);
+  background: var(--raised);
+  box-shadow: var(--shadow-pop);
+  animation: var(--pop);
+}
+
+.ended-notice p {
+  margin: 0;
+}
+
+.ended-notice-heading {
+  font-weight: 600;
+}
+
+.ended-notice-line {
+  margin-top: 0.25rem;
+  color: var(--ink-2);
+}
+
+.ended-notice-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0.5rem;
+  margin-top: 0.75rem;
+}

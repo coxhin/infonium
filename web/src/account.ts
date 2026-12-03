@@ -5,16 +5,15 @@ import {
   readSession,
   Refused,
   register as sendRegistration,
-  requestReason,
   signIn as sendSignIn,
   signOut as sendSignOut,
+  stopSending,
   type Account,
   type Registration,
   type Session,
 } from "./client";
-import { isDeviceKey } from "./devicekeys";
-import { everyTextKept } from "./notekeeping";
-import { wordsNow, type Words } from "./words";
+import { giveUpTexts, noteNotKept } from "./notekeeping";
+import { forgetAccount, keepFor, kept, keptForOnePerson, type Keeper } from "./browserkeeping";
 
 // Whom the app is for in this browser, as the service tells it by the session the browser's
 // cookie carries: one person, where accounts are off; where they are on, nobody signed in, who
@@ -27,46 +26,43 @@ import { wordsNow, type Words } from "./words";
 // account; only the device's own choices stay. So no part of the app needs to forget anything by
 // itself, and the next person at the browser starts from nothing of the last one. The browser's
 // other windows of the app load again as well when an account signs in or out in one of them:
-// they share its cookie, and would otherwise go on showing the account that was.
+// they share its cookie, and would otherwise go on showing the account that was. A page where a
+// note holds text not kept as its session ends does not load again, which would lose the text: it
+// stays as it is, for the text to be copied, sends nothing more, and loads again at the entrance
+// when the reader says.
 //
-// The browser also keeps whom what it keeps was for. Where the service names another as the page
-// opens, as after accounts were turned on or off, or after a session ended while no page was
-// open, what was kept is forgotten before the app is drawn. Where it was one person, the page
-// draws the app at once as it next opens, as before there were accounts, and asks the service
-// only after.
+// The browser also keeps whom what it keeps was for, and the tab whom what it keeps alone was for.
+// Where the service names another as the page opens, as after accounts were turned on or off,
+// after a session ended while no page was open, or in a tab restored after another account
+// signed in elsewhere in the browser, what was kept is forgotten before the app is drawn. Where it
+// was one person, the page draws the app at once as it next opens, as before there were accounts,
+// and asks the service only after.
 export type Visitor =
   | { kind: "asking" }
-  | { kind: "unanswered"; reason: string }
+  | { kind: "unanswered"; error: unknown }
   | { kind: "single_user" }
   | { kind: "signed_out"; ended: boolean }
-  | { kind: "signed_in"; account: Account };
+  | { kind: "signed_in"; account: Account }
+  // The session ended while the note named held text not kept: the account's, or one person's,
+  // where accounts were turned on since.
+  | { kind: "ended"; account: Account | undefined; note: string };
 
-// What the browser keeps under the app's names is the account's, but for the device's own
-// choices (devicekeys.ts).
-const KEY_PREFIX = "infonium.";
 // Set as the page is loaded again because the session ended, for the entrance to say so once.
-const ENDED_KEY = "infonium.sessionEnded";
-const ENDED = "ended";
-// Whom what the browser keeps was kept for: one person, or an account by its name.
-const KEPT_FOR_KEY = "infonium.keptFor";
-const ONE_PERSON = "one person";
+const ENDED = kept("sessionEnded");
+const ENDED_MARK = "ended";
 // Where the app's windows in this browser tell one another that the account changed.
 const WINDOWS = "infonium.account";
 const CHANGED = "changed";
-// How long signing out waits for the notes of this visit to be kept.
-const KEEPING_WAIT_MS = 10_000;
-const NOT_KEPT_IN_TIME: Words = {
-  zh: "等了 10 秒还没保存完",
-  en: "it is still not kept after 10 seconds",
-};
 
-let visitor: Visitor =
-  localStorage.getItem(KEPT_FOR_KEY) === ONE_PERSON ? { kind: "single_user" } : { kind: "asking" };
+let visitor: Visitor = keptForOnePerson() ? { kind: "single_user" } : { kind: "asking" };
 // Whether the service was asked whom the app is for as the app was first drawn.
 let asked = false;
 // The page is being loaded again, or the account is signing out: a refusal for a session that has
 // ended changes nothing more.
 let leaving = false;
+// Whether the session of a page held for a note's text was found ended by a refusal, rather than
+// by another window's change, for the entrance to say so.
+let endedByRefusal = false;
 const listeners = new Set<() => void>();
 const windows = new BroadcastChannel(WINDOWS);
 
@@ -80,17 +76,6 @@ function onVisitorChange(notify: () => void): () => void {
   return () => listeners.delete(notify);
 }
 
-function forgetAccount(): void {
-  for (const storage of [localStorage, sessionStorage]) {
-    const keys = Array.from({ length: storage.length }, (_, index) => storage.key(index));
-    for (const key of keys) {
-      if (key !== null && key.startsWith(KEY_PREFIX) && !isDeviceKey(key)) {
-        storage.removeItem(key);
-      }
-    }
-  }
-}
-
 // Loads the page again, at no item or note, with nothing of the account kept by the browser.
 // Where the browser asks before leaving the page, as for a note's text not kept, and the reader
 // stays, the next press lets a later refusal load it again.
@@ -98,7 +83,7 @@ function loadAgain(ended: boolean): void {
   leaving = true;
   forgetAccount();
   if (ended) {
-    sessionStorage.setItem(ENDED_KEY, ENDED);
+    ENDED.keep(ENDED_MARK);
   }
   history.replaceState(null, "", `${location.pathname}${location.search}`);
   location.reload();
@@ -111,36 +96,46 @@ function loadAgain(ended: boolean): void {
   );
 }
 
+// The session ended, as a request found or another window told: the page sends nothing more and
+// forgets what the browser keeps of the account, and loads again unless a note holds text not
+// kept, which it then keeps on show, saying that the sign-in ended (endednotice.tsx).
+function endHere(byRefusal: boolean): void {
+  stopSending();
+  const note = noteNotKept();
+  if (note === undefined) {
+    loadAgain(byRefusal);
+    return;
+  }
+  forgetAccount();
+  if (byRefusal) {
+    ENDED.keep(ENDED_MARK);
+  }
+  endedByRefusal = byRefusal;
+  hold({ kind: "ended", account: visitor.kind === "signed_in" ? visitor.account : undefined, note });
+}
+
+// Leaves a page held for a note's text for the entrance, the text given up.
+export function goToEntrance(): void {
+  giveUpTexts();
+  loadAgain(endedByRefusal);
+}
+
 // Whether the page was loaded again because the session ended, which is said once.
 function takeEnded(): boolean {
-  const ended = sessionStorage.getItem(ENDED_KEY) === ENDED;
-  sessionStorage.removeItem(ENDED_KEY);
+  const ended = ENDED.read() === ENDED_MARK;
+  ENDED.forget();
   return ended;
 }
 
-function keptFor(visitor: Visitor): string | undefined {
+// Whom what the browser keeps is kept for, as the visitor is.
+function keeperOf(visitor: Visitor): Keeper | undefined {
   switch (visitor.kind) {
     case "single_user":
-      return ONE_PERSON;
+      return { kind: "one person" };
     case "signed_in":
-      return `account ${visitor.account.name}`;
+      return { kind: "account", name: visitor.account.name };
     default:
       return undefined;
-  }
-}
-
-// Notes whom the browser keeps what it keeps for, having forgotten what it kept for another. What
-// a browser kept before there were accounts, for no one named, was one person's, and stays.
-function keepFor(next: Visitor): void {
-  const before = localStorage.getItem(KEPT_FOR_KEY) ?? undefined;
-  const now = keptFor(next);
-  if (before !== undefined && before !== now) {
-    forgetAccount();
-  }
-  if (now === undefined) {
-    localStorage.removeItem(KEPT_FOR_KEY);
-  } else {
-    localStorage.setItem(KEPT_FOR_KEY, now);
   }
 }
 
@@ -159,12 +154,17 @@ function visitorOf(session: Session): Visitor {
 // ended, or one person's, where accounts were turned on since the page opened.
 onSessionEnded(() => {
   if (!leaving && (visitor.kind === "signed_in" || visitor.kind === "single_user")) {
-    loadAgain(visitor.kind === "signed_in");
+    endHere(visitor.kind === "signed_in");
   }
 });
 
 windows.addEventListener("message", (event: MessageEvent) => {
-  if (event.data === CHANGED && !leaving) {
+  if (event.data !== CHANGED || leaving || visitor.kind === "ended") {
+    return;
+  }
+  if (visitor.kind === "signed_in" || visitor.kind === "single_user") {
+    endHere(false);
+  } else {
     loadAgain(false);
   }
 });
@@ -186,12 +186,12 @@ export function readVisitor(): void {
         loadAgain(false);
         return;
       }
-      keepFor(answered);
+      keepFor(keeperOf(answered));
       if (!drawn) {
         hold(answered);
       }
     },
-    (error: unknown) => drawn || hold({ kind: "unanswered", reason: requestReason(error) }),
+    (error: unknown) => drawn || hold({ kind: "unanswered", error }),
   );
 }
 
@@ -215,7 +215,7 @@ export function useVisitor(): Visitor {
 function enter(account: Account): void {
   const entered: Visitor = { kind: "signed_in", account };
   forgetAccount();
-  keepFor(entered);
+  keepFor(keeperOf(entered));
   windows.postMessage(CHANGED);
   hold(entered);
 }
@@ -234,16 +234,6 @@ export async function register(registration: Registration): Promise<void> {
 // The account's welcome is behind it, and the app opens.
 export async function finishWelcome(): Promise<void> {
   hold({ kind: "signed_in", account: await markWelcomed() });
-}
-
-// Waits for the notes of this visit to be kept, for a while at most; fails with why one is not.
-export function notesKept(): Promise<void> {
-  return Promise.race([
-    everyTextKept(),
-    new Promise<void>((_, reject) => {
-      setTimeout(() => reject(new Error(wordsNow(NOT_KEPT_IN_TIME))), KEEPING_WAIT_MS);
-    }),
-  ]);
 }
 
 // Ends the session and loads the page again, at the entrance; fails, and stays, where the service

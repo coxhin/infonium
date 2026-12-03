@@ -1,0 +1,17 @@
+/* A field with its label over it, as wide as what holds it, and under it what it takes. */
+.field label {
+  display: block;
+  margin-bottom: 0.1875rem;
+  color: var(--ink-2);
+  font-size: var(--fs-s);
+}
+
+.field input {
+  width: 100%;
+}
+
+.field-hint {
+  margin: 0.25rem 0 0;
+  color: var(--ink-3);
+  font-size: var(--fs-xs);
+}

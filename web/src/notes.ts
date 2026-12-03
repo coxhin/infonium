@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from "react";
+import { kept } from "./browserkeeping";
 import { readEntry, writeNote, type Anchors } from "./client";
 import { itemTitle } from "./entry";
 import { appended, quoteMarkdown, statementMarkdown } from "./notemarkdown";
@@ -63,9 +64,15 @@ const ATTEMPTS = 3;
 const listeners = new Set<() => void>();
 let shown: Shown | undefined;
 // The note an excerpt was last put into in this tab, kept with the tab so that a reload keeps it.
-const LAST_NOTED_KEY = "infonium.lastNoted";
-let lastNoted: string | undefined = sessionStorage.getItem(LAST_NOTED_KEY) ?? undefined;
+const KEPT_LAST_NOTED = kept("lastNoted");
+let lastNoted: string | undefined;
 let excerpts: Promise<unknown> = Promise.resolve();
+
+// Reads the note this tab last put an excerpt into, as a library is drawn: only then is it known
+// whom the page is for, and what the tab kept for another account forgotten (browserkeeping.ts).
+export function readKeptLastNoted(): void {
+  lastNoted = KEPT_LAST_NOTED.read() ?? undefined;
+}
 
 // What the sources of an excerpt are called, by item, for those whose title could be read.
 async function sourceTitles(cited: Cited[]): Promise<Map<string, string>> {
@@ -226,7 +233,7 @@ async function putDown(excerpt: Excerpt): Promise<Noted> {
       (target === undefined ? undefined : await intoNote(target, excerpt, titles)) ??
       (await intoNewNote(excerpt, titles));
     lastNoted = noted.noteId;
-    sessionStorage.setItem(LAST_NOTED_KEY, noted.noteId);
+    KEPT_LAST_NOTED.keep(noted.noteId);
     return noted;
   } catch (error) {
     throw notNoted(error, titles);

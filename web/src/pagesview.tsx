@@ -2,7 +2,7 @@ import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { layoutOf, placedOf, translatedText, writtenUnspaced, type AreaText } from "./areas";
 import { useArrivalPosition } from "./arrival";
 import { sourceLink, type PagePlace, type TranslatedBlock } from "./client";
-import { useWatching } from "./entrance";
+import { useWatching } from "./comingin";
 import { NO_MARKING } from "./marking";
 import { PageViewer, type PageMarks } from "./pages";
 import { PageText } from "./pagelines";

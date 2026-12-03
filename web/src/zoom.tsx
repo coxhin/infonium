@@ -1,5 +1,5 @@
 import { useEffect, useRef, useSyncExternalStore, type RefObject } from "react";
-import { deviceKey } from "./devicekeys";
+import { kept, type Kept } from "./browserkeeping";
 import { useWords, type Words } from "./words";
 import "./zoom.css";
 
@@ -66,21 +66,15 @@ const LARGER_HINT: Words<(zoomed: string) => string> = {
 
 const listeners = new Set<() => void>();
 
-function keyOf(kind: ZoomKind): string {
-  return `infonium.zoom.${kind}`;
-}
-
-// The zooms are the device's, and stay when an account signs out.
-for (const kind of Object.keys(HEADS) as ZoomKind[]) {
-  deviceKey(keyOf(kind));
-}
+// Where the browser keeps each zoom, which is the device's: it stays when an account signs out.
+const KEPT_ZOOMS: Record<ZoomKind, Kept> = { pages: kept("zoom.pages"), text: kept("zoom.text") };
 
 function bounded(zoom: number): number {
   return Math.round(Math.min(MOST, Math.max(LEAST, zoom)) * PERCENT) / PERCENT;
 }
 
 function storedZoom(kind: ZoomKind): number {
-  const value = Number(localStorage.getItem(keyOf(kind)));
+  const value = Number(KEPT_ZOOMS[kind].read());
   return Number.isFinite(value) && value > 0 ? bounded(value) : NATURAL;
 }
 
@@ -95,7 +89,7 @@ function onZoomChange(notify: () => void): () => void {
 }
 
 export function chooseZoom(kind: ZoomKind, zoom: number): void {
-  localStorage.setItem(keyOf(kind), String(bounded(zoom)));
+  KEPT_ZOOMS[kind].keep(String(bounded(zoom)));
   listeners.forEach((notify) => notify());
 }
 

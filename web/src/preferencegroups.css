@@ -1,29 +1,5 @@
-/* The groups of a page of settings, as the settings page and the welcome show them: in each its
-   heading, the line that says what it does, then its choice; a rule between two. */
-.setting-groups .setting + .setting {
-  margin-top: 1.5rem;
-  padding-top: 1.5rem;
-  border-top: 1px solid var(--line);
-}
-
-.setting-groups h3 {
-  margin: 0;
-  font-size: var(--fs-ui);
-  font-weight: 650;
-}
-
-.setting-groups .setting-line {
-  max-width: 36rem;
-  margin: 0.25rem 0 0.75rem;
-  color: var(--ink-2);
-  font-size: var(--fs-s);
-  line-height: 1.55;
-}
-
-.setting-groups .status {
-  margin: 0.5rem 0 0;
-  font-size: var(--fs-s);
-}
+/* The choices of the preferences' groups (preferencegroups.tsx), under the look of every group of
+   settings (settinggroup.css). */
 
 /* A choice as rows, one to a language or a model, the one chosen ticked: laid out as the rows of
    a menu are, and washed under the pointer. Every row keeps the tick's room, so that their words

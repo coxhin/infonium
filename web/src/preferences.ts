@@ -6,6 +6,7 @@ import {
   type Preferences,
   type PreferencesChange,
 } from "./client";
+import { kept } from "./browserkeeping";
 import { setInterfaceLanguage } from "./words";
 
 // The owner's preferences, as the service keeps them, held for every component. They are read
@@ -18,9 +19,6 @@ import { setInterfaceLanguage } from "./words";
 // A change the service refused, and why.
 export type PreferenceRefusal = { asked: PreferencesChange; reason: string };
 
-// What is said before the reason a change was refused.
-export const NOT_CHANGED = { zh: "没有改成：", en: "Not changed: " };
-
 export type PreferencesHeld = {
   preferences: Preferences | undefined;
   // Why the preferences could not be read, while none are held.
@@ -29,12 +27,12 @@ export type PreferencesHeld = {
 };
 
 // What the service last answered, for the app's other windows in this browser.
-const SHARED_KEY = "infonium.preferences";
+const SHARED = kept("preferences");
 // Where this browser kept the models chosen before the service kept them, by the preference
 // each became.
 const KEPT_CHOICES = [
-  ["translation_model", "infonium.translationModel"],
-  ["answering_model", "infonium.answeringModel"],
+  ["translation_model", kept("translationModel")],
+  ["answering_model", kept("answeringModel")],
 ] as const;
 
 let held: PreferencesHeld = { preferences: undefined, unread: undefined, refusal: undefined };
@@ -66,7 +64,7 @@ function onHeldChange(notify: () => void): () => void {
 }
 
 function answered(preferences: Preferences, refusal: PreferenceRefusal | undefined): void {
-  localStorage.setItem(SHARED_KEY, JSON.stringify(preferences));
+  SHARED.keep(JSON.stringify(preferences));
   hold({ preferences, unread: undefined, refusal });
 }
 
@@ -112,12 +110,12 @@ function moveKeptChoices(preferences: Preferences): void {
     return;
   }
   choicesMoved = true;
-  for (const [name, key] of KEPT_CHOICES) {
-    const kept = localStorage.getItem(key);
-    if (kept !== null && kept !== preferences[name]) {
-      send({ [name]: kept }, () => undefined);
+  for (const [name, choice] of KEPT_CHOICES) {
+    const chosen = choice.read();
+    if (chosen !== null && chosen !== preferences[name]) {
+      send({ [name]: chosen }, () => undefined);
     }
-    localStorage.removeItem(key);
+    choice.forget();
   }
 }
 
@@ -167,7 +165,7 @@ export function changePreferences(change: PreferencesChange): void {
 }
 
 function followAnotherWindow(event: StorageEvent): void {
-  if (event.key === SHARED_KEY && event.newValue !== null) {
+  if (event.key === SHARED.key && event.newValue !== null) {
     hold({ ...held, preferences: JSON.parse(event.newValue) as Preferences, unread: undefined });
   }
 }

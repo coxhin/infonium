@@ -2,33 +2,37 @@ import {
   useId,
   useRef,
   useState,
-  type ComponentProps,
+  type ClipboardEvent,
   type FormEvent,
   type KeyboardEvent,
-  type ReactNode,
 } from "react";
-import { readVisitor, register, signIn } from "./account";
-import { accountFailureText } from "./accountrefusals";
-import { Brand } from "./brand";
-import { TRY_AGAIN } from "./commonwords";
-import { interfaceParts, Parts } from "./preferencegroups";
-import { setInterfaceLanguage, useInterfaceLanguage, useWords, type Say } from "./words";
-import "./heard.css";
+import { register, signIn } from "./account";
+import {
+  CODE_PLACEHOLDER,
+  LEAST_NAME_CHARACTERS,
+  LEAST_PASSWORD_CHARACTERS,
+  MOST_NAME_CHARACTERS,
+  MOST_PASSWORD_CHARACTERS,
+  WRITTEN_CODE_CHARACTERS,
+} from "./accountlimits";
+import { accountFailureText, SIGN_IN_AGAIN } from "./accountrefusals";
+import { EVERY_FIELD, PASSWORD } from "./commonwords";
+import { Entrance } from "./entrance";
+import { Field } from "./field";
+import { useInterfaceLanguage, useWords, type Say } from "./words";
 import "./signinpage.css";
 
-// The entrance, shown in place of the app while nobody is signed in, with accounts on: signing in
-// with a name and a password, and registering with an invite code. A switch at its head shows it
-// in either language, which this browser keeps, and a registration gives the account. Each
-// refusal is said in the page's words.
+// The entrance while nobody is signed in, with accounts on: signing in with a name and a
+// password, and registering with an invite code, in the language the entrance is shown in, which
+// a registration gives the account. Each refusal is said in the page's words. A field takes no
+// more characters than the service does.
 
-const LANGUAGE = { zh: "界面语言", en: "Interface language" };
 const WAYS = { zh: "登录或注册", en: "Sign in or register" };
 const SIGN_IN = { zh: "登录", en: "Sign in" };
 const SIGNING_IN = { zh: "正在登录…", en: "Signing in…" };
 const REGISTER = { zh: "注册", en: "Register" };
 const REGISTERING = { zh: "正在注册…", en: "Registering…" };
 const NAME = { zh: "名字", en: "Name" };
-const PASSWORD = { zh: "密码", en: "Password" };
 const AGAIN = { zh: "再输一次密码", en: "Password again" };
 const INVITE = { zh: "邀请码", en: "Invite code" };
 const INVITE_LINE = {
@@ -36,19 +40,32 @@ const INVITE_LINE = {
   en: "Registering takes an invite code from the admin. A code makes one account.",
 };
 const NAME_HINT = {
-  zh: "2 到 32 个字符：文字、数字和 _ - .",
-  en: "2 to 32 characters: letters, digits and _ - .",
+  zh: `${LEAST_NAME_CHARACTERS} 到 ${MOST_NAME_CHARACTERS} 个字符：文字、数字和 _ - .`,
+  en: `${LEAST_NAME_CHARACTERS} to ${MOST_NAME_CHARACTERS} characters: letters, digits and _ - .`,
 };
-const PASSWORD_HINT = { zh: "至少 8 个字符", en: "At least 8 characters" };
-const ENDED = {
-  zh: "登录已经结束，请重新登录。",
-  en: "Your sign-in has ended. Sign in again.",
+const PASSWORD_HINT = {
+  zh: `至少 ${LEAST_PASSWORD_CHARACTERS} 个字符`,
+  en: `At least ${LEAST_PASSWORD_CHARACTERS} characters`,
 };
-const EMPTY = { zh: "每一项都要填。", en: "Fill in every field." };
 const DIFFER = { zh: "两次输入的密码不一样。", en: "The two passwords differ." };
-const UNANSWERED_HEADING = { zh: "打不开 infonium", en: "infonium cannot open" };
 
 type Way = "sign in" | "register";
+
+// A code pasted with spaces or a line's end around it, as it may be copied from a message, goes in
+// without them, so that the field's limit, which a code fills, does not cut off its end.
+function pasteCode(event: ClipboardEvent<HTMLInputElement>, onPasted: (code: string) => void) {
+  const field = event.currentTarget;
+  const pasted = event.clipboardData.getData("text/plain");
+  const code = pasted.trim();
+  if (code === pasted || field.readOnly) {
+    return;
+  }
+  event.preventDefault();
+  const start = field.selectionStart ?? field.value.length;
+  const end = field.selectionEnd ?? start;
+  const typed = field.value.slice(0, start) + code + field.value.slice(end);
+  onPasted(typed.slice(0, WRITTEN_CODE_CHARACTERS));
+}
 
 type Sending =
   | { state: "idle" }
@@ -57,61 +74,13 @@ type Sending =
   | { state: "differ" }
   | { state: "refused"; error: unknown };
 
-// The page's frame: the app's name, and the switch of the interface's language at the head; what
-// the page holds in a card under it.
-function Frame({ children }: { children: ReactNode }) {
-  const say = useWords();
-  const language = useInterfaceLanguage();
-  const labelId = useId();
-  return (
-    <div className="entrance">
-      <header className="entrance-head">
-        <Brand />
-        <span id={labelId} className="heard">
-          {say(LANGUAGE)}
-        </span>
-        <Parts
-          labelledBy={labelId}
-          parts={interfaceParts()}
-          chosen={language}
-          onChoose={setInterfaceLanguage}
-        />
-      </header>
-      <main className="entrance-main">
-        <div className="entrance-card">{children}</div>
-      </main>
-    </div>
-  );
-}
-
-// A field with its label over it, and what it takes, if said, under it.
-function Field({
-  label,
-  hint,
-  ...field
-}: { label: string; hint?: string } & ComponentProps<"input">) {
-  const id = useId();
-  const hintId = useId();
-  return (
-    <div className="entrance-field">
-      <label htmlFor={id}>{label}</label>
-      <input id={id} aria-describedby={hint === undefined ? undefined : hintId} {...field} />
-      {hint !== undefined && (
-        <p id={hintId} className="entrance-hint">
-          {hint}
-        </p>
-      )}
-    </div>
-  );
-}
-
 function Said({ sending, say }: { sending: Sending; say: Say }) {
   switch (sending.state) {
     case "empty":
     case "differ":
       return (
         <p className="status failed" role="alert">
-          {say(sending.state === "empty" ? EMPTY : DIFFER)}
+          {say(sending.state === "empty" ? EVERY_FIELD : DIFFER)}
         </p>
       );
     case "refused":
@@ -233,11 +202,11 @@ export function SignInPage({ ended }: { ended: boolean }) {
   }
 
   return (
-    <Frame>
+    <Entrance>
       <Ways way={way} onChoose={choose} ids={ids} say={say} />
       {endedSaid && (
         <p className="status entrance-ended" role="status">
-          {say(ENDED)}
+          {say(SIGN_IN_AGAIN)}
         </p>
       )}
       <form
@@ -253,7 +222,8 @@ export function SignInPage({ ended }: { ended: boolean }) {
             <p className="entrance-line">{say(INVITE_LINE)}</p>
             <Field
               label={say(INVITE)}
-              placeholder="XXXX-XXXX-XXXX-XXXX"
+              placeholder={CODE_PLACEHOLDER}
+              maxLength={WRITTEN_CODE_CHARACTERS}
               autoComplete="off"
               autoCapitalize="characters"
               autoCorrect="off"
@@ -261,12 +231,14 @@ export function SignInPage({ ended }: { ended: boolean }) {
               value={invite}
               readOnly={busy}
               onChange={(event) => setInvite(event.target.value)}
+              onPaste={(event) => pasteCode(event, setInvite)}
             />
           </>
         )}
         <Field
           label={say(NAME)}
           hint={way === "register" ? say(NAME_HINT) : undefined}
+          maxLength={MOST_NAME_CHARACTERS}
           autoComplete="username"
           autoCapitalize="none"
           autoCorrect="off"
@@ -281,6 +253,7 @@ export function SignInPage({ ended }: { ended: boolean }) {
           label={say(PASSWORD)}
           hint={way === "register" ? say(PASSWORD_HINT) : undefined}
           type="password"
+          maxLength={MOST_PASSWORD_CHARACTERS}
           autoComplete={way === "sign in" ? "current-password" : "new-password"}
           value={password}
           readOnly={busy}
@@ -290,6 +263,7 @@ export function SignInPage({ ended }: { ended: boolean }) {
           <Field
             label={say(AGAIN)}
             type="password"
+            maxLength={MOST_PASSWORD_CHARACTERS}
             autoComplete="new-password"
             value={again}
             readOnly={busy}
@@ -303,23 +277,6 @@ export function SignInPage({ ended }: { ended: boolean }) {
         </button>
         <Said sending={sending} say={say} />
       </form>
-    </Frame>
-  );
-}
-
-// What shows in place of the app where the service did not say whom the app is for: why, and a
-// press that asks again.
-export function ServiceUnanswered({ reason }: { reason: string }) {
-  const say = useWords();
-  return (
-    <Frame>
-      <h2 className="entrance-heading">{say(UNANSWERED_HEADING)}</h2>
-      <p className="status failed" role="alert">
-        {reason}
-      </p>
-      <button className="primary entrance-send" onClick={readVisitor}>
-        {say(TRY_AGAIN)}
-      </button>
-    </Frame>
+    </Entrance>
   );
 }
