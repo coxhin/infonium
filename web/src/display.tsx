@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from "react";
+import { CANCEL } from "./commonwords";
 import { Popup, useToggled, type Opening } from "./menu";
 import { MODEL_WORDS, ModelRows, offersModels, type ModelChoice } from "./modelchoice";
 import { Chevron, Sign } from "./signs";
@@ -18,7 +19,6 @@ const WHAT_HAPPENS: Words = {
 };
 const ASKING: Words = { zh: "确认重新读取", en: "Confirm reading again" };
 const START: Words = { zh: "开始重新读取", en: "Start reading again" };
-const CANCEL: Words = { zh: "取消", en: "Cancel" };
 const READ_AGAIN: Words = { zh: "重新读取", en: "Read again" };
 const READING_AGAIN: Words = { zh: "正在重新读取…", en: "Reading again…" };
 const COST: Words = { zh: "这一篇的译文：", en: "This item's translation: " };

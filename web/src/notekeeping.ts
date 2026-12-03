@@ -12,6 +12,7 @@ import {
   type NoteDraft,
   type Passage,
 } from "./client";
+import { SERVICE_UNREACHED } from "./commonwords";
 import { wordsNow, type Words } from "./words";
 
 // What is written in each note this visit, and its keeping: a note is read, what is typed in
@@ -115,7 +116,6 @@ const UNBORN = "new-";
 const RETRY_FIRST_MS = 2000;
 const RETRY_LAST_MS = 30_000;
 export const GONE: Words = { zh: "这篇笔记已经不在了。", en: "This note is no longer there." };
-export const UNREACHED: Words = { zh: "连不上服务", en: "Cannot reach the service" };
 export const OVERTAKEN: Words = {
   zh: "这篇笔记在别处改过，这里写的没有保存。",
   en: "This note was changed elsewhere, and what was written here was not saved.",
@@ -173,7 +173,7 @@ function unreached(error: unknown): boolean {
 // it is.
 export function failureText(error: unknown): string {
   if (unreached(error)) {
-    return wordsNow(UNREACHED);
+    return wordsNow(SERVICE_UNREACHED);
   }
   if (error instanceof Refused) {
     const refusal = REFUSALS[error.status];

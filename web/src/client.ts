@@ -1,4 +1,5 @@
 import createClient from "openapi-fetch";
+import { SERVICE_UNREACHED } from "./commonwords";
 import type { components, paths } from "./protocol";
 import { reasonOf } from "./loading";
 import { wordsNow, type Words } from "./words";
@@ -155,7 +156,6 @@ async function settled<Data>(
 // answers 502 itself where a model call failed, which a request that calls no model never
 // meets, and 503 where the subscriptions' schedule has stopped, saying why.
 const UNANSWERED_STATUSES: ReadonlySet<number> = new Set([502, 503, 504]);
-const UNANSWERED: Words = { zh: "连不上服务", en: "Cannot reach the service" };
 
 // Whether a request that calls no model failed because the service did not answer it: a
 // gateway said so, or no answer came at all.
@@ -169,7 +169,7 @@ export function isUnanswered(error: unknown): boolean {
 // answer is said as such rather than by the gateway's bare refusal, and one that refused says
 // why in its own words.
 export function requestReason(error: unknown): string {
-  return error instanceof Refused && isUnanswered(error) ? wordsNow(UNANSWERED) : reasonOf(error);
+  return error instanceof Refused && isUnanswered(error) ? wordsNow(SERVICE_UNREACHED) : reasonOf(error);
 }
 
 // A request that answers with nothing when it succeeds.

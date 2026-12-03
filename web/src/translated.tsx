@@ -10,6 +10,7 @@ import {
 } from "react";
 import { BlockForm, MarkedText, SourceBlock } from "./blocks";
 import type { Anchor, Block, Segment, TranslatedBlock } from "./client";
+import { CANCEL } from "./commonwords";
 import { TRANSLATION_ARRIVING, useEntrance } from "./entrance";
 import type { Setting } from "./setting";
 import { Figure } from "./statusline";
@@ -147,7 +148,6 @@ const LOST_ANEW: Words<(model: string | undefined, kept: number) => ReactNode> =
   ),
 };
 const DISCARD: Words = { zh: "丢掉并重新翻译", en: "Discard and translate again" };
-const CANCEL: Words = { zh: "取消", en: "Cancel" };
 
 // Whether the reader is watching the text a block's translation comes into: the view stands on
 // show, having arrived (reader.tsx keeps it). A translation that comes in while it is watched,

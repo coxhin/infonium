@@ -13,6 +13,7 @@ import {
   type Revision,
 } from "./client";
 import { ArrivedPages } from "./arrival";
+import { OPENING } from "./commonwords";
 import { fetchFormulaSetting, formulasReadyFor } from "./formula";
 import { fetchRenderer } from "./pages";
 import { ListColumn } from "./listcolumn";
@@ -64,7 +65,6 @@ const ITEM_UNOPENED: Words<(reason: string) => string> = {
   zh: (reason) => `打不开这一篇：${reason}`,
   en: (reason) => `This item could not be opened: ${reason}`,
 };
-const OPENING: Words = { zh: "正在打开…", en: "Opening…" };
 const READING: Words = {
   zh: "正在读取，PDF 和录音可能需要几分钟…",
   en: "Reading. A PDF or a recording may take a few minutes…",

@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Subscription } from "./client";
+import { OPENING, RETRY } from "./commonwords";
 import { Interruption } from "./interruption";
 import { PostingList } from "./postinglist";
 import { SubscriptionHead } from "./subscriptionhead";
@@ -11,12 +12,10 @@ const ALREADY_SUBSCRIBED: Words = {
   zh: "已经订阅过这个订阅源，这里就是它；这次没有再读取条目。",
   en: "You are already subscribed to this feed, and here it is; no items were read this time.",
 };
-const OPENING: Words = { zh: "正在打开…", en: "Opening…" };
 const UNOPENED: Words = {
   zh: "打不开这个订阅：",
   en: "This subscription could not be opened: ",
 };
-const RETRY: Words = { zh: "重试", en: "Retry" };
 
 // One subscription, open in the list column as the sidebar selected it: what is said of it, which
 // stays in place, and under it its head and its postings, which scroll, read again while they are

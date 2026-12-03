@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import type { ItemRevisions, Revision } from "./client";
+import { SERVICE_RETRYING } from "./commonwords";
 import { itemLink, revisionLink } from "./links";
 import type { Loaded } from "./loading";
 import { Popup, useToggled } from "./menu";
@@ -44,10 +45,6 @@ const REVISIONS_UNREAD: Words<(reason: string) => string> = {
   zh: (reason) => `读不到这一篇的各次读取，不知道还有没有别的版本：${reason}`,
   en: (reason) =>
     `The revisions of this item could not be read, so whether there are others is not known: ${reason}`,
-};
-const RECONNECTING: Words = {
-  zh: "连接不上服务，正在重试…",
-  en: "Cannot reach the service. Trying again…",
 };
 const UNDERSTOOD: Words = { zh: "知道了", en: "OK" };
 const EARLIER_LINE: Words<(told: string) => ReactNode> = {
@@ -230,7 +227,7 @@ export function RevisionLines({ revising }: { revising: Revising }) {
   const failures = [
     rereading.state === "refused" && say(UNSTARTED)(rereading.reason),
     loaded.state === "failed" && say(REVISIONS_UNREAD)(loaded.reason),
-    revising.interrupted && say(RECONNECTING),
+    revising.interrupted && say(SERVICE_RETRYING),
   ];
   return (
     <>

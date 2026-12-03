@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { requestReason, type Highlight } from "./client";
+import { CANCEL } from "./commonwords";
 import { unmark } from "./highlights";
 import { useWords, type Words } from "./words";
 
@@ -36,7 +37,6 @@ const REMOVE_ASKED: Words<(commented: boolean) => string> = {
   en: (commented) =>
     commented ? "Remove this highlight and its comment?" : "Remove this highlight?",
 };
-const CANCEL: Words = { zh: "取消", en: "Cancel" };
 
 // Removing a highlight takes its comment with it, so it is asked for twice. Removed says that
 // the entry has gone from the list, for the keyboard to be put where the reader goes on.

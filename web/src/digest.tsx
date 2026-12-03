@@ -12,6 +12,7 @@ import {
   type StyleOffer,
   type WritingEnd,
 } from "./client";
+import { CANCEL } from "./commonwords";
 import { useEntrance, type Entrance } from "./entrance";
 import {
   Citations,
@@ -48,7 +49,6 @@ const INSTRUCTIONS_EXAMPLE: Words = {
   zh: "例如：按时间顺序列出文中的事件，每条以日期开头",
   en: "For example: list the events of the text in order of time, each beginning with its date",
 };
-const CANCEL: Words = { zh: "取消", en: "Cancel" };
 const WRITE: Words = { zh: "生成", en: "Write" };
 const WRITTEN_BY: Words = { zh: "按这些要求生成：", en: "Written to these instructions:" };
 const CHANGE_INSTRUCTIONS: Words = { zh: "修改要求", en: "Change instructions" };

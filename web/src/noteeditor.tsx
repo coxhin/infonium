@@ -3,6 +3,7 @@ import { EditorContent, useEditor, useEditorState } from "@tiptap/react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type Ref } from "react";
 import type { Opener } from "./chat";
 import type { Citing } from "./citing";
+import { CANCEL, ENGLISH_LIST, RETRY } from "./commonwords";
 import {
   addLinked,
   attachWriter,
@@ -43,7 +44,7 @@ import {
 } from "./noteschema";
 import { NoteTools } from "./notetools";
 import type { Seat } from "./seat";
-import { FORMAT_LANGUAGES, useWords, type Say, type Words } from "./words";
+import { useWords, type Say, type Words } from "./words";
 import "./noteeditor.css";
 
 // The editor a note is written in. It is fetched when a note is first opened, so that the
@@ -80,8 +81,6 @@ const EDITOR_PROPS: Words<ReturnType<typeof editorProps>> = {
     "Esc goes back to the formatting buttons; Alt+Enter opens the citation or link at the cursor",
   ),
 };
-// A few names in an English sentence: "a, b and c".
-const ENGLISH_LIST = new Intl.ListFormat(FORMAT_LANGUAGES.en, { type: "conjunction" });
 const ATTRIBUTION: Words<(title: string) => string> = {
   zh: (title) => `——${title}`,
   en: (title) => `— ${title}`,
@@ -168,7 +167,6 @@ const SAVED_ON_RETURN: Words = {
   zh: "，服务回来后会自动保存",
   en: ". It will be saved once the service is back.",
 };
-const RETRY: Words = { zh: "重试", en: "Retry" };
 const ALL_STILL_HERE: Words<(why: string) => string> = {
   zh: (why) => `${why}写下的内容都还在这里。`,
   en: (why) => `${why} Everything written is still here.`,
@@ -273,7 +271,6 @@ const REFUSED_PASSAGES: Words<(quotes: string[]) => string> = {
 const LINK_ADDRESS: Words = { zh: "链接的网址", en: "Address of the link" };
 const CONFIRM: Words = { zh: "确定", en: "OK" };
 const UNLINK: Words = { zh: "去掉链接", en: "Remove link" };
-const CANCEL: Words = { zh: "取消", en: "Cancel" };
 const UNHELD: Words<(kinds: string[]) => string> = {
   zh: (kinds) =>
     `这篇笔记的 Markdown 里有编辑器不能显示的${kinds.join("、")}；编辑后它们会变成纯文字或丢失。`,

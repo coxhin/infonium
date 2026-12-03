@@ -1,5 +1,6 @@
 import { memo, type DragEvent, type ReactNode } from "react";
 import type { Folder, Subscription } from "./client";
+import { PARTS_APART } from "./commonwords";
 import { endDrag, startDrag } from "./dragging";
 import { FolderNameField, type NameDone } from "./foldername";
 import { openingAt, openingOfContextMenu, type Opening } from "./menu";
@@ -23,7 +24,6 @@ export function folderKey(folderId: string): string {
   return keyOf({ kind: "folder", folderId });
 }
 
-const PARTS_APART: Words = { zh: "，", en: ", " };
 const MOVE_SUBSCRIPTION: Words<(title: string) => string> = {
   zh: (title) => `移动订阅“${title}”…`,
   en: (title) => `Move subscription “${title}”…`,

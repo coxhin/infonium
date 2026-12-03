@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { Adding, type ImportInto } from "./adding";
 import type { ItemEntry } from "./client";
+import { RETRY } from "./commonwords";
 import { isNew, itemTitle, originLabel } from "./entry";
 import type { Placer } from "./folders";
 import { Interruption } from "./interruption";
@@ -29,7 +30,6 @@ const FOLLOWING_IN_FOLDER: Words<(title: string, folder: string) => string> = {
   en: (title, folder) =>
     `It follows the subscription “${title}” in the folder “${folder}”; to move it, move the subscription.`,
 };
-const RETRY: Words = { zh: "重试", en: "Retry" };
 // The rows of the list not drawn yet.
 const MORE: Words<(count: number) => string> = {
   zh: (count) => `还有 ${count} 篇…`,

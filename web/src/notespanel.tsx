@@ -11,6 +11,7 @@ import {
 import type { Opener } from "./chat";
 import type { Citing } from "./citing";
 import type { NoteEntry } from "./client";
+import { RETRY } from "./commonwords";
 import { reasonOf } from "./loading";
 import { failureText, onSessions, strandedNotes } from "./notekeeping";
 import {
@@ -75,7 +76,6 @@ const NOT_DELETED: Words = { zh: "没有删除：", en: "Not deleted: " };
 const NEW_NOTE: Words = { zh: "新建笔记", en: "New note" };
 const READING_NOTES: Words = { zh: "正在读取笔记…", en: "Reading the notes…" };
 const NOTES_UNREAD: Words = { zh: "笔记没有读到：", en: "The notes could not be read: " };
-const RETRY: Words = { zh: "重试", en: "Retry" };
 const NO_NOTES: Words = {
   zh: "还没有笔记。新建一篇，或把摘要、对话和高亮里的内容记到笔记。",
   en: "No notes yet. Start a new one, or press Add to note in a digest, the chat or a highlight.",

@@ -3,6 +3,7 @@ import type { ImportInto } from "./adding";
 import type { Browsing } from "./browsing";
 import { Brand } from "./brand";
 import { requestReason, type ItemEntry, type Subscription } from "./client";
+import { CANCEL, OPENING, RETRY } from "./commonwords";
 import { Interruption } from "./interruption";
 import { ItemList } from "./itemlist";
 import { isOverruled, keyboardIsNowhere, useOnLanding } from "./keyboarding";
@@ -101,9 +102,6 @@ const ITEMS: Words<(count: number) => string> = {
   zh: (count) => `${count} 篇`,
   en: (count) => (count === 1 ? "1 item" : `${count} items`),
 };
-const CANCEL: Words = { zh: "取消", en: "Cancel" };
-const RETRY: Words = { zh: "重试", en: "Retry" };
-const OPENING: Words = { zh: "正在打开…", en: "Opening…" };
 type Read = { loaded: Loaded<unknown>; readNow: () => void };
 
 function failure(read: Read): string {

@@ -2,6 +2,7 @@ import { useDeferredValue, useEffect, useId, useRef, useState, type KeyboardEven
 import { Brand } from "./brand";
 import type { Browsing } from "./browsing";
 import type { Folder, Subscription } from "./client";
+import { RETRY } from "./commonwords";
 import { draggedOver } from "./dragging";
 import { FolderNameField, type NameDone } from "./foldername";
 import { Interruption } from "./interruption";
@@ -31,7 +32,6 @@ const SUBSCRIPTIONS_UNREAD: Words = {
   zh: "订阅没有读到：",
   en: "The subscriptions could not be read: ",
 };
-const RETRY: Words = { zh: "重试", en: "Retry" };
 const SIDEBAR: Words = { zh: "侧栏", en: "Sidebar" };
 const UNFOLD: Words = { zh: "展开侧栏", en: "Expand sidebar" };
 const FOLD: Words = { zh: "收起侧栏", en: "Collapse sidebar" };

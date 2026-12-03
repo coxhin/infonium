@@ -1,5 +1,6 @@
 import { useRef, type KeyboardEvent, type ReactNode } from "react";
 import { readPosting, type Posting, type Subscription } from "./client";
+import { PARTS_APART, RETRY } from "./commonwords";
 import { isNew } from "./entry";
 import { itemLink } from "./links";
 import { MediaTag } from "./mediaicon";
@@ -11,12 +12,10 @@ import { Moment, toldDay, useNow } from "./when";
 import { useWords, type Words } from "./words";
 import "./heard.css";
 
-const PARTS_APART: Words = { zh: "，", en: ", " };
 const READ: Words = { zh: "读取", en: "Read" };
 const AWAITED: Words = { zh: "等待读取", en: "Waiting to be read" };
 const READING_FAILED: Words = { zh: "读取失败", en: "Reading failed" };
 const WHY: Words = { zh: "：", en: ": " };
-const RETRY: Words = { zh: "重试", en: "Retry" };
 const READING: Words = { zh: "读取中…", en: "Reading…" };
 const NOT_READ: Words = { zh: "没有读取：", en: "Not read: " };
 const NO_POSTINGS: Words = { zh: "这个订阅源现在没有条目。", en: "This feed has no items now." };

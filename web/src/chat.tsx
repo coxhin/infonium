@@ -8,6 +8,7 @@ import {
   type RefObject,
 } from "react";
 import type { Anchor, Anchors, Turn } from "./client";
+import { CANCEL } from "./commonwords";
 import { useEntrance, type Motion } from "./entrance";
 import {
   Citations,
@@ -92,7 +93,6 @@ const READ_AGAIN: Words = { zh: "重新读取", en: "Read again" };
 const CLEAR: Words = { zh: "清空", en: "Clear" };
 const CONFIRM_CLEARING: Words = { zh: "确认清空", en: "Confirm clearing" };
 const CLEAR_ASKED: Words = { zh: "清空这段对话？", en: "Clear this conversation?" };
-const CANCEL: Words = { zh: "取消", en: "Cancel" };
 const CLEARING: Words = { zh: "正在清空…", en: "Clearing…" };
 const QUESTION_BOX: Words<(scope: string) => string> = {
   zh: (scope) => `提问：${scope}`,

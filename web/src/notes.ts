@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from "react";
 import { readEntry, writeNote, type Anchors } from "./client";
+import { ENGLISH_LIST } from "./commonwords";
 import { itemTitle } from "./entry";
 import { appended, quoteMarkdown, statementMarkdown } from "./notemarkdown";
 import {
@@ -25,7 +26,7 @@ import {
 } from "./notekeeping";
 import { noteName, openedNote, openNote } from "./notelist";
 import type { WordsPiece } from "./statementwords";
-import { FORMAT_LANGUAGES, wordsNow, type Words } from "./words";
+import { wordsNow, type Words } from "./words";
 
 // What is put into a note from elsewhere in the app, the one way to put it there, and the one
 // way to ask for a note to be shown.
@@ -51,8 +52,6 @@ export type Shown = { noteId: string; asking: number };
 // request says. Both are written into the note in the language the interface is in then.
 const UNTITLED_SOURCE: Words = { zh: "摘录", en: "Excerpts" };
 const UNNAMED_SOURCE: Words = { zh: "原文", en: "Source" };
-// A few names in an English sentence: "a, b and c".
-const ENGLISH_LIST = new Intl.ListFormat(FORMAT_LANGUAGES.en, { type: "conjunction" });
 // Why an excerpt is not in a note, and the sources it was taken from.
 const TAKEN_FROM: Words<(reason: string, titles: string[]) => string> = {
   zh: (reason, titles) => `${reason}（摘自${titles.map((title) => `《${title}》`).join("、")}）`,
