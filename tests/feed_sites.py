@@ -1,6 +1,5 @@
 import time
 from collections.abc import Callable, Iterator
-from contextlib import contextmanager
 from typing import Any
 
 import httpx
@@ -9,8 +8,7 @@ from tests.yt_dlp_standin import YtDlpStandin
 
 # The sites that feeds and pages are fetched from while a test polls or finds a feed, answered
 # in the test's own process as each test scripts them: what each address answers, and every
-# request heard, each redirect a request of its own. httpx's client and httpx.stream answer from
-# them.
+# request heard, each redirect a request of its own. httpx's client answers from them.
 
 Answer = Callable[[httpx.Request], httpx.Response]
 CONTENT_TYPE = "content-type"
@@ -73,11 +71,6 @@ class FeedSites:
                 super().__init__(*given, **(options | {"transport": transport, "mounts": None}))
 
         return StandinClient
-
-    @contextmanager
-    def stream(self, method: str, url: httpx.URL | str, **options: Any) -> Iterator[httpx.Response]:
-        with self.client()() as client, client.stream(method, url, **options) as response:
-            yield response
 
 
 def answered(content: bytes, headers: httpx.Headers, status: int = 200) -> Answer:

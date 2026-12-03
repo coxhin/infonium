@@ -1,8 +1,11 @@
 import shutil
+import socket
 import sys
 from collections.abc import Callable, Iterator
 from functools import cache
+from ipaddress import ip_address
 from pathlib import Path
+from typing import Any
 
 import httpx
 import pytest
@@ -12,7 +15,7 @@ from hypothesis import settings
 from playwright.sync_api import Browser, sync_playwright
 from pydantic import SecretStr
 
-from infonium import api, embedding, intake, search, speech, webpictures
+from infonium import api, egress, embedding, intake, search, speech
 from infonium.language_model import WireApi
 from infonium.library import LibraryStore
 from infonium.settings import Settings
@@ -45,8 +48,10 @@ from tests.model_standin import (
     ModelStandin,
     model_standin,
 )
+from tests.public_sites import HTTPS_PORT, PUBLIC_LOOKING, PublicSite
 from tests.service import LOWERED_FETCH_BYTES, LOWERED_FETCH_SECONDS, App, Site, digest_reply
 from tests.subscribing import reading_held
+from tests.unix_server import unix_server
 
 # The examples of a property run as fast as the extractor and the parsers they call, whose
 # first calls load what they keep; a deadline per example would fail them at random.
@@ -189,9 +194,9 @@ def start_app(
     # language given, with the poller that the maker given makes on its library and intake, and
     # on the library in the test's folder of the name given.
     site = Site()
-    monkeypatch.setattr(httpx, "stream", site.stream)
-    # The pictures of a page are asked of the stand-in site too, whatever host they name.
-    monkeypatch.setattr(webpictures, "public_transport", lambda: httpx.MockTransport(site.answer))
+    # A source and the pictures of its page are asked of the stand-in site, whatever host
+    # they name.
+    monkeypatch.setattr(egress, "public_transport", lambda: httpx.MockTransport(site.answer))
     monkeypatch.setattr(intake, "FETCH_LIMIT_SECONDS", LOWERED_FETCH_SECONDS)
     monkeypatch.setattr(intake, "FETCH_LIMIT_BYTES", LOWERED_FETCH_BYTES)
     engines = intake.Engines(
@@ -284,7 +289,6 @@ def feed_sites(monkeypatch: pytest.MonkeyPatch) -> FeedSites:
     # limits of a fetch and of a discovery lowered, by the names the modules give them.
     standin = FeedSites()
     monkeypatch.setattr(httpx, "Client", standin.client())
-    monkeypatch.setattr(httpx, "stream", standin.stream)
     monkeypatch.setattr(yt_dlp, "YoutubeDL", standin.yt_dlp.youtube_dl())
     for module in (fetcher, discovery):
         monkeypatch.setattr(module, "FEED_LIMIT_SECONDS", LOWERED_FEED_SECONDS)
@@ -315,3 +319,41 @@ def held_reading(subscribing_app: App, feeds: FeedStandin) -> str:
     # The address of a posting whose reading is held until the test ends, so that no other
     # posting is admitted meanwhile.
     return reading_held(subscribing_app, feeds)
+
+
+@pytest.fixture
+def public_site(monkeypatch: pytest.MonkeyPatch) -> Iterator[PublicSite]:
+    # The site served, its names led to it by a stand-in for the judgment, and every other
+    # host judged as egress judges it, after the stand-in resolver's lookup.
+    served = PublicSite()
+    judged = egress.public_connection
+    with unix_server(served, lifespan="off") as path:
+
+        def connection(host: str, port: int) -> socket.socket:
+            if host not in PUBLIC_LOOKING | served.servers.keys():
+                return judged(host, port)
+            secure = served.secure if port == HTTPS_PORT else None
+            local = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            local.connect(str(served.servers.get(host, secure or path)))
+            return local
+
+        def lookup(host: str, port: Any, *arguments: Any, **options: Any) -> list[Any]:
+            addresses = served.names.get(host, (host,))
+            try:
+                found = [ip_address(address) for address in addresses]
+            except ValueError:
+                raise socket.gaierror(socket.EAI_NONAME, "Name or service not known") from None
+            return [
+                (
+                    socket.AF_INET6 if address.version == 6 else socket.AF_INET,
+                    socket.SOCK_STREAM,
+                    socket.IPPROTO_TCP,
+                    "",
+                    (str(address), port, 0, 0) if address.version == 6 else (str(address), port),
+                )
+                for address in found
+            ]
+
+        monkeypatch.setattr(egress, "public_connection", connection)
+        monkeypatch.setattr(socket, "getaddrinfo", lookup)
+        yield served

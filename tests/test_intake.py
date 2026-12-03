@@ -25,6 +25,7 @@ from infonium.document import (
     word_count,
 )
 from infonium.reasons import CUT_SHORT, REASON_LIMIT_CHARACTERS, failure_reason
+from tests.public_sites import PublicSite, moved
 from tests.test_guard import check_addresses
 
 URL = "https://example.test/posts/night-train"
@@ -301,3 +302,30 @@ def test_a_service_that_failed_is_given_without_the_secrets_of_its_address(
             f"a reason does not name the address that was asked: {reason}"
         )
         assert is_one_line(reason) and len(reason) <= REASON_LENGTH, "a reason is not one line"
+
+
+# Addresses a reader may give that lead off the public internet: one on loopback, by address
+# and by name, one of a home network, and a public one that redirects to an address of a
+# private network.
+OFF_THE_INTERNET = (
+    "http://127.0.0.1:8750/v1/models",
+    "http://localhost:8750/v1/models",
+    "http://192.168.0.1/",
+    "http://news.test/moved",
+)
+PRIVATE_TARGET = "http://10.1.2.3/admin"
+
+
+@pytest.mark.parametrize("address", OFF_THE_INTERNET)
+def test_a_link_that_leads_off_the_public_internet_is_refused_by_its_own_address(
+    public_site: PublicSite, tmp_path: Path, address: str
+) -> None:
+    public_site.answers["/moved"] = moved(PRIVATE_TARGET)
+    with pytest.raises(UnreadableSource) as refused:
+        intake.fetched(address, tmp_path)
+    assert (
+        str(refused.value) == f"{address} leads to an address that is not on the public internet"
+    ), (
+        f"a link that leads off the public internet was not refused by its own address alone: "
+        f"{refused.value}"
+    )

@@ -385,6 +385,10 @@ ERROR_STATUS = "{source} answered {status}"
 TURNED_AWAY = "{site} turned infonium away with a check in place of the page"
 BROKEN_OFF_SOURCE = "the network of this machine changed while {source} was loading"
 STATUS_NAMES = {status.value: f"{status.value} {status.phrase}" for status in HTTPStatus}
+# What a reader is told of an address that leads off the public internet, itself or through
+# a redirect, a page or a feed: infonium fetches from public addresses alone, and names no
+# address but the one the reader gave.
+NOT_PUBLIC_SOURCE = "{source} leads to an address that is not on the public internet"
 
 
 def declared_media_type(declared: str) -> str:

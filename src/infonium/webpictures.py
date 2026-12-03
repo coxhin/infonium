@@ -1,17 +1,10 @@
 import logging
-import select
-import socket
-import ssl
 import time
-from collections.abc import Iterable, Iterator
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import contextmanager
 from pathlib import Path
 from tempfile import mkdtemp
-from threading import Lock, local
-from typing import Any
+from threading import Lock
 
-import httpcore
 import httpx
 from PIL import ExifTags, Image
 from pydantic import BaseModel
@@ -84,7 +77,6 @@ OVERDUE = "it takes longer than 60 seconds"
 PAGE_OVERDUE = "the pictures of the page take longer than 120 seconds"
 BEYOND = "the page shows more than 200 pictures"
 TOO_MANY_REDIRECTS = "it leads through more than 5 redirects"
-TIME_UP = "the time of the picture is up"
 OTHER_KIND = "its bytes are no JPEG, PNG, GIF, WebP or AVIF picture ({served})"
 SERVED_AS = "served as {kind}"
 SERVED_UNNAMED = "served as no kind"
@@ -96,9 +88,6 @@ KEEPS_SOURCE = "the picture %s of %s keeps its source: %s"
 DOWNLOADED = "%s: %d of its %d pictures downloaded, %d bytes"
 
 logger = logging.getLogger(__name__)
-# The moment, on the monotonic clock, by which a thread that downloads a picture gives it up;
-# the thread sets it for each picture, and every wait on a connection it makes ends by then.
-picture_ends = local()
 
 
 class Refused(Exception):
@@ -122,170 +111,6 @@ class Downloaded(BaseModel):
     media_type: MediaType
     width: PictureSide
     height: PictureSide
-
-
-def is_readable(connection: socket.socket) -> bool:
-    # Whether a read would end at once, which for a connection that waits for its next request
-    # is its server having closed it.
-    if connection.fileno() < 0:
-        return True
-    poll = select.poll()
-    poll.register(connection, select.POLLIN)
-    return bool(poll.poll(0))
-
-
-def within(timeout: float | None) -> float | None:
-    # A wait on a connection, cut to end when the picture it serves is given up, where it serves
-    # one; one that would end at once has timed out.
-    ends: float | None = getattr(picture_ends, "at", None)
-    if ends is None:
-        return timeout
-    left = ends - time.monotonic()
-    if left <= 0:
-        raise TimeoutError(TIME_UP)
-    return left if timeout is None else min(timeout, left)
-
-
-@contextmanager
-def failing_as(overdue: type[Exception], broken: type[Exception]) -> Iterator[None]:
-    # A failure of a connection, as httpcore names it for the step that failed.
-    try:
-        yield
-    except TimeoutError as failure:
-        raise overdue(error_text(failure)) from failure
-    except OSError as failure:
-        raise broken(error_text(failure)) from failure
-
-
-class JudgedStream(httpcore.NetworkStream):
-    # A connection that egress's judgment made, or the secure connection made over it, as
-    # httpcore's own streams speak over a socket.
-    def __init__(self, connection: socket.socket) -> None:
-        self.connection = connection
-
-    def read(self, max_bytes: int, timeout: float | None = None) -> bytes:
-        with failing_as(httpcore.ReadTimeout, httpcore.ReadError):
-            self.connection.settimeout(within(timeout))
-            return self.connection.recv(max_bytes)
-
-    def write(self, buffer: bytes, timeout: float | None = None) -> None:
-        with failing_as(httpcore.WriteTimeout, httpcore.WriteError):
-            self.connection.settimeout(within(timeout))
-            self.connection.sendall(buffer)
-
-    def close(self) -> None:
-        self.connection.close()
-
-    def start_tls(
-        self,
-        ssl_context: ssl.SSLContext,
-        server_hostname: str | None = None,
-        timeout: float | None = None,
-    ) -> httpcore.NetworkStream:
-        # The certificate is checked for the host the address names, whatever address of it
-        # the connection was made to.
-        try:
-            with failing_as(httpcore.ConnectTimeout, httpcore.ConnectError):
-                self.connection.settimeout(within(timeout))
-                secured = ssl_context.wrap_socket(self.connection, server_hostname=server_hostname)
-        except BaseException:
-            self.connection.close()
-            raise
-        return JudgedStream(secured)
-
-    def get_extra_info(self, info: str) -> Any:
-        # httpcore asks of a secure connection the protocol agreed on, which the socket tells.
-        match info:
-            case "ssl_object" if isinstance(self.connection, ssl.SSLSocket):
-                return self.connection
-            case "socket":
-                return self.connection
-            case "client_addr":
-                return self.connection.getsockname()
-            case "server_addr":
-                return self.connection.getpeername()
-            case "is_readable":
-                return is_readable(self.connection)
-            case _:
-                return None
-
-
-class PublicBackend(httpcore.NetworkBackend):
-    # Every connection is made by egress's judgment, as the browser's are: the host's name is
-    # looked up once, every address it has must be public, and the connection is made to an
-    # address that was judged, in the time that judgment allows. A redirect to another host
-    # is a connection of its own, and judged as one.
-    def connect_tcp(
-        self,
-        host: str,
-        port: int,
-        timeout: float | None = None,
-        local_address: str | None = None,
-        socket_options: Iterable[Any] | None = None,
-    ) -> httpcore.NetworkStream:
-        with failing_as(httpcore.ConnectTimeout, httpcore.ConnectError):
-            # No connection is begun for a picture whose time is up; the making of one is given
-            # the time egress gives it.
-            within(timeout)
-            return JudgedStream(egress.public_connection(host, port))
-
-    def sleep(self, seconds: float) -> None:
-        time.sleep(seconds)
-
-
-class AnswerBytes(httpx.SyncByteStream):
-    # The body of an answer that httpcore read, for httpx.
-    def __init__(self, answer: httpcore.Response) -> None:
-        self.answer = answer
-
-    def __iter__(self) -> Iterator[bytes]:
-        yield from self.answer.iter_stream()
-
-    def close(self) -> None:
-        self.answer.close()
-
-
-class PublicTransport(httpx.BaseTransport):
-    # httpx's requests sent over a pool of httpcore's connections, each made through
-    # PublicBackend; httpx's own transport takes no backend for its connections. A secure
-    # connection's certificate is checked by httpx's own context: it must name the host, and
-    # an authority must have signed it that certifi lists, or the file SSL_CERT_FILE names.
-    def __init__(self) -> None:
-        self.pool = httpcore.ConnectionPool(
-            ssl_context=httpx.create_ssl_context(),
-            max_connections=PICTURES_AT_ONCE,
-            network_backend=PublicBackend(),
-        )
-
-    def handle_request(self, request: httpx.Request) -> httpx.Response:
-        answer = self.pool.handle_request(
-            httpcore.Request(
-                method=request.method,
-                url=httpcore.URL(
-                    scheme=request.url.raw_scheme,
-                    host=request.url.raw_host,
-                    port=request.url.port,
-                    target=request.url.raw_path,
-                ),
-                headers=request.headers.raw,
-                content=request.stream,
-                extensions=request.extensions,
-            )
-        )
-        return httpx.Response(
-            status_code=answer.status,
-            headers=answer.headers,
-            stream=AnswerBytes(answer),
-            extensions=answer.extensions,
-        )
-
-    def close(self) -> None:
-        self.pool.close()
-
-
-def public_transport() -> httpx.BaseTransport:
-    # What the pictures of a page are downloaded through.
-    return PublicTransport()
 
 
 def referrer_of(page: str, address: str) -> str | None:
@@ -401,25 +226,23 @@ class PageDownloads:
         request = referred(
             self.client.build_request("GET", address, timeout=self.silence), self.page
         )
-        picture_ends.at = deadline
         try:
-            for _ in range(REDIRECTS + 1):
-                if time.monotonic() >= deadline:
-                    raise Refused(overdue)
-                answer = self.client.send(request, stream=True)
-                try:
-                    if answer.next_request is None:
-                        return self.picture_of(answer, file, deadline, overdue)
-                    request = referred(answer.next_request, self.page)
-                finally:
-                    answer.close()
-            raise Refused(TOO_MANY_REDIRECTS)
-        except httpcore.TimeoutException as late:
+            with egress.waits_ending_by(deadline):
+                for _ in range(REDIRECTS + 1):
+                    if time.monotonic() >= deadline:
+                        raise Refused(overdue)
+                    answer = self.client.send(request, stream=True)
+                    try:
+                        if answer.next_request is None:
+                            return self.picture_of(answer, file, deadline, overdue)
+                        request = referred(answer.next_request, self.page)
+                    finally:
+                        answer.close()
+                raise Refused(TOO_MANY_REDIRECTS)
+        except httpx.TimeoutException as late:
             if time.monotonic() >= deadline:
                 raise Refused(overdue) from late
             raise
-        finally:
-            del picture_ends.at
 
     def picture_of(
         self, answer: httpx.Response, file: Path, deadline: float, overdue: str
@@ -470,7 +293,7 @@ def with_pictures(
     taken = addresses[:PICTURES_A_PAGE]
     with (
         httpx.Client(
-            transport=public_transport(),
+            transport=egress.public_transport(),
             headers={
                 "User-Agent": user_agent,
                 "Accept": PICTURE_ACCEPT,
