@@ -72,7 +72,7 @@ const READING: Words = {
 const UNREAD: Words = { zh: "读取失败：", en: "Reading failed: " };
 const NOTHING_OPEN: Words = {
   zh: "粘贴一个网址或上传一个文件，或从左侧打开一篇。",
-  en: "Paste a web address or upload a file, or open an item on the left.",
+  en: "Paste an address or upload a file, or open an item on the left.",
 };
 
 // What the reader says where it has no item to show.

@@ -24,13 +24,13 @@ export type Pointer = { show: (anchors: Anchors) => void; hide: () => void };
 // Said while the service is asked where a passage of another revision stands now.
 const ASKING: Words = {
   zh: "这段文字出自这一篇的另一次读取，正在查找它在现在的版本里的位置…",
-  en: "This passage is from another revision of this item. Looking for where it stands in the current version…",
+  en: "This passage is from another revision of this item. Looking for where it stands in the current revision…",
 };
 // Said, quietly, while a passage of another revision is shown where it stands now in words
 // that differ a little from those it was cited or marked in.
 const CHANGED_WORDS: Words = {
   zh: "这段文字出自这一篇的另一次读取，现在的版本里措辞略有不同，显示的是现在的样子。",
-  en: "This passage is from another revision of this item. Its words differ a little in the current version, which is shown.",
+  en: "This passage is from another revision of this item. Its words differ a little in the current revision, which is shown.",
 };
 const UNNUMBERED: Words = { zh: "这一篇较早的一次读取", en: "an earlier revision of this item" };
 // Said after UNNUMBERED where the item's revisions could not be read.
@@ -44,7 +44,7 @@ const LOST_FROM: Words<(revision: string) => string> = {
 };
 const UNPLACED: Words<(reason: string) => string> = {
   zh: (reason) => `查不到这段文字在现在的版本里的位置：${reason}`,
-  en: (reason) => `Where this passage stands in the current version could not be found: ${reason}`,
+  en: (reason) => `Where this passage stands in the current revision could not be found: ${reason}`,
 };
 const OPEN_REVISION: Words<(revision: number) => string> = {
   zh: (revision) => `打开第 ${revision} 次读取的版本，看这段文字`,
@@ -171,7 +171,7 @@ async function lostFrom(itemId: string, anchors: Anchors): Promise<Answer> {
     const revision = revisions.find((held) => held.document === anchors[0].document_id);
     return revision === undefined
       ? { kind: "lost", told: (say) => say(UNNUMBERED), revision: undefined }
-      : { kind: "lost", told: () => revisionTold(revision), revision: revision.number };
+      : { kind: "lost", told: (say) => revisionTold(revision, say), revision: revision.number };
   } catch (error) {
     const reason = reasonOf(error);
     return {

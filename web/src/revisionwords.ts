@@ -1,5 +1,5 @@
 import type { Revision } from "./client";
-import { FORMAT_LANGUAGES, wordsNow, type Say, type Words } from "./words";
+import { FORMAT_LANGUAGES, type Say, type Words } from "./words";
 
 // How a revision is called wherever the app names one: by its number and the day and time it
 // was read, in the reader's own time zone, as the interface's language writes them.
@@ -25,8 +25,7 @@ export function revisionName(revision: Revision, say: Say): string {
   return say(NAME)(revision.number);
 }
 
-// A revision named with when it was read, as a sentence says it. What is said outside drawing,
-// as a reason kept to be shown later, is said in the language on show at the moment.
-export function revisionTold(revision: Revision, say: Say = wordsNow): string {
+// A revision named with when it was read, as a sentence says it.
+export function revisionTold(revision: Revision, say: Say): string {
   return say(TOLD)(revisionName(revision, say), whenRead(revision, say));
 }

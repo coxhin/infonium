@@ -14,7 +14,7 @@ const WHAT_HAPPENS: Words = {
     "读取期间这里仍显示现在的内容。读完后若内容有变，会成为新的版本，已做的高亮会在新的内容里重新查找。",
   en:
     "Reading again fetches this item's web page again, or reads the kept file again; a PDF or a " +
-    "recording may take a few minutes. Meanwhile what is here now stays on show. If the reading " +
+    "recording may take a few minutes. Meanwhile the current content stays here. If the reading " +
     "brings changes, it becomes a new revision, and your highlights are looked for again in it.",
 };
 const ASKING: Words = { zh: "确认重新读取", en: "Confirm reading again" };

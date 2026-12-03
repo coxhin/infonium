@@ -115,11 +115,11 @@ const MOVED: Words = { zh: "文字与标记时略有不同", en: "The words diff
 const LOST_HERE: Words<(revision: number) => string> = {
   zh: (revision) => `当前版本里找不到这段，它标在第 ${revision} 版。`,
   en: (revision) =>
-    `This passage is not in the current revision; it was marked in revision ${revision}.`,
+    `This passage is not in the current revision; it was marked in Revision ${revision}.`,
 };
 const OPEN_REVISION: Words<(revision: number) => string> = {
   zh: (revision) => `打开第 ${revision} 版`,
-  en: (revision) => `Open revision ${revision}`,
+  en: (revision) => `Open Revision ${revision}`,
 };
 
 // Where the highlight stands, when that is not simply where it was marked.

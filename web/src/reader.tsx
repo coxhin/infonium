@@ -35,11 +35,11 @@ const NONE_POINTED: ReadonlyMap<number, Anchor> = new Map();
 // Why a citation cannot be shown, said as it is refused.
 const NOT_ON_SHOW: Words = {
   zh: "这段引文所在的原文不在当前页面上",
-  en: "The source this citation is in is not on show",
+  en: "The source of this citation is not on this page.",
 };
 const CHANGED: Words = {
   zh: "原文已经变化，找不到这段引文",
-  en: "The source has changed, and this citation is no longer in it",
+  en: "The source has changed, and this citation is no longer in it.",
 };
 
 // What the text view of a recording needs to show its transcript as lines that follow the

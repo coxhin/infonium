@@ -15,7 +15,7 @@ const UNCHANGED: Words<(name: string) => string> = {
 };
 const SAME_AS: Words<(name: string) => string> = {
   zh: (name) => `重新读取完了：内容和${name}的版本相同，现在显示的是它。`,
-  en: (name) => `Reading again is done: the content is that of ${name}, which is now on show.`,
+  en: (name) => `Reading again is done: the content is that of ${name}, which is now shown.`,
 };
 const NEW_REVISION: Words<(told: string) => string> = {
   zh: (told) => `重新读取完了：得到了新的版本，${told}。`,

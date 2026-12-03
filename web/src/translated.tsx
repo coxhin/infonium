@@ -91,8 +91,8 @@ const COST: Words<(input: string, output: string) => ReactNode> = {
     </>
   ),
 };
-const LOADING: Words = { zh: "正在读取译文…", en: "Loading the translation…" };
-const UNLOADED: Words = { zh: "译文取不到：", en: "The translation could not be loaded: " };
+const LOADING: Words = { zh: "正在读取译文…", en: "Reading the translation…" };
+const UNLOADED: Words = { zh: "译文取不到：", en: "The translation could not be read: " };
 const TRY_AGAIN: Words = { zh: "再试一次", en: "Try again" };
 const RECONNECTING: Words = {
   zh: "与服务的连接断了，正在重连…",

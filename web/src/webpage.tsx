@@ -84,21 +84,27 @@ const SOME_UNPLACED: Words<(counts: Unplaced) => ReactNode> = {
       {marked > 0 && `你的高亮中有 ${marked} 处落在这些段里，这里标不出，「文本」里有。`}
     </>
   ),
-  en: ({ total, unplaced, translated, marked }) => (
-    <>
-      {unplaced === 1
-        ? `1 of the ${total} paragraphs of this item has no place of its own in the original, ` +
-          "and is shown as the web page has it"
-        : `${unplaced} of the ${total} paragraphs of this item have no place of their own in the ` +
-          "original, and are shown as the web page has them"}
-      {translated && ", untranslated"}; “Text” has all {total}.
-      {marked === 1 &&
-        " 1 of your highlights lies in these paragraphs and cannot be marked here; “Text” has it."}
-      {marked > 1 &&
-        ` ${marked} of your highlights lie in these paragraphs and cannot be marked here; ` +
-          "“Text” has them."}
-    </>
-  ),
+  en: ({ total, unplaced, translated, marked }) => {
+    const these = unplaced === 1 ? "this paragraph" : "these paragraphs";
+    return (
+      <>
+        {total === 1
+          ? "The paragraph of this item has no place of its own in the original, and is shown as " +
+            "the web page has it"
+          : unplaced === 1
+            ? `1 of the ${total} paragraphs of this item has no place of its own in the original, ` +
+              "and is shown as the web page has it"
+            : `${unplaced} of the ${total} paragraphs of this item have no place of their own in ` +
+              "the original, and are shown as the web page has them"}
+        {translated && ", untranslated"}; “Text” has {total === 1 ? "it" : `all ${total}`}.
+        {marked === 1 &&
+          ` 1 of your highlights lies in ${these} and cannot be marked here; “Text” has it.`}
+        {marked > 1 &&
+          ` ${marked} of your highlights lie in ${these} and cannot be marked here; ` +
+            "“Text” has them."}
+      </>
+    );
+  },
 };
 const ABOUT_BLANK = "about:blank";
 // The state of a document whose HTML is still being parsed.

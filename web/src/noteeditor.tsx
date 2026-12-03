@@ -92,7 +92,7 @@ const MOVED_SINCE: Words = {
 const LOST_SINCE: Words<(revision: number) => string> = {
   zh: (revision) => `这一篇重新读取后找不到这段了，按下打开链接时的第 ${revision} 版。`,
   en: (revision) =>
-    `This passage was not found when the item was read again. Pressing it opens revision ${revision}, which it was linked in.`,
+    `This passage was not found when the item was read again. Pressing it opens Revision ${revision}, which it was linked in.`,
 };
 const REVISION: Words<(revision: number) => string> = {
   zh: (revision) => `第 ${revision} 版`,
@@ -171,9 +171,15 @@ const ALL_STILL_HERE: Words<(why: string) => string> = {
   zh: (why) => `${why}写下的内容都还在这里。`,
   en: (why) => `${why} Everything written is still here.`,
 };
-const PUT_IN_PLACE: Words = { zh: "用这里的替换那边的", en: "Replace the other with this" };
+const PUT_IN_PLACE: Words = {
+  zh: "用这里的替换那边的",
+  en: "Replace the other version with this one",
+};
 const KEEP_AS_NEW: Words = { zh: "另存为新笔记", en: "Save as a new note" };
-const LET_GO: Words = { zh: "放弃这里的，读入那边的", en: "Drop this, load the other" };
+const LET_GO: Words = {
+  zh: "放弃这里的，读入那边的",
+  en: "Discard this version and load the other",
+};
 const SAVING: Words = { zh: "正在保存…", en: "Saving…" };
 const SAVED: Words = { zh: "已保存", en: "Saved" };
 const BACK_TO_LIST: Words = { zh: "回到笔记列表", en: "Back to the list of notes" };
