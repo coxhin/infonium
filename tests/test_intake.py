@@ -305,22 +305,23 @@ def test_a_service_that_failed_is_given_without_the_secrets_of_its_address(
 
 
 # Addresses a reader may give that lead off the public internet: one on loopback, by address
-# and by name, one of a home network, and a public one that redirects to an address of a
-# private network.
+# and by name, one of a home network, and public ones that redirect to an address of a private
+# network and to one of this machine.
 OFF_THE_INTERNET = (
     "http://127.0.0.1:8750/v1/models",
     "http://localhost:8750/v1/models",
     "http://192.168.0.1/",
     "http://news.test/moved",
+    "http://news.test/home",
 )
-PRIVATE_TARGET = "http://10.1.2.3/admin"
+REDIRECTED_TO = {"/moved": "http://10.1.2.3/admin", "/home": "http://127.0.0.1:8750/v1/models"}
 
 
 @pytest.mark.parametrize("address", OFF_THE_INTERNET)
 def test_a_link_that_leads_off_the_public_internet_is_refused_by_its_own_address(
     public_site: PublicSite, tmp_path: Path, address: str
 ) -> None:
-    public_site.answers["/moved"] = moved(PRIVATE_TARGET)
+    public_site.answers.update({path: moved(target) for path, target in REDIRECTED_TO.items()})
     with pytest.raises(UnreadableSource) as refused:
         intake.fetched(address, tmp_path)
     assert (
