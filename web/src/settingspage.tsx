@@ -4,6 +4,7 @@ import { movedAmong } from "./menu";
 import { MODEL_WORDS, ModelRows, useModelChoice } from "./modelchoice";
 import {
   changePreferences,
+  forgetRefusal,
   NOT_CHANGED,
   readPreferences,
   refusedOf,
@@ -53,6 +54,8 @@ const LANGUAGES_UNREAD = {
 };
 const MODELS_UNREAD = { zh: "正在读取模型…", en: "Reading the models…" };
 const AGAIN = { zh: "再试一次", en: "Try again" };
+// The preferences whose refusal the page's groups say; the model rows say their own.
+const GROUPS_REFUSED = ["interface_language", "reading_language", "translate_on_opening"] as const;
 
 // The languages offered are the same until the service starts again, so they are asked for once.
 let languagesOnce: ReadingLanguages | undefined;
@@ -220,7 +223,8 @@ function LanguageRows({
 // The settings page, in the reader's place: the owner's preferences, each applied as it is
 // chosen, with no press to save them. In one column, where the page stands under the list
 // column, it is brought into view as it opens; it takes the keyboard to its title, as a press
-// that opened it from the sidebar over the page leaves with the sidebar.
+// that opened it from the sidebar over the page leaves with the sidebar. Why a choice was refused
+// is not said again once the page is left.
 export function SettingsPage() {
   const say = useWords();
   const oneColumn = useOneColumn();
@@ -241,6 +245,7 @@ export function SettingsPage() {
       setRoomAside(document.documentElement, false);
     }
     title.current?.focus({ preventScroll: true });
+    return () => forgetRefusal(GROUPS_REFUSED);
   }, []);
 
   return (

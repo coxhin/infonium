@@ -3,6 +3,7 @@ import { readModels, type ModelsOffered } from "./client";
 import { movedAmong, Popup, useToggled } from "./menu";
 import {
   changePreferences,
+  forgetRefusal,
   NOT_CHANGED,
   refusedOf,
   usePreferences,
@@ -87,10 +88,12 @@ export function useModelChoice(purpose: Purpose): ModelChoice {
   };
 }
 
-// A choice of the model can be made where the service offers more than one. One it cannot reach is
-// offered, and says so, but cannot be chosen.
+// A choice of the model can be made where the service offers more than one, once the preferences
+// say which is chosen. One it cannot reach is offered, and says so, but cannot be chosen.
 export function offersModels(choice: ModelChoice): boolean {
-  return choice.offered !== undefined && choice.offered.models.length > 1;
+  return (
+    choice.offered !== undefined && choice.offered.models.length > 1 && choice.chosen !== undefined
+  );
 }
 
 // What a choice of the model is called, and what the model chosen does.
@@ -99,7 +102,8 @@ type Named = { choice: ModelChoice; label: string; explanation: string };
 // A choice of the model as rows, under what it is called and what the model does: one for each
 // model, the chosen one ticked. In a menu they are its items. Among settings the arrows move the
 // keyboard among them as in a menu, and Tab takes it to one of them, the last it was on or the
-// chosen one. A model is chosen by a press.
+// chosen one. A model is chosen by a press. Why a choice was refused is said under them until they
+// are left.
 export function ModelRows({
   choice: { purpose, offered, chosen, choose },
   label,
@@ -111,6 +115,7 @@ export function ModelRows({
   const explanationId = useId();
   const [visited, setVisited] = useState(chosen);
   const refused = refusedOf(usePreferencesHeld().refusal, [PREFERENCES[purpose]]);
+  useEffect(() => () => forgetRefusal([PREFERENCES[purpose]]), [purpose]);
 
   function onKeyDown(event: KeyboardEvent<HTMLElement>) {
     const ready = event.currentTarget.querySelectorAll<HTMLElement>(

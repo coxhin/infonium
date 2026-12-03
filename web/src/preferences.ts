@@ -11,8 +11,9 @@ import { setInterfaceLanguage } from "./words";
 // The owner's preferences, as the service keeps them, held for every component. They are read
 // when the app starts and again whenever its window comes back into view, so that a change made
 // on another device shows. A change shows at once and is sent to the service; refused, it is
-// undone and the reason kept for the place it was made to say. The app's other windows in this
-// browser follow a change: what the service answered is put where they hear of it.
+// undone and the reason kept for the place it was made to say, until a later change is answered
+// or that place is left. The app's other windows in this browser follow a change: what the
+// service answered is put where they hear of it.
 
 // A change the service refused, and why.
 export type PreferenceRefusal = { asked: PreferencesChange; reason: string };
@@ -41,7 +42,8 @@ const listeners = new Set<() => void>();
 // The number of the last change asked for. Changes are sent one after another, so that the
 // service takes them in the order they were made, and only the answer to the last is shown: an
 // earlier answer, or a reading begun before the last change, would show the change undone until
-// the last answer came.
+// the last answer came. A reading waits for the changes sent before it, whose answer it would
+// otherwise show undone if it overtook them.
 let changes = 0;
 let sending: Promise<unknown> = Promise.resolve();
 let choicesMoved = false;
@@ -59,9 +61,9 @@ function onHeldChange(notify: () => void): () => void {
   return () => listeners.delete(notify);
 }
 
-function answered(preferences: Preferences): void {
+function answered(preferences: Preferences, refusal: PreferenceRefusal | undefined): void {
   localStorage.setItem(SHARED_KEY, JSON.stringify(preferences));
-  hold({ ...held, preferences, unread: undefined });
+  hold({ preferences, unread: undefined, refusal });
 }
 
 // The preferences the change names, as they were.
@@ -78,12 +80,12 @@ function send(change: PreferencesChange, onRefused: (reason: string) => void): v
   }
   changes += 1;
   const number = changes;
-  hold({ ...held, preferences: { ...before, ...change }, refusal: undefined });
+  hold({ ...held, preferences: { ...before, ...change } });
   sending = sending.then(() =>
     sendChange(change).then(
       (preferences) => {
         if (number === changes) {
-          answered(preferences);
+          answered(preferences, undefined);
         }
       },
       (error: unknown) => {
@@ -99,22 +101,19 @@ function send(change: PreferencesChange, onRefused: (reason: string) => void): v
 }
 
 // A model this browser chose before the service kept the choice is sent once, where it differs
-// from the preference, and forgotten; one the service no longer offers is dropped unsaid.
+// from the preference, and forgotten; one the service no longer offers, or cannot reach, is
+// dropped unsaid. Each is sent by itself, so that one refused takes no other with it.
 function moveKeptChoices(preferences: Preferences): void {
   if (choicesMoved) {
     return;
   }
   choicesMoved = true;
-  const change: PreferencesChange = {};
   for (const [name, key] of KEPT_CHOICES) {
     const kept = localStorage.getItem(key);
     if (kept !== null && kept !== preferences[name]) {
-      change[name] = kept;
+      send({ [name]: kept }, () => undefined);
     }
     localStorage.removeItem(key);
-  }
-  if (Object.keys(change).length > 0) {
-    send(change, () => undefined);
   }
 }
 
@@ -128,29 +127,39 @@ export function preferencesSent(): Promise<void> {
   );
 }
 
-// Reads the preferences from the service; until they are first read, why they could not be is
-// held instead.
+// Reads the preferences from the service, once the changes sent before have been answered;
+// until they are first read, why they could not be is held instead.
 export function readPreferences(): void {
   const asked = changes;
-  fetchPreferences().then(
-    (preferences) => {
-      if (asked === changes) {
-        answered(preferences);
-      }
-      moveKeptChoices(preferences);
-    },
-    (error: unknown) => {
-      if (held.preferences === undefined) {
-        hold({ ...held, unread: requestReason(error) });
-      }
-    },
-  );
+  preferencesSent()
+    .then(fetchPreferences)
+    .then(
+      (preferences) => {
+        if (asked === changes) {
+          answered(preferences, held.refusal);
+        }
+        moveKeptChoices(preferences);
+      },
+      (error: unknown) => {
+        if (held.preferences === undefined) {
+          hold({ ...held, unread: requestReason(error) });
+        }
+      },
+    );
 }
 
 // Shows the change at once and sends it; one the service refuses is undone, and why is held
 // for the place it was made.
 export function changePreferences(change: PreferencesChange): void {
   send(change, (reason) => hold({ ...held, refusal: { asked: change, reason } }));
+}
+
+// The place that says why a change of one of the preferences named was refused is left: it is
+// not said again there, nor elsewhere.
+export function forgetRefusal(names: readonly (keyof Preferences)[]): void {
+  if (refusedOf(held.refusal, names) !== undefined) {
+    hold({ ...held, refusal: undefined });
+  }
 }
 
 function followAnotherWindow(event: StorageEvent): void {
