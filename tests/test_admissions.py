@@ -460,7 +460,7 @@ def test_a_posting_of_what_the_library_holds_is_admitted_as_that_item_as_it_is_l
 ) -> None:
     app = subscribing_app
     tag = uuid4().hex
-    other = f"other-{tag}"
+    other = new_owner()
     kept: dict[str, dict[str, Any]] = {}
     first = held_postings(app, other, tag, scenario.first, kept)
     address = served_feed(feeds, tag, first)

@@ -47,12 +47,15 @@ from tests.recordings import (
     talks,
 )
 from tests.rereading import recaptioned
-from tests.service import App, as_owner
+from tests.service import App, as_owner, new_owner
 from tests.subscribing import answered, waited_for
 from tests.test_subscriptions_kept import copied_library
 
 # The judgments of K3: the naming of a recording's speakers, which begins again where the service's
 # stopping cut it off, and where it failed only as the recording is read again.
+
+# The owner beside the local one who may import a recording.
+OTHER_OWNER = new_owner()
 
 
 class Cut(StrEnum):
@@ -74,7 +77,7 @@ def cut_off(app: App, cut: Cut, folder: str, tmp_path: Path) -> str:
 
 @given(
     introduced=st.lists(introduced_talks(2, 5), min_size=1, max_size=3),
-    owners=st.lists(st.sampled_from((LOCAL_OWNER, "another-reader")), min_size=3, max_size=3),
+    owners=st.lists(st.sampled_from((LOCAL_OWNER, OTHER_OWNER)), min_size=3, max_size=3),
     cut=st.sampled_from(Cut),
 )
 @FEW_EXAMPLES

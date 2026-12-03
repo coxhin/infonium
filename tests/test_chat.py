@@ -29,7 +29,15 @@ from tests.model_standin import (
     Reply,
     pieces_of,
 )
-from tests.service import LEDGER, OVERVIEW, REVISED, SITE, App, numbered_blocks_asked
+from tests.service import (
+    LEDGER,
+    OVERVIEW,
+    REVISED,
+    SITE,
+    App,
+    new_owner,
+    numbered_blocks_asked,
+)
 
 LEDGER_TITLE = "Quillmoor ledger"
 QUESTION = "When did the night ferry leave?"
@@ -504,7 +512,8 @@ def test_a_conversation_is_kept_by_item_and_by_owner(app: App, ledger: Ledger) -
     app.model.reset(says(["Of the ledger."]))
     answered_turn(asking(app.client, conversation_path(ledger.item_id), QUESTION))
     assert item_turns(app, other) == [], "a conversation of one item shows in another's"
-    api.app.dependency_overrides[api.current_owner] = lambda: "another-owner"
+    stranger = new_owner()
+    api.app.dependency_overrides[api.current_owner] = lambda: stranger
     try:
         foreign = app.client.get(conversation_path(ledger.item_id))
         own_item = app.read("/ledger")

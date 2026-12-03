@@ -1,4 +1,5 @@
 import logging
+import re
 from array import array
 from concurrent.futures import Future, ThreadPoolExecutor
 from enum import StrEnum
@@ -12,6 +13,7 @@ from pydantic import AfterValidator, BaseModel, Field, validate_call
 from infonium.document import WORD_GAP, Block, BlockKind, BlockNumber, Document
 from infonium.embedding import ENGINE_AWAY, Embedder, EmbeddingEngine, Vector
 from infonium.library import (
+    LOCAL_OWNER,
     LibraryStore,
     OwnerTransaction,
     document_table,
@@ -62,9 +64,16 @@ TITLE_GAP = "\n"
 # engine that was away is back, and how soon a document read while no one searches is indexed.
 CATCH_UP_SECONDS = 10.0
 
+# Each owner's words are kept in a table of the owner's own, named by this and the owner id, so
+# that the rank of a block weighs how often a word stands in that owner's blocks alone. A library
+# kept before kept every owner's words in one table of this name.
 WORDS_TABLE = "search_words"
 WORDS_COLUMN = "words"
-OWNER_COLUMN = "owner"
+ROW_ID = "rowid"
+# The name of an owner's table is written into the statements, so it is made only of an owner id
+# of the forms the library gives: local's, or the 32 hexadecimal digits of an account's.
+OWNER_ID = re.compile(rf"{LOCAL_OWNER}|[0-9a-f]{{32}}")
+NO_OWNER_ID = "{owner!r} is no owner id the library gives, so it names no table of words"
 
 # The documents the index holds, and how many of their blocks it holds.
 indexed_document_table = sqlalchemy.Table(
@@ -102,22 +111,14 @@ indexed_block_table = sqlalchemy.Table(
     sqlalchemy.Index("search_block_vectors", "owner", "vector_model"),
     sqlite_autoincrement=True,
 )
-# The words of each block as the index takes them, and its owner; only the index's terms are
-# kept, not the words.
+# The words of each block of an owner's as the index takes them, under the block's id; only the
+# index's terms are kept, not the words.
 CREATE_WORDS = (
-    f"CREATE VIRTUAL TABLE {WORDS_TABLE} USING fts5({WORDS_COLUMN}, "
-    f"{OWNER_COLUMN} UNINDEXED, content='', contentless_delete=1, contentless_unindexed=1, "
-    f"tokenize='{TOKENIZER}')"
+    f"CREATE VIRTUAL TABLE IF NOT EXISTS {{table}} USING fts5({WORDS_COLUMN}, content='', "
+    f"contentless_delete=1, tokenize='{TOKENIZER}')"
 )
+DROP_SHARED_WORDS = f"DROP TABLE IF EXISTS {WORDS_TABLE}"
 DROP_LEFT_OWNERS = f"DROP TABLE IF EXISTS {WORDS_TABLE}_content"
-words_table = sqlalchemy.table(
-    WORDS_TABLE,
-    sqlalchemy.column("rowid", sqlalchemy.Integer),
-    sqlalchemy.column(WORDS_COLUMN, sqlalchemy.String),
-    sqlalchemy.column(OWNER_COLUMN, sqlalchemy.String),
-)
-words_match = sqlalchemy.literal_column(WORDS_TABLE).op("MATCH")
-words_rank = sqlalchemy.func.bm25(sqlalchemy.literal_column(WORDS_TABLE))
 RANK_LABEL = "rank"
 MATCHED_LABEL = "matched"
 MATERIALIZED = "MATERIALIZED"
@@ -189,17 +190,39 @@ class WaitingBlock(BaseModel):
     text: str
 
 
-def create_words(
+def drop_shared_words(
     target: sqlalchemy.MetaData, connection: sqlalchemy.Connection, **kw: object
 ) -> None:
-    # SQLite 3.51 leaves the table of owners behind when the words are dropped, and will not
-    # make the words again beside it.
-    if not sqlalchemy.inspect(connection).has_table(WORDS_TABLE):
-        connection.exec_driver_sql(DROP_LEFT_OWNERS)
-        connection.exec_driver_sql(CREATE_WORDS)
+    # The table that held every owner's words in a library kept before goes as the library opens:
+    # each owner's part of the index is then not whole, and is built again into the owner's own
+    # table. SQLite 3.51 leaves that table's column of owners behind when it is dropped.
+    connection.exec_driver_sql(DROP_SHARED_WORDS)
+    connection.exec_driver_sql(DROP_LEFT_OWNERS)
 
 
-sqlalchemy.event.listen(metadata, "after_create", create_words)
+sqlalchemy.event.listen(metadata, "after_create", drop_shared_words)
+
+
+def words_table_name(owner: str) -> str:
+    if not OWNER_ID.fullmatch(owner):
+        raise ValueError(NO_OWNER_ID.format(owner=owner))
+    return f"{WORDS_TABLE}_{owner}"
+
+
+def owner_words(owner: str) -> sqlalchemy.TableClause:
+    return sqlalchemy.table(
+        words_table_name(owner),
+        sqlalchemy.column(ROW_ID, sqlalchemy.Integer),
+        sqlalchemy.column(WORDS_COLUMN, sqlalchemy.String),
+    )
+
+
+def make_words(transaction: OwnerTransaction) -> None:
+    # The owner's table of words, where the owner has none yet. Made, it is made at once, apart
+    # from the rest of the transaction; where it is there, nothing waits for another writer.
+    transaction.connection.exec_driver_sql(
+        CREATE_WORDS.format(table=words_table_name(transaction.owner))
+    )
 
 
 def is_meaningful(block: Block) -> bool:
@@ -253,19 +276,22 @@ def found_by_words(
     cap: int = CANDIDATES,
 ) -> list[int]:
     # The words are matched first, by themselves: joined to the blocks in one query, SQLite
-    # would match them again for every block of the owner.
+    # would match them again for every block of the owner. They are ranked by the owner's own
+    # table, so that how often a word stands in another owner's blocks changes nothing.
     if not expression:
         return []
+    words = owner_words(transaction.owner)
+    table = sqlalchemy.literal_column(words.name, sqlalchemy.String)
     matched = (
-        sqlalchemy.select(words_table.c.rowid, words_rank.label(RANK_LABEL))
-        .where(words_match(expression), words_table.c.owner == transaction.owner)
+        sqlalchemy.select(words.c[ROW_ID], sqlalchemy.func.bm25(table).label(RANK_LABEL))
+        .where(table.op("MATCH")(expression))
         .cte(MATCHED_LABEL)
         .prefix_with(MATERIALIZED)
     )
     return list(
         transaction.connection.execute(
-            sqlalchemy.select(matched.c.rowid)
-            .join(indexed_block_table, indexed_block_table.c.id == matched.c.rowid)
+            sqlalchemy.select(matched.c[ROW_ID])
+            .join(indexed_block_table, indexed_block_table.c.id == matched.c[ROW_ID])
             .where(indexed_block_table.c.owner == transaction.owner, *conditions)
             .order_by(matched.c[RANK_LABEL])
             .limit(cap)
@@ -367,8 +393,7 @@ def is_whole(transaction: OwnerTransaction) -> bool:
         .where(indexed_block_table.c.owner == owner)
         .scalar_subquery(),
         sqlalchemy.select(sqlalchemy.func.count())
-        .select_from(words_table)
-        .where(words_table.c.owner == owner)
+        .select_from(owner_words(owner))
         .scalar_subquery(),
     )
     return len(set(transaction.connection.execute(sqlalchemy.select(*counted)).one())) == 1
@@ -377,7 +402,7 @@ def is_whole(transaction: OwnerTransaction) -> bool:
 def take_out_all(transaction: OwnerTransaction) -> None:
     owner = transaction.owner
     connection = transaction.connection
-    connection.execute(sqlalchemy.delete(words_table).where(words_table.c.owner == owner))
+    connection.execute(sqlalchemy.delete(owner_words(owner)))
     connection.execute(
         sqlalchemy.delete(indexed_block_table).where(indexed_block_table.c.owner == owner)
     )
@@ -398,8 +423,9 @@ def take_out(transaction: OwnerTransaction, document: str) -> None:
         .all()
     )
     if block_ids:
+        words = owner_words(transaction.owner)
         transaction.connection.execute(
-            sqlalchemy.delete(words_table).where(words_table.c.rowid.in_(block_ids))
+            sqlalchemy.delete(words).where(words.c[ROW_ID].in_(block_ids))
         )
     # The document's blocks go with it.
     transaction.connection.execute(
@@ -454,9 +480,9 @@ def take_in(transaction: OwnerTransaction, document_id: str) -> None:
         .all()
     )
     connection.execute(
-        sqlalchemy.insert(words_table),
+        sqlalchemy.insert(owner_words(owner)),
         [
-            {"rowid": block_id, WORDS_COLUMN: indexed_words(block.text), OWNER_COLUMN: owner}
+            {ROW_ID: block_id, WORDS_COLUMN: indexed_words(block.text)}
             for block_id, (_, block) in zip(block_ids, worded, strict=True)
         ],
     )
@@ -485,6 +511,7 @@ class BlockIndex:
         # An owner's part of the index that is not whole is built again from nothing.
         for owner in self.store.owners():
             with self.turn, self.store.transaction(owner) as transaction:
+                make_words(transaction)
                 if not is_whole(transaction):
                     logger.warning(
                         "the index of %s's blocks is not whole; it is built again", owner
@@ -538,6 +565,7 @@ class BlockIndex:
         # The owner's documents that items hold now are indexed, and those that no item holds
         # any more are taken out, each document in a transaction of its own.
         with self.store.transaction(owner) as transaction:
+            make_words(transaction)
             held = set(
                 transaction.connection.execute(
                     sqlalchemy.select(kept_document_id).where(
