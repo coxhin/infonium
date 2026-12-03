@@ -1,4 +1,4 @@
-import { useId, useRef, useState } from "react";
+import { useId, useRef, useState, type ReactNode } from "react";
 import {
   chooseFollows,
   pollSubscription,
@@ -10,19 +10,108 @@ import {
 } from "./client";
 import { usePress, type Press } from "./pressing";
 import { Moment, toldAhead, toldPast } from "./when";
+import { useWords, type Words } from "./words";
 import "./heard.css";
 
-const FOLLOWS_NAMES: Record<Follows, string> = {
-  reads: "自动读取新条目",
-  lists: "只列出新条目",
-  paused: "暂停",
+const FOLLOWS_NAMES: Record<Follows, Words> = {
+  reads: { zh: "自动读取新条目", en: "Read new items automatically" },
+  lists: { zh: "只列出新条目", en: "Only list new items" },
+  paused: { zh: "暂停", en: "Paused" },
 };
-const WHAT_GOES = "之后不再检查它，它的条目列表也会删去；已经读取的文章仍留在文库里。";
+const FOLLOWS: Words = { zh: "更新方式", en: "Updates" };
+const FOLLOWS_UNCHANGED: Words = { zh: "没有改变更新方式：", en: "Updates not changed: " };
+const UNSUBSCRIBE: Words = { zh: "取消订阅", en: "Unsubscribe" };
+const UNSUBSCRIBING: Words = { zh: "正在取消…", en: "Unsubscribing…" };
+const KEEP: Words = { zh: "保留", en: "Keep" };
+const UNSUBSCRIBE_ASKED: Words<(title: string) => string> = {
+  zh: (title) => `取消订阅“${title}”？`,
+  en: (title) => `Unsubscribe from “${title}”? `,
+};
+const WHAT_GOES: Words = {
+  zh: "之后不再检查它，它的条目列表也会删去；已经读取的文章仍留在文库里。",
+  en: "It will no longer be checked, and its list of items will be deleted; the items already read stay in the library.",
+};
+const NOT_UNSUBSCRIBED: Words = { zh: "没有取消订阅", en: "Not unsubscribed" };
+const NEW_TAB: Words = { zh: "（在新标签页打开网站）", en: " (opens the site in a new tab)" };
+const CHECKING: Words = { zh: "正在检查…", en: "Checking…" };
+const CHECK_NOW: Words = { zh: "立即检查", en: "Check now" };
+const NOT_CHECKED: Words = { zh: "没有开始检查", en: "Check not started" };
+const SEE_ALL: Words = { zh: "全部标为已读", en: "Mark all as read" };
+const NOT_SEEN: Words = { zh: "没有标为已读", en: "Not marked as read" };
+// What was not done, and why.
+const REFUSED: Words<(doing: string, reason: string) => string> = {
+  zh: (doing, reason) => `${doing}：${reason}`,
+  en: (doing, reason) => `${doing}: ${reason}`,
+};
+const CHECKING_FOR_NEW: Words = { zh: "正在检查新条目…", en: "Checking for new items…" };
+// What a poll found, by the count of new postings.
+const FOUND: Words<(found: number) => string> = {
+  zh: (found) => (found === 0 ? "没有新条目" : `发现 ${found} 条新条目`),
+  en: (found) =>
+    found === 0 ? "no new items" : found === 1 ? "1 new item found" : `${found} new items found`,
+};
+// The last poll, made when given, and what it found.
+const LAST_SETTLED: Words<(at: ReactNode, found: string) => ReactNode> = {
+  zh: (at, found) => (
+    <>
+      上次检查：{at}，{found}。
+    </>
+  ),
+  en: (at, found) => (
+    <>
+      Last check: {at}, {found}.
+    </>
+  ),
+};
+// The last poll, which failed when given, why, and how many times in a row it has failed.
+const LAST_FAILED: Words<(at: ReactNode, reason: string, failures: number) => ReactNode> = {
+  zh: (at, reason, failures) => (
+    <>
+      上次检查失败（{at}）：{reason}
+      {failures > 1 && `。已连续失败 ${failures} 次`}。
+    </>
+  ),
+  en: (at, reason, failures) => (
+    <>
+      Last check failed ({at}): {reason}
+      {failures > 1 && `. Failed ${failures} times in a row`}.
+    </>
+  ),
+};
+const PAUSED_LINE: Words<(last: ReactNode) => ReactNode> = {
+  zh: (last) => <>已暂停，不会自动检查。{last}</>,
+  en: (last) => <>Paused, not checked automatically. {last}</>,
+};
+const NEXT_CHECK: Words<(last: ReactNode, due: ReactNode) => ReactNode> = {
+  zh: (last, due) => (
+    <>
+      {last}下次检查：{due}。
+    </>
+  ),
+  en: (last, due) => (
+    <>
+      {last} Next check: {due}.
+    </>
+  ),
+};
+const NEXT_RETRY: Words<(last: ReactNode, due: ReactNode) => ReactNode> = {
+  zh: (last, due) => (
+    <>
+      {last}下次重试：{due}。
+    </>
+  ),
+  en: (last, due) => (
+    <>
+      {last} Next retry: {due}.
+    </>
+  ),
+};
 
-function Refusal({ press, doing }: { press: Press; doing: string }) {
+function Refusal({ press, doing }: { press: Press; doing: Words }) {
+  const say = useWords();
   return press.state === "refused" ? (
     <p className="status failed" role="alert">
-      {doing}：{press.reason}
+      {say(REFUSED)(say(doing), press.reason)}
     </p>
   ) : null;
 }
@@ -31,34 +120,24 @@ function Refusal({ press, doing }: { press: Press; doing: string }) {
 // why it failed, and when the next is due; or that the subscription is paused, and so polled
 // only when the reader asks.
 function PollLine({ subscription, now }: { subscription: Subscription; now: Date }) {
+  const say = useWords();
   const { poll, follows } = subscription;
   if (poll.kind === "underway") {
-    return <p className="poll-line">正在检查新条目…</p>;
+    return <p className="poll-line">{say(CHECKING_FOR_NEW)}</p>;
   }
-  const at = <Moment at={poll.at} told={toldPast(poll.at, now)} />;
-  const due = <Moment at={poll.due} told={toldAhead(poll.due, now)} />;
+  const at = <Moment at={poll.at} told={toldPast(poll.at, now, say)} />;
+  const due = <Moment at={poll.due} told={toldAhead(poll.due, now, say)} />;
   const last =
-    poll.kind === "settled" ? (
-      <>
-        上次检查：{at}，{poll.found === 0 ? "没有新条目" : `发现 ${poll.found} 条新条目`}。
-      </>
-    ) : (
-      <>
-        上次检查失败（{at}）：{poll.reason}
-        {poll.failures > 1 && `。已连续失败 ${poll.failures} 次`}。
-      </>
-    );
+    poll.kind === "settled"
+      ? say(LAST_SETTLED)(at, say(FOUND)(poll.found))
+      : say(LAST_FAILED)(at, poll.reason, poll.failures);
   if (follows === "paused") {
-    return <p className="poll-line">已暂停，不会自动检查。{last}</p>;
+    return <p className="poll-line">{say(PAUSED_LINE)(last)}</p>;
   }
   return poll.kind === "settled" ? (
-    <p className="poll-line">
-      {last}下次检查：{due}。
-    </p>
+    <p className="poll-line">{say(NEXT_CHECK)(last, due)}</p>
   ) : (
-    <p className="poll-line failed">
-      {last}下次重试：{due}。
-    </p>
+    <p className="poll-line failed">{say(NEXT_RETRY)(last, due)}</p>
   );
 }
 
@@ -70,6 +149,7 @@ function Unsubscribe({
   subscription: Subscription;
   onRemoved: () => void;
 }) {
+  const say = useWords();
   const [asking, setAsking] = useState(false);
   const { press, ask } = usePress();
   const offer = useRef<HTMLButtonElement>(null);
@@ -84,7 +164,7 @@ function Unsubscribe({
   if (!asking) {
     return (
       <button ref={offer} className="quiet" onClick={() => setAsking(true)}>
-        取消订阅
+        {say(UNSUBSCRIBE)}
       </button>
     );
   }
@@ -100,20 +180,20 @@ function Unsubscribe({
         }
       }}
     >
-      <p id={askId}>{`取消订阅“${subscription.title}”？` + WHAT_GOES}</p>
+      <p id={askId}>{say(UNSUBSCRIBE_ASKED)(subscription.title) + say(WHAT_GOES)}</p>
       <span className="confirm-choices">
         <button
           className="danger"
           aria-disabled={press.state === "asking"}
           onClick={() => ask(() => unsubscribe(subscription.id), onRemoved)}
         >
-          {press.state === "asking" ? "正在取消…" : "取消订阅"}
+          {say(press.state === "asking" ? UNSUBSCRIBING : UNSUBSCRIBE)}
         </button>
         <button className="quiet" autoFocus onClick={cancel}>
-          保留
+          {say(KEEP)}
         </button>
       </span>
-      <Refusal press={press} doing="没有取消订阅" />
+      <Refusal press={press} doing={NOT_UNSUBSCRIBED} />
     </div>
   );
 }
@@ -190,6 +270,7 @@ export function SubscriptionHead({
   onSeenAll: (subscription: Subscription) => void;
   onRemoved: () => void;
 }) {
+  const say = useWords();
   const polling = usePress();
   const seeing = usePress();
   const choice = useFollowsChoice(subscription.id, onAnswer);
@@ -217,7 +298,7 @@ export function SubscriptionHead({
           <a href={subscription.site} target="_blank" rel="noreferrer noopener">
             {subscription.title}
             <span aria-hidden="true"> ↗</span>
-            <span className="heard">（在新标签页打开网站）</span>
+            <span className="heard">{say(NEW_TAB)}</span>
           </a>
         )}
       </h2>
@@ -230,19 +311,19 @@ export function SubscriptionHead({
             !underway && polling.ask(() => pollSubscription(subscription.id), onAnswer)
           }
         >
-          {underway ? "正在检查…" : "立即检查"}
+          {say(underway ? CHECKING : CHECK_NOW)}
         </button>
         {subscription.unseen > 0 && (
           <button aria-disabled={seeing.press.state === "asking"} onClick={seeAll}>
-            全部标为已读
+            {say(SEE_ALL)}
           </button>
         )}
       </div>
-      <Refusal press={polling.press} doing="没有开始检查" />
-      <Refusal press={seeing.press} doing="没有标为已读" />
+      <Refusal press={polling.press} doing={NOT_CHECKED} />
+      <Refusal press={seeing.press} doing={NOT_SEEN} />
       <div className="subscription-controls">
         <label className="follows" htmlFor={followsId}>
-          更新方式
+          {say(FOLLOWS)}
         </label>
         <select
           id={followsId}
@@ -251,14 +332,15 @@ export function SubscriptionHead({
         >
           {(Object.keys(FOLLOWS_NAMES) as Follows[]).map((follows) => (
             <option key={follows} value={follows}>
-              {FOLLOWS_NAMES[follows]}
+              {say(FOLLOWS_NAMES[follows])}
             </option>
           ))}
         </select>
       </div>
       {choice.refusal !== undefined && (
         <p className="status failed" role="alert">
-          没有改变更新方式：{choice.refusal}
+          {say(FOLLOWS_UNCHANGED)}
+          {choice.refusal}
         </p>
       )}
       <Unsubscribe subscription={subscription} onRemoved={onRemoved} />

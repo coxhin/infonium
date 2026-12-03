@@ -1,13 +1,25 @@
+import { useWords, type Words } from "./words";
 import "./heard.css";
 import "./newmarks.css";
+
+const NEW_ITEMS: Words<(count: number) => string> = {
+  zh: (count) => `${count} 条新条目`,
+  en: (count) => (count === 1 ? "1 new item" : `${count} new items`),
+};
+const COMMA: Words = { zh: "，", en: ", " };
+const NEW: Words = { zh: "（新）", en: " (new)" };
 
 // How many new items there are, as a small count beside a name; a screen reader hears what it
 // counts.
 export function NewCount({ count }: { count: number }) {
+  const say = useWords();
   return (
-    <span className="new-count" title={`${count} 条新条目`}>
+    <span className="new-count" title={say(NEW_ITEMS)(count)}>
       <span aria-hidden="true">{count}</span>
-      <span className="heard">，{count} 条新条目</span>
+      <span className="heard">
+        {say(COMMA)}
+        {say(NEW_ITEMS)(count)}
+      </span>
     </span>
   );
 }
@@ -23,5 +35,6 @@ export function NewDot() {
 }
 
 export function NewHeard() {
-  return <span className="heard">（新）</span>;
+  const say = useWords();
+  return <span className="heard">{say(NEW)}</span>;
 }

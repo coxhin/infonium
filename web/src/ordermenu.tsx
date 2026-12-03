@@ -1,9 +1,18 @@
 import { MenuItem, Popup, useToggled } from "./menu";
 import type { Order } from "./sidebarselection";
 import { Sign } from "./signs";
+import { useWords, type Words } from "./words";
 
-const ORDER_NAMES: Record<Order, string> = { name: "按名称排列", new: "按新来源数排列" };
-const TITLE = "分类和订阅的排列";
+const ORDER_NAMES: Record<Order, Words> = {
+  name: { zh: "按名称排列", en: "By name" },
+  new: { zh: "按新来源数排列", en: "By number of new items" },
+};
+const TITLE: Words = { zh: "分类和订阅的排列", en: "Order of folders and subscriptions" };
+// The press as it says the order chosen.
+const TOLD: Words<(title: string, order: string) => string> = {
+  zh: (title, order) => `${title}：${order}`,
+  en: (title, order) => `${title}: ${order}`,
+};
 
 // The press that opens the menu of the orders folders and subscriptions can stand in, and the menu.
 // The press says the order they stand in now; the menu, left by a choice or by a key, gives the
@@ -15,8 +24,9 @@ export function OrderMenu({
   order: Order;
   onChoose: (order: Order) => void;
 }) {
+  const say = useWords();
   const { control, opening, leave } = useToggled("left");
-  const told = `${TITLE}：${ORDER_NAMES[order]}`;
+  const told = say(TOLD)(say(TITLE), say(ORDER_NAMES[order]));
 
   return (
     <>
@@ -24,9 +34,9 @@ export function OrderMenu({
         <Sign of="sort" />
       </button>
       {opening !== undefined && (
-        <Popup opening={opening} role="menu" label={TITLE} onLeave={leave}>
+        <Popup opening={opening} role="menu" label={say(TITLE)} onLeave={leave}>
           <p className="menu-heading" aria-hidden="true">
-            {TITLE}
+            {say(TITLE)}
           </p>
           {(Object.keys(ORDER_NAMES) as Order[]).map((each) => (
             <MenuItem
@@ -37,7 +47,7 @@ export function OrderMenu({
                 leave(true);
               }}
             >
-              {ORDER_NAMES[each]}
+              {say(ORDER_NAMES[each])}
             </MenuItem>
           ))}
         </Popup>

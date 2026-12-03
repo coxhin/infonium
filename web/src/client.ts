@@ -1,6 +1,7 @@
 import createClient from "openapi-fetch";
 import type { components, paths } from "./protocol";
 import { reasonOf } from "./loading";
+import { wordsNow, type Words } from "./words";
 
 type Schemas = components["schemas"];
 export type ItemEntry = Schemas["ItemEntry"];
@@ -95,11 +96,17 @@ export function pictureLink(documentId: string, name: string): string {
 // passages; the passage's id follows.
 export const PASSAGE_LINK = "passage:";
 
+const PLACELESS: Words = { zh: "这段文字没有位置", en: "The passage has no place" };
+// Between the problems the service found in a request, where it found more than one.
+const PROBLEMS_APART: Words = { zh: "；", en: "; " };
+const UNSUCCESSFUL: Words = { zh: "请求没有成功", en: "The request did not succeed" };
+const NOTHING_SENT: Words = { zh: "服务没有送来任何内容", en: "The service sent nothing" };
+
 // The anchors of a passage the service gave, which holds one at least.
 export function anchorsOf(passage: Passage): Anchors {
   const [first, ...rest] = passage.anchors;
   if (first === undefined) {
-    throw new Error("这段文字没有位置");
+    throw new Error(wordsNow(PLACELESS));
   }
   return [first, ...rest];
 }
@@ -109,7 +116,10 @@ function refusalText(refusal: Refusal | undefined): string {
   if (typeof detail === "string") {
     return detail;
   }
-  return detail?.map((problem) => problem.msg).join("；") ?? "请求没有成功";
+  return (
+    detail?.map((problem) => problem.msg).join(wordsNow(PROBLEMS_APART)) ??
+    wordsNow(UNSUCCESSFUL)
+  );
 }
 
 // The service answered a request with a status other than success, so it did nothing of what
@@ -145,7 +155,7 @@ async function settled<Data>(
 // answers 502 itself where a model call failed, which a request that calls no model never
 // meets, and 503 where the subscriptions' schedule has stopped, saying why.
 const UNANSWERED_STATUSES: ReadonlySet<number> = new Set([502, 503, 504]);
-const UNANSWERED = "连不上服务";
+const UNANSWERED: Words = { zh: "连不上服务", en: "Cannot reach the service" };
 
 // Whether a request that calls no model failed because the service did not answer it: a
 // gateway said so, or no answer came at all.
@@ -159,7 +169,7 @@ export function isUnanswered(error: unknown): boolean {
 // answer is said as such rather than by the gateway's bare refusal, and one that refused says
 // why in its own words.
 export function requestReason(error: unknown): string {
-  return error instanceof Refused && isUnanswered(error) ? UNANSWERED : reasonOf(error);
+  return error instanceof Refused && isUnanswered(error) ? wordsNow(UNANSWERED) : reasonOf(error);
 }
 
 // A request that answers with nothing when it succeeds.
@@ -194,7 +204,7 @@ async function* eventLines(
     throw refused(error, response);
   }
   if (data === undefined || data === null) {
-    throw new Error("服务没有送来任何内容");
+    throw new Error(wordsNow(NOTHING_SENT));
   }
   const arriving = data.getReader();
   const decoder = new TextDecoder();
