@@ -1,5 +1,9 @@
 import asyncio
+import socket
+from collections.abc import Callable, Mapping
+from ipaddress import ip_address
 from pathlib import Path
+from typing import Any
 
 from pydantic import BaseModel
 from starlette.types import Receive, Scope, Send
@@ -12,6 +16,7 @@ from starlette.types import Receive, Scope, Send
 # name for the addresses the site gives it, localhost for this machine among them.
 PUBLIC_LOOKING = frozenset({"pictures.test", "news.test", "cdn.test"})
 LOCALHOST = ("127.0.0.1", "::1")
+LOCAL_NAMES = {"localhost": LOCALHOST}
 # A name that a resolver gives an address of a home network for, beside a public one.
 REBOUND_NAME = "rebound.example"
 REBOUND_ADDRESSES = ("93.184.215.14", "192.168.1.20")
@@ -36,18 +41,43 @@ def moved(address: str) -> Answer:
     return Answer(status=302, headers={"location": address})
 
 
+def resolver(names: Mapping[str, tuple[str, ...]]) -> Callable[..., list[Any]]:
+    # A lookup as a resolver of this machine answers it, without the network: an address stands
+    # for itself, a name for the addresses named for it, and any other name names nothing.
+    def lookup(host: str, port: Any, *arguments: Any, **options: Any) -> list[Any]:
+        addresses = names.get(host, (host,))
+        try:
+            found = [ip_address(address) for address in addresses]
+        except ValueError:
+            raise socket.gaierror(socket.EAI_NONAME, "Name or service not known") from None
+        return [
+            (
+                socket.AF_INET6 if address.version == 6 else socket.AF_INET,
+                socket.SOCK_STREAM,
+                socket.IPPROTO_TCP,
+                "",
+                (str(address), port, 0, 0) if address.version == 6 else (str(address), port),
+            )
+            for address in found
+        ]
+
+    return lookup
+
+
 class PublicSite:
     # The site of this machine, answering in the order it is asked: what it heard, by host and
-    # path, and the most requests it answered at once. A host may be led to a server of a
-    # socket of its own instead; and the resolver gives a name the addresses named for it.
+    # path, and the most requests it answered at once. The names it answers for are taken for
+    # public, and a test may add others; a host may be led to a server of a socket of its own
+    # instead; and the resolver gives a name the addresses named for it.
     def __init__(self) -> None:
         self.answers: dict[str, Answer] = {}
         self.heard: list[tuple[str, dict[str, str]]] = []
         self.answering = 0
         self.most_at_once = 0
+        self.public_names = set(PUBLIC_LOOKING)
         self.servers: dict[str, Path] = {}
         self.names: dict[str, tuple[str, ...]] = {
-            "localhost": LOCALHOST,
+            **LOCAL_NAMES,
             REBOUND_NAME: REBOUND_ADDRESSES,
         }
         # Where the site answers over TLS, while it does.

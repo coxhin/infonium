@@ -13,8 +13,8 @@ from urllib.parse import quote, quote_plus
 import httpx
 from pydantic import Field, SecretStr, TypeAdapter, ValidationError
 
-from infonium import lineage
-from infonium.document import OVERDUE_SOURCE, Tagged, error_text
+from infonium import egress, lineage
+from infonium.document import NOT_PUBLIC_SOURCE, OVERDUE_SOURCE, Tagged, error_text
 from infonium.subscriptions.discovery import (
     Discovered,
     discovered_feed,
@@ -33,8 +33,9 @@ from infonium.subscriptions.fetcher import Fetched, Validators, fetched_feed, sh
 # against another site's bytes, which may inflate, trickle, or make a parser or a pattern
 # grow. The service parses, matches and inflates none of them.
 FETCHER = [sys.executable, lineage.RUN_AS_MODULE, __spec__.name]
-# It takes, of infonium's environment, the PATH, the locale, the proxies, which httpx and yt-dlp
-# read, and yt-dlp's own settings, as the fetcher of media pages does.
+# It takes, of infonium's environment, the PATH, the locale, the proxies, which httpx reads for
+# the RSSHub instance alone, and yt-dlp's own settings, as the fetcher of media pages does: every
+# other address is fetched through egress, which takes no proxy.
 FETCHER_TAKES = re.compile(
     "|".join((lineage.SEARCH_PATH, lineage.LOCALE, lineage.PROXIES, lineage.YTDLP_SETTINGS))
 )
@@ -56,9 +57,15 @@ KEY_VARIABLE = "RSSHUB_ACCESS_KEY"
 KEY_SHOWN = "…"
 # What the service is told of an operation that ended without its result.
 OUTGROWN = "{source} holds more than infonium reads"
-# Endings that polls meet all the time, and a bound that a feed passed, whose place in the code
-# says nothing.
-EXPECTED_ENDINGS = (UnreadableFeed, httpx.HTTPError, httpx.InvalidURL, MemoryError)
+# Endings that polls meet all the time, and a bound that a feed or a host passed, whose place in
+# the code says nothing.
+EXPECTED_ENDINGS = (
+    UnreadableFeed,
+    httpx.HTTPError,
+    httpx.InvalidURL,
+    egress.NotPublicAddress,
+    MemoryError,
+)
 UNANSWERED = "the fetcher of {source} ended without an answer, with status {status}"
 
 
@@ -154,8 +161,9 @@ def refusal(operation: Operation, said: str) -> str:
 
 def told(operation: Operation, ending: Exception, key: str | None) -> str:
     # What ended an operation, in the words a reader is told: what it refused as it stands, a
-    # failure of the connection with the address and what failed, and memory run out as a
-    # source that holds more than infonium reads.
+    # failure of the connection with the address and what failed, a host off the public internet
+    # as the address the reader gave leading there, and memory run out as a source that holds
+    # more than infonium reads.
     match ending:
         case UnreadableFeed():
             return str(ending)
@@ -163,6 +171,8 @@ def told(operation: Operation, ending: Exception, key: str | None) -> str:
             said = unreached(failed_at(ending, operation.address, key), ending)
         case httpx.InvalidURL():
             said = unreached(operation.address, ending)
+        case egress.NotPublicAddress():
+            said = NOT_PUBLIC_SOURCE.format(source=operation.address)
         case MemoryError():
             said = OUTGROWN.format(source=operation.address)
         case _:

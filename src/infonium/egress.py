@@ -235,14 +235,13 @@ def not_public(found: list[tuple[Any, ...]]) -> list[str]:
     return [place[0] for *_, place in found if not is_public(ip_address(place[0]), networks)]
 
 
-def is_public_host(host: str) -> bool:
-    # Whether a host that another program will connect to has an address, and every address it
-    # has, of any family, is public.
+def looked_up(host: str) -> list[tuple[Any, ...]]:
+    # The addresses of every family that a lookup finds for a host another program connects to:
+    # none for a name that names nothing, or that no lookup takes.
     try:
-        found = socket.getaddrinfo(host, None, type=socket.SOCK_STREAM)
-    except socket.gaierror:
-        return False
-    return not not_public(found)
+        return socket.getaddrinfo(host, None, type=socket.SOCK_STREAM)
+    except (socket.gaierror, ValueError):
+        return []
 
 
 def public_connection(host: str, port: int) -> socket.socket:

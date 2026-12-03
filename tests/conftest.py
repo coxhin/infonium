@@ -3,19 +3,16 @@ import socket
 import sys
 from collections.abc import Callable, Iterator
 from functools import cache
-from ipaddress import ip_address
 from pathlib import Path
-from typing import Any
 
 import httpx
 import pytest
-import yt_dlp
 from fastapi.testclient import TestClient
 from hypothesis import settings
 from playwright.sync_api import Browser, sync_playwright
 from pydantic import SecretStr
 
-from infonium import api, egress, embedding, intake, search, speech
+from infonium import api, egress, embedding, intake, media, search, speech
 from infonium.language_model import WireApi
 from infonium.library import LibraryStore
 from infonium.settings import Settings
@@ -48,7 +45,7 @@ from tests.model_standin import (
     ModelStandin,
     model_standin,
 )
-from tests.public_sites import HTTPS_PORT, PUBLIC_LOOKING, PublicSite
+from tests.public_sites import HTTPS_PORT, LOCAL_NAMES, PublicSite, resolver
 from tests.service import LOWERED_FETCH_BYTES, LOWERED_FETCH_SECONDS, App, Site, digest_reply
 from tests.subscribing import reading_held
 from tests.unix_server import unix_server
@@ -286,10 +283,14 @@ def app(start_app: Callable[..., App]) -> App:
 @pytest.fixture
 def feed_sites(monkeypatch: pytest.MonkeyPatch) -> FeedSites:
     # The stand-in sites that a feed is polled and found from, and yt-dlp beside them, with the
-    # limits of a fetch and of a discovery lowered, by the names the modules give them.
+    # limits of a fetch and of a discovery lowered, by the names the modules give them. A host
+    # that a route of RSSHub names is looked up as public_site looks one up, with no name but
+    # localhost known.
     standin = FeedSites()
+    monkeypatch.setattr(egress, "public_transport", standin.transport)
+    monkeypatch.setattr(socket, "getaddrinfo", resolver(LOCAL_NAMES))
     monkeypatch.setattr(httpx, "Client", standin.client())
-    monkeypatch.setattr(yt_dlp, "YoutubeDL", standin.yt_dlp.youtube_dl())
+    monkeypatch.setattr(media, "HeldDownloader", standin.yt_dlp.youtube_dl())
     for module in (fetcher, discovery):
         monkeypatch.setattr(module, "FEED_LIMIT_SECONDS", LOWERED_FEED_SECONDS)
         monkeypatch.setattr(module, "FEED_LIMIT_BYTES", LOWERED_FEED_BYTES)
@@ -330,30 +331,13 @@ def public_site(monkeypatch: pytest.MonkeyPatch) -> Iterator[PublicSite]:
     with unix_server(served, lifespan="off") as path:
 
         def connection(host: str, port: int) -> socket.socket:
-            if host not in PUBLIC_LOOKING | served.servers.keys():
+            if host not in served.public_names | served.servers.keys():
                 return judged(host, port)
             secure = served.secure if port == HTTPS_PORT else None
             local = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
             local.connect(str(served.servers.get(host, secure or path)))
             return local
 
-        def lookup(host: str, port: Any, *arguments: Any, **options: Any) -> list[Any]:
-            addresses = served.names.get(host, (host,))
-            try:
-                found = [ip_address(address) for address in addresses]
-            except ValueError:
-                raise socket.gaierror(socket.EAI_NONAME, "Name or service not known") from None
-            return [
-                (
-                    socket.AF_INET6 if address.version == 6 else socket.AF_INET,
-                    socket.SOCK_STREAM,
-                    socket.IPPROTO_TCP,
-                    "",
-                    (str(address), port, 0, 0) if address.version == 6 else (str(address), port),
-                )
-                for address in found
-            ]
-
         monkeypatch.setattr(egress, "public_connection", connection)
-        monkeypatch.setattr(socket, "getaddrinfo", lookup)
+        monkeypatch.setattr(socket, "getaddrinfo", resolver(served.names))
         yield served

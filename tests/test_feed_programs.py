@@ -16,6 +16,7 @@ import psutil
 import pytest
 from pydantic import BaseModel, SecretStr
 
+from infonium import egress, lineage
 from infonium.subscriptions import program
 from infonium.subscriptions.discovery import discovered_feed
 from infonium.subscriptions.feed import UnreadableFeed
@@ -36,16 +37,22 @@ from tests.feed_server import (
     trickled,
 )
 from tests.feed_writing import BOMBS, FeedForm, bomb_feed
+from tests.loopback_sites import (
+    CLOSED_PORT,
+    HELD_PROGRAM_MODULE,
+    PORT,
+    SITE_PORT,
+    loopback_sites_judged,
+)
 
 # Judgments of polled_apart and discovered_apart, which poll and find a feed in a fetcher program
 # of their own: over a server on a port of this machine that the program really connects to,
 # they answer as the functions in the service's process do, end in UnreadableFeed and in nothing
-# else, hold the program to its bounds of memory and time, and leave nothing behind.
+# else, hold the program to its bounds of memory and time, and leave nothing behind. The ports
+# the tests serve on, and the one closed, are taken for public sites by a stand-in for egress's
+# judgment, in the service's process and in the program, which judges every other host.
 pytestmark = [pytest.mark.apart, pytest.mark.enable_socket]
 
-PORT = 9146
-# A port of this machine on which nothing listens.
-CLOSED_PORT = 9149
 CLOSED = f"http://127.0.0.1:{CLOSED_PORT}"
 RSS_KIND = "application/rss+xml"
 RSSHUB_SETTING = "INFONIUM_RSSHUB_BASE_URL"
@@ -87,14 +94,20 @@ BARE_PAGE = (
 
 @pytest.fixture
 def server(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[ScriptedServer]:
-    # The server the program connects to, reached without a proxy; the program's files kept in
-    # a folder of the test's own; its time lowered.
+    # The server the program connects to, reached without a proxy and taken for a public site;
+    # the program's files kept in a folder of the test's own; its time lowered.
     for name in PROXY_VARIABLES:
         monkeypatch.delenv(name, raising=False)
     temporary = tmp_path / "temporary"
     temporary.mkdir()
     monkeypatch.setattr(tempfile, "tempdir", str(temporary))
     monkeypatch.setattr(program, "FETCHER_LIMIT_SECONDS", LOWERED_FETCHER_SECONDS)
+    monkeypatch.setattr(
+        program, "FETCHER", [sys.executable, lineage.RUN_AS_MODULE, HELD_PROGRAM_MODULE]
+    )
+    monkeypatch.setattr(
+        egress, "public_connection", loopback_sites_judged(egress.public_connection)
+    )
     with scripted_server(PORT) as scripted:
         yield scripted
 
@@ -431,7 +444,6 @@ def test_apart_a_fetcher_that_ends_without_an_answer_ends_in_unreadable_feed_alo
 # leaked; the instance holds every request to it.
 KEY = "quorvex-zindlap-9146"
 OTHER_KEY = "mertusk-plovane-9147"
-SITE_PORT = 9147
 ROUTE = "/night/trains"
 
 

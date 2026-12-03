@@ -1,0 +1,289 @@
+from collections.abc import Callable
+from pathlib import Path
+
+import httpx
+import pytest
+
+from infonium import egress, media
+from infonium.document import UnreadableSource
+from infonium.subscriptions import program, route_hosts
+from infonium.subscriptions.discovery import (
+    Discovered,
+    discovered_feed,
+    named_channel,
+    polled_route,
+)
+from infonium.subscriptions.feed import UnreadableFeed
+from infonium.subscriptions.fetcher import Fetched, Validators, fetched_feed
+from infonium.subscriptions.program import Discovery, Poll
+from tests.feed_sites import FeedSites, answered, kind_of
+from tests.feed_sites import moved as moved_feed
+from tests.public_sites import Answer, PublicSite, moved
+
+# The places, beside the reading of a link (test_intake) and a page's pictures
+# (test_webpictures), where infonium fetches an address a reader gave or one a source led to:
+# yt-dlp for a media page and for a channel named by its handle, a poll of a feed, a discovery,
+# and a route of RSSHub. Each is refused an address on this machine, one of a home network, and
+# a public site that redirects to one, as egress judges them; the reader is told so of the
+# address they gave, and of no other.
+
+LOOPBACK = "127.0.0.1"
+HOME_NETWORK = "192.168.0.1"
+REDIRECTED_TO = "http://10.1.2.3/feed.xml"
+# Where a site's name leads, in the stand-in's lookup: to this machine, to a home network, or to
+# a public site that redirects to a home network.
+LED_OFF = ("to this machine", "to a home network", "through a redirect")
+NOT_PUBLIC = "{address} leads to an address that is not on the public internet"
+GIVE_INSTEAD = "; give the address of a feed, or a route of RSSHub as rsshub://<route>, instead"
+RSSHUB = "https://rsshub.test"
+RSS_KIND = "application/rss+xml"
+FEED = (
+    b'<?xml version="1.0"?><rss version="2.0"><channel><title>Night trains</title>'
+    b"<item><title>The north line</title><link>https://blog.test/p/1</link></item>"
+    b"</channel></rss>"
+)
+
+
+def led_off(site: PublicSite, host: str, path: str, how: str) -> None:
+    match how:
+        case "to this machine":
+            site.names[host] = (LOOPBACK,)
+        case "to a home network":
+            site.names[host] = (HOME_NETWORK,)
+        case "through a redirect":
+            site.public_names.add(host)
+            site.answers[path] = moved(REDIRECTED_TO)
+
+
+APPLE_PODCASTS = "podcasts.apple.com"
+EPISODE_PATH = "/us/podcast/night-trains/id1000"
+EPISODE = f"http://{APPLE_PODCASTS}{EPISODE_PATH}?i=2000"
+
+
+@pytest.mark.enable_socket
+@pytest.mark.parametrize("how", LED_OFF)
+def test_yt_dlp_is_refused_a_media_page_that_leads_off_the_public_internet(
+    public_site: PublicSite, tmp_path: Path, how: str
+) -> None:
+    led_off(public_site, APPLE_PODCASTS, EPISODE_PATH, how)
+    with pytest.raises(UnreadableSource) as refused:
+        media.page_fetch(EPISODE, tmp_path)
+    expected = f"{EPISODE} leads to an address that is not on the public internet"
+    assert str(refused.value) == expected, (
+        f"a media page whose site leads {how} was refused as {refused.value!r}"
+    )
+    heard = {address for address, _ in public_site.heard}
+    assert heard <= {f"{APPLE_PODCASTS}{EPISODE_PATH}"}, (
+        f"a media page whose site leads {how} had the site asked for {heard}"
+    )
+
+
+YOUTUBE = "www.youtube.com"
+HANDLE_PATH = "/@nighttrains"
+HANDLE = f"http://{YOUTUBE}{HANDLE_PATH}"
+# yt-dlp asks for a channel's page of videos at the address that names it by its handle.
+VIDEOS_PATH = f"{HANDLE_PATH}/videos"
+
+
+@pytest.mark.enable_socket
+@pytest.mark.parametrize("how", LED_OFF)
+def test_yt_dlp_is_refused_a_channel_whose_handle_leads_off_the_public_internet(
+    public_site: PublicSite, how: str
+) -> None:
+    led_off(public_site, YOUTUBE, VIDEOS_PATH, how)
+    with pytest.raises(egress.NotPublicAddress) as refused:
+        found = named_channel(HANDLE)
+        pytest.fail(f"a channel whose handle leads {how} was found as {found}")
+    told = program.told(Discovery(address=HANDLE, rsshub=RSSHUB), refused.value, None)
+    assert (
+        told == f"{HANDLE} leads to an address that is not on the public internet{GIVE_INSTEAD}"
+    ), f"a channel whose handle leads {how} was told as {told!r}"
+
+
+FEED_PATH = "/feed.xml"
+FEEDS_LED_OFF = {
+    "to this machine": f"http://{LOOPBACK}:8750{FEED_PATH}",
+    "to a home network": f"http://{HOME_NETWORK}{FEED_PATH}",
+    "through a redirect": f"http://news.test{FEED_PATH}",
+}
+
+
+@pytest.mark.parametrize("how", LED_OFF)
+def test_a_poll_is_refused_a_feed_that_leads_off_the_public_internet(
+    public_site: PublicSite, how: str
+) -> None:
+    address = FEEDS_LED_OFF[how]
+    public_site.answers[FEED_PATH] = moved(REDIRECTED_TO)
+    with pytest.raises(egress.NotPublicAddress) as refused:
+        polled = fetched_feed(address, Validators())
+        pytest.fail(f"a feed that leads {how} was polled as {polled}")
+    poll = Poll(address=address, validators=Validators(), rsshub=RSSHUB)
+    told = program.told(poll, refused.value, None)
+    assert told == f"{address} leads to an address that is not on the public internet", (
+        f"a poll of a feed that leads {how} was told as {told!r}"
+    )
+
+
+@pytest.mark.parametrize("how", LED_OFF)
+def test_a_discovery_is_refused_an_address_that_leads_off_the_public_internet(
+    public_site: PublicSite, how: str
+) -> None:
+    address = FEEDS_LED_OFF[how]
+    public_site.answers[FEED_PATH] = moved(REDIRECTED_TO)
+    with pytest.raises(egress.NotPublicAddress) as refused:
+        found = discovered_feed(address, RSSHUB)
+        pytest.fail(f"an address that leads {how} was found at {found}")
+    told = program.told(Discovery(address=address, rsshub=RSSHUB), refused.value, None)
+    assert (
+        told == f"{address} leads to an address that is not on the public internet{GIVE_INSTEAD}"
+    ), f"a discovery of an address that leads {how} was told as {told!r}"
+    assert not any(heard.startswith(httpx.URL(RSSHUB).host) for heard, _ in public_site.heard), (
+        f"a discovery of an address that leads {how} went on to RSSHub"
+    )
+
+
+def test_a_feed_a_page_names_off_the_public_internet_is_passed_over_without_its_address(
+    public_site: PublicSite,
+) -> None:
+    page = "http://news.test/"
+    public_site.answers["/"] = Answer(
+        headers={"content-type": "text/html"},
+        body=(
+            b'<html><head><link rel="alternate" type="application/rss+xml" '
+            b'href="http://10.1.2.3/feed.xml"></head><body><p>Night trains</p></body></html>'
+        ),
+    )
+    with pytest.raises(UnreadableFeed) as refused:
+        found = discovered_feed(page, RSSHUB)
+        pytest.fail(f"a page naming a feed off the public internet led to {found}")
+    told = str(refused.value)
+    passed_over = "(the first: it leads to an address that is not on the public internet)"
+    assert f"{page} names feeds that cannot be read {passed_over}" in told, (
+        f"a page naming a feed off the public internet was told as {told!r}"
+    )
+    assert "10.1.2.3" not in told, f"the feed off the public internet was named: {told!r}"
+
+
+# A route of RSSHub: one that names a host off the public internet is not asked of the instance,
+# nor is one that asks for the page of every posting; one the instance redirects is judged.
+ROUTES_LED_OFF = {
+    "to this machine": (
+        "rsshub://rsshub/transform/html/http%3A%2F%2F127.0.0.1%3A8750%2Fv1%2Fmodels/item=article"
+    ),
+    "to a home network": "rsshub://mastodon/timeline/192.168.0.1",
+    "through a redirect": "rsshub://night/trains",
+}
+
+
+def discovered(route: str) -> Discovered:
+    return discovered_feed(route, RSSHUB)
+
+
+def polled(route: str) -> Fetched:
+    return polled_route(route, Validators(), RSSHUB, None)
+
+
+STEPS: dict[str, Callable[[str], Discovered | Fetched]] = {
+    "a discovery": discovered,
+    "a poll": polled,
+}
+
+
+@pytest.fixture
+def judged_instance(
+    feed_sites: FeedSites, public_site: PublicSite, monkeypatch: pytest.MonkeyPatch
+) -> FeedSites:
+    # The instance of RSSHub answered by the stand-in sites, as it is reached without egress's
+    # judgment; every other address judged as egress judges it.
+    monkeypatch.setattr(egress, "public_transport", egress.PublicTransport)
+    return feed_sites
+
+
+@pytest.mark.parametrize("step", sorted(STEPS))
+@pytest.mark.parametrize("how", LED_OFF)
+def test_a_route_of_rsshub_that_leads_off_the_public_internet_is_refused(
+    judged_instance: FeedSites, how: str, step: str
+) -> None:
+    route = ROUTES_LED_OFF[how]
+    judged_instance.serve(f"{RSSHUB}/night/trains", moved_feed(REDIRECTED_TO, 302))
+    with pytest.raises(egress.NotPublicAddress) as refused:
+        made = STEPS[step](route)
+        pytest.fail(f"{step} of a route that leads {how} gave {made}")
+    operation = (
+        Discovery(address=route, rsshub=RSSHUB)
+        if step == "a discovery"
+        else Poll(address=route, validators=Validators(), rsshub=RSSHUB)
+    )
+    told = program.told(operation, refused.value, None)
+    advice = GIVE_INSTEAD if step == "a discovery" else ""
+    assert told == f"{route} leads to an address that is not on the public internet{advice}", (
+        f"{step} of a route that leads {how} was told as {told!r}"
+    )
+    asked = judged_instance.asked()
+    assert asked == ([f"{RSSHUB}/night/trains"] if how == "through a redirect" else []), (
+        f"{step} of a route that leads {how} asked {asked}"
+    )
+
+
+@pytest.mark.parametrize("step", sorted(STEPS))
+def test_a_route_that_asks_rsshub_for_the_page_of_every_posting_is_not_asked(
+    judged_instance: FeedSites, step: str
+) -> None:
+    route = "rsshub://night/trains?mode=fulltext"
+    judged_instance.serve(f"{RSSHUB}/night/trains?mode=fulltext", answered(FEED, kind_of(RSS_KIND)))
+    with pytest.raises(UnreadableFeed) as refused:
+        made = STEPS[step](route)
+        pytest.fail(f"{step} of a route in full text gave {made}")
+    told = str(refused.value)
+    assert told.startswith(f"{route} asks RSSHub for the page of every posting"), (
+        f"{step} of a route in full text was told as {told!r}"
+    )
+    assert not judged_instance.asked(), f"{step} of a route in full text asked RSSHub"
+
+
+# E4: the hosts a route names for RSSHub to fetch from, by the routes that take one, and the
+# routes that name none, or only public ones. blog.test and social.test have a public address.
+REFUSED_ROUTES = {
+    "/rsshub/transform/html/http%3A%2F%2F127.0.0.1%2F/item=a": "127.0.0.1",
+    "/rsshub/transform/json/HTTPS%3A%5C%5C192.168.0.1%2Fapi/item=a": "192.168.0.1",
+    "/rsshub/transform/sitemap/https%253A%252F%252F10.1.2.3%252Fsitemap.xml": "10.1.2.3",
+    "/rss/http:/blog.test@127.0.0.1/feed.xml": "127.0.0.1",
+    "/discuz/x/https:/[::1]:8080/forum.php": "::1",
+    "/mastodon/timeline/192.168.0.1": "192.168.0.1",
+    "/mastodon/acct/someone@10.1.2.3/statuses": "10.1.2.3",
+    "/misskey/users/notes/@someone@localhost": "localhost",
+    "/fediverse/timeline/someone@192.168.1.20": "192.168.1.20",
+    "/lemmy/trains@127.0.0.1": "127.0.0.1",
+    "/gitlab/release/night/trains/10.1.2.3": "10.1.2.3",
+    "/hexo/next/127.0.0.1:4000": "127.0.0.1",
+    "/maccms/192.168.0.1": "192.168.0.1",
+    "/javbus/genre/1?domain=nowhere.test": "www.nowhere.test",
+    "/substack/127.0.0.1%23": "127.0.0.1",
+    "/substack/%2F%2F192.168.0.1%2F": "192.168.0.1",
+    "/substack/127.0.0.1%09%2F": "127.0.0.1",
+}
+PASSED_ROUTES = (
+    "/bilibili/user/video/946974",
+    "/youtube/user/@nighttrains",
+    "/rsshub/transform/html/https%3A%2F%2Fblog.test%2Fposts/item=article",
+    "/mastodon/acct/someone@social.test/statuses",
+    "/night/trains?limit=5",
+)
+
+
+@pytest.mark.parametrize("route", sorted(REFUSED_ROUTES))
+def test_a_route_that_names_a_host_off_the_public_internet_is_refused_by_that_host(
+    public_site: PublicSite, route: str
+) -> None:
+    public_site.names.update({"blog.test": ("93.184.215.14",), "social.test": ("93.184.215.15",)})
+    refused = route_hosts.refused_host(route)
+    assert refused == REFUSED_ROUTES[route], f"the route {route} was refused for {refused}"
+
+
+@pytest.mark.parametrize("route", PASSED_ROUTES)
+def test_a_route_that_names_no_host_off_the_public_internet_is_passed(
+    public_site: PublicSite, route: str
+) -> None:
+    public_site.names.update({"blog.test": ("93.184.215.14",), "social.test": ("93.184.215.15",)})
+    refused = route_hosts.refused_host(route)
+    assert refused is None, f"the route {route} was refused for {refused}"
