@@ -13,7 +13,7 @@ What each part of infonium does, the programs it needs, its settings, how it wor
 
 A PDF opens as its pages, with the text read from them one tab away. A web article opens as its text, with the page it was read from one tab away. A recording opens as a player above its transcript. A PDF read for the first time shows its pages as soon as the file has arrived, while its text is still being read; the text, highlights, translation and questions come when the reading ends, and the pages then open where the reader stood.
 
-Where the optional [speaker engine](../engines/speakers) is installed, a recording's transcript says who speaks, above each stretch of one speaker's words. The speakers are numbered at first (说话人 1, 说话人 2). A model then looks for their names in what is told of the recording and in what is said in it, and a name that what is said bears out takes the place of the number, some seconds after the transcript is on show. Words that none of the speakers says, such as an advertisement or a clip that is played, stand under 其他声音. Under 说话人 · 修改名字, above the transcript, you change a speaker's name for the whole document and for the digests and answers written after. A recording read before the engine was installed gets its speakers when it is read again (重新读取). Without the engine nobody is told apart in a transcript, and digests and answers say who said something only where one person alone speaks in the whole recording.
+Where the optional [speaker engine](../engines/speakers) is installed, a recording's transcript says who speaks, above each stretch of one speaker's words. The speakers are numbered at first (说话人 1, 说话人 2; in the English interface Speaker 1, Speaker 2, while the name kept, and told to the models, stays 说话人 N). A model then looks for their names in what is told of the recording and in what is said in it, and a name that what is said bears out takes the place of the number, some seconds after the transcript is on show. Words that none of the speakers says, such as an advertisement or a clip that is played, stand under 其他声音. Under 说话人 · 修改名字, above the transcript, you change a speaker's name for the whole document and for the digests and answers written after. A recording read before the engine was installed gets its speakers when it is read again (重新读取). Without the engine nobody is told apart in a transcript, and digests and answers say who said something only where one person alone speaks in the whole recording.
 
 A subscription follows a feed, RSS, Atom or JSON Feed, and reads its postings as the table above reads a pasted address:
 
@@ -37,14 +37,14 @@ Nothing is written about a source until you ask for it. Under 摘要 you choose 
 
 | Style | What its digest holds | Drawn from |
 | --- | --- | --- |
-| 概述与要点 | A summary of three to five sentences, then five to ten takeaways: the key claims, findings, numbers, definitions, recommendations and caveats. | infonium's first digest. Every digest kept before there were styles is one of these. |
-| 导读 | One paragraph on what the source is, who wrote or speaks in it, its main argument or findings and where it ends up; then three to six key topics in the order the source takes them up, each opening with the topic's name in bold. | The source guide of Gemini Notebook (NotebookLM until 2026-07-16), which holds a summary and key topics. |
-| 快讯 | One paragraph of one to three sentences under the heading 快讯, the most important first. The lead says what happened, who did it, when and where, calling people and organisations by the names the source gives them, or, of a source that reports no event, its main finding, claim or advice. Each further sentence adds one key number, consequence or next step. | The news flash of the wire services, and the inverted pyramid of news writing, whose lead puts who, what, when and where first and the details after it in falling order of importance. |
-| 简报 | The bottom line in one sentence a reader could stop after, why it matters, three to six key facts, and, where the source gives them, its caveats (yes, but) and what comes next. | Axios's Smart Brevity, whose items run "What's new", "Why it matters", "The big picture", "Yes, but" and "What's next", and BLUF, bottom line up front. |
-| 论文精读 | The work in one sentence, then its problem and motivation, its method, its results with the numbers, datasets, baselines and measures it reports, and the limitations it states itself. Of a source that is no paper, the parts that apply. | S. Keshav's "How to Read a Paper", whose first pass answers five Cs, and Fabric's `summarize_paper` pattern ([github.com/danielmiessler/fabric](https://github.com/danielmiessler/fabric)). |
-| 章节速览 | Three to ten sections that follow the source's own order, each titled by its heading, or, in a recording or a text without headings, by its topic, with one to four points each. A citation opens the passage, and in a recording the moment it is said. | The 章节速览 of 通义听悟 (Alibaba Tingwu), whose summaries of a recording are 全文摘要, 章节速览, 发言总结 and 问答回顾. |
-| 问答 | Four to eight questions a reader of the source would ask, from the broadest to the most specific, each answered from the source in a short paragraph. Only questions the source answers are asked. | The FAQ among Gemini Notebook's reports (briefing doc, study guide, FAQ, timeline and "create your own"), and Tingwu's 问答回顾. |
-| 自定义 | The digest you describe, in up to 2,000 characters: its structure, its length, its tone and what it dwells on. | Gemini Notebook's "create your own" report. |
+| 概述与要点 (Overview and takeaways) | A summary of three to five sentences, then five to ten takeaways: the key claims, findings, numbers, definitions, recommendations and caveats. | infonium's first digest. Every digest kept before there were styles is one of these. |
+| 导读 (Guide) | One paragraph on what the source is, who wrote or speaks in it, its main argument or findings and where it ends up; then three to six key topics in the order the source takes them up, each opening with the topic's name in bold. | The source guide of Gemini Notebook (NotebookLM until 2026-07-16), which holds a summary and key topics. |
+| 快讯 (Flash) | One paragraph of one to three sentences under the heading 快讯, the most important first. The lead says what happened, who did it, when and where, calling people and organisations by the names the source gives them, or, of a source that reports no event, its main finding, claim or advice. Each further sentence adds one key number, consequence or next step. | The news flash of the wire services, and the inverted pyramid of news writing, whose lead puts who, what, when and where first and the details after it in falling order of importance. |
+| 简报 (Brief) | The bottom line in one sentence a reader could stop after, why it matters, three to six key facts, and, where the source gives them, its caveats (yes, but) and what comes next. | Axios's Smart Brevity, whose items run "What's new", "Why it matters", "The big picture", "Yes, but" and "What's next", and BLUF, bottom line up front. |
+| 论文精读 (Paper close reading) | The work in one sentence, then its problem and motivation, its method, its results with the numbers, datasets, baselines and measures it reports, and the limitations it states itself. Of a source that is no paper, the parts that apply. | S. Keshav's "How to Read a Paper", whose first pass answers five Cs, and Fabric's `summarize_paper` pattern ([github.com/danielmiessler/fabric](https://github.com/danielmiessler/fabric)). |
+| 章节速览 (Sections at a glance) | Three to ten sections that follow the source's own order, each titled by its heading, or, in a recording or a text without headings, by its topic, with one to four points each. A citation opens the passage, and in a recording the moment it is said. | The 章节速览 of 通义听悟 (Alibaba Tingwu), whose summaries of a recording are 全文摘要, 章节速览, 发言总结 and 问答回顾. |
+| 问答 (Questions and answers) | Four to eight questions a reader of the source would ask, from the broadest to the most specific, each answered from the source in a short paragraph. Only questions the source answers are asked. | The FAQ among Gemini Notebook's reports (briefing doc, study guide, FAQ, timeline and "create your own"), and Tingwu's 问答回顾. |
+| 自定义 (Custom) | The digest you describe, in up to 2,000 characters: its structure, its length, its tone and what it dwells on. | Gemini Notebook's "create your own" report. |
 
 Every style keeps the same rules:
 
@@ -122,7 +122,7 @@ Your subscriptions stand in the [sidebar](#the-sidebar), each with its number of
 
 Selecting a subscription in the sidebar opens it in the list column.
 
-The head of an open subscription gives its title, which opens its site in a new tab, and a line on its latest poll: when it was, how many new postings it found, and when the next is due (下次检查); or that it failed, why, and when it is tried again (下次重试); or that one is under way; or that the subscription is paused. A time is told as you would say it (10 分钟前, 明天 08:30), with the exact time on hover. Under the line:
+The head of an open subscription gives its title, which opens its site in a new tab, and a line on its latest poll: when it was, how many new postings it found, and when the next is due (下次检查); or that it failed, why, and when it is tried again (下次重试); or that one is under way; or that the subscription is paused. A time is told as you would say it, in the interface language (10 分钟前, 明天 08:30; 10 minutes ago, tomorrow 08:30), with the exact time on hover (2026年12月3日 13:00:00; 3 December 2026 at 13:00:00). English names only yesterday, today and tomorrow: a time two days off is told by its date (5 Dec 13:00), where Chinese says 前天 or 后天. Under the line:
 
 | Control | What it does |
 | --- | --- |
@@ -164,12 +164,49 @@ For the keyboard the sidebar is a tree: ↑ and ↓ move, → unfolds a folder o
 
 设置, a press with a gear at the sidebar's foot and at the foot of its rail, opens the settings page in the reader's place, at the address `#/settings`. In one column it stands under the list column, and a press on it in the sidebar over the page closes the sidebar. The browser's Back leaves it. A choice applies as it is made, with no press to save it, and infonium keeps it for every browser: another window of the same browser follows it at once, and another browser the next time its page is shown. A choice that infonium refuses is undone, and the page says why under it, in infonium's words, until a later choice is applied or the page is left.
 
-- 界面语言 (Interface language): 中文 or English. The words of the interface change at once, without a reload. English covers so far the settings page, its press, a model's lack of a key and the status line of a source not yet translated; the rest of the interface is in Chinese.
+- 界面语言 (Interface language): 中文 or English, for every word of the interface. The words change at once, without a reload. Dates, times and counts are written as that language writes them: 2026年12月3日 09:21 and 10 分钟前 in Chinese, 3 December 2026 at 09:21, 10 minutes ago and 2,727 in English. This reference names the controls by their Chinese words; [the interface in English](#the-interface-in-english) gives the English of each.
 - 译文和摘要的语言 (Language of translations and digests), the reading language: 简体中文, 繁體中文, English, 日本語, 한국어, Français, Español, Deutsch, Italiano, Português, Русский or Suomi. New translations and digests are made in it. Each language's translation of a source is kept apart, and a digest written stays as it was written. The chat answers in the language of the question.
 - 模型 (Models): 翻译模型, the model a translation is made with, and 摘要和对话的模型, the model that writes digests, answers questions and translates one block again; the same choices as under Aa and beside the side column's tabs. A GLM model is listed without GLM's key set, but cannot be chosen.
 - 打开时自动翻译 (Translate on opening), off until you turn it on. Off, opening a source translates nothing; on, a source opened while the switch stands on 译文 or 对照 is translated as it opens.
 
 Until a reading language or a model is chosen, infonium uses its setting: `INFONIUM_LANGUAGE`, `INFONIUM_TRANSLATION_MODEL` and `INFONIUM_MODEL`. A model chosen that infonium no longer offers, or cannot reach, gives way to its setting. The models a browser chose before they were kept by infonium are taken over once, the first time that browser reads the settings.
+
+### The interface in English
+
+The controls this reference names, in the English interface:
+
+| 中文 | English |
+| --- | --- |
+| 原文, 译文, 对照 (the reader's switch) | Source, Translation, Both |
+| 文本, 原件 (the reader's views) | Text, Original |
+| 显示与翻译 (under Aa), 翻译模型 | Display and translation, Translation model |
+| 重新读取, 第 N 次读取 | Read again, Revision N |
+| 全部重新翻译, 仍然翻译, 继续翻译 | Translate all again, Translate anyway, Go on translating |
+| ↻ (one block translated again) | Translate this paragraph again |
+| 说话人 · 修改名字, 其他声音 | Speakers · Change names, Other voices |
+| 摘要, 对话, 笔记 (the side column's tabs) | Digest, Chat, Notes |
+| 收起右栏, 展开右栏 | Collapse side column, Expand side column |
+| 摘要和对话的模型 | Model for digests and chat |
+| ＋ 风格, 生成, 重新生成, 修改要求 | + Style, Write, Write again, Change instructions |
+| 整个库 (the chat's scope) | Whole library |
+| 高亮, 批注, 记到笔记 | Highlight, Comment, Add to note |
+| 出处找不到, 无出处 | Source not found, No source |
+| 另存为新笔记, 用这里的替换那边的, 放弃这里的，读入那边的 | Save as a new note, Replace the other with this, Drop this, load the other |
+| 所有类型, 网页, PDF, 录音 (the sidebar's media) | All types, Web pages, PDFs, Recordings |
+| 全部, 新来源, 未分类 | All items, New items, Unfiled |
+| ＋ 订阅, 订阅, 订阅中… | + Subscribe, Subscribe, Subscribing… |
+| 下次检查, 下次重试 | Next check, Next retry |
+| 立即检查, 更新方式, 全部标为已读, 取消订阅 | Check now, Updates, Mark all as read, Unsubscribe |
+| 自动读取新条目, 只列出新条目, 暂停 | Read new items automatically, Only list new items, Paused |
+| 读取中…, 读取失败, 等待读取, 读取, 重试 | Reading…, Reading failed, Waiting to be read, Read, Retry |
+| 检查中…, 已暂停, 检查失败 | Checking…, Paused, Check failed |
+| 按名称排列, 按新来源数排列 | By name, By number of new items |
+| ＋ 分类, 移到分类…, 新建分类…, 移出分类, 解散 | + Folder, Move to folder…, New folder…, Move out of folder, Dissolve |
+| 设置, 界面语言, 译文和摘要的语言, 模型, 打开时自动翻译 | Settings, Interface language, Language of translations and digests, Models, Translate on opening |
+
+The digest styles' English names stand beside their Chinese in [Digests](#digests). In English the import field's hint names the kinds alone: Article, PDF, video or podcast. In a sidebar 13rem wide the signs of the settings and of the order stand under + Subscribe and + Folder, at the right.
+
+Words infonium writes into a note follow the interface language of the moment they are written, and stay as written: a source whose title cannot be read is named 原文 or Source, a note made for an excerpt of a source with no title is called 摘录 or Excerpts, and a note saved apart from one changed elsewhere is called by its title with （另存） or (copy), or 无题 or Untitled where it has none.
 
 ## Programs it needs
 
@@ -234,7 +271,7 @@ A name the reader gives stands in place of any other, also of one that is recogn
 
 The models that write digests and answers are given each block of a recording with the name of its speaker, and told to name that speaker, as the block does, and nobody else, where they say who says or holds something. Of a block without a speaker they are told to name nobody, but where one person alone speaks in the whole recording.
 
-A digest's instructions are the same for every style but for one part. They explain the blocks, the language and its punctuation, the citing and the writing rules of [Digests](#digests), and then give the style's recipe: which sections to write, in which form, with how many statements and what each holds. A custom digest has the reader's instructions in place of a recipe, given as they were written, under the rules. The recipes are data, kept in `src/infonium/recipe.py`, each with its name and the description a reader is offered. The model's draft gives each section its title, its form and its statements. A document's digests are kept in the library's file, one of each style, with the instructions of a custom one. A library kept before there were styles opens with each of its digests as a 概述与要点, every section a list.
+A digest's instructions are the same for every style but for one part. They explain the blocks, the language and its punctuation, the citing and the writing rules of [Digests](#digests), and then give the style's recipe: which sections to write, in which form, with how many statements and what each holds. A custom digest has the reader's instructions in place of a recipe, given as they were written, under the rules. The recipes are data, kept in `src/infonium/recipe.py`, each with its name and the description a reader is offered, in Chinese and in English: `GET /api/digest-styles` serves each as `{ "zh": …, "en": … }`, and the interface shows those of its language. A model is told neither, so a digest's instructions are the same in either interface language, and a kept digest names its style by the style's id. The model's draft gives each section its title, its form and its statements. A document's digests are kept in the library's file, one of each style, with the instructions of a custom one. A library kept before there were styles opens with each of its digests as a 概述与要点, every section a list.
 
 The reader resolves an anchor to that range, brings it into view and makes it glow. The glow is drawn over the range in the order it is read, as a highlighter is drawn along a line, in 0.45 seconds; it stays whole until 1.15 seconds after it began, then fades over 1.25 seconds more, slowly at first and at the end. A reader whose system asks for less motion sees the glow come up whole at once, and it still fades. In a PDF's pages the glow lies on the words of the range, cut out of the lines that hold them. In the kept page of a web article (原件) it lies on the words of the range, or on the whole element that holds them where the element shows a translation or the words are not found in it; its colour is that of the reader's light theme on a page whose words are dark and of its dark theme on one whose words are light, and a browser that cannot mark words rings the element instead, the ring fading with the glow. Where only a block's translation is on show, in the text or set over a page, the glow lies on the sentences of the translation that stand for the sentences the range runs through: a block's translation is given whole, so the sentences of the block and of its translation are paired in their order, one for one where the two have as many and by their lengths where they do not. In a recording it plays from the place where the range is spoken, and where the recording's lines are on show, the lines that hold the range glow.
 
@@ -563,7 +600,7 @@ The sidebar draws on three lists the page reads from infonium: the items, each w
 - After a reload, the open item's posting is marked only where it is among its subscription's 1,000 newest; with an older one the subscription opens unmarked.
 - In one column, the list column is at most 60% of the window high, and an open subscription's head leaves few postings in view: 2 at 1024 by 768 pixels, 5 at 768 by 1024, and 3 at 390 by 844.
 - The list column was tried in Chrome and WebKit, touch only in emulation, in a window of 390 by 844 pixels, and with no screen reader.
-- infonium's refusals, of an address and of a poll, are shown in its own words, which are English.
+- infonium's refusals, of an address and of a poll, are shown in its own words, which are English, in either interface language.
 
 ### The sidebar
 
@@ -586,6 +623,17 @@ The sidebar draws on three lists the page reads from infonium: the items, each w
 - Another browser follows a choice when its page comes into view again, not while it stays in view.
 - A page opens in the interface language its browser last knew, and turns to one chosen elsewhere once infonium has told it.
 - The page was tried in Chrome 1600, 1280 and 1024 pixels wide and in WebKit as an iPhone 15 Pro, light and dark, in both interface languages, touch only in emulation and with no screen reader.
+
+### The interface in English
+
+- On a phone in English the reader's bar takes two rows, the views above and the language switch beside Aa below, because its English is wider than the window; in Chinese, and in either language from 1024 pixels up, it keeps one row.
+- In the wide layout, with the column beside the reader open, the reader's choices fit in English from 1220 pixels wide. At 1200 pixels, where the column opens by itself, 7 pixels of the last choice scroll out of sight within the bar; narrower, where the column is opened by hand, 27 pixels at 1180 and 107 at 1100.
+- On a phone in English the side column's tabs and its fold have 6 pixels at their sides instead of 10, so that the model's name fits beside them.
+- The menu of other styles is taller than a phone's screen and than a window 1024 pixels wide, and scrolls there: 661 pixels in English, 518 in Chinese.
+- In English the chat quotes the titles of its sources with “ ”, where Chinese uses 《》.
+- A reason given when something fails, as a note not saved, a service out of reach or a folder gone, stays in the language it was given in when the interface language changes while it shows; the words around it change at once.
+- A network failure during an import is told in the browser's own words, Failed to fetch in Chrome and Load failed in Safari, in either language.
+- The interface was tried in English in Chrome 1600, 1280 and 1024 pixels wide and in WebKit as an iPhone 15 Pro, light and dark, and in Chinese against the build before English, touch only in emulation and with no screen reader.
 
 ### In general
 

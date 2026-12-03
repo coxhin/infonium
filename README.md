@@ -4,7 +4,7 @@ infonium is a self-hosted app for keeping up with web articles, PDFs, podcasts a
 
 ## How it is meant to be used
 
-You follow more than you can read: papers, blogs, news, podcasts and talks, much of it in another language. infonium runs on a machine of yours, and you read through it in a browser, on a computer or a phone. Its interface is in Chinese.
+You follow more than you can read: papers, blogs, news, podcasts and talks, much of it in another language. infonium runs on a machine of yours, and you read through it in a browser, on a computer or a phone. Its interface is in Chinese or English, chosen on the settings page.
 
 1. Your subscriptions to blogs, news sites, podcasts and YouTube channels bring new posts into the library by themselves, and the sidebar counts what is new. Anything else you paste as a link or upload as a file.
 2. You open a new source and choose a digest style: 快讯 (one to three sentences) to decide whether it deserves your time, 论文精读 (problem, method, results, limits) for a paper, 章节速览 (section by section) for a long talk, or instructions of your own.
@@ -12,7 +12,7 @@ You follow more than you can read: papers, blogs, news, podcasts and talks, much
 4. You read closely in your language: an article is translated in its own layout, a PDF on its own pages, a recording line by line as it plays, with the original beside it if you want.
 5. You ask about the source or the whole library, and the answers cite passages too. You highlight passages and write notes that link to them.
 
-infonium serves one person and has no login. It listens on its own machine only, so reach it from elsewhere through an SSH tunnel or a VPN. Digests and translations are written in the language set in `.env` as `INFONIUM_LANGUAGE`, 简体中文 by default.
+infonium serves one person and has no login. It listens on its own machine only, so reach it from elsewhere through an SSH tunnel or a VPN. Digests and translations are written in the reading language you choose on the settings page; until you choose one, in the one set in `.env` as `INFONIUM_LANGUAGE`, 简体中文 by default.
 
 ## Requirements
 
