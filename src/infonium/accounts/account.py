@@ -283,28 +283,26 @@ class AccountStore:
     ) -> Account:
         # The account of the name, with a session of the token begun, once the password is
         # proven. A wrong name and a wrong password are refused alike, each after one proof, and
-        # count as failures of the name and the address. The session begins only while the
-        # account's password is still the one proven, so that a change or a reset made during
-        # the proof, which ended the sessions of the password it replaced, is not passed by.
-        keys = [name_key(folded(signing_in.name)), address_key(address)]
-        throttle.check(keys)
+        # count as attempts of the name and the address until one succeeds. The session begins
+        # only while the account's password is still the one proven, so that a change or a reset
+        # made during the proof, which ended the sessions of the password it replaced, is not
+        # passed by.
+        attempt = throttle.attempt([name_key(folded(signing_in.name)), address_key(address)])
         with self.transaction() as connection:
             found = Accounts(connection).named(signing_in.name)
         held = found[0].password_hash if found else self.unknown_hash
         if not proven(held, signing_in.password) or not found:
-            throttle.fail(keys)
             raise AccountRefused(RefusalKind.WRONG_DETAILS, WRONG_NAME_OR_PASSWORD)
         account = found[0]
         kept = password_hash(signing_in.password) if PASSWORDS.check_needs_rehash(held) else held
         with self.write_transaction() as connection:
             accounts = Accounts(connection)
             if accounts.owned(account.owner).password_hash != held:
-                throttle.fail(keys)
                 raise AccountRefused(RefusalKind.WRONG_DETAILS, WRONG_NAME_OR_PASSWORD)
             if kept != held:
                 accounts.keep_password_hash(account.owner, kept)
             Sessions(connection).start(account.owner, token, now)
-        throttle.succeed(keys[0])
+        throttle.forgive(attempt)
         return account
 
     def register(
@@ -317,48 +315,41 @@ class AccountStore:
     ) -> Account:
         # A new account, made by the code, which is used up, in the interface language given,
         # with a session of the token begun: all in one transaction, so that a code makes one
-        # account however many ask at once. Every refusal counts as a failure of the address.
-        keys = [address_key(address)]
-        throttle.check(keys)
-        try:
-            allowed_name(registration.name)
-            hashed = password_hash(allowed_password(registration.password))
-            with self.write_transaction() as connection:
-                invites = Invites(connection)
-                invite = usable_invite(invites.with_code(registration.invite), now)
-                account = Account(
-                    owner=uuid4().hex,
-                    name=registration.name,
-                    password_hash=hashed,
-                    admin=False,
-                    made=now,
-                    welcomed=False,
-                )
-                Accounts(connection).make(account)
-                invites.keep(invite.model_copy(update={"state": Used(owner=account.owner, at=now)}))
-                owned = OwnerTransaction(connection=connection, owner=account.owner)
-                PreferenceShelf(owned).keep(
-                    Chosen(interface_language=registration.interface_language)
-                )
-                Sessions(connection).start(account.owner, token, now)
-        except AccountRefused:
-            throttle.fail(keys)
-            raise
+        # account however many ask at once. Every registration counts as an attempt of the
+        # address until it succeeds, so that a refusal counts as a failure.
+        attempt = throttle.attempt([address_key(address)])
+        allowed_name(registration.name)
+        hashed = password_hash(allowed_password(registration.password))
+        with self.write_transaction() as connection:
+            invites = Invites(connection)
+            invite = usable_invite(invites.with_code(registration.invite), now)
+            account = Account(
+                owner=uuid4().hex,
+                name=registration.name,
+                password_hash=hashed,
+                admin=False,
+                made=now,
+                welcomed=False,
+            )
+            Accounts(connection).make(account)
+            invites.keep(invite.model_copy(update={"state": Used(owner=account.owner, at=now)}))
+            owned = OwnerTransaction(connection=connection, owner=account.owner)
+            PreferenceShelf(owned).keep(Chosen(interface_language=registration.interface_language))
+            Sessions(connection).start(account.owner, token, now)
+        throttle.forgive(attempt)
         return account
 
     def change_password(
         self, owner: str, change: PasswordChange, address: str, throttle: Throttle, token: str
     ) -> None:
         # The account's password becomes the new one once the current one is proven, and its
-        # sessions but the token's end. A wrong current password counts as a failure of the
-        # account's name and of the address, as a wrong sign-in does.
+        # sessions but the token's end. Giving the current password counts as an attempt of the
+        # account's name and of the address until it is proven, as a sign-in does.
         account = self.account(owner)
-        keys = [name_key(folded(account.name)), address_key(address)]
-        throttle.check(keys)
+        attempt = throttle.attempt([name_key(folded(account.name)), address_key(address)])
         if not proven(account.password_hash, change.current):
-            throttle.fail(keys)
             raise AccountRefused(RefusalKind.WRONG_PASSWORD, WRONG_CURRENT_PASSWORD)
-        throttle.succeed(keys[0])
+        throttle.forgive(attempt)
         hashed = password_hash(allowed_password(change.new))
         with self.write_transaction() as connection:
             Accounts(connection).keep_password_hash(owner, hashed)

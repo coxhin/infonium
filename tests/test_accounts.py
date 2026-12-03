@@ -8,6 +8,7 @@ from hashlib import sha256
 from http import HTTPStatus
 from pathlib import Path
 from statistics import median
+from threading import Event, Lock
 from typing import Any
 
 import httpx2
@@ -22,7 +23,7 @@ from infonium.accounts.account import PASSWORDS, Accounts, AccountStore, proven
 from infonium.accounts.invite import InviteDraft
 from infonium.accounts.refusal import RefusalKind
 from infonium.accounts.session import SESSION_COOKIE, SESSION_LASTS, session_table
-from infonium.accounts.throttle import FAILURES_HELD_BACK, HELD_BACK_FOR, Throttle
+from infonium.accounts.throttle import FAILURE_WINDOW, FAILURES_HELD_BACK, Throttle
 from infonium.library import LOCAL_OWNER, timestamp_text
 from tests.conversation import answered_turn, asking
 from tests.feed_standin import Clock, FeedStandin
@@ -53,6 +54,11 @@ FULLWIDTH_OFFSET = 0xFEE0
 # Twice as long at most: a wrong name refused without proving a password takes a tenth of the
 # time of one that proves it.
 ALIKE_TIMES = 2.0
+# How many browsers sign in at once with a wrong password, and how long the proofs that begin
+# wait for the others' answers at most.
+BURST = 40
+BURST_WAIT_SECONDS = 20.0
+POLL_SECONDS = 0.01
 
 
 class Served:
@@ -345,7 +351,7 @@ def test_a_wrong_name_and_a_wrong_password_are_answered_alike_and_held_back_afte
     assert is_refused(held, HTTPStatus.TOO_MANY_REQUESTS, RefusalKind.TOO_MANY_ATTEMPTS), (
         f"a name with {FAILURES_HELD_BACK} failed sign-ins is not held back: {held.text}"
     )
-    assert held.headers["retry-after"] == str(int(HELD_BACK_FOR.total_seconds())), held.headers
+    assert held.headers["retry-after"] == str(int(FAILURE_WINDOW.total_seconds())), held.headers
     for number in range(FAILURES_HELD_BACK):
         signing_in(there, f"stranger{number}", PASSWORD)
     code = served.code(datetime.now(UTC))
@@ -354,9 +360,47 @@ def test_a_wrong_name_and_a_wrong_password_are_answered_alike_and_held_back_afte
         HTTPStatus.TOO_MANY_REQUESTS,
         RefusalKind.TOO_MANY_ATTEMPTS,
     ), "an address with five failed sign-ins may register"
-    served.clock.advance(HELD_BACK_FOR)
+    served.clock.advance(FAILURE_WINDOW)
     signed_in(here, ADMIN)
     registered(there, code, "cleo")
+
+
+def test_a_burst_of_wrong_passwords_has_no_more_than_five_of_them_proven(
+    served: Served, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The proofs that begin wait until the other sign-ins are answered, so that every sign-in of
+    # the burst has arrived before any proof ends.
+    proofs: list[str] = []
+    counting, others_answered = Lock(), Event()
+
+    def held_proof(hashed: str, password: str) -> bool:
+        with counting:
+            proofs.append(password)
+            held = len(proofs) <= FAILURES_HELD_BACK
+        if held:
+            others_answered.wait(BURST_WAIT_SECONDS)
+        return proven(hashed, password)
+
+    monkeypatch.setattr("infonium.accounts.account.proven", held_proof)
+    browsers = [served.browser() for _ in range(BURST)]
+    with ThreadPoolExecutor(BURST) as pool:
+        asked = [pool.submit(signing_in, browser, ADMIN, WRONG_PASSWORD) for browser in browsers]
+        deadline = time.monotonic() + BURST_WAIT_SECONDS
+        while (
+            sum(each.done() for each in asked) < BURST - FAILURES_HELD_BACK
+            and time.monotonic() < deadline
+        ):
+            time.sleep(POLL_SECONDS)
+        others_answered.set()
+        statuses = sorted(each.result().status_code for each in asked)
+    assert len(proofs) <= FAILURES_HELD_BACK, (
+        f"of {BURST} wrong passwords for one name from one address at once, {len(proofs)} were "
+        "proven"
+    )
+    assert statuses == sorted(
+        [HTTPStatus.UNAUTHORIZED] * FAILURES_HELD_BACK
+        + [HTTPStatus.TOO_MANY_REQUESTS] * (BURST - FAILURES_HELD_BACK)
+    ), f"a burst of wrong passwords was answered {statuses}"
 
 
 def test_an_invite_code_makes_one_account_until_it_expires_or_is_revoked(served: Served) -> None:
@@ -422,7 +466,7 @@ def test_names_and_passwords_are_held_to_their_rules(served: Served) -> None:
     for case, (name, password, kind) in refused.items():
         answer = registering(browser, code, name, password)
         assert answer.json()["kind"] == kind, f"{case} was answered {answer.text}"
-        served.clock.advance(HELD_BACK_FOR)
+        served.clock.advance(FAILURE_WINDOW)
     assert registered(browser, code, "李白_Ōda-1.x")["name"] == "李白_Ōda-1.x"
 
 
