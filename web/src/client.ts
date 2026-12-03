@@ -175,11 +175,13 @@ export class Refused extends Error {
 // where it refused an operation on accounts, and the bare text of a page where a gateway did.
 function refused(refusal: Refusal | undefined, response: Response): Refused {
   const retryAfter = Number.parseInt(response.headers.get(RETRY_AFTER) ?? "", 10);
+  // A gateway's text is a string, which holds no kind and cannot be asked for one.
+  const answered = typeof refusal === "object" && refusal !== null;
   return new Refused(
     refusalText(refusal),
     response.status,
     refusal?.detail !== undefined,
-    refusal !== undefined && "kind" in refusal ? refusal.kind : undefined,
+    answered && "kind" in refusal ? refusal.kind : undefined,
     Number.isNaN(retryAfter) ? undefined : retryAfter,
   );
 }
