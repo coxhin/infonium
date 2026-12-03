@@ -1,4 +1,5 @@
 import { useEffect, useRef, useSyncExternalStore, type RefObject } from "react";
+import { deviceKey } from "./devicekeys";
 import { useWords, type Words } from "./words";
 import "./zoom.css";
 
@@ -67,6 +68,11 @@ const listeners = new Set<() => void>();
 
 function keyOf(kind: ZoomKind): string {
   return `infonium.zoom.${kind}`;
+}
+
+// The zooms are the device's, and stay when an account signs out.
+for (const kind of Object.keys(HEADS) as ZoomKind[]) {
+  deviceKey(keyOf(kind));
 }
 
 function bounded(zoom: number): number {

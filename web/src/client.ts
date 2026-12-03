@@ -51,6 +51,14 @@ export type Admission = Posting["admission"];
 export type Media = Schemas["Media"];
 export type Folder = Schemas["FolderView"];
 export type Placing = Schemas["Placing"];
+export type Account = Schemas["AccountView"];
+// Whom the service serves this browser: one person, where accounts are off; where they are on,
+// nobody signed in, or an account.
+export type Session = Schemas["SingleUser"] | Schemas["SignedOut"] | Schemas["SignedIn"];
+export type Registration = Schemas["Registration"];
+export type ListedInvite = Schemas["ListedInvite"];
+export type NewInvite = Schemas["NewInvite"];
+export type RefusalKind = Schemas["RefusalKind"];
 // The anchors of a passage: one at least, of one document, in the order of its blocks.
 export type Anchors = [Anchor, ...Anchor[]];
 // What happens while a question is answered. The protocol lists these as the items of a
@@ -60,7 +68,7 @@ export type ChatEvent =
   | Schemas["Searched"]
   | Schemas["Answered"]
   | Schemas["Unanswered"];
-type Refusal = Schemas["Failure"] | Schemas["HTTPValidationError"];
+type Refusal = Schemas["Failure"] | Schemas["HTTPValidationError"] | Schemas["AccountRefusal"];
 
 const SOURCE_PATH = "/api/items/{item_id}/source" satisfies keyof paths;
 const PAGE_PATH = "/api/items/{item_id}/page" satisfies keyof paths;
@@ -73,6 +81,30 @@ const DOCUMENT_PLACE = "{document_id}";
 const NAME_PLACE = "{name}";
 
 const api = createClient<paths>();
+
+// Once accounts are on, the service refuses every request with 401 whose session has ended, here
+// or elsewhere, but the request that signs in, which it refuses so for a wrong name or password.
+const UNAUTHORIZED = 401;
+const RETRY_AFTER = "Retry-After";
+const SIGNING_IN = { method: "POST", path: "/api/session" satisfies keyof paths };
+const sessionEndings = new Set<() => void>();
+api.use({
+  onResponse({ request, response }) {
+    const signingIn =
+      request.method === SIGNING_IN.method && new URL(request.url).pathname === SIGNING_IN.path;
+    if (response.status === UNAUTHORIZED && !signingIn) {
+      sessionEndings.forEach((ended) => ended());
+    }
+    return undefined;
+  },
+});
+
+// Calls the function given whenever a request is refused because the session it carried has
+// ended; the function returned stops the calls.
+export function onSessionEnded(ended: () => void): () => void {
+  sessionEndings.add(ended);
+  return () => sessionEndings.delete(ended);
+}
 
 // Where the file an item's document was read from is served: the PDF, or the recording.
 export function sourceLink(itemId: string): string {
@@ -124,21 +156,32 @@ function refusalText(refusal: Refusal | undefined): string {
 
 // The service answered a request with a status other than success, so it did nothing of what
 // was asked. The status tells the kinds of refusal apart where a reader is told them apart;
-// explained, whether the answer said why, as the service's own answers do and a gateway's do not.
+// explained, whether the answer said why, as the service's own answers do and a gateway's do not;
+// the kind, why an operation on accounts was refused, which a page says in its own words; and
+// for an attempt held back, in how many seconds it may be made again.
 export class Refused extends Error {
   constructor(
     message: string,
     readonly status: number,
     readonly explained: boolean,
+    readonly kind: RefusalKind | undefined,
+    readonly retryAfter: number | undefined,
   ) {
     super(message);
   }
 }
 
-// What a request was answered with is a Failure where the service refused it, and the bare
-// text of a page where a gateway did.
+// What a request was answered with is a Failure where the service refused it, an AccountRefusal
+// where it refused an operation on accounts, and the bare text of a page where a gateway did.
 function refused(refusal: Refusal | undefined, response: Response): Refused {
-  return new Refused(refusalText(refusal), response.status, refusal?.detail !== undefined);
+  const retryAfter = Number.parseInt(response.headers.get(RETRY_AFTER) ?? "", 10);
+  return new Refused(
+    refusalText(refusal),
+    response.status,
+    refusal?.detail !== undefined,
+    refusal !== undefined && "kind" in refusal ? refusal.kind : undefined,
+    Number.isNaN(retryAfter) ? undefined : retryAfter,
+  );
 }
 
 async function settled<Data>(
@@ -690,4 +733,48 @@ export function dissolveFolder(folderId: string): Promise<void> {
 // refused, and nothing changes, where one of them cannot be placed so.
 export function place(placing: Placing): Promise<void> {
   return done(api.PUT("/api/placements", { body: placing }));
+}
+
+// Whom the service serves this browser, by the session its cookie carries.
+export function readSession(): Promise<Session> {
+  return settled(api.GET("/api/session"));
+}
+
+// Signs in: the service answers the account, and gives the browser the session's cookie.
+export function signIn(name: string, password: string): Promise<Account> {
+  return settled(api.POST("/api/session", { body: { name, password } }));
+}
+
+// Ends the session, and the service clears its cookie.
+export function signOut(): Promise<void> {
+  return done(api.DELETE("/api/session"));
+}
+
+// Makes an account by an invite code and signs in to it.
+export function register(registration: Registration): Promise<Account> {
+  return settled(api.POST("/api/accounts", { body: registration }));
+}
+
+// Gives the account a new password; its sessions on other devices end.
+export function changePassword(current: string, next: string): Promise<void> {
+  return done(api.PUT("/api/account/password", { body: { current, new: next } }));
+}
+
+export function markWelcomed(): Promise<Account> {
+  return settled(api.POST("/api/account/welcomed"));
+}
+
+export function listInvites(): Promise<ListedInvite[]> {
+  return settled(api.GET("/api/invites"));
+}
+
+// A new invite code, valid for the days given, which the answer alone shows.
+export function makeInvite(note: string, days: number): Promise<NewInvite> {
+  return settled(api.POST("/api/invites", { body: { note, days } }));
+}
+
+export function revokeInvite(inviteId: string): Promise<void> {
+  return done(
+    api.DELETE("/api/invites/{invite_id}", { params: { path: { invite_id: inviteId } } }),
+  );
 }

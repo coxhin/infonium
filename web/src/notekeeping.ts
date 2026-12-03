@@ -871,6 +871,33 @@ export function flushWriter(): void {
   writer?.writer.flush(false);
 }
 
+// Waits until what was typed is handed in and every text of this visit is kept, before the visit
+// ends otherwise than by the page being left, as when the account signs out. A text the service
+// refused, and one overtaken or removed elsewhere, which waits for the reader to say what to do,
+// is not kept: the wait fails at once, with why.
+export function everyTextKept(): Promise<void> {
+  flushWriter();
+  return Promise.all(
+    [...sessions].flatMap(([noteId, session]) => {
+      if (session.state !== "ready" || !unkept(session)) {
+        return [];
+      }
+      switch (session.keeping.state) {
+        case "overtaken":
+          return [Promise.reject(new Error(wordsNow(OVERTAKEN)))];
+        case "removed":
+          return [Promise.reject(new Error(wordsNow(REMOVED)))];
+        case "unkept":
+          return session.keeping.away
+            ? [whenKept(noteId, session.handedIn)]
+            : [Promise.reject(new Error(session.keeping.reason))];
+        default:
+          return [whenKept(noteId, session.handedIn)];
+      }
+    }),
+  ).then(() => undefined);
+}
+
 function unkeptDrafts(): Text[] {
   return [...sessions.values()].flatMap((session) =>
     session.state === "ready" && session.latest !== undefined && unkept(session)

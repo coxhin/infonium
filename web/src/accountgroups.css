@@ -1,0 +1,161 @@
+/* The account's groups on the settings page: forms of fields with their labels over them, the code
+   just made in a box of its own, and the list of codes, one to a row. */
+.account-form {
+  display: grid;
+  gap: 0.625rem;
+  max-width: 20rem;
+}
+
+.account-field label {
+  display: block;
+  margin-bottom: 0.1875rem;
+  color: var(--ink-2);
+  font-size: var(--fs-s);
+}
+
+.account-field input {
+  width: 100%;
+}
+
+.account-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+}
+
+/* Signing out stands apart from the change of the password over it. */
+.account-actions.sign-out {
+  margin-top: 1.5rem;
+}
+
+.setting-groups .account-actions .status {
+  flex-basis: 100%;
+  margin: 0;
+}
+
+/* Making a code: the note and the press beside it, the press under it where the room is short. */
+.invite-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 0.5rem;
+  max-width: 30rem;
+}
+
+.invite-form .account-field {
+  flex: 1 1 14rem;
+}
+
+.new-code {
+  max-width: 30rem;
+  margin-top: 1rem;
+  padding: 0.875rem 1rem;
+  border: 1px solid var(--line-2);
+  border-radius: var(--r-pop);
+  background: var(--surface-2);
+  animation: var(--pop);
+}
+
+.new-code-heading {
+  margin: 0 0 0.375rem;
+  color: var(--ink-2);
+  font-size: var(--fs-s);
+  font-weight: 600;
+}
+
+.new-code-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1rem;
+}
+
+.new-code-text {
+  font-family: var(--font-mono);
+  font-size: var(--fs-h3);
+  letter-spacing: 0.04em;
+  user-select: all;
+  -webkit-user-select: all;
+}
+
+.new-code-line {
+  margin: 0.5rem 0 0;
+  color: var(--ink-2);
+  font-size: var(--fs-s);
+}
+
+/* The heading of a part of a group: the password, the list of codes. */
+.account-subheading {
+  margin: 0;
+  color: var(--ink-2);
+  font-size: var(--fs-s);
+  font-weight: 600;
+}
+
+.new-code + .account-subheading,
+.invite-form + .account-subheading,
+.status + .account-subheading {
+  margin-top: 1.5rem;
+}
+
+.invites {
+  max-width: 37rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* A code: its note and how it stands on one line, when it was made and the press that revokes it
+   on the next. */
+.invite {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 0.125rem 1rem;
+  padding: 0.5rem 0;
+  border-top: 1px solid var(--line);
+}
+
+.invite-note {
+  overflow-wrap: anywhere;
+}
+
+.invite-state,
+.invite-made {
+  color: var(--ink-2);
+  font-size: var(--fs-s);
+}
+
+.invite-state {
+  text-align: end;
+}
+
+.invite[data-state="open"] .invite-state {
+  color: var(--accent-ink);
+}
+
+.invite-made {
+  color: var(--ink-3);
+}
+
+.invite > button.bare {
+  justify-self: end;
+  font-size: var(--fs-s);
+}
+
+.invite-confirm {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.25rem 0.75rem;
+  color: var(--ink-2);
+  font-size: var(--fs-s);
+}
+
+.invite > .status {
+  grid-column: 1 / -1;
+  margin: 0;
+  font-size: var(--fs-s);
+}

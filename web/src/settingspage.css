@@ -1,6 +1,6 @@
 /* The settings page, in the reader's place: its title in the reader's bar, where it takes the room
    before the press that folds the column beside the reader, and under it the groups, one to a
-   preference, in a column no wider than the text being read is set. */
+   preference (preferencegroups.css), in a column no wider than the text being read is set. */
 .settings-title {
   flex: 1;
   min-width: 0;
@@ -20,132 +20,9 @@
   animation: var(--arrive);
 }
 
-/* A group: its heading, the line that says what it does, then its choice; a rule between two. */
-.settings-page .setting + .setting {
-  margin-top: 1.5rem;
-  padding-top: 1.5rem;
-  border-top: 1px solid var(--line);
-}
-
-.settings-page h3 {
-  margin: 0;
-  font-size: var(--fs-ui);
-  font-weight: 650;
-}
-
-.settings-page .setting-line {
-  max-width: 36rem;
-  margin: 0.25rem 0 0.75rem;
-  color: var(--ink-2);
-  font-size: var(--fs-s);
-  line-height: 1.55;
-}
-
-.settings-page .status {
-  margin: 0.5rem 0 0;
-  font-size: var(--fs-s);
-}
-
-/* A choice as rows, one to a language or a model, the one chosen ticked: laid out as the rows of
-   a menu are, and washed under the pointer. Every row keeps the tick's room, so that their words
-   stand in one line. */
-.settings-page .choice-rows {
-  margin-inline: -0.5625rem;
-}
-
-.settings-page .choice-rows > [role="radiogroup"] {
-  max-width: 24rem;
-}
-
-.settings-page .choice-rows + .choice-rows {
-  margin-top: 1rem;
-}
-
-.settings-page .choice-rows [role="radio"] {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  width: 100%;
-  min-height: 1.75rem;
-  padding: 0.25rem 0.5625rem;
-  border: 0;
-  border-radius: var(--r-row);
-  background: none;
-  color: var(--ink);
-  text-align: left;
-  overflow-wrap: anywhere;
-}
-
-@media (hover: hover) {
-  .settings-page .choice-rows [role="radio"]:not([aria-disabled="true"]):hover {
-    background: var(--hover);
-  }
-}
-
-.settings-page .choice-rows [role="radio"]:active:not([aria-disabled="true"]) {
-  transform: scale(var(--press-row));
-}
-
-.settings-page .choice-rows [role="radio"]::before {
-  content: "";
-  flex: none;
-  width: 0.8em;
-  text-align: center;
-}
-
-.settings-page .choice-rows [role="radio"][aria-checked="true"]::before {
-  content: "✓";
-  color: var(--accent-ink);
-}
-
-.settings-page .choice-rows [role="radio"][aria-disabled="true"] {
-  color: var(--ink-off);
-  cursor: default;
-}
-
-/* The reading languages stand in as many columns as the page has room for. */
-.settings-page .reading-languages {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(8.5rem, 1fr));
-  max-width: 37rem;
-}
-
-/* What a choice of the model is called and what the model does, over its rows. */
-.settings-page .choice-rows .menu-heading {
-  margin: 0;
-  padding: 0 0.5625rem;
-  color: var(--ink);
-  font-size: var(--fs-s);
-  font-weight: 600;
-}
-
-.settings-page .choice-rows .menu-explanation {
-  margin: 0;
-  padding: 0.125rem 0.5625rem 0.375rem;
-  color: var(--ink-2);
-  font-size: var(--fs-s);
-}
-
-/* Why a choice of the model was refused keeps the colour of a failure (modelchoice.css), which the
-   colour above, as specific and read later, would replace on the page. */
-.settings-page .choice-rows .menu-explanation.failed {
-  color: var(--failure);
-}
-
-.settings-page .choice-rows [role="radiogroup"] + .menu-explanation {
-  padding-top: 0.25rem;
-}
-
-/* In one column the page stands under the list column, as wide as the window, and under a finger
-   its rows are as tall as a finger is wide. */
+/* In one column the page stands under the list column, as wide as the window. */
 @media (width <= 64rem) {
   .settings-page {
     padding: 1.25rem var(--pad) 4rem;
-  }
-}
-
-@media (pointer: coarse) {
-  .settings-page .choice-rows [role="radio"] {
-    min-height: 2.75rem;
   }
 }

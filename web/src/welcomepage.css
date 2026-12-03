@@ -1,0 +1,82 @@
+/* The welcome: the whole window, the app's name and the account's at its head, and under it the
+   groups of the preferences in a column as wide as the settings page's, with the press that opens
+   the app held at the foot of the window while the groups scroll. */
+.welcome {
+  min-height: 100vh;
+  min-height: 100dvh;
+  background: var(--surface);
+}
+
+.welcome-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  min-height: var(--bar-h);
+  padding: 0 var(--pad) 0 var(--brand-left);
+  border-bottom: 1px solid var(--line);
+  background: var(--surface-2);
+}
+
+.welcome-name {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--ink-2);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.welcome-page {
+  max-width: calc(var(--measure) + 4rem);
+  margin: 0 auto;
+  padding: 2.5rem 2rem 0;
+  animation: var(--arrive);
+}
+
+.welcome-title {
+  margin: 0;
+  font-size: var(--fs-h1);
+  font-weight: 650;
+  letter-spacing: -0.01em;
+}
+
+.welcome-line {
+  max-width: 36rem;
+  margin: 0.5rem 0 2rem;
+  color: var(--ink-2);
+  line-height: 1.55;
+}
+
+.welcome-foot {
+  position: sticky;
+  bottom: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1rem;
+  margin-top: 2rem;
+  padding: 1rem 0 1.5rem;
+  border-top: 1px solid var(--line);
+  background: var(--surface);
+}
+
+.welcome-foot button.primary {
+  min-width: 8rem;
+  min-height: 2.25rem; /* 36px */
+}
+
+.welcome-foot .status {
+  margin: 0;
+}
+
+@media (width <= 64rem) {
+  .welcome-page {
+    padding: 1.5rem var(--pad) 0;
+  }
+}
+
+@media (pointer: coarse) {
+  .welcome-foot button.primary {
+    min-height: 2.75rem; /* 44px */
+  }
+}
