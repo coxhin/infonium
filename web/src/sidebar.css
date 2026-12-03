@@ -368,7 +368,9 @@
 
 /* The English presses are wider than the row of a sidebar 13rem wide has room for beside the
    signs, which would be pushed past its edge and hidden: there the signs go under the presses,
-   still at the right. The Chinese ones fit, and keep their one line. */
+   still at the right. The Chinese ones keep their one line: they are a few pixels wider than the
+   row too, which the foot's padding takes, and a wrap would send the sign of the order alone
+   under them. */
 .foot-row:lang(en) {
   flex-wrap: wrap;
 }
