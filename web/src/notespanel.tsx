@@ -35,20 +35,25 @@ import "./notes.css";
 const NoteEditor = lazy(() => import("./noteeditor"));
 
 // When a note was changed: the day and the time in this year, the date in another. English
-// names the month, as it writes a date.
-const CHANGED_FORMAT: Words<Intl.DateTimeFormat> = {
-  zh: new Intl.DateTimeFormat(FORMAT_LANGUAGES.zh, {
-    month: "numeric",
-    day: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-  }),
-  en: new Intl.DateTimeFormat(FORMAT_LANGUAGES.en, {
-    day: "numeric",
-    month: "short",
-    hour: "2-digit",
-    minute: "2-digit",
-  }),
+// names the month, as it writes a date, and tells the time after the day as the app's other
+// times are told (when.tsx): 3 Dec 13:05.
+const CHANGED_ZH = new Intl.DateTimeFormat(FORMAT_LANGUAGES.zh, {
+  month: "numeric",
+  day: "numeric",
+  hour: "2-digit",
+  minute: "2-digit",
+});
+const CHANGED_DAY_EN = new Intl.DateTimeFormat(FORMAT_LANGUAGES.en, {
+  day: "numeric",
+  month: "short",
+});
+const CHANGED_TIME_EN = new Intl.DateTimeFormat(FORMAT_LANGUAGES.en, {
+  hour: "2-digit",
+  minute: "2-digit",
+});
+const CHANGED: Words<(date: Date) => string> = {
+  zh: (date) => CHANGED_ZH.format(date),
+  en: (date) => `${CHANGED_DAY_EN.format(date)} ${CHANGED_TIME_EN.format(date)}`,
 };
 const CHANGED_IN_ANOTHER_YEAR: Words<Intl.DateTimeFormat> = {
   zh: new Intl.DateTimeFormat(FORMAT_LANGUAGES.zh, { dateStyle: "medium" }),
@@ -99,7 +104,7 @@ const IDLE: Doing = { state: "idle" };
 function changedText(changed: string, say: Say): string {
   const date = new Date(changed);
   return date.getFullYear() === new Date().getFullYear()
-    ? say(CHANGED_FORMAT).format(date)
+    ? say(CHANGED)(date)
     : say(CHANGED_IN_ANOTHER_YEAR).format(date);
 }
 
