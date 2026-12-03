@@ -4,11 +4,10 @@ import { movedAmong } from "./menu";
 import { MODEL_WORDS, ModelRows, useModelChoice } from "./modelchoice";
 import {
   changePreferences,
-  forgetRefusal,
   NOT_CHANGED,
   readPreferences,
-  refusedOf,
   usePreferencesHeld,
+  useRefused,
 } from "./preferences";
 import { ReaderPane } from "./readerpane";
 import { setRoomAside } from "./scrolling";
@@ -54,8 +53,6 @@ const LANGUAGES_UNREAD = {
 };
 const MODELS_UNREAD = { zh: "正在读取模型…", en: "Reading the models…" };
 const AGAIN = { zh: "再试一次", en: "Try again" };
-// The preferences whose refusal the page's groups say; the model rows say their own.
-const GROUPS_REFUSED = ["interface_language", "reading_language", "translate_on_opening"] as const;
 
 // The languages offered are the same until the service starts again, so they are asked for once.
 let languagesOnce: ReadingLanguages | undefined;
@@ -228,7 +225,11 @@ function LanguageRows({
 export function SettingsPage() {
   const say = useWords();
   const oneColumn = useOneColumn();
-  const { preferences, unread, refusal } = usePreferencesHeld();
+  const { preferences, unread } = usePreferencesHeld();
+  // Each group says why a choice of its own was refused; the model rows say their own.
+  const interfaceRefused = useRefused("interface_language");
+  const readingRefused = useRefused("reading_language");
+  const onOpeningRefused = useRefused("translate_on_opening");
   const reading = useReadingLanguages();
   const translationChoice = useModelChoice("translation");
   const answeringChoice = useModelChoice("answering");
@@ -245,7 +246,6 @@ export function SettingsPage() {
       setRoomAside(document.documentElement, false);
     }
     title.current?.focus({ preventScroll: true });
-    return () => forgetRefusal(GROUPS_REFUSED);
   }, []);
 
   return (
@@ -274,7 +274,7 @@ export function SettingsPage() {
             <Group
               heading={say(INTERFACE.heading)}
               line={say(INTERFACE.line)}
-              refused={refusedOf(refusal, ["interface_language"])}
+              refused={interfaceRefused}
             >
               {({ labelledBy, describedBy }) => (
                 <Parts
@@ -293,7 +293,7 @@ export function SettingsPage() {
             <Group
               heading={say(READING.heading)}
               line={say(READING.line)}
-              refused={refusedOf(refusal, ["reading_language"])}
+              refused={readingRefused}
             >
               {({ labelledBy, describedBy }) =>
                 reading.languages === undefined ? (
@@ -339,7 +339,7 @@ export function SettingsPage() {
             <Group
               heading={say(ON_OPENING.heading)}
               line={say(ON_OPENING.line)}
-              refused={refusedOf(refusal, ["translate_on_opening"])}
+              refused={onOpeningRefused}
             >
               {({ labelledBy, describedBy }) => (
                 <Parts

@@ -126,6 +126,12 @@
   font-size: var(--fs-s);
 }
 
+/* Why a choice of the model was refused keeps the colour of a failure (modelchoice.css), which the
+   colour above, as specific and read later, would replace on the page. */
+.settings-page .choice-rows .menu-explanation.failed {
+  color: var(--failure);
+}
+
 .settings-page .choice-rows [role="radiogroup"] + .menu-explanation {
   padding-top: 0.25rem;
 }

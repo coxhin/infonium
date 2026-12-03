@@ -11,9 +11,9 @@ import { setInterfaceLanguage } from "./words";
 // The owner's preferences, as the service keeps them, held for every component. They are read
 // when the app starts and again whenever its window comes back into view, so that a change made
 // on another device shows. A change shows at once and is sent to the service; refused, it is
-// undone and the reason kept for the place it was made to say, until a later change is answered
-// or that place is left. The app's other windows in this browser follow a change: what the
-// service answered is put where they hear of it.
+// undone, and why is said by the places on show that say that preference's refusals, until a
+// later change is answered or the last of those places is left. The app's other windows in this
+// browser follow a change: what the service answered is put where they hear of it.
 
 // A change the service refused, and why.
 export type PreferenceRefusal = { asked: PreferencesChange; reason: string };
@@ -47,6 +47,10 @@ const listeners = new Set<() => void>();
 let changes = 0;
 let sending: Promise<unknown> = Promise.resolve();
 let choicesMoved = false;
+// How many places on show say why a change of each preference was refused. A refusal is held
+// only while a place that says it is on show: one answered when none is, after a menu closed on
+// its choice or a page was left, would be said later in a place where that change was not made.
+const sayers = new Map<keyof Preferences, number>();
 
 function hold(next: PreferencesHeld): void {
   held = next;
@@ -148,18 +152,18 @@ export function readPreferences(): void {
     );
 }
 
-// Shows the change at once and sends it; one the service refuses is undone, and why is held
-// for the place it was made.
-export function changePreferences(change: PreferencesChange): void {
-  send(change, (reason) => hold({ ...held, refusal: { asked: change, reason } }));
+function isSaid(change: PreferencesChange): boolean {
+  return Object.keys(change).some((name) => (sayers.get(name as keyof Preferences) ?? 0) > 0);
 }
 
-// The place that says why a change of one of the preferences named was refused is left: it is
-// not said again there, nor elsewhere.
-export function forgetRefusal(names: readonly (keyof Preferences)[]): void {
-  if (refusedOf(held.refusal, names) !== undefined) {
-    hold({ ...held, refusal: undefined });
-  }
+// Shows the change at once and sends it; one the service refuses is undone, and why is held
+// while a place that says it is on show.
+export function changePreferences(change: PreferencesChange): void {
+  send(change, (reason) => {
+    if (isSaid(change)) {
+      hold({ ...held, refusal: { asked: change, reason } });
+    }
+  });
 }
 
 function followAnotherWindow(event: StorageEvent): void {
@@ -193,12 +197,19 @@ export function usePreferencesHeld(): PreferencesHeld {
   return useSyncExternalStore(onHeldChange, () => held);
 }
 
-// Why a change of one of the preferences named was refused, where it was.
-export function refusedOf(
-  refusal: PreferenceRefusal | undefined,
-  names: readonly (keyof Preferences)[],
-): string | undefined {
-  return refusal !== undefined && names.some((name) => name in refusal.asked)
-    ? refusal.reason
-    : undefined;
+// Why a change of the preference was refused, for a place that says it while it is on show. The
+// refusal is forgotten when the last place that says it is left, so that it is not said again
+// when one is shown later.
+export function useRefused(name: keyof Preferences): string | undefined {
+  const { refusal } = usePreferencesHeld();
+  useEffect(() => {
+    sayers.set(name, (sayers.get(name) ?? 0) + 1);
+    return () => {
+      sayers.set(name, (sayers.get(name) ?? 0) - 1);
+      if (held.refusal !== undefined && !isSaid(held.refusal.asked)) {
+        hold({ ...held, refusal: undefined });
+      }
+    };
+  }, [name]);
+  return refusal !== undefined && name in refusal.asked ? refusal.reason : undefined;
 }

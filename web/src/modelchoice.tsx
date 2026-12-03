@@ -1,14 +1,7 @@
 import { useEffect, useId, useState, type KeyboardEvent } from "react";
 import { readModels, type ModelsOffered } from "./client";
 import { movedAmong, Popup, useToggled } from "./menu";
-import {
-  changePreferences,
-  forgetRefusal,
-  NOT_CHANGED,
-  refusedOf,
-  usePreferences,
-  usePreferencesHeld,
-} from "./preferences";
+import { changePreferences, NOT_CHANGED, usePreferences, useRefused } from "./preferences";
 import { Chevron } from "./signs";
 import { useWords, type Words } from "./words";
 import "./modelchoice.css";
@@ -102,8 +95,8 @@ type Named = { choice: ModelChoice; label: string; explanation: string };
 // A choice of the model as rows, under what it is called and what the model does: one for each
 // model, the chosen one ticked. In a menu they are its items. Among settings the arrows move the
 // keyboard among them as in a menu, and Tab takes it to one of them, the last it was on or the
-// chosen one. A model is chosen by a press. Why a choice was refused is said under them until they
-// are left.
+// chosen one. A model is chosen by a press. Why a choice of the model was refused is said under
+// them while they are on show.
 export function ModelRows({
   choice: { purpose, offered, chosen, choose },
   label,
@@ -114,8 +107,7 @@ export function ModelRows({
   const say = useWords();
   const explanationId = useId();
   const [visited, setVisited] = useState(chosen);
-  const refused = refusedOf(usePreferencesHeld().refusal, [PREFERENCES[purpose]]);
-  useEffect(() => () => forgetRefusal([PREFERENCES[purpose]]), [purpose]);
+  const refused = useRefused(PREFERENCES[purpose]);
 
   function onKeyDown(event: KeyboardEvent<HTMLElement>) {
     const ready = event.currentTarget.querySelectorAll<HTMLElement>(
