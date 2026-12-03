@@ -275,6 +275,13 @@ class AccountStore:
             Accounts(connection).refuse_taken(name)
         return name
 
+    def existing_name(self, name: str) -> str:
+        # The name, where an account has it now.
+        with self.transaction() as connection:
+            if not Accounts(connection).named(name):
+                raise NotInLibrary(NO_SUCH_NAME.format(name=name))
+        return name
+
     def add(self, name: str, password: str, now: datetime) -> Account:
         # The first account ever made takes the owner id the library's rows already carry, and is
         # the admin; every later one has an owner id of its own.

@@ -633,7 +633,7 @@ def search_fails(index: BlockIndex, query: str) -> bool:
 
 
 @pytest.mark.parametrize("status", ENGINE_FAULTS)
-def test_an_engine_that_fails_otherwise_ends_the_index_and_every_later_search_says_so(
+def test_an_engine_that_refuses_an_owners_blocks_ends_that_owners_search_and_says_so_every_time(
     app: App, embedder: EmbeddingStandin, status: HTTPStatus
 ) -> None:
     embedder.bring_up()

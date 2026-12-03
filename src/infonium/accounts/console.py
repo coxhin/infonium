@@ -112,7 +112,8 @@ def add_account(store: AccountStore, arguments: argparse.Namespace) -> None:
 
 
 def reset_password(store: AccountStore, arguments: argparse.Namespace) -> None:
-    name = str(arguments.name)
+    # A name no account has is refused before a password is asked for.
+    name = store.existing_name(str(arguments.name))
     sessions = store.reset_password(name, asked_password(name))
     word = "session" if sessions == 1 else "sessions"
     say(RESET.format(name=name, sessions=sessions, sessions_word=word))
