@@ -34,7 +34,7 @@ const listeners = new Set<() => void>();
 let notes: Loaded<NoteEntry[]> = LOADING;
 let listReadings = 0;
 const KEPT_OPEN_NOTE = kept("openNote");
-let opened: string | undefined = KEPT_OPEN_NOTE.read() ?? undefined;
+let opened: string | undefined;
 let openings = 0;
 let left: string | undefined;
 let justMade: string | undefined;
@@ -93,6 +93,12 @@ function remember(): void {
   } else {
     KEPT_OPEN_NOTE.keep(opened);
   }
+}
+
+// Opens the note this tab kept open, as a library is drawn: only then is it known whom the page is
+// for, and what the tab kept for another account forgotten (browserkeeping.ts).
+export function openKeptNote(): void {
+  opened = KEPT_OPEN_NOTE.read() ?? undefined;
 }
 
 // Opens a note, or the list when none is given. The note open already stays open in its editor,

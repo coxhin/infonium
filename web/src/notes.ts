@@ -65,8 +65,14 @@ const listeners = new Set<() => void>();
 let shown: Shown | undefined;
 // The note an excerpt was last put into in this tab, kept with the tab so that a reload keeps it.
 const KEPT_LAST_NOTED = kept("lastNoted");
-let lastNoted: string | undefined = KEPT_LAST_NOTED.read() ?? undefined;
+let lastNoted: string | undefined;
 let excerpts: Promise<unknown> = Promise.resolve();
+
+// Reads the note this tab last put an excerpt into, as a library is drawn: only then is it known
+// whom the page is for, and what the tab kept for another account forgotten (browserkeeping.ts).
+export function readKeptLastNoted(): void {
+  lastNoted = KEPT_LAST_NOTED.read() ?? undefined;
+}
 
 // What the sources of an excerpt are called, by item, for those whose title could be read.
 async function sourceTitles(cited: Cited[]): Promise<Map<string, string>> {

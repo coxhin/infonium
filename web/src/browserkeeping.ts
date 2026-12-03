@@ -36,9 +36,9 @@ const ACCOUNT_NAMES = [
   "answeringModel",
   "keptFor",
 ] as const;
-// The account's, for the tab: the note open in it, the note an excerpt was put into last, and that
-// the page was loaded again because the session ended.
-const TAB_NAMES = ["openNote", "lastNoted", "sessionEnded"] as const;
+// The account's, for the tab: the note open in it, the note an excerpt was put into last, that the
+// page was loaded again because the session ended, and whom all this is kept for.
+const TAB_NAMES = ["openNote", "lastNoted", "sessionEnded", "tabKeptFor"] as const;
 
 export type KeptName = (typeof DEVICE_NAMES | typeof ACCOUNT_NAMES | typeof TAB_NAMES)[number];
 
@@ -83,7 +83,12 @@ export function forgetAccount(): void {
 // Whom what the browser keeps is kept for: one person, where accounts are off, or an account.
 export type Keeper = { kind: "one person" } | { kind: "account"; name: string };
 
-const KEPT_FOR = kept("keptFor");
+// Whom what the browser keeps is kept for, and what the tab keeps: a tab restored, or discarded
+// and opened again, after another account signed in elsewhere in the browser holds what it kept
+// for the account before.
+const BROWSER_KEPT_FOR = kept("keptFor");
+const TAB_KEPT_FOR = kept("tabKeptFor");
+const KEPT_FOR = [BROWSER_KEPT_FOR, TAB_KEPT_FOR];
 
 function keptForOf(keeper: Keeper | undefined): string | undefined {
   if (keeper === undefined) {
@@ -92,23 +97,27 @@ function keptForOf(keeper: Keeper | undefined): string | undefined {
   return keeper.kind === "one person" ? ONE_PERSON : `account ${keeper.name}`;
 }
 
-// Whether what the browser keeps was last kept for one person.
+// Whether what the browser keeps was last kept for one person, and what the tab keeps too, if it
+// keeps anything.
 export function keptForOnePerson(): boolean {
-  return KEPT_FOR.read() === ONE_PERSON;
+  return (
+    BROWSER_KEPT_FOR.read() === ONE_PERSON && (TAB_KEPT_FOR.read() ?? ONE_PERSON) === ONE_PERSON
+  );
 }
 
-// Notes whom the browser keeps what it keeps for, none while no one is signed in, having forgotten
-// what it kept for another. What a browser kept before there were accounts, for no one named, was
-// one person's, and stays.
+// Notes whom the browser and the tab keep what they keep for, none while no one is signed in,
+// having forgotten what either kept for another. What a browser kept before there were accounts,
+// for no one named, was one person's, and stays.
 export function keepFor(keeper: Keeper | undefined): void {
-  const before = KEPT_FOR.read() ?? undefined;
   const now = keptForOf(keeper);
-  if (before !== undefined && before !== now) {
+  if (KEPT_FOR.some((record) => (record.read() ?? now) !== now)) {
     forgetAccount();
   }
-  if (now === undefined) {
-    KEPT_FOR.forget();
-  } else {
-    KEPT_FOR.keep(now);
+  for (const record of KEPT_FOR) {
+    if (now === undefined) {
+      record.forget();
+    } else {
+      record.keep(now);
+    }
   }
 }

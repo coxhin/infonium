@@ -27,11 +27,12 @@ import { forgetAccount, keepFor, kept, keptForOnePerson, type Keeper } from "./b
 // other windows of the app load again as well when an account signs in or out in one of them:
 // they share its cookie, and would otherwise go on showing the account that was.
 //
-// The browser also keeps whom what it keeps was for. Where the service names another as the page
-// opens, as after accounts were turned on or off, or after a session ended while no page was
-// open, what was kept is forgotten before the app is drawn. Where it was one person, the page
-// draws the app at once as it next opens, as before there were accounts, and asks the service
-// only after.
+// The browser also keeps whom what it keeps was for, and the tab whom what it keeps alone was for.
+// Where the service names another as the page opens, as after accounts were turned on or off,
+// after a session ended while no page was open, or in a tab restored after another account
+// signed in elsewhere in the browser, what was kept is forgotten before the app is drawn. Where it
+// was one person, the page draws the app at once as it next opens, as before there were accounts,
+// and asks the service only after.
 export type Visitor =
   | { kind: "asking" }
   | { kind: "unanswered"; reason: string }

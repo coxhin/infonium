@@ -21,6 +21,8 @@ import { fetchRenderer } from "./pages";
 import { ListColumn } from "./listcolumn";
 import { itemLink, linkedItem, linkOf, SETTINGS_LINK, useLink } from "./links";
 import { LIST_INTERVAL_MS, reasonOf, useWatched, type Loaded, type Watched } from "./loading";
+import { openKeptNote } from "./notelist";
+import { readKeptLastNoted } from "./notes";
 import { isBeingRead } from "./entry";
 import { useRevisions } from "./itemrevisions";
 import { useBrowsing } from "./browsing";
@@ -572,7 +574,18 @@ function Panes() {
 
 // The library of whom the app is for: the panes, or for an account not yet welcomed, the welcome
 // in their place. Its preferences are kept from the first.
+// What this tab kept of its notes: the one open, and the one an excerpt was put into last.
+function readKeptNotes(): true {
+  openKeptNote();
+  readKeptLastNoted();
+  return true;
+}
+
 function Library({ account }: { account: Account | undefined }) {
+  // Read as the library is first drawn, before anything in it reads them, and in the same pass:
+  // a pass of its own would let the question of whom the page is for go before the panes'
+  // requests (account.ts, useVisitorAsked).
+  useState(readKeptNotes);
   usePreferencesKept();
   return account !== undefined && !account.welcomed ? (
     <WelcomePage name={account.name} />
