@@ -22,3 +22,9 @@
   color: var(--ink-3);
   font-size: var(--fs-xs);
 }
+
+/* Why a choice of the model was refused, under its rows, wherever they stand. */
+:is(.popup, .settings-page) .menu-explanation.failed {
+  color: var(--failure);
+  overflow-wrap: anywhere;
+}

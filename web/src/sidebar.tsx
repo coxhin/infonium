@@ -6,6 +6,7 @@ import { draggedOver } from "./dragging";
 import { FolderNameField, type NameDone } from "./foldername";
 import { Interruption } from "./interruption";
 import { isOverruled, keyboardIsNowhere, useOnLanding, type Landing } from "./keyboarding";
+import { SETTINGS_LINK, useLink } from "./links";
 import type { Watched } from "./loading";
 import { MediaIcon } from "./mediaicon";
 import { OrderMenu } from "./ordermenu";
@@ -20,6 +21,7 @@ import {
 } from "./sidebarselection";
 import { SidebarTree } from "./sidebartree";
 import { Sign } from "./signs";
+import { useWords } from "./words";
 import "./heard.css";
 import "./sidebar.css";
 
@@ -69,11 +71,33 @@ function SidebarBrand({ overlaid, layout }: { overlaid: boolean; layout: Sidebar
   );
 }
 
+const SETTINGS = { zh: "设置", en: "Settings" };
+
+// The press that opens the settings page in the reader's place, marked while the page is open.
+function SettingsPress({ className, onOpened }: { className: string; onOpened: () => void }) {
+  const say = useWords();
+  const open = useLink() === SETTINGS_LINK;
+  return (
+    <button
+      className={className}
+      aria-label={say(SETTINGS)}
+      aria-current={open ? "page" : undefined}
+      title={say(SETTINGS)}
+      onClick={() => {
+        location.hash = SETTINGS_LINK;
+        onOpened();
+      }}
+    >
+      <Sign of="settings" />
+    </button>
+  );
+}
+
 // The whole sidebar: the app's name and the press that folds it in the bar at its head, the media,
-// the tree, and at its foot the presses that subscribe and make a folder, and the order. Shown as
-// a column, or over the page, where a selection, Escape, a press outside it or the keyboard
-// leaving it closes it. Dragged onto it outside the folders, a subscription or an item leaves its
-// folder.
+// the tree, and at its foot the presses that subscribe, make a folder and open the settings, and
+// the order. Shown as a column, or over the page, where a selection, Escape, a press outside it or
+// the keyboard leaving it closes it, and so do a subscription and the settings begun from it.
+// Dragged onto it outside the folders, a subscription or an item leaves its folder.
 function SidebarBody({
   overlaid,
   browsing,
@@ -257,6 +281,7 @@ function SidebarBody({
           <button ref={makeButton} className="quiet" onClick={startNaming}>
             ＋ 分类
           </button>
+          <SettingsPress className="icon" onOpened={() => overlaid && layout.close()} />
           <OrderMenu order={order} onChoose={browsing.chooseOrder} />
         </div>
       </div>
@@ -266,7 +291,8 @@ function SidebarBody({
 
 // The sidebar folded: the app's mark, under it the press that unfolds it, and the media's icons,
 // the one chosen marked, with the count of new items; a press on these opens the whole sidebar
-// over the list column, and a drag that comes over the rail opens it to be dropped on. A row of
+// over the list column, and a drag that comes over the rail opens it to be dropped on. At its foot
+// stands the press that opens the settings, which closes the sidebar opened over the page. A row of
 // the sidebar the keyboard is sent to is not drawn while it is folded: the keyboard lands on the
 // press that opens it, whose tree takes it to the row selected.
 function Rail({
@@ -345,6 +371,7 @@ function Rail({
           </span>
         )}
       </button>
+      <SettingsPress className="rail-settings icon" onOpened={layout.close} />
     </div>
   );
 }

@@ -182,7 +182,9 @@ export function ReadItem({
                   ))}
                 </div>
               )}
-              {!earlier && <SettingSwitch setting={setting} />}
+              {!earlier && (
+                <SettingSwitch setting={setting} onTranslationAsked={translation.ask} />
+              )}
             </div>
             <DisplayControl
               size={size}

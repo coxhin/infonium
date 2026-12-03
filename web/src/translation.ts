@@ -9,30 +9,40 @@ import {
   type Translation,
 } from "./client";
 import { reasonOf, useWatched, type Loaded } from "./loading";
+import { preferencesSent, usePreferences } from "./preferences";
 
 // How one block's second translation is going.
 export type Again = { state: "underway" } | { state: "failed"; reason: string };
 
-// What a round of watching begins with: reading the translation as it stands, asking the
-// service to go on with it, or asking it to start again from the first block.
-type Asking = "read" | "ensure" | "anew";
+// What a round of watching begins with: reading the translation as it stands; reading it and
+// asking for it where it was never asked for, as a press on the switch does; asking the service
+// to go on with it; or asking it to start again from the first block.
+type Asking = "read" | "ask" | "ensure" | "anew";
 // A translation started again begins an epoch: what was asked of the one before is dropped.
 type Round = { asking: Asking; count: number; epoch: number };
 type OfEpoch<Value> = { epoch: number; values: ReadonlyMap<number, Value> };
+// The request that began a round, or asked for the translation in it, and whether it has been
+// answered.
+type Begun = { key: string; request: Promise<Translation>; answered: boolean };
 
 export type TranslationState = {
   // Nothing is loaded for an item until its translation is first wanted.
   loaded: Loaded<Translation> | undefined;
   // The model a translation that starts or goes on is asked of, and the one a block is
-  // translated again by; none: the service's default.
+  // translated again by; none: the owner's preference, which the service applies.
   model: string | undefined;
   againModel: string | undefined;
+  // The tag of the language the translation on show is in, for the elements that draw it.
+  lang: string | undefined;
   interrupted: boolean;
   // The blocks translated so far by number. A block keeps its object for as long as its
   // translation stays the same, so that a view drawn from it need not be drawn again.
   blocks: ReadonlyMap<number, TranslatedBlock>;
   again: ReadonlyMap<number, Again>;
   goOn: () => void;
+  // Asks for the translation where it was never asked for: a press in the item on a setting that
+  // shows it.
+  ask: () => void;
   readAgain: () => void;
   anew: () => void;
   translateAgain: (blockNumber: number) => void;
@@ -107,17 +117,23 @@ function withValue<Value>(
   return { epoch, values };
 }
 
-// The translation of an item's document. It is read the first time it is wanted, and asked
-// for only when the service has never been asked for it; then it is watched while it is under
-// way, whatever is wanted afterwards. A translation that stopped goes on only when the reader
-// asks it to. A translation that starts or goes on is asked of the model given at that moment,
-// and a block translated again of the other model given.
+// The translation of an item's document into the owner's reading language. It is read the first
+// time it is wanted, and asked for only when the service has never been asked for it: by a press
+// in the item, or, where the owner has opening translate, as soon as it is wanted; then it is
+// watched while it is under way, whatever is wanted afterwards. A translation that stopped goes on
+// only when the reader asks it to. A translation that starts or goes on is asked of the model
+// given at that moment, and a block translated again of the other model given. Another reading
+// language, once the preferences are read, begins anew, as a translation started again does: the
+// translation of that language is read, by the same rules, with none of the other's blocks.
 export function useTranslation(
   itemId: string,
   wanted: boolean,
   model: string | undefined,
   againModel: string | undefined,
 ): TranslationState {
+  const preferences = usePreferences();
+  const language = preferences?.reading_language;
+  const onOpening = preferences?.translate_on_opening === true;
   const [asked, setAsked] = useState(wanted);
   if (wanted && !asked) {
     setAsked(true);
@@ -126,6 +142,10 @@ export function useTranslation(
   useEffect(() => {
     wantedNow.current = wanted;
   }, [wanted]);
+  const onOpeningNow = useRef(onOpening);
+  useEffect(() => {
+    onOpeningNow.current = onOpening;
+  }, [onOpening]);
   const modelNow = useRef(model);
   useEffect(() => {
     modelNow.current = model;
@@ -136,41 +156,72 @@ export function useTranslation(
     values: new Map(),
   });
   const [again, setAgain] = useState<OfEpoch<Again>>({ epoch: 0, values: new Map() });
+  // The translation on show stays while a new round begins, until the round's first answer
+  // takes its place; that of a translation started again, or of another language, holds none of
+  // the earlier blocks.
+  const [kept, setKept] = useState<Kept>();
+  const [readIn, setReadIn] = useState(language);
+  if (language !== readIn) {
+    setReadIn(language);
+    if (readIn !== undefined) {
+      const next = round.epoch + 1;
+      setRound({ asking: "read", count: round.count + 1, epoch: next });
+      setTranslatedAgain({ epoch: next, values: new Map() });
+      setAgain({ epoch: next, values: new Map() });
+      setKept(undefined);
+    }
+  }
   const key = asked ? `${itemId}:${round.count}` : `${itemId}:unasked`;
 
   // A round that goes on or starts again begins with that request; every other load reads,
-  // and a translation the service says was never asked for is asked for while it is wanted.
-  // A read waits for the request that began its round: a read that reached the service before
-  // it would answer with the run before, which a watch may take for the end. That happens
-  // when the watch that sent the request is begun again, as React does once in development.
-  const begun = useRef<{ key: string; request: Promise<unknown> }>(undefined);
+  // and a translation the service says was never asked for is asked for where the round was
+  // begun by a press that asks for it, or where it is wanted and opening translates. A read
+  // waits for the request that began its round, or asked in it: a read that reached the service
+  // before it would answer with the run before, which a watch may take for the end. That happens
+  // when the watch that sent the request is begun again, as React does once in development,
+  // and a watch begun again while the first one's request is unanswered asks for nothing more:
+  // it takes that answer. Every request waits for the changes of the preferences sent before it,
+  // the reading language's among them.
+  const begun = useRef<Begun>(undefined);
+  function begin(request: Promise<Translation>): Promise<Translation> {
+    const started: Begun = { key, request, answered: false };
+    const answered = () => {
+      started.answered = true;
+    };
+    request.then(answered, answered);
+    begun.current = started;
+    return request;
+  }
   function load(): Promise<Translation | null> {
     if (!asked) {
       return Promise.resolve(null);
     }
-    if (begun.current?.key !== key && round.asking !== "read") {
-      const request =
-        round.asking === "anew"
-          ? translateAnew(itemId, modelNow.current)
-          : ensureTranslation(itemId, modelNow.current);
-      begun.current = { key, request };
-      return request;
+    const asking = round.asking;
+    if (begun.current?.key !== key && (asking === "ensure" || asking === "anew")) {
+      return begin(
+        preferencesSent().then(() =>
+          asking === "anew"
+            ? translateAnew(itemId, modelNow.current)
+            : ensureTranslation(itemId, modelNow.current),
+        ),
+      );
     }
     const before = begun.current?.key === key ? begun.current.request : Promise.resolve();
-    return before
-      .catch(() => undefined)
+    return Promise.all([before.catch(() => undefined), preferencesSent()])
       .then(() => readTranslation(itemId))
-      .then((translation) =>
-        translation.progress.kind === "unasked" && wantedNow.current
-          ? ensureTranslation(itemId, modelNow.current)
-          : translation,
-      );
+      .then((translation) => {
+        const asks = asking === "ask" || (wantedNow.current && onOpeningNow.current);
+        if (translation.progress.kind !== "unasked" || !asks) {
+          return translation;
+        }
+        const awaited = begun.current;
+        return awaited?.key === key && !awaited.answered
+          ? awaited.request
+          : begin(ensureTranslation(itemId, modelNow.current));
+      });
   }
   const watched = useWatched(load, key, isUnderway);
 
-  // The translation on show stays while a new round begins, until the round's first answer
-  // takes its place; that of a translation started again holds none of the earlier blocks.
-  const [kept, setKept] = useState<Kept>();
   useEffect(() => {
     const loaded = watched.loaded;
     if (loaded.state === "ready" && loaded.value !== null) {
@@ -182,13 +233,15 @@ export function useTranslation(
     }
   }, [watched.loaded]);
 
-  // A translation that the service had forgotten while none was on show is asked for once one
-  // is on show again.
+  // Where opening translates, a translation never asked for, or forgotten by the service while
+  // none was on show, is asked for once one is on show again, and once the preferences say
+  // that opening translates, though they were read after the translation.
+  const keptProgress = kept?.translation.progress.kind;
   useEffect(() => {
-    if (wanted && kept?.translation.progress.kind === "unasked") {
+    if (wanted && onOpening && keptProgress === "unasked") {
       setRound((before) => ({ ...before, asking: "read", count: before.count + 1 }));
     }
-  }, [wanted]);
+  }, [wanted, onOpening, keptProgress]);
 
   // A block translated again is newer than any reading of the translation that was under way
   // when it came back; one read later holds it too.
@@ -206,21 +259,28 @@ export function useTranslation(
   const translateAgain = useCallback(
     (blockNumber: number) => {
       setAgain((before) => withValue(before, epoch, blockNumber, { state: "underway" }));
-      retranslateBlock(itemId, blockNumber, againModel).then(
-        (block) => {
-          setTranslatedAgain((before) => withValue(before, epoch, blockNumber, block));
-          setAgain((before) => withValue<Again>(before, epoch, blockNumber, undefined));
-          // A block translated by itself changes what the translation counts, so it is read
-          // again; a round of an earlier epoch is left as it is.
-          setRound((before) =>
-            before.epoch === epoch ? { ...before, asking: "read", count: before.count + 1 } : before,
-          );
-        },
-        (error: unknown) =>
-          setAgain((before) =>
-            withValue(before, epoch, blockNumber, { state: "failed", reason: againFailed(error) }),
-          ),
-      );
+      preferencesSent()
+        .then(() => retranslateBlock(itemId, blockNumber, againModel))
+        .then(
+          (block) => {
+            setTranslatedAgain((before) => withValue(before, epoch, blockNumber, block));
+            setAgain((before) => withValue<Again>(before, epoch, blockNumber, undefined));
+            // A block translated by itself changes what the translation counts, so it is read
+            // again; a round of an earlier epoch is left as it is.
+            setRound((before) =>
+              before.epoch === epoch
+                ? { ...before, asking: "read", count: before.count + 1 }
+                : before,
+            );
+          },
+          (error: unknown) =>
+            setAgain((before) =>
+              withValue(before, epoch, blockNumber, {
+                state: "failed",
+                reason: againFailed(error),
+              }),
+            ),
+        );
     },
     [itemId, epoch, againModel],
   );
@@ -240,10 +300,15 @@ export function useTranslation(
     loaded,
     model,
     againModel,
+    lang: kept?.translation.language.tag,
     interrupted: watched.interrupted,
     blocks,
     again: again.values,
     goOn: () => setRound({ ...round, asking: "ensure", count: round.count + 1 }),
+    ask: () => {
+      setAsked(true);
+      setRound({ ...round, asking: "ask", count: round.count + 1 });
+    },
     readAgain: () => setRound({ ...round, asking: "read", count: round.count + 1 }),
     anew: () => {
       const next = round.epoch + 1;

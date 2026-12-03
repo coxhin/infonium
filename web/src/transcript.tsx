@@ -1,4 +1,13 @@
-import { Fragment, memo, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import {
+  Fragment,
+  memo,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import { MarkedText } from "./blocks";
 import { unitOffset, unitOffsets } from "./blocktext";
 import type { Anchor, Block, Segment, Speakers, TimePlace, TranslatedBlock } from "./client";
@@ -12,6 +21,7 @@ import {
   MARK_ATTRIBUTE,
   overlaps,
   POINTED_CLASS,
+  TranslationLanguage,
   type TextRange,
 } from "./translated";
 import type { Again } from "./translation";
@@ -158,6 +168,7 @@ const BlockLines = memo(function BlockLines({
   onAgain: (blockNumber: number) => void;
   onPlay: (place: TimePlace) => void;
 }) {
+  const lang = useContext(TranslationLanguage);
   // A click that ends a selection of words is no request to play.
   function play(place: TimePlace | undefined) {
     if (place !== undefined && getSelection()?.isCollapsed !== false) {
@@ -194,7 +205,7 @@ const BlockLines = memo(function BlockLines({
             <div className="words" onClick={() => play(line.place)}>
               {showsWords && <p className={SAID_CLASS}>{line.words}</p>}
               {line.translation !== undefined && (
-                <p className={SPOKEN_CLASS}>
+                <p className={SPOKEN_CLASS} lang={lang}>
                   <MarkedText text={line.translation.text} marks={line.translation.marks} />
                 </p>
               )}

@@ -14,6 +14,7 @@ import { TRANSLATION_ARRIVING, useEntrance } from "./entrance";
 import type { Setting } from "./setting";
 import { Figure } from "./statusline";
 import type { Again, TranslationState } from "./translation";
+import { useWords } from "./words";
 import "./translated.css";
 
 // The element that holds a block's translation carries the block's number in this attribute,
@@ -37,6 +38,10 @@ const BESIDE_CLASS = "beside";
 // view, as the view opens or comes back, comes in with the view's own fade, and would come in
 // after the text if it faded as well.
 export const Watched = createContext<RefObject<boolean>>({ current: false });
+
+// The tag of the language the translation on show is in, which every element that holds a
+// translation says it is in, for the browser's choice of glyphs, hyphenation and voice.
+export const TranslationLanguage = createContext<string | undefined>(undefined);
 
 // A range of a block's text, in code points.
 export type TextRange = { start: number; end: number };
@@ -113,6 +118,7 @@ function TranslationOf({
   // A block's translation is first drawn as it comes in, as it arrives or as a setting shows
   // it, and fades in then if its text is watched.
   const watched = useContext(Watched);
+  const lang = useContext(TranslationLanguage);
   const arriving = useEntrance(TRANSLATION_ARRIVING);
   useLayoutEffect(() => {
     if (watched.current) {
@@ -135,6 +141,7 @@ function TranslationOf({
       className={[TRANSLATED_CLASS, beside && BESIDE_CLASS, arriving.className]
         .filter(Boolean)
         .join(" ")}
+      lang={lang}
       {...{ [TRANSLATION_ATTRIBUTE]: number }}
     >
       <BlockForm
@@ -261,6 +268,7 @@ export function translationCost({ loaded }: TranslationState): ReactNode {
 // A line that is narrow, as on a phone, leaves out what a finished one cost, which the settings
 // tell (display.tsx), and cuts the names of the models that made it.
 export function TranslationNote({ translation }: { translation: TranslationState }) {
+  const say = useWords();
   const loaded = translation.loaded;
   if (loaded === undefined) {
     return null;
@@ -283,16 +291,23 @@ export function TranslationNote({ translation }: { translation: TranslationState
     <span className="interrupted">与服务的连接断了，正在重连…</span>
   );
   switch (progress.kind) {
-    case "unasked":
+    case "unasked": {
+      const model = translation.model;
       return (
         <p className="translation-note">
-          还没有译文。
+          {say({
+            zh: `还没有${language.name}的译文。`,
+            en: `No translation into ${language.name} yet.`,
+          })}
           <button className="bare" onClick={translation.goOn}>
-            翻译
+            {model === undefined
+              ? say({ zh: "翻译", en: "Translate" })
+              : say({ zh: `用 ${model} 翻译`, en: `Translate with ${model}` })}
           </button>
           {interrupted}
         </p>
       );
+    }
     case "translating":
       // The first blocks come only after some tens of seconds, for a translation that first
       // reads the document through and for one that goes on alike; until then there is

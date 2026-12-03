@@ -19,6 +19,7 @@ import { Transcript, LINES_ATTRIBUTE } from "./transcript";
 import {
   POINTED_CLASS,
   Row,
+  TranslationLanguage,
   SEGMENT_CLASS,
   SEGMENT_GAP,
   TRANSLATION_ATTRIBUTE,
@@ -148,53 +149,55 @@ export function Reader({
       {!earlier && (
         <SpeakerNames documentId={itemDocument.id} speakers={speakers} onNamed={named} />
       )}
-      {asLines ? (
-        <>
-          {/* The source blocks stay in the page, out of sight, so that citations resolve. */}
-          {blocks.map((block, number) => (
-            <SourceBlock
-              key={number}
-              block={block}
-              documentId={itemDocument.id}
-              number={number}
-              hidden
-            />
-          ))}
-          <Transcript
-            documentId={itemDocument.id}
-            blocks={blocks}
-            names={speakers.names}
-            translations={translation.blocks}
-            setting={setting}
-            again={translation.again}
-            pointed={pointedHere}
-            played={playing.played}
-            leftOut={leftOut}
-            clock={playing.clock}
-            onAgain={translation.translateAgain}
-            onPlay={playing.onPlay}
-          />
-        </>
-      ) : (
-        <Watched value={watched}>
-          {blocks.map((block, number) => (
-            <Fragment key={number}>
-              <SpeakerLabel name={speakerFrom(blocks, number, speakers.names)} />
-              <Row
+      <TranslationLanguage value={translation.lang}>
+        {asLines ? (
+          <>
+            {/* The source blocks stay in the page, out of sight, so that citations resolve. */}
+            {blocks.map((block, number) => (
+              <SourceBlock
+                key={number}
                 block={block}
                 documentId={itemDocument.id}
                 number={number}
-                setting={setting}
-                translated={translations?.get(number)}
-                again={translation.again.get(number)}
-                pointed={pointedHere.get(number)}
-                onAgain={translation.translateAgain}
-                missing={leftOut.has(number)}
+                hidden
               />
-            </Fragment>
-          ))}
-        </Watched>
-      )}
+            ))}
+            <Transcript
+              documentId={itemDocument.id}
+              blocks={blocks}
+              names={speakers.names}
+              translations={translation.blocks}
+              setting={setting}
+              again={translation.again}
+              pointed={pointedHere}
+              played={playing.played}
+              leftOut={leftOut}
+              clock={playing.clock}
+              onAgain={translation.translateAgain}
+              onPlay={playing.onPlay}
+            />
+          </>
+        ) : (
+          <Watched value={watched}>
+            {blocks.map((block, number) => (
+              <Fragment key={number}>
+                <SpeakerLabel name={speakerFrom(blocks, number, speakers.names)} />
+                <Row
+                  block={block}
+                  documentId={itemDocument.id}
+                  number={number}
+                  setting={setting}
+                  translated={translations?.get(number)}
+                  again={translation.again.get(number)}
+                  pointed={pointedHere.get(number)}
+                  onAgain={translation.translateAgain}
+                  missing={leftOut.has(number)}
+                />
+              </Fragment>
+            ))}
+          </Watched>
+        )}
+      </TranslationLanguage>
     </article>
   );
 }

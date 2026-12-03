@@ -15,7 +15,7 @@ import { CitingNote, useCiting, type Pointer } from "./citing";
 import { DigestPanel } from "./digest";
 import { Announcer } from "./announce";
 import { openedFrom } from "./menu";
-import { ModelMenu, useModelChoice } from "./modelchoice";
+import { MODEL_WORDS, ModelMenu, useModelChoice } from "./modelchoice";
 import { NotebookPanel, useNotebookAsked } from "./notebook";
 import { isOneColumn, useOneColumn, useWidthPassed } from "./windowwidth";
 import type { Seat, Unshown } from "./seat";
@@ -290,8 +290,8 @@ export function SideColumn({
           </div>
           <ModelMenu
             choice={answeringChoice}
-            label="摘要和对话的模型"
-            explanation="生成摘要、回答问题和单段重译（↻）时用这个模型；已有的摘要不会重写"
+            label={MODEL_WORDS.answering.label.zh}
+            explanation={MODEL_WORDS.answering.explanation.zh}
           />
           <button className="fold icon" aria-expanded={!folded} onClick={() => setFolded(!folded)}>
             {folded ? "展开" : "收起"}

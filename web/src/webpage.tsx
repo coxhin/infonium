@@ -302,13 +302,20 @@ export function WebpageView({
       // of, so it is let go.
       const selected = new Set(selection.selectedHolders());
       keepingPlace(placeToKeep(framed.document, holders, holder), framed.view, () => {
-        const changed = writeBlocks(framed, ready, blocks, setting, translation.blocks);
+        const changed = writeBlocks(
+          framed,
+          ready,
+          blocks,
+          setting,
+          translation.blocks,
+          translation.lang,
+        );
         if (changed.some((element) => selected.has(element))) {
           selection.letGo();
         }
       });
     }
-  }, [framed, ready, blocks, setting, translation.blocks, onShow, pointed]);
+  }, [framed, ready, blocks, setting, translation.blocks, translation.lang, onShow, pointed]);
 
   useLayoutEffect(() => {
     const first = shownPointing.current !== pointed;

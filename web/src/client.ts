@@ -22,6 +22,11 @@ export type Anchor = Schemas["Anchor"];
 export type Statement = Schemas["Statement"];
 export type Translation = Schemas["TranslationView"];
 export type ModelsOffered = Schemas["ModelsView"];
+export type Preferences = Schemas["Preferences"];
+// A change names only what it changes; the interface never unchooses, which the service takes
+// a null for.
+export type PreferencesChange = Partial<Preferences>;
+export type ReadingLanguages = Schemas["LanguagesView"];
 export type TranslatedBlock = Schemas["TranslatedBlock"];
 export type Segment = Schemas["Segment"];
 export type PageBlocks = Schemas["PageBlocks"];
@@ -267,6 +272,22 @@ function chosen(model: string | undefined) {
 
 export function readModels(): Promise<ModelsOffered> {
   return settled(api.GET("/api/models"));
+}
+
+// The owner's preferences as they apply, each the owner's choice or its default.
+export function readPreferences(): Promise<Preferences> {
+  return settled(api.GET("/api/preferences"));
+}
+
+// Changes the preferences the change names, and answers all of them as they apply then.
+export function changePreferences(change: PreferencesChange): Promise<Preferences> {
+  return settled(api.PATCH("/api/preferences", { body: change }));
+}
+
+// The languages translations are made into and digests written in, in the order they are
+// offered, and the one an owner who chose none reads in.
+export function readReadingLanguages(): Promise<ReadingLanguages> {
+  return settled(api.GET("/api/languages"));
 }
 
 // The styles a digest may be written in, in the order they are offered.

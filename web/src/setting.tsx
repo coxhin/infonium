@@ -41,14 +41,27 @@ export function useSetting(): Setting {
   return useSyncExternalStore(onSettingChange, storedSetting);
 }
 
-export function SettingSwitch({ setting }: { setting: Setting }) {
+// The switch in an item's reader. A press on a setting that shows the translation, the one on
+// already too, asks for the item's translation.
+export function SettingSwitch({
+  setting,
+  onTranslationAsked,
+}: {
+  setting: Setting;
+  onTranslationAsked: () => void;
+}) {
   return (
     <div className="setting-switch seg" role="group" aria-label="显示的语言">
       {SETTINGS.map((choice) => (
         <button
           key={choice}
           aria-pressed={setting === choice}
-          onClick={() => chooseSetting(choice)}
+          onClick={() => {
+            chooseSetting(choice);
+            if (choice !== "source") {
+              onTranslationAsked();
+            }
+          }}
         >
           {SETTING_NAMES[choice]}
         </button>

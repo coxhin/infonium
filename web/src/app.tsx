@@ -16,15 +16,17 @@ import { ArrivedPages } from "./arrival";
 import { fetchFormulaSetting, formulasReadyFor } from "./formula";
 import { fetchRenderer } from "./pages";
 import { ListColumn } from "./listcolumn";
-import { itemLink, linkedItem, linkOf, useLink } from "./links";
+import { itemLink, linkedItem, linkOf, SETTINGS_LINK, useLink } from "./links";
 import { LIST_INTERVAL_MS, reasonOf, useWatched, type Loaded, type Watched } from "./loading";
 import { isBeingRead } from "./entry";
 import { useRevisions } from "./itemrevisions";
 import { useBrowsing } from "./browsing";
+import { usePreferencesKept } from "./preferences";
 import { ReaderPane } from "./readerpane";
 import { ReadItem, type ReadEntry } from "./reading";
 import { EarlierLine, NOT_REREADING, type Rereading, type Revising } from "./revisions";
 import type { Seat } from "./seat";
+import { SettingsPage } from "./settingspage";
 import { SeatingProvider, SideColumn, useCannotShow, useSeating } from "./side";
 import { SideFoldProvider } from "./sidefold";
 import { Sidebar } from "./sidebar";
@@ -434,9 +436,10 @@ function BrowsingColumns({
   );
 }
 
-// The four panes.
+// The four panes. In the reader's place stands the item the link opens, or the settings page.
 function Panes() {
-  const linked = linkedItem(useLink());
+  const link = useLink();
+  const linked = linkedItem(link);
   const selected = linked?.itemId;
   const [imports, setImports] = useState(0);
   // The list is read again at once after an import, a reading started again in the reader, and
@@ -470,7 +473,11 @@ function Panes() {
           selected={selected}
           onImported={openImported}
         />
-        {selected === undefined ? (
+        {link === SETTINGS_LINK ? (
+          <PaneBoundary key={SETTINGS_LINK}>
+            <SettingsPage />
+          </PaneBoundary>
+        ) : selected === undefined ? (
           <Notice failed={false}>粘贴一个网址或上传一个文件，或从左侧打开一篇。</Notice>
         ) : (
           // An import may have started the open item's reading again, so the pane is rebuilt
@@ -492,6 +499,7 @@ function Panes() {
 }
 
 export function App() {
+  usePreferencesKept();
   return (
     <SideFoldProvider>
       <Panes />

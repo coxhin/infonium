@@ -1,12 +1,11 @@
 import { useState, type ReactNode } from "react";
 import { Popup, useToggled, type Opening } from "./menu";
-import { ModelRows, offersModels, type ModelChoice } from "./modelchoice";
+import { MODEL_WORDS, ModelRows, offersModels, type ModelChoice } from "./modelchoice";
 import { Chevron, Sign } from "./signs";
 import { ZoomControl, type ZoomKind } from "./zoom";
 import "./display.css";
 
 const NAME = "显示与翻译";
-const MODEL_DOES = "开始、继续或全部重新翻译时用这个模型";
 const WHAT_HAPPENS =
   "重新读取会再次抓取这一篇的网页，或从保存的文件再读一遍；PDF 和录音可能需要几分钟。" +
   "读取期间这里仍显示现在的内容。读完后若内容有变，会成为新的版本，已做的高亮会在新的内容里重新查找。";
@@ -89,7 +88,11 @@ export function DisplayControl({
                 </>
               )}
               {choice !== undefined && (
-                <ModelRows choice={choice} label="翻译模型" explanation={MODEL_DOES} />
+                <ModelRows
+                  choice={choice}
+                  label={MODEL_WORDS.translation.label.zh}
+                  explanation={MODEL_WORDS.translation.explanation.zh}
+                />
               )}
               {cost !== undefined && <p className="menu-explanation">这一篇的译文：{cost}</p>}
               {(choice !== undefined || cost !== undefined) && <div role="separator" />}

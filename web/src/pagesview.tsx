@@ -157,8 +157,8 @@ export function PagesView({
     const unspaced = writtenUnspaced(
       [...translation.blocks.values()].map((block) => translatedText(block, SEGMENT_GAP).text),
     );
-    return pageTextsOf(onPages, layout, unspaced);
-  }, [shown, translation.blocks, blocks, layout, sourceLinks]);
+    return pageTextsOf(onPages, layout, unspaced, translation.lang);
+  }, [shown, translation.blocks, translation.lang, blocks, layout, sourceLinks]);
   // The passage pointed at, as it glows: its words on the source's lines, and where a
   // translation is on show, the sentences of each block's translation that stand for them.
   const glow = useMemo<Glow | undefined>(() => {

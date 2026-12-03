@@ -1,61 +1,63 @@
-import { useEffect, useId, useState, useSyncExternalStore, type KeyboardEvent } from "react";
+import { useEffect, useId, useState, type KeyboardEvent } from "react";
 import { readModels, type ModelsOffered } from "./client";
 import { movedAmong, Popup, useToggled } from "./menu";
+import {
+  changePreferences,
+  NOT_CHANGED,
+  refusedOf,
+  usePreferences,
+  usePreferencesHeld,
+} from "./preferences";
 import { Chevron } from "./signs";
+import { useWords, type Words } from "./words";
 import "./modelchoice.css";
 
 // The models the reader has work done with, each one of those the service offers: one that
 // translates documents, and one that writes digests, answers questions and translates one
-// block again. Like the setting, each choice is the reader's, not an item's: it stays as it
-// was chosen when another item is opened, and over a reload of the page.
+// block again. Each is a preference of the owner's (preferences.ts), which the service applies:
+// a model it no longer offers, or cannot reach, gives way there to the default.
 export type Purpose = "translation" | "answering";
 
-const CHOICE_KEYS: Record<Purpose, string> = {
-  translation: "infonium.translationModel",
-  answering: "infonium.answeringModel",
-};
+const PREFERENCES = {
+  translation: "translation_model",
+  answering: "answering_model",
+} as const satisfies Record<Purpose, string>;
+const UNREADY = { zh: "（没有填 key）", en: " (no key set)" };
+
+// What each choice of the model is called, and what the model chosen does, wherever it is
+// offered.
+export const MODEL_WORDS = {
+  translation: {
+    label: { zh: "翻译模型", en: "Translation model" },
+    explanation: {
+      zh: "开始、继续或全部重新翻译时用这个模型",
+      en: "Starts, continues or redoes the translation of a source",
+    },
+  },
+  answering: {
+    label: { zh: "摘要和对话的模型", en: "Model for digests and chat" },
+    explanation: {
+      zh: "生成摘要、回答问题和单段重译（↻）时用这个模型；已有的摘要不会重写",
+      en: "Writes digests, answers questions and translates one block again (↻); digests already written are not rewritten",
+    },
+  },
+} as const satisfies Record<Purpose, { label: Words; explanation: Words }>;
 
 export type ModelChoice = {
+  purpose: Purpose;
   // The models the service offers, once it has said them.
   offered: ModelsOffered | undefined;
-  // The model the work is asked of; none: the service's default.
+  // The model the work is asked of; none until the preferences are read, when the service asks
+  // the owner's.
   chosen: string | undefined;
   choose: (model: string) => void;
 };
 
-const listeners = new Set<() => void>();
 // The service offers the same models until it starts again, so they are asked for once.
 let offeredOnce: ModelsOffered | undefined;
 
-// Another window of the app that changes a choice changes it here too.
-function onChoiceChange(notify: () => void): () => void {
-  listeners.add(notify);
-  addEventListener("storage", notify);
-  return () => {
-    listeners.delete(notify);
-    removeEventListener("storage", notify);
-  };
-}
-
-// The model chosen earlier is asked of as long as the service offers it ready; one it no longer
-// offers, or cannot reach, gives way to the default. Before the service has said what it
-// offers, the model chosen earlier is taken as it is, so that work that starts at once is
-// done with it.
-function chosenModel(
-  stored: string | null,
-  offered: ModelsOffered | undefined,
-  purpose: Purpose,
-): string | undefined {
-  if (offered === undefined) {
-    return stored ?? undefined;
-  }
-  const usable = offered.models.some((model) => model.name === stored && model.ready);
-  return usable && stored !== null ? stored : offered[purpose];
-}
-
 export function useModelChoice(purpose: Purpose): ModelChoice {
-  const key = CHOICE_KEYS[purpose];
-  const stored = useSyncExternalStore(onChoiceChange, () => localStorage.getItem(key));
+  const preferences = usePreferences();
   const [offered, setOffered] = useState(offeredOnce);
   useEffect(() => {
     if (offeredOnce !== undefined) {
@@ -63,7 +65,7 @@ export function useModelChoice(purpose: Purpose): ModelChoice {
     }
     let current = true;
     // Without the list there is nothing to choose from: the choice stays off the page, and
-    // the work is asked of the model chosen earlier, or of the default.
+    // the work is asked of the model the owner prefers.
     readModels().then(
       (read) => {
         offeredOnce = read;
@@ -78,12 +80,10 @@ export function useModelChoice(purpose: Purpose): ModelChoice {
     };
   }, []);
   return {
+    purpose,
     offered,
-    chosen: chosenModel(stored, offered, purpose),
-    choose: (model) => {
-      localStorage.setItem(key, model);
-      listeners.forEach((notify) => notify());
-    },
+    chosen: preferences?.[PREFERENCES[purpose]],
+    choose: (model) => changePreferences({ [PREFERENCES[purpose]]: model }),
   };
 }
 
@@ -101,14 +101,16 @@ type Named = { choice: ModelChoice; label: string; explanation: string };
 // keyboard among them as in a menu, and Tab takes it to one of them, the last it was on or the
 // chosen one. A model is chosen by a press.
 export function ModelRows({
-  choice: { offered, chosen, choose },
+  choice: { purpose, offered, chosen, choose },
   label,
   explanation,
   inMenu = false,
   onChosen,
 }: Named & { inMenu?: boolean; onChosen?: () => void }) {
+  const say = useWords();
   const explanationId = useId();
   const [visited, setVisited] = useState(chosen);
+  const refused = refusedOf(usePreferencesHeld().refusal, [PREFERENCES[purpose]]);
 
   function onKeyDown(event: KeyboardEvent<HTMLElement>) {
     const ready = event.currentTarget.querySelectorAll<HTMLElement>(
@@ -149,10 +151,16 @@ export function ModelRows({
               }
             }}
           >
-            {ready ? name : `${name}（没有填 key）`}
+            {ready ? name : `${name}${say(UNREADY)}`}
           </button>
         ))}
       </div>
+      {refused !== undefined && (
+        <p className="menu-explanation failed" role="alert">
+          {say(NOT_CHANGED)}
+          {refused}
+        </p>
+      )}
     </>
   );
 }
