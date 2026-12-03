@@ -292,7 +292,8 @@
 
 /* Where there is a pointer to hover, it lies over the row's end (rowmenu.css), in the row's one
    line, and the counts stand at the rows' ends. A count is not drawn while the ⋯ shows over it, as
-   it may be wider than that. */
+   it may be wider than that, nor a subscription's state where that ends the row (检查失败, Check
+   failed), which the ⋯ would cut. */
 @media (hover: hover) and (pointer: fine) {
   .sidebar-tree .row {
     padding-right: 0.5rem;
@@ -304,7 +305,11 @@
   }
 
   .sidebar-tree .has-menu:is(:hover, :has(:focus-visible, [aria-expanded="true"])) > .new-count,
-  .sidebar-tree li:focus-visible > .has-menu > .new-count {
+  .sidebar-tree li:focus-visible > .has-menu > .new-count,
+  .sidebar-tree
+    .has-menu:is(:hover, :has(:focus-visible, [aria-expanded="true"]))
+    > small:not(:has(+ .new-count)),
+  .sidebar-tree li:focus-visible > .has-menu > small:not(:has(+ .new-count)) {
     visibility: hidden;
   }
 
