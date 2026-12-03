@@ -617,7 +617,8 @@ def rsshub_instance(rsshub: str, address: str, routes: RoutesAsked) -> Instance:
     # The RSSHub instance at the address given, as the fetches for an address a reader gave hold
     # it, asked only the routes given. The admin's requests that egress judges are checked as
     # routes as well where they come to the instance; another account's are judged as any other
-    # address is, so that its refusals do not tell which address the instance has.
+    # address is, so that its refusals do not tell which address the instance has, and checked
+    # as routes only where egress lets them reach it, at a public address.
     checked = partial(checked_route, address, routes)
     return Instance(rsshub, checked, checks_judged=routes is RoutesAsked.EVERY)
 
