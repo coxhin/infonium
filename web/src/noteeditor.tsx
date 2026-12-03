@@ -580,7 +580,7 @@ function Writing({ noteId, seat, citing, onOpen, ready }: Shown & { ready: Ready
           offers={offers}
         />
         {refusals.length > 0 && (
-          <p className="keeping failed" role="alert">
+          <p className="keeping failed refused-passages" role="alert">
             {say(REFUSED_PASSAGES)(refusals)}
           </p>
         )}
