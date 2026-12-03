@@ -47,7 +47,7 @@
   }
 }
 
-/* A number written while it is on show appears; see NUMBERS_APPEARING and useEntrance. */
+/* A number written while it is on show appears; see NUMBERS_APPEARING and useComingIn. */
 .appearing .citation {
   animation: var(--appear);
 }

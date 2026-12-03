@@ -11,7 +11,7 @@ import {
 import { BlockForm, MarkedText, SourceBlock } from "./blocks";
 import type { Anchor, Block, Segment, TranslatedBlock } from "./client";
 import { CANCEL, TRY_AGAIN } from "./commonwords";
-import { TRANSLATION_ARRIVING, useEntrance } from "./entrance";
+import { TRANSLATION_ARRIVING, useComingIn } from "./comingin";
 import type { Setting } from "./setting";
 import { Figure } from "./statusline";
 import type { Again, TranslationState } from "./translation";
@@ -235,7 +235,7 @@ function TranslationOf({
   // it, and fades in then if its text is watched.
   const watched = useContext(Watched);
   const lang = useContext(TranslationLanguage);
-  const arriving = useEntrance(TRANSLATION_ARRIVING);
+  const arriving = useComingIn(TRANSLATION_ARRIVING);
   useLayoutEffect(() => {
     if (watched.current) {
       arriving.begin();

@@ -9,7 +9,7 @@ import {
 } from "react";
 import { percent, type AreaText, type Box } from "./areas";
 import { MarkedText } from "./blocks";
-import { TRANSLATION_ARRIVING, useEntrance } from "./entrance";
+import { TRANSLATION_ARRIVING, useComingIn } from "./comingin";
 import { leadingRatioOf, type Setting } from "./fitting";
 import { acrossWidth, cqw } from "./flowlengths";
 import { edgesOf, type Flow } from "./flows";
@@ -65,7 +65,7 @@ function TranslatedArea({
 }) {
   const selected = useSelectedBlock(drawing, text.blockNumber);
   const arrives = useContext(Arriving);
-  const arriving = useEntrance(TRANSLATION_ARRIVING);
+  const arriving = useComingIn(TRANSLATION_ARRIVING);
   useLayoutEffect(() => {
     if (arrives(text.blockNumber)) {
       arriving.begin();

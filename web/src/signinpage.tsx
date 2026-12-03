@@ -1,27 +1,15 @@
-import {
-  useId,
-  useRef,
-  useState,
-  type ComponentProps,
-  type FormEvent,
-  type KeyboardEvent,
-  type ReactNode,
-} from "react";
-import { readVisitor, register, signIn } from "./account";
+import { useId, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import { register, signIn } from "./account";
 import { accountFailureText } from "./accountrefusals";
-import { Brand } from "./brand";
-import { TRY_AGAIN } from "./commonwords";
-import { interfaceParts, Parts } from "./preferencegroups";
-import { setInterfaceLanguage, useInterfaceLanguage, useWords, type Say } from "./words";
-import "./heard.css";
+import { Entrance } from "./entrance";
+import { Field } from "./field";
+import { useInterfaceLanguage, useWords, type Say } from "./words";
 import "./signinpage.css";
 
-// The entrance, shown in place of the app while nobody is signed in, with accounts on: signing in
-// with a name and a password, and registering with an invite code. A switch at its head shows it
-// in either language, which this browser keeps, and a registration gives the account. Each
-// refusal is said in the page's words.
+// The entrance while nobody is signed in, with accounts on: signing in with a name and a
+// password, and registering with an invite code, in the language the entrance is shown in, which
+// a registration gives the account. Each refusal is said in the page's words.
 
-const LANGUAGE = { zh: "界面语言", en: "Interface language" };
 const WAYS = { zh: "登录或注册", en: "Sign in or register" };
 const SIGN_IN = { zh: "登录", en: "Sign in" };
 const SIGNING_IN = { zh: "正在登录…", en: "Signing in…" };
@@ -46,7 +34,6 @@ const ENDED = {
 };
 const EMPTY = { zh: "每一项都要填。", en: "Fill in every field." };
 const DIFFER = { zh: "两次输入的密码不一样。", en: "The two passwords differ." };
-const UNANSWERED_HEADING = { zh: "打不开 infonium", en: "infonium cannot open" };
 
 type Way = "sign in" | "register";
 
@@ -56,54 +43,6 @@ type Sending =
   | { state: "empty" }
   | { state: "differ" }
   | { state: "refused"; error: unknown };
-
-// The page's frame: the app's name, and the switch of the interface's language at the head; what
-// the page holds in a card under it.
-function Frame({ children }: { children: ReactNode }) {
-  const say = useWords();
-  const language = useInterfaceLanguage();
-  const labelId = useId();
-  return (
-    <div className="entrance">
-      <header className="entrance-head">
-        <Brand />
-        <span id={labelId} className="heard">
-          {say(LANGUAGE)}
-        </span>
-        <Parts
-          labelledBy={labelId}
-          parts={interfaceParts()}
-          chosen={language}
-          onChoose={setInterfaceLanguage}
-        />
-      </header>
-      <main className="entrance-main">
-        <div className="entrance-card">{children}</div>
-      </main>
-    </div>
-  );
-}
-
-// A field with its label over it, and what it takes, if said, under it.
-function Field({
-  label,
-  hint,
-  ...field
-}: { label: string; hint?: string } & ComponentProps<"input">) {
-  const id = useId();
-  const hintId = useId();
-  return (
-    <div className="entrance-field">
-      <label htmlFor={id}>{label}</label>
-      <input id={id} aria-describedby={hint === undefined ? undefined : hintId} {...field} />
-      {hint !== undefined && (
-        <p id={hintId} className="entrance-hint">
-          {hint}
-        </p>
-      )}
-    </div>
-  );
-}
 
 function Said({ sending, say }: { sending: Sending; say: Say }) {
   switch (sending.state) {
@@ -233,7 +172,7 @@ export function SignInPage({ ended }: { ended: boolean }) {
   }
 
   return (
-    <Frame>
+    <Entrance>
       <Ways way={way} onChoose={choose} ids={ids} say={say} />
       {endedSaid && (
         <p className="status entrance-ended" role="status">
@@ -303,23 +242,6 @@ export function SignInPage({ ended }: { ended: boolean }) {
         </button>
         <Said sending={sending} say={say} />
       </form>
-    </Frame>
-  );
-}
-
-// What shows in place of the app where the service did not say whom the app is for: why, and a
-// press that asks again.
-export function ServiceUnanswered({ reason }: { reason: string }) {
-  const say = useWords();
-  return (
-    <Frame>
-      <h2 className="entrance-heading">{say(UNANSWERED_HEADING)}</h2>
-      <p className="status failed" role="alert">
-        {reason}
-      </p>
-      <button className="primary entrance-send" onClick={readVisitor}>
-        {say(TRY_AGAIN)}
-      </button>
-    </Frame>
+    </Entrance>
   );
 }

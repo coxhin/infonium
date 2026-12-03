@@ -13,8 +13,6 @@ import {
   type Session,
 } from "./client";
 import { isDeviceKey } from "./devicekeys";
-import { everyTextKept } from "./notekeeping";
-import { wordsNow, type Words } from "./words";
 
 // Whom the app is for in this browser, as the service tells it by the session the browser's
 // cookie carries: one person, where accounts are off; where they are on, nobody signed in, who
@@ -53,12 +51,6 @@ const ONE_PERSON = "one person";
 // Where the app's windows in this browser tell one another that the account changed.
 const WINDOWS = "infonium.account";
 const CHANGED = "changed";
-// How long signing out waits for the notes of this visit to be kept.
-const KEEPING_WAIT_MS = 10_000;
-const NOT_KEPT_IN_TIME: Words = {
-  zh: "等了 10 秒还没保存完",
-  en: "it is still not kept after 10 seconds",
-};
 
 let visitor: Visitor =
   localStorage.getItem(KEPT_FOR_KEY) === ONE_PERSON ? { kind: "single_user" } : { kind: "asking" };
@@ -234,16 +226,6 @@ export async function register(registration: Registration): Promise<void> {
 // The account's welcome is behind it, and the app opens.
 export async function finishWelcome(): Promise<void> {
   hold({ kind: "signed_in", account: await markWelcomed() });
-}
-
-// Waits for the notes of this visit to be kept, for a while at most; fails with why one is not.
-export function notesKept(): Promise<void> {
-  return Promise.race([
-    everyTextKept(),
-    new Promise<void>((_, reject) => {
-      setTimeout(() => reject(new Error(wordsNow(NOT_KEPT_IN_TIME))), KEEPING_WAIT_MS);
-    }),
-  ]);
 }
 
 // Ends the session and loads the page again, at the entrance; fails, and stays, where the service

@@ -31,6 +31,8 @@ const DEFAULT_LANGUAGE: InterfaceLanguage = "zh";
 // voice.
 const PAGE_LANGUAGES: Words = { zh: "zh-CN", en: "en" };
 const SAYINGS: Words<Say> = { zh: (words) => words.zh, en: (words) => words.en };
+// Each language of the interface by its own name, whichever is on show.
+const INTERFACE_NAMES: Words = { zh: "中文", en: "English" };
 
 const listeners = new Set<() => void>();
 
@@ -87,4 +89,13 @@ export function useWords(): Say {
 // confirmation asked of the browser; a component uses useWords, which draws it again on a change.
 export function wordsNow<Value>(words: Words<Value>): Value {
   return words[onShow];
+}
+
+// The languages of the interface, each by its own name, as a choice of them offers them.
+export function interfaceParts(): { value: InterfaceLanguage; name: string; lang: string }[] {
+  return (Object.keys(INTERFACE_NAMES) as InterfaceLanguage[]).map((language) => ({
+    value: language,
+    name: INTERFACE_NAMES[language],
+    lang: language,
+  }));
 }

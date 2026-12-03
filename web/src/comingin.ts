@@ -18,7 +18,7 @@ export type Motion = { className: string; keyframes: string };
 // (translated.css, pagetranslation.css): the keyframes of --fade.
 export const TRANSLATION_ARRIVING: Motion = { className: "arriving", keyframes: "fade-in" };
 
-export type Entrance = {
+export type ComingIn = {
   // The class of each element that carries the motion, while the motion runs.
   className: string | undefined;
   // The ref of each element that carries the class.
@@ -68,7 +68,7 @@ function runningUnder(element: HTMLElement): CSSAnimation[] {
 // cuts it. An animation's finished promise tells both ends; an event would not: Chrome sends no
 // animationcancel for a motion cut short before its first frame, and with less motion asked for
 // there is no motion to send one.
-export function useEntrance(motion: Motion): Entrance {
+export function useComingIn(motion: Motion): ComingIn {
   // The motion under way, counted, so that the end of one that another followed ends neither.
   const [run, setRun] = useState<number>();
   const runs = useRef(0);

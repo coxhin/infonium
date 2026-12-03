@@ -161,14 +161,23 @@ function refusalText(refusal: Refusal | undefined): string {
 // the kind, why an operation on accounts was refused, which a page says in its own words; and
 // for an attempt held back, in how many seconds it may be made again.
 export class Refused extends Error {
-  constructor(
-    message: string,
-    readonly status: number,
-    readonly explained: boolean,
-    readonly kind: RefusalKind | undefined,
-    readonly retryAfter: number | undefined,
-  ) {
-    super(message);
+  readonly status: number;
+  readonly explained: boolean;
+  readonly kind: RefusalKind | undefined;
+  readonly retryAfter: number | undefined;
+
+  constructor(refusal: {
+    message: string;
+    status: number;
+    explained: boolean;
+    kind: RefusalKind | undefined;
+    retryAfter: number | undefined;
+  }) {
+    super(refusal.message);
+    this.status = refusal.status;
+    this.explained = refusal.explained;
+    this.kind = refusal.kind;
+    this.retryAfter = refusal.retryAfter;
   }
 }
 
@@ -178,13 +187,13 @@ function refused(refusal: Refusal | undefined, response: Response): Refused {
   const retryAfter = Number.parseInt(response.headers.get(RETRY_AFTER) ?? "", 10);
   // A gateway's text is a string, which holds no kind and cannot be asked for one.
   const answered = typeof refusal === "object" && refusal !== null;
-  return new Refused(
-    refusalText(refusal),
-    response.status,
-    refusal?.detail !== undefined,
-    answered && "kind" in refusal ? refusal.kind : undefined,
-    Number.isNaN(retryAfter) ? undefined : retryAfter,
-  );
+  return new Refused({
+    message: refusalText(refusal),
+    status: response.status,
+    explained: refusal?.detail !== undefined,
+    kind: answered && "kind" in refusal ? refusal.kind : undefined,
+    retryAfter: Number.isNaN(retryAfter) ? undefined : retryAfter,
+  });
 }
 
 async function settled<Data>(

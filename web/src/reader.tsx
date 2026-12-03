@@ -2,7 +2,7 @@ import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef } fr
 import type { Anchor, Anchors, ItemDocument, ItemEntry, TimePlace } from "./client";
 import { BLOCK_ATTRIBUTE, SourceBlock } from "./blocks";
 import { unitOffset, unitOffsets } from "./blocktext";
-import { useWatching } from "./entrance";
+import { useWatching } from "./comingin";
 import { originLabel } from "./entry";
 import type { Marking } from "./marking";
 import type { Clock } from "./player";

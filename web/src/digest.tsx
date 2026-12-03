@@ -13,7 +13,7 @@ import {
   type WritingEnd,
 } from "./client";
 import { ADD_TO_NOTE, CANCEL } from "./commonwords";
-import { useEntrance, type Entrance } from "./entrance";
+import { useComingIn, type ComingIn } from "./comingin";
 import {
   Citations,
   citationNumbers,
@@ -135,7 +135,7 @@ function DigestBody({
   itemId: string;
   digest: Digest;
   citing: Citing;
-  appearing: Entrance;
+  appearing: ComingIn;
 }) {
   const numberOf = useMemo(
     () => citationNumbers(digest.sections.flatMap((section) => section.statements)),
@@ -297,7 +297,7 @@ function StylePane({
   onDraft: (draft: string | undefined) => void;
 }) {
   const say = useWords();
-  const appearing = useEntrance(NUMBERS_APPEARING);
+  const appearing = useComingIn(NUMBERS_APPEARING);
   const drawnDigest = useRef(digest);
   useLayoutEffect(() => {
     if (digest !== drawnDigest.current && digest !== undefined) {

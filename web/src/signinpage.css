@@ -1,50 +1,9 @@
-/* The entrance: the whole window on the ground of the panes beside the reader, with the app's name
-   and the switch of the language at its head, and a card in the middle of it that holds the two
-   ways in, as tabs over a form. */
-.entrance {
-  display: grid;
-  grid-template-rows: auto 1fr;
-  min-height: 100vh;
-  min-height: 100dvh;
-  background: var(--surface-2);
-}
-
-.entrance-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 1rem;
-  min-height: var(--bar-h);
-  padding: 0.5rem var(--pad) 0.5rem var(--brand-left);
-}
-
-.entrance-main {
-  display: grid;
-  justify-items: center;
-  align-content: start;
-  padding: 12vh var(--pad) 4rem;
-}
-
-.entrance-card {
-  display: grid;
-  gap: 1rem;
-  width: min(100%, 23rem);
-  padding: 1.5rem;
-  border: 1px solid var(--line);
-  border-radius: var(--r-pop);
-  background: var(--surface);
-  animation: var(--arrive);
-}
+/* Signing in and registering, in the entrance's card (entrance.css): the two ways in, as tabs over a
+   form, whose fields have their labels set firmer and stand taller than elsewhere. */
 
 /* The two ways in, each half of the track. */
 .entrance-ways.seg {
   display: grid;
-}
-
-.entrance-heading {
-  margin: 0;
-  font-size: var(--fs-title);
-  font-weight: 650;
 }
 
 .entrance-form {
@@ -59,32 +18,13 @@
   line-height: 1.55;
 }
 
-.entrance-field label {
-  display: block;
+.entrance-form .field label {
   margin-bottom: 0.3125rem;
-  color: var(--ink-2);
-  font-size: var(--fs-s);
   font-weight: 600;
 }
 
-.entrance-field input {
-  width: 100%;
+.entrance-form .field input {
   min-height: 2.25rem; /* 36px */
-}
-
-.entrance-hint {
-  margin: 0.25rem 0 0;
-  color: var(--ink-3);
-  font-size: var(--fs-xs);
-}
-
-.entrance-card button.entrance-send {
-  min-height: 2.25rem; /* 36px */
-}
-
-.entrance-card .status {
-  margin: 0;
-  font-size: var(--fs-s);
 }
 
 /* That the sign-in ended stands out from the form under it as a note, not as a refusal. */
@@ -95,21 +35,9 @@
   color: var(--ink);
 }
 
-/* On a phone the card is the width of the window, near the top, where the keyboard leaves it in
-   view, and its fields are as tall as a finger is wide. */
-@media (width <= 40rem) {
-  .entrance-main {
-    padding: 1.5rem var(--pad) 3rem;
-  }
-
-  .entrance-card {
-    padding: 1.25rem 1rem;
-  }
-}
-
+/* Under a finger the fields are as tall as a finger is wide. */
 @media (pointer: coarse) {
-  .entrance-field input,
-  .entrance-card button.entrance-send {
+  .entrance-form .field input {
     min-height: 2.75rem; /* 44px */
   }
 }

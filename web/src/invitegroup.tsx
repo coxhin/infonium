@@ -1,63 +1,22 @@
-import {
-  useEffect,
-  useId,
-  useRef,
-  useState,
-  type FormEvent,
-  type InputHTMLAttributes,
-  type ReactNode,
-} from "react";
-import { notesKept, signOut } from "./account";
+import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { accountFailureText } from "./accountrefusals";
 import {
-  changePassword,
   listInvites,
   makeInvite,
   requestReason,
   revokeInvite,
-  type Account,
   type ListedInvite,
   type NewInvite,
 } from "./client";
-import { Group } from "./preferencegroups";
+import { Field } from "./field";
+import { Group } from "./settinggroup";
 import { Moment, toldAhead, toldPast, useNow } from "./when";
 import { useWords, type Say, type Words } from "./words";
-import "./accountgroups.css";
 import "./heard.css";
+import "./invitegroup.css";
 
-// The account's own groups on the settings page, with accounts on: the account, where its password
-// is changed and it signs out; and for the admin, the invite codes.
-
-const ACCOUNT = {
-  heading: { zh: "账号", en: "Account" },
-  line: {
-    zh: (name: string, admin: boolean) => `已登录：${name}${admin ? "（管理员）" : ""}。`,
-    en: (name: string, admin: boolean) => `Signed in as ${name}${admin ? ", the admin" : ""}.`,
-  },
-};
-const PASSWORD = { zh: "密码", en: "Password" };
-const CURRENT_PASSWORD = { zh: "当前密码", en: "Current password" };
-const NEW_PASSWORD = { zh: "新密码", en: "New password" };
-const NEW_AGAIN = { zh: "再输一次新密码", en: "New password again" };
-const CHANGE = { zh: "改密码", en: "Change password" };
-const CHANGING = { zh: "正在改…", en: "Changing…" };
-const CHANGED = {
-  zh: "密码改好了。这个账号在别的设备上的登录都已结束。",
-  en: "The password is changed. The account's sign-ins on other devices have ended.",
-};
-const NOT_CHANGED = { zh: "没有改成：", en: "Not changed: " };
-const EMPTY = { zh: "每一项都要填。", en: "Fill in every field." };
-const DIFFER = { zh: "两次输入的新密码不一样。", en: "The two new passwords differ." };
-const SIGN_OUT = { zh: "退出登录", en: "Sign out" };
-const SIGN_OUT_ANYWAY = { zh: "仍然退出", en: "Sign out anyway" };
-const KEEPING_NOTES = { zh: "正在保存笔记…", en: "Keeping your notes…" };
-const SIGNING_OUT = { zh: "正在退出…", en: "Signing out…" };
-// Why a note is not kept may end its sentence itself.
-const NOTES_UNKEPT: Words<(reason: string) => string> = {
-  zh: (reason) => `有笔记还没保存好：${unended(reason)}。现在退出，没保存的改动就没了。`,
-  en: (reason) => `A note is not kept: ${unended(reason)}. Signing out now loses what is not kept.`,
-};
-const NOT_SIGNED_OUT = { zh: "没能退出：", en: "Could not sign out: " };
+// The admin's invite codes on the settings page, with accounts on: a press that makes one, with a
+// note, the code just made, shown this once, and the list of every code made.
 
 const INVITES = {
   heading: { zh: "邀请", en: "Invites" },
@@ -115,186 +74,6 @@ const KEEP = { zh: "不撤销", en: "Keep it" };
 const NOT_REVOKED = { zh: "没有撤销：", en: "Not revoked: " };
 // How long the copy button says the code was copied.
 const COPIED_MS = 2_000;
-
-function unended(sentence: string): string {
-  return sentence.replace(/[。.]$/u, "");
-}
-
-// A field with its label over it.
-function Field({
-  label,
-  ...field
-}: { label: string } & InputHTMLAttributes<HTMLInputElement>) {
-  const id = useId();
-  return (
-    <div className="account-field">
-      <label htmlFor={id}>{label}</label>
-      <input id={id} {...field} />
-    </div>
-  );
-}
-
-type Change =
-  | { state: "idle" }
-  | { state: "changing" }
-  | { state: "changed" }
-  | { state: "empty" }
-  | { state: "differ" }
-  | { state: "refused"; error: unknown };
-
-// Changes the account's password: the current one, and the new one twice. The account's name
-// stands in the form, unseen, for the browser to keep the new password under.
-function PasswordChange({ name, say }: { name: string; say: Say }) {
-  const headingId = useId();
-  const [current, setCurrent] = useState("");
-  const [next, setNext] = useState("");
-  const [again, setAgain] = useState("");
-  const [change, setChange] = useState<Change>({ state: "idle" });
-  const busy = change.state === "changing";
-
-  async function submit(event: FormEvent) {
-    event.preventDefault();
-    if (busy) {
-      return;
-    }
-    if (current === "" || next === "" || again === "") {
-      setChange({ state: "empty" });
-      return;
-    }
-    if (next !== again) {
-      setChange({ state: "differ" });
-      return;
-    }
-    setChange({ state: "changing" });
-    try {
-      await changePassword(current, next);
-      setCurrent("");
-      setNext("");
-      setAgain("");
-      setChange({ state: "changed" });
-    } catch (error) {
-      setChange({ state: "refused", error });
-    }
-  }
-
-  return (
-    <form
-      className="account-form"
-      aria-labelledby={headingId}
-      onSubmit={(event) => void submit(event)}
-    >
-      <h4 id={headingId} className="account-subheading">
-        {say(PASSWORD)}
-      </h4>
-      <input type="text" autoComplete="username" value={name} readOnly hidden />
-      <Field
-        label={say(CURRENT_PASSWORD)}
-        type="password"
-        autoComplete="current-password"
-        value={current}
-        readOnly={busy}
-        onChange={(event) => setCurrent(event.target.value)}
-      />
-      <Field
-        label={say(NEW_PASSWORD)}
-        type="password"
-        autoComplete="new-password"
-        value={next}
-        readOnly={busy}
-        onChange={(event) => setNext(event.target.value)}
-      />
-      <Field
-        label={say(NEW_AGAIN)}
-        type="password"
-        autoComplete="new-password"
-        value={again}
-        readOnly={busy}
-        onChange={(event) => setAgain(event.target.value)}
-      />
-      <div className="account-actions">
-        <button aria-disabled={busy}>{say(busy ? CHANGING : CHANGE)}</button>
-      </div>
-      {change.state === "changed" && (
-        <p className="status" role="status">
-          {say(CHANGED)}
-        </p>
-      )}
-      {(change.state === "empty" || change.state === "differ") && (
-        <p className="status failed" role="alert">
-          {say(change.state === "empty" ? EMPTY : DIFFER)}
-        </p>
-      )}
-      {change.state === "refused" && (
-        <p className="status failed" role="alert">
-          {say(NOT_CHANGED)}
-          {accountFailureText(change.error, say)}
-        </p>
-      )}
-    </form>
-  );
-}
-
-type Leaving =
-  | { state: "idle" }
-  | { state: "keeping" }
-  | { state: "signing out" }
-  | { state: "unkept"; reason: string }
-  | { state: "failed"; error: unknown };
-
-// Signs out once the notes of this visit are kept; where one is not, says why and offers to sign
-// out all the same.
-function SignOut({ say }: { say: Say }) {
-  const [leaving, setLeaving] = useState<Leaving>({ state: "idle" });
-  const busy = leaving.state === "keeping" || leaving.state === "signing out";
-
-  async function leave(anyway: boolean) {
-    if (busy) {
-      return;
-    }
-    if (!anyway) {
-      setLeaving({ state: "keeping" });
-      try {
-        await notesKept();
-      } catch (error) {
-        setLeaving({ state: "unkept", reason: requestReason(error) });
-        return;
-      }
-    }
-    setLeaving({ state: "signing out" });
-    try {
-      await signOut();
-    } catch (error) {
-      setLeaving({ state: "failed", error });
-    }
-  }
-
-  return (
-    <div className="account-actions sign-out">
-      <button aria-disabled={busy} onClick={() => void leave(false)}>
-        {say(SIGN_OUT)}
-      </button>
-      {busy && (
-        <p className="status" role="status">
-          {say(leaving.state === "keeping" ? KEEPING_NOTES : SIGNING_OUT)}
-        </p>
-      )}
-      {leaving.state === "unkept" && (
-        <p className="status failed" role="alert">
-          {say(NOTES_UNKEPT)(leaving.reason)}{" "}
-          <button className="bare danger" onClick={() => void leave(true)}>
-            {say(SIGN_OUT_ANYWAY)}
-          </button>
-        </p>
-      )}
-      {leaving.state === "failed" && (
-        <p className="status failed" role="alert">
-          {say(NOT_SIGNED_OUT)}
-          {accountFailureText(leaving.error, say)}
-        </p>
-      )}
-    </div>
-  );
-}
 
 // Copies the words of the element by selecting them, for a browser that offers no clipboard to
 // the page, as one at an address that is not secure.
@@ -460,9 +239,8 @@ type Listed =
   | { state: "read"; invites: ListedInvite[] }
   | { state: "unread"; reason: string };
 
-// The admin's invite codes: a press that makes one, with a note, the code just made, and the list
-// of every code made, the newest first.
-function InviteGroup({ say }: { say: Say }) {
+export function InviteGroup() {
+  const say = useWords();
   const [note, setNote] = useState("");
   const [making, setMaking] = useState(false);
   const [refusal, setRefusal] = useState<unknown>(undefined);
@@ -521,7 +299,7 @@ function InviteGroup({ say }: { say: Say }) {
             </p>
           )}
           {made !== undefined && <NewCode key={made.invite.id} code={made.code} say={say} />}
-          <h4 id={listId} className="account-subheading">
+          <h4 id={listId} className="setting-subheading">
             {say(CODES)}
           </h4>
           {listed.state === "reading" && <p className="status">{say(READING_CODES)}</p>}
@@ -550,26 +328,5 @@ function InviteGroup({ say }: { say: Say }) {
         </>
       )}
     </Group>
-  );
-}
-
-export function AccountGroups({ account }: { account: Account }) {
-  const say = useWords();
-  return (
-    <>
-      <Group
-        heading={say(ACCOUNT.heading)}
-        line={say(ACCOUNT.line)(account.name, account.admin)}
-        refused={undefined}
-      >
-        {() => (
-          <>
-            <PasswordChange name={account.name} say={say} />
-            <SignOut say={say} />
-          </>
-        )}
-      </Group>
-      {account.admin && <InviteGroup say={say} />}
-    </>
   );
 }

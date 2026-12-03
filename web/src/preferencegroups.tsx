@@ -1,22 +1,17 @@
-import { useEffect, useId, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useState } from "react";
 import { readReadingLanguages, requestReason, type ReadingLanguages } from "./client";
 import { TRY_AGAIN } from "./commonwords";
 import { movedAmong } from "./menu";
 import { MODEL_WORDS, ModelRows, useModelChoice } from "./modelchoice";
-import {
-  changePreferences,
-  NOT_CHANGED,
-  readPreferences,
-  usePreferencesHeld,
-  useRefused,
-} from "./preferences";
-import { useWords, type InterfaceLanguage } from "./words";
+import { Parts } from "./parts";
+import { changePreferences, readPreferences, usePreferencesHeld, useRefused } from "./preferences";
+import { Group } from "./settinggroup";
+import { interfaceParts, useWords } from "./words";
 import "./preferencegroups.css";
 
 // The groups of the owner's preferences, each applied as it is chosen, with no press to save
-// them: on the settings page, and on the welcome an account sees once. A page that shows them
-// puts the class setting-groups on what holds them, and may add groups of its own, made with
-// Group.
+// them: on the settings page, and on the welcome an account sees once, each a Group
+// (settinggroup.tsx).
 
 const INTERFACE = {
   heading: { zh: "界面语言", en: "Interface language" },
@@ -25,8 +20,6 @@ const INTERFACE = {
     en: "Menus, buttons and messages are in this language.",
   },
 };
-// Each language of the interface by its own name, whichever is on show.
-export const INTERFACE_NAMES: Record<InterfaceLanguage, string> = { zh: "中文", en: "English" };
 const READING = {
   heading: { zh: "译文和摘要的语言", en: "Language of translations and digests" },
   line: {
@@ -81,105 +74,6 @@ function useReadingLanguages(): { languages: ReadingLanguages | undefined; unrea
     };
   }, []);
   return read;
-}
-
-// One group of a page: its heading, a line that says what it does, its choice, and why a change
-// of it was refused, if one was.
-export function Group({
-  heading,
-  line,
-  refused,
-  children,
-}: {
-  heading: string;
-  line: string;
-  refused: string | undefined;
-  children: (named: { labelledBy: string; describedBy: string }) => ReactNode;
-}) {
-  const say = useWords();
-  const headingId = useId();
-  const lineId = useId();
-  return (
-    <section className="setting" aria-labelledby={headingId}>
-      <h3 id={headingId}>{heading}</h3>
-      <p id={lineId} className="setting-line">
-        {line}
-      </p>
-      {children({ labelledBy: headingId, describedBy: lineId })}
-      {refused !== undefined && (
-        <p className="status failed" role="alert">
-          {say(NOT_CHANGED)}
-          {refused}
-        </p>
-      )}
-    </section>
-  );
-}
-
-// A choice among a few, as a track of parts, one chosen. The arrows move the keyboard among them,
-// Tab takes it to the one chosen, and a press chooses.
-export function Parts<Value extends string | boolean>({
-  labelledBy,
-  describedBy,
-  parts,
-  chosen,
-  onChoose,
-}: {
-  labelledBy: string;
-  describedBy?: string;
-  parts: { value: Value; name: string; lang?: string }[];
-  chosen: Value;
-  onChoose: (value: Value) => void;
-}) {
-  function onKeyDown(event: KeyboardEvent<HTMLElement>) {
-    const buttons = [...event.currentTarget.querySelectorAll<HTMLElement>("button")];
-    const at = buttons.indexOf(document.activeElement as HTMLElement);
-    const steps: Record<string, number | undefined> = {
-      ArrowRight: at + 1,
-      ArrowDown: at + 1,
-      ArrowLeft: at - 1,
-      ArrowUp: at - 1,
-      Home: 0,
-      End: buttons.length - 1,
-    };
-    const step = steps[event.key];
-    if (step !== undefined) {
-      event.preventDefault();
-      buttons[(step + buttons.length) % buttons.length]?.focus();
-    }
-  }
-  return (
-    <div
-      className="seg"
-      role="radiogroup"
-      aria-labelledby={labelledBy}
-      aria-describedby={describedBy}
-      onKeyDown={onKeyDown}
-    >
-      {parts.map(({ value, name, lang }) => (
-        <button
-          key={String(value)}
-          type="button"
-          role="radio"
-          lang={lang}
-          aria-checked={value === chosen}
-          tabIndex={value === chosen ? 0 : -1}
-          onClick={() => onChoose(value)}
-        >
-          {name}
-        </button>
-      ))}
-    </div>
-  );
-}
-
-// The languages of the interface, each by its own name.
-export function interfaceParts(): { value: InterfaceLanguage; name: string; lang: string }[] {
-  return (Object.keys(INTERFACE_NAMES) as InterfaceLanguage[]).map((language) => ({
-    value: language,
-    name: INTERFACE_NAMES[language],
-    lang: language,
-  }));
 }
 
 // The reading languages as rows, under their own names, the one chosen ticked; the arrows move

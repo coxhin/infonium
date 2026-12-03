@@ -1,38 +1,5 @@
-/* The account's groups on the settings page: forms of fields with their labels over them, the code
+/* The admin's invite codes on the settings page: the note and the press that makes a code, the code
    just made in a box of its own, and the list of codes, one to a row. */
-.account-form {
-  display: grid;
-  gap: 0.625rem;
-  max-width: 20rem;
-}
-
-.account-field label {
-  display: block;
-  margin-bottom: 0.1875rem;
-  color: var(--ink-2);
-  font-size: var(--fs-s);
-}
-
-.account-field input {
-  width: 100%;
-}
-
-.account-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.5rem 0.75rem;
-}
-
-/* Signing out stands apart from the change of the password over it. */
-.account-actions.sign-out {
-  margin-top: 1.5rem;
-}
-
-.setting-groups .account-actions .status {
-  flex-basis: 100%;
-  margin: 0;
-}
 
 /* Making a code: the note and the press beside it, the press under it where the room is short. */
 .invite-form {
@@ -43,7 +10,7 @@
   max-width: 30rem;
 }
 
-.invite-form .account-field {
+.invite-form .field {
   flex: 1 1 14rem;
 }
 
@@ -85,17 +52,9 @@
   font-size: var(--fs-s);
 }
 
-/* The heading of a part of a group: the password, the list of codes. */
-.account-subheading {
-  margin: 0;
-  color: var(--ink-2);
-  font-size: var(--fs-s);
-  font-weight: 600;
-}
-
-.new-code + .account-subheading,
-.invite-form + .account-subheading,
-.status + .account-subheading {
+.new-code + .setting-subheading,
+.invite-form + .setting-subheading,
+.status + .setting-subheading {
   margin-top: 1.5rem;
 }
 
