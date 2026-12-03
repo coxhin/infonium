@@ -169,6 +169,8 @@ For the keyboard the sidebar is a tree: ↑ and ↓ move, → unfolds a folder o
 - 模型 (Models): 翻译模型, the model a translation is made with, and 摘要和对话的模型, the model that writes digests, answers questions and translates one block again; the same choices as under Aa and beside the side column's tabs. A GLM model is listed without GLM's key set, but cannot be chosen.
 - 打开时自动翻译 (Translate on opening), off until you turn it on. Off, opening a source translates nothing; on, a source opened while the switch stands on 译文 or 对照 is translated as it opens.
 
+With accounts on, the page also has 账号, and for the admin 邀请: see [the account on the settings page](#the-account-on-the-settings-page).
+
 Until a reading language or a model is chosen, infonium uses its setting: `INFONIUM_LANGUAGE`, `INFONIUM_TRANSLATION_MODEL` and `INFONIUM_MODEL`. A model chosen that infonium no longer offers, or cannot reach, gives way to its setting. The models a browser chose before they were kept by infonium are taken over once, the first time that browser reads the settings.
 
 ### The interface in English
@@ -203,6 +205,10 @@ The controls this reference names, in the English interface:
 | 按名称排列, 按新来源数排列 | By name, By number of new items |
 | ＋ 分类, 移到分类…, 新建分类…, 移出分类, 解散 | + Folder, Move to folder…, New folder…, Move out of folder, Dissolve |
 | 设置, 界面语言, 译文和摘要的语言, 模型, 打开时自动翻译 | Settings, Interface language, Language of translations and digests, Models, Translate on opening |
+| 登录, 注册, 名字, 密码, 再输一次密码, 邀请码 (the entrance) | Sign in, Register, Name, Password, Password again, Invite code |
+| 欢迎, 开始使用 | Welcome, Start |
+| 账号, 改密码, 退出登录, 仍然退出 | Account, Change password, Sign out, Sign out anyway |
+| 邀请, 生成邀请码, 复制, 撤销 | Invites, Make a code, Copy, Revoke |
 
 The digest styles' English names stand beside their Chinese in [Digests](#digests). In English the import field's hint names the kinds alone: Article, PDF, video or podcast. In a sidebar 13rem wide the signs of the settings and of the order stand under + Subscribe and + Folder, at the right.
 
@@ -242,6 +248,7 @@ Settings are environment variables, read from `.env` by `make dev`.
 | `INFONIUM_WIRE_API` | `chat_completions` | API the endpoint speaks: `chat_completions` or `responses` |
 | `INFONIUM_LANGUAGE` | `简体中文` | Reading language of an owner who has not chosen one on the settings page: the language translations are made and digests written in. One of the twelve that the page offers, by its name or its BCP 47 tag, as `ja` for 日本語; infonium does not start with another, and says which it offers |
 | `INFONIUM_DATA_DIR` | `data` | Where the library, the snapshots of its sources and the pictures of its documents are stored |
+| `INFONIUM_ACCOUNTS` | `false` | Whether infonium serves several people, each signed in to an account of their own (`true`), or one person, who does not sign in; see [Accounts](#accounts) |
 | `INFONIUM_PDF_ENGINE` | `mineru` | MinerU command that parses PDFs |
 | `INFONIUM_BROWSER` | `google-chrome` | Chrome command, or its path, that renders web pages |
 | `INFONIUM_SPEECH_BASE_URL` | `http://127.0.0.1:8750/v1` | Endpoint of the speech recogniser; the default is the one that `engines/speech` starts |
@@ -254,6 +261,61 @@ Settings are environment variables, read from `.env` by `make dev`.
 | `INFONIUM_POLL_MINUTES` | `60` | How long after a poll of a subscription's feed the next one is due. After polls that fail in a row, the next waits one, two, four and more times as long, a day at most |
 | `INFONIUM_RSSHUB_BASE_URL` | `http://127.0.0.1:1200` | RSSHub instance whose routes are subscribed to as `rsshub://` and the route, asked at each poll; the default is the one that `engines/rsshub` starts |
 | `INFONIUM_RSSHUB_ACCESS_KEY` | none | Key that the RSSHub instance asks of every request (its `ACCESS_KEY`), sent with every request infonium makes to it; on a machine that others use, the same key as the engine's, as [`engines/rsshub`](../engines/rsshub) says |
+
+## Accounts
+
+infonium serves one person, who does not sign in, until accounts are turned on. With accounts on, each person signs in to an account of their own and sees only what that account brought in, wrote and chose: its items, notes, highlights, folders, subscriptions, conversations, digests, translations and settings.
+
+### Turning them on
+
+Set `INFONIUM_ACCOUNTS=true` in `.env`, start infonium again, and make the first account:
+
+```bash
+uv run --env-file .env infonium account add NAME
+```
+
+The first account is the admin, and it keeps the library as it stands: the items, notes and settings infonium held before are its own. Every account made later starts with an empty library. Turned off again, infonium serves the admin's library to whoever opens it, without signing in, and keeps the other accounts' libraries in the file until accounts are turned on again.
+
+### The admin's commands
+
+The command `infonium`, run as above, works beside the running service: it opens the library's file itself, touches only the accounts' tables, and does not wait for the lock the service holds. It finds the library by `INFONIUM_DATA_DIR`, as the service does. What a command answers goes to standard output and what it says to standard error; a command that fails exits with a code other than 0. Each command takes `--help`.
+
+| Command | What it does |
+| --- | --- |
+| `infonium account add NAME` | Makes an account, asking for its password twice without showing it. The first account ever made is the admin. |
+| `infonium account password NAME` | Gives the account a new password, asked for twice, and ends all its sessions: every browser signed in to it shows the entrance at its next request. |
+| `infonium account list` | Lists the accounts, one to a line: the name, `admin` or `user`, when it was made, and `welcomed` or `not welcomed yet`. |
+| `infonium invite [--days N] [--note TEXT]` | Prints a new invite code, valid for N days (7 unless given, 365 at most), with a note of up to 200 characters for the admin's list. |
+| `infonium invite list` | Lists the codes, the newest first: the code's id, whether it is open, used (by whom and when), expired or revoked, when it expires, and its note. |
+| `infonium invite revoke ID` | Revokes an open code by its id from the list. |
+
+### Invite codes
+
+Only the admin makes invite codes: on the settings page, under 邀请, or with `infonium invite`. A code is 16 letters and digits in four groups, as `7KQ2-M9XD-4TPW-0RCH`, in [Crockford's base32](https://www.crockford.com/base32.html): it is read in either case, with or without its hyphens and with spaces anywhere, and O is read as 0, I and L as 1. A code is valid for 7 days and makes one account: two people registering with one code at once make one account between them, and the other is told the code was used. infonium keeps a code's SHA-256 and not the code, so the code is shown only when it is made. The admin's list gives each code's note, when it was made, when it expires, and whether it is open, used by whom and when, expired, or revoked.
+
+### The entrance
+
+With accounts on and nobody signed in, the page shows the entrance in place of the app. 登录 asks for a name and a password; 注册 asks for an invite code, a name, and the password twice. A switch at its head shows it in 中文 or English, and the account a registration makes starts with that interface language. A name has 2 to 32 characters: letters of any script, digits, `_`, `-` and `.`. Two names that differ only in case or in the width of their letters, as ａｄｍｉｎ and Admin, are one name. A password has 8 to 256 characters. The page says each refusal in its own words: a wrong name or password, too many attempts and how many minutes to wait, a code that is unknown, used, expired or revoked, a name taken or not allowed, a password too short or too long, passwords that differ, and a service that does not answer.
+
+### Sessions
+
+Signing in starts a session that lasts 30 days from the last request it made; infonium writes down that a session was used at most once an hour, when it gives the browser its cookie again. The cookie holds a token of 32 random bytes, and infonium keeps only its SHA-256. It cannot be read by the page's scripts, goes with no request that another site's page makes but a link followed to infonium, and goes only over HTTPS where the page came over HTTPS. A wrong name is answered as a wrong password is, and as slowly. After 5 failed sign-ins of one name, or 5 failed sign-ins and registrations together from one address, within 15 minutes, every further attempt of that name or from that address is refused for 15 minutes, with how many minutes are left. The counts are kept in memory and start again when infonium starts.
+
+A change of password on the settings page ends the account's sessions on other devices. A reset by the admin ends all of them. When a request finds its session ended, by its 30 days, a reset, or a change of password on another device, the page loads again at the entrance and says that the sign-in ended.
+
+### The welcome
+
+Every account, the admin's included, sees a welcome in place of the panes after it first signs in or registers: 欢迎, a line saying these are the account's defaults, the groups of the settings page (界面语言, 译文和摘要的语言, 模型 and 打开时自动翻译), each kept as it is chosen, and 开始使用, which opens the app. It is shown once per account, whichever browser it is in.
+
+### The account on the settings page
+
+With accounts on, the settings page has two more groups. 账号 gives the account's name, a change of password (the current password, the new one, and the new one again) and 退出登录. Signing out first waits up to 10 seconds for the notes being written in the page to be kept; where one is not, it says why, with 仍然退出. Then the page loads again at the entrance. The admin's page has 邀请 as well: 生成邀请码, with a note if you like, makes a code valid for 7 days and shows it once, with 复制, which copies it also where the browser offers the page no clipboard, as over plain HTTP to another machine; under it the list of codes, each with 撤销 while it is open, asked for twice.
+
+Nothing of an account stays in the page after it signs out or its session ends: the page loads again, at no item, and the browser forgets what it kept of the account (the copy of its settings, the digest style last chosen and a custom style's instructions, the open note and the last one noted to, and the sidebar's selection, media, order and folded folders). The device's own choices stay: the interface language, 原文, 译文 or 对照, the zooms, and whether the sidebar and the column beside the reader are folded. The app's other windows in the same browser load again as well when an account signs in or out in one of them. The browser also notes whom what it keeps is for: where infonium names someone else as a page opens, as after accounts were turned on or off, or after a session ended while no page was open, the browser forgets what it kept before the page draws anything. A page open for one person when accounts are turned on loads again at the entrance at its next request.
+
+### What accounts share
+
+All accounts share one infonium: its models and their keys, GLM's pace of `INFONIUM_GLM_REQUESTS_PER_MINUTE` requests a minute for all of them together, the engines (MinerU, the speech recogniser, the speaker and embedding engines, and the browser that renders pages), and the readers: sources are read two at a time for all accounts together, and the postings that subscriptions bring one at a time, so an account's imports may wait behind another's. There are no limits per account yet: one account can fill the disk, the queue of readings or the model's budget for all of them.
 
 ## How it works
 
@@ -635,14 +697,26 @@ The sidebar draws on three lists the page reads from infonium: the items, each w
 - A network failure during an import is told in the browser's own words, Failed to fetch in Chrome and Load failed in Safari, in either language.
 - The interface was tried in English in Chrome 1600, 1280 and 1024 pixels wide and in WebKit as an iPhone 15 Pro, light and dark, and in Chinese against the build before English, touch only in emulation and with no screen reader.
 
+### Accounts
+
+- The address that failed attempts are counted from is the one the service is told. Behind a proxy that names the client in `X-Forwarded-For`, as Traefik does, uvicorn takes the address from there when the proxy connects from an address it trusts, 127.0.0.1 by default (`--forwarded-allow-ips`); the interface's own proxy under `make dev` passes the header on, and passes on `X-Forwarded-Proto`, by which the cookie is sent over HTTPS alone. A browser that reaches the interface directly, with no such proxy in front, counts as 127.0.0.1 with every other: five failures from any of them hold back every sign-in and registration through it for 15 minutes. Such a browser may also write its own `X-Forwarded-For`, and so be counted from an address it chooses; the count of each name holds all the same.
+- Only the requests the page makes through its client bring the entrance back when a session has ended. A picture, a PDF's file, a kept page or a recording asked for after the session ended is refused, and shows as missing, until the next request of the page's own.
+- A note's text not yet kept when a session ends elsewhere cannot be kept any more: the page loads again, and the browser asks first where it holds text that is not kept.
+- After signing out, the browser is asked to clear what it cached of infonium (`Clear-Site-Data`). Browsers do this only for a page that came over HTTPS or from this machine; elsewhere, what they cached of the account's answers stays in their cache, though the page no longer shows it.
+- A name may be written in any script, so two names that look alike, as a Latin a and a Cyrillic а, are two names.
+- The service's description of its requests, at `/docs` and `/openapi.json`, is open to anyone who reaches the service, signed in or not; it holds no account's data.
+- Signing in costs about 70 ms of the CPU and 64 MiB of memory, and infonium proves at most four passwords at once: more attempts at once wait their turn.
+- The page waits for infonium to say whom it is for before it draws the entrance or an account's app, so with accounts on a page is drawn one round trip later than without accounts. With them off, only a browser's first visit waits so: the browser notes that infonium serves one person, and later visits draw the app at once and ask after. Through a link emulated in Chrome at 200 ms and 4 Mbit/s, a first visit showed the list in 1.45 s, against 1.26 s before there were accounts, and a reload in 0.70 s either way. A browser that last saw infonium serve one person, after accounts are turned on, draws the app once, refused, before it loads again at the entrance.
+- The entrance, the welcome and the account's groups were tried in Chrome 1600, 1280 and 1024 pixels wide and in WebKit as an iPhone 15 Pro, light and dark, in both interface languages, touch only in emulation and with no screen reader.
+
 ### In general
 
 - The reason shown when a call of the model or of an engine fails gives the address the call went to and what was answered.
 - An address is fetched for up to ten minutes and up to 2 GiB, and given up once its server sends nothing for 20 seconds. A video or podcast page is fetched for up to an hour, and its recording may run up to four hours and hold up to 2 GiB. What goes beyond is not read.
 - The browser is given none of infonium's settings or keys, only `PATH`, the locale, the time zone and a home of its own.
 - The other programs infonium starts are given none of them either, nor any variable named like a key, a token, a password or a secret, but for the one key the fetcher of feeds must send: FFmpeg only `PATH`; the speaker engine only `PATH`, and it is told how many threads to compute with and to fetch nothing; the fetcher of video and podcast pages `PATH`, the locale, the proxies and yt-dlp's `YTDLP_` settings; the fetcher of feeds `PATH`, the locale, the proxies, yt-dlp's `YTDLP_` settings and, where `INFONIUM_RSSHUB_ACCESS_KEY` is set, that key, for RSSHub alone; MinerU `PATH`, the locale, the proxies, `HOME`, `XDG_CACHE_HOME`, `LD_LIBRARY_PATH`, its own `MINERU_` settings, the GPU's `CUDA_` settings and the `HF_`, `HUGGINGFACE_` and `MODELSCOPE_` settings of the hubs it fetches its models from. Only `file` is given all of infonium's environment: when infonium loads yt-dlp, once each time infonium starts and each time `--reload` restarts it, Python runs `file` on its own executable, and `file` reads that executable and its magic database and nothing else. The fetcher of feeds loads yt-dlp only to find a channel by its handle, and the `file` it then runs is given the fetcher's environment.
-- infonium serves one person on one machine. It has no accounts and no authentication, so keep its ports off the network.
-- The page's own script is 567 kB, 186 kB gzipped. pdf.js adds 444 kB (134 kB gzipped) when a PDF is first opened. KaTeX adds 259 kB of script and 30 kB of stylesheet (78 kB and 8 kB gzipped) when a PDF is first opened, or a formula first shown. Through a link emulated in Chrome at 200 ms and 4 Mbit/s, a first visit showed the list in 1.1 s, against 1.55 s with both parts in the page's script. A PDF's pages came in 2.65 s either way.
+- With accounts off, infonium serves one person on one machine, with no authentication, so keep its ports off the network. With accounts on, see [Accounts](#accounts-1) for what signing in guards and where it stops.
+- The page's own script is 621 kB, 204 kB gzipped. pdf.js adds 444 kB (134 kB gzipped) when a PDF is first opened. KaTeX adds 259 kB of script and 30 kB of stylesheet (78 kB and 8 kB gzipped) when a PDF is first opened, or a formula first shown. Through a link emulated in Chrome at 200 ms and 4 Mbit/s, a first visit showed the list in 1.1 s, against 1.55 s with both parts in the page's script. A PDF's pages came in 2.65 s either way.
 - Where pdf.js or KaTeX cannot be fetched, a PDF's pages say so and ask for the page to be loaded again, and formulas are shown as their LaTeX: the browser keeps the failure until the page is loaded again. The same happens on a page left open while the UI is built again, when the new build changes either part.
 
 ## Development
