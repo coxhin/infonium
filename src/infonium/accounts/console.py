@@ -6,6 +6,7 @@ from datetime import UTC, datetime
 from getpass import getpass
 from pathlib import Path
 
+import sqlalchemy
 from pydantic import ValidationError
 from pydantic_settings import SettingsError
 
@@ -39,6 +40,7 @@ NO_LIBRARY = (
     "there is no library in {directory} yet: start infonium with INFONIUM_DATA_DIR naming that"
     " folder first, and it makes one"
 )
+UNREADABLE_LIBRARY = "{file} is not a library infonium can read: {said}"
 ADMIN = "admin"
 USER = "user"
 WELCOMED = "welcomed"
@@ -59,6 +61,10 @@ class PasswordsDiffer(Exception):
 
 
 class NoLibrary(Exception):
+    pass
+
+
+class UnreadableLibrary(Exception):
     pass
 
 
@@ -216,10 +222,16 @@ def command_parser() -> argparse.ArgumentParser:
 
 
 def opened_store(directory: Path) -> AccountStore:
-    # The accounts of the library the service keeps there; the commands never make a library.
-    if not (directory / LIBRARY_FILE).is_file():
+    # The accounts of the library the service keeps there; the commands never make a library,
+    # and tell a file there that SQLite reads no database in as one.
+    library = directory / LIBRARY_FILE
+    if not library.is_file():
         raise NoLibrary(NO_LIBRARY.format(directory=directory))
-    return AccountStore(directory)
+    try:
+        return AccountStore(directory)
+    except sqlalchemy.exc.DatabaseError as unreadable:
+        said = UNREADABLE_LIBRARY.format(file=library, said=unreadable.orig)
+        raise UnreadableLibrary(said) from unreadable
 
 
 def main() -> None:
@@ -228,7 +240,14 @@ def main() -> None:
     try:
         with closing(opened_store(Settings().data_dir)) as store:
             run(store, arguments)
-    except (AccountRefused, NotInLibrary, PasswordsDiffer, NoLibrary, SettingsError) as refusal:
+    except (
+        AccountRefused,
+        NotInLibrary,
+        PasswordsDiffer,
+        NoLibrary,
+        UnreadableLibrary,
+        SettingsError,
+    ) as refusal:
         say(f"{PROGRAM}: {refusal}")
         sys.exit(FAILED)
     except EOFError:

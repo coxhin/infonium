@@ -1,3 +1,4 @@
+import json
 import re
 import sys
 import time
@@ -19,11 +20,23 @@ from fastapi.testclient import TestClient
 
 from infonium import api
 from infonium.accounts import console
-from infonium.accounts.account import PASSWORDS, Accounts, AccountStore, proven
+from infonium.accounts.account import (
+    MOST_PASSWORD_CHARACTERS,
+    PASSWORDS,
+    Accounts,
+    AccountStore,
+    proven,
+)
 from infonium.accounts.invite import InviteDraft
 from infonium.accounts.refusal import RefusalKind
-from infonium.accounts.session import SESSION_COOKIE, SESSION_LASTS, session_table
-from infonium.accounts.throttle import FAILURE_WINDOW, FAILURES_HELD_BACK, Throttle
+from infonium.accounts.session import SESSION_COOKIE, SESSION_LASTS, Sessions, session_table
+from infonium.accounts.throttle import (
+    FAILURE_WINDOW,
+    FAILURES_HELD_BACK,
+    UNDER_WAY,
+    UNDER_WAY_SECONDS,
+    Throttle,
+)
 from infonium.library import LOCAL_OWNER, timestamp_text
 from tests.conversation import answered_turn, asking
 from tests.feed_standin import Clock, FeedStandin
@@ -62,6 +75,10 @@ ALIKE_TIMES = 2.0
 BURST = 40
 BURST_WAIT_SECONDS = 20.0
 POLL_SECONDS = 0.01
+# How many browsers sign in at once with the right password, and how many times in a row one
+# signs in while the library cannot be written.
+TOGETHER = 12
+IN_A_ROW = FAILURES_HELD_BACK + 2
 
 
 class Served:
@@ -462,6 +479,92 @@ def test_a_burst_of_wrong_passwords_has_no_more_than_five_of_them_proven(
         [HTTPStatus.UNAUTHORIZED] * FAILURES_HELD_BACK
         + [HTTPStatus.TOO_MANY_REQUESTS] * (BURST - FAILURES_HELD_BACK)
     ), f"a burst of wrong passwords was answered {statuses}"
+
+
+def test_attempts_under_way_hold_others_back_for_a_moment_and_a_fault_is_no_failure(
+    served: Served, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The right password, from browsers at one address at once: the proofs that begin wait until
+    # the other sign-ins are answered.
+    proofs = 0
+    counting, others_answered = Lock(), Event()
+
+    def held_proof(hashed: str, password: str) -> bool:
+        nonlocal proofs
+        with counting:
+            proofs += 1
+            held = proofs <= FAILURES_HELD_BACK
+        if held:
+            others_answered.wait(BURST_WAIT_SECONDS)
+        return proven(hashed, password)
+
+    with monkeypatch.context() as patched:
+        patched.setattr("infonium.accounts.account.proven", held_proof)
+        browsers = [served.browser() for _ in range(TOGETHER)]
+        with ThreadPoolExecutor(TOGETHER) as pool:
+            asked = [pool.submit(signing_in, browser, ADMIN, PASSWORD) for browser in browsers]
+            deadline = time.monotonic() + BURST_WAIT_SECONDS
+            while (
+                sum(each.done() for each in asked) < TOGETHER - FAILURES_HELD_BACK
+                and time.monotonic() < deadline
+            ):
+                time.sleep(POLL_SECONDS)
+            others_answered.set()
+            answers = [each.result() for each in asked]
+    statuses = sorted(answer.status_code for answer in answers)
+    assert statuses == sorted(
+        [HTTPStatus.OK] * FAILURES_HELD_BACK
+        + [HTTPStatus.TOO_MANY_REQUESTS] * (TOGETHER - FAILURES_HELD_BACK)
+    ), f"the right password from {TOGETHER} browsers at once was answered {statuses}"
+    told = {
+        (answer.json()["detail"], answer.headers["retry-after"])
+        for answer in answers
+        if answer.status_code == HTTPStatus.TOO_MANY_REQUESTS
+    }
+    assert told == {(UNDER_WAY, str(UNDER_WAY_SECONDS))}, (
+        f"sign-ins held back by sign-ins under way were told {told}"
+    )
+    signed_in(served.browser(), ADMIN)
+
+    # The right password while the library cannot be written: each sign-in ends in a fault, and
+    # none is held back for it, then or after.
+    def unwritable(self: Sessions, owner: str, token: str, now: datetime) -> None:
+        raise sqlalchemy.exc.OperationalError("INSERT", {}, Exception("database is locked"))
+
+    with monkeypatch.context() as patched:
+        patched.setattr(Sessions, "start", unwritable)
+        faulty = TestClient(api.app, client=HERE, raise_server_exceptions=False)
+        faults = [signing_in(faulty, ADMIN, PASSWORD).status_code for _ in range(IN_A_ROW)]
+    assert faults == [HTTPStatus.INTERNAL_SERVER_ERROR] * IN_A_ROW, (
+        f"{IN_A_ROW} sign-ins in a row that met a fault were answered {faults}"
+    )
+    signed_in(served.browser(), ADMIN)
+
+
+def strict_json(text: str) -> Any:
+    # JSON as its grammar has it, which writes no number that is not finite.
+    def refused(constant: str) -> None:
+        raise ValueError(f"{constant} is not JSON")
+
+    return json.loads(text, parse_constant=refused)
+
+
+def test_a_refusal_of_malformed_values_is_json_and_gives_none_of_them_back(
+    served: Served,
+) -> None:
+    browser = served.browser()
+    too_long = "p" * (MOST_PASSWORD_CHARACTERS + 44)
+    refused = signing_in(browser, ADMIN, too_long)
+    assert refused.status_code == HTTPStatus.UNPROCESSABLE_ENTITY, refused.text
+    assert too_long not in refused.text, "a refusal of a password gave the password back"
+    signed_in(browser, ADMIN)
+    not_a_number = browser.post(
+        INVITES, content=b'{"days": NaN}', headers={"content-type": "application/json"}
+    )
+    assert not_a_number.status_code == HTTPStatus.UNPROCESSABLE_ENTITY, not_a_number.text
+    problems = strict_json(not_a_number.text)["detail"]
+    assert [problem["loc"] for problem in problems] == [["body", "days"]], problems
+    assert all("input" not in problem for problem in problems), problems
 
 
 def test_an_invite_code_makes_one_account_until_it_expires_or_is_revoked(served: Served) -> None:
