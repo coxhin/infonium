@@ -29,7 +29,7 @@ const UNSUBSCRIBE_ASKED: Words<(title: string) => string> = {
 };
 const WHAT_GOES: Words = {
   zh: "之后不再检查它，它的条目列表也会删去；已经读取的文章仍留在文库里。",
-  en: "It is no longer checked, and its list of items is deleted; the items already read stay in the library.",
+  en: "It will no longer be checked, and its list of items will be deleted; the items already read stay in the library.",
 };
 const NOT_UNSUBSCRIBED: Words = { zh: "没有取消订阅", en: "Not unsubscribed" };
 const NEW_TAB: Words = { zh: "（在新标签页打开网站）", en: " (opens the site in a new tab)" };

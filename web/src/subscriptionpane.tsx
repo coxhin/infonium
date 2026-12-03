@@ -9,7 +9,7 @@ import { useWords, type Words } from "./words";
 
 const ALREADY_SUBSCRIBED: Words = {
   zh: "已经订阅过这个订阅源，这里就是它；这次没有再读取条目。",
-  en: "You subscribe to this feed already, and this is it; no items were read this time.",
+  en: "You are already subscribed to this feed, and here it is; no items were read this time.",
 };
 const OPENING: Words = { zh: "正在打开…", en: "Opening…" };
 const UNOPENED: Words = {
