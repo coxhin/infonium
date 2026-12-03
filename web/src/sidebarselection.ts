@@ -33,15 +33,6 @@ export const ITEM_MEDIA_NAMES: Record<Media, Words> = {
   recording: { zh: "录音", en: "Recording" },
 };
 
-// The media as the status line (statusline.tsx, the reader's) names an item's, in Chinese alone,
-// until that file says ITEM_MEDIA_NAMES in the language on show.
-export const MEDIA_NAMES: Record<MediaChoice, string> = {
-  any: "所有类型",
-  web: "网页",
-  pdf: "PDF",
-  recording: "录音",
-};
-
 // How the sidebar orders folders and subscriptions: by name, or by count of new items, the
 // largest first.
 export type Order = "name" | "new";

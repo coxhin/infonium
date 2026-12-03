@@ -2,7 +2,7 @@ import { useMemo, type ReactNode, type Ref } from "react";
 import type { Block, ItemEntry } from "./client";
 import { clockTime } from "./clocktime";
 import { pagePlaces } from "./places";
-import { MEDIA_NAMES } from "./sidebarselection";
+import { ITEM_MEDIA_NAMES } from "./sidebarselection";
 import { useWords, type Words } from "./words";
 import { PERCENT, useZoom, type ZoomKind } from "./zoom";
 import "./statusline.css";
@@ -56,7 +56,7 @@ export function Extent({
   const count = media === "pdf" ? (pages ?? last) : blocks.length;
   return (
     <span className="extent">
-      {media !== null && MEDIA_NAMES[media]}
+      {media !== null && say(ITEM_MEDIA_NAMES[media])}
       {isRecording && length !== undefined && (
         <>
           {" · "}
