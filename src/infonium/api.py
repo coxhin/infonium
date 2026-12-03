@@ -23,6 +23,7 @@ from pydantic import (
     StrictBool,
 )
 from pydantic_core import PydanticCustomError
+from starlette._utils import get_route_path
 from starlette.concurrency import run_in_threadpool
 from starlette.middleware.gzip import DEFAULT_EXCLUDED_CONTENT_TYPES, GZipMiddleware
 
@@ -952,10 +953,10 @@ def forget_session(response: Response, request: Request) -> None:
 
 
 def needs_session(request: Request) -> bool:
-    return (
-        request.url.path.startswith(API_PREFIX)
-        and (request.method, request.url.path) not in OPEN_REQUESTS
-    )
+    # By the path the router matches a route by: a server given a root path, as uvicorn's
+    # --root-path, puts it before the path, and the router takes it off again.
+    path = get_route_path(request.scope)
+    return path.startswith(API_PREFIX) and (request.method, path) not in OPEN_REQUESTS
 
 
 async def found_session(request: Request) -> FoundSession | None:

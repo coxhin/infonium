@@ -49,6 +49,8 @@ WRONG_PASSWORD = "a ferry at noon"
 HERE = ("192.0.2.1", 50000)
 THERE = ("192.0.2.2", 50000)
 PATH_PARAMETER = re.compile(r"\{[^}]*\}")
+# A path the server may be told it is served under, which the router takes off the paths.
+ROOT_PATH = "/prefix"
 # What sets a letter of ASCII apart from its fullwidth form, which NFKC makes it again.
 FULLWIDTH_OFFSET = 0xFEE0
 # Twice as long at most: a wrong name refused without proving a password takes a tenth of the
@@ -172,6 +174,12 @@ def test_every_route_but_three_needs_a_session_and_none_is_open_to_other_sites(
     assert is_refused(
         browser.get("/api/no-such-route"), HTTPStatus.UNAUTHORIZED, RefusalKind.NOT_SIGNED_IN
     ), "a path under /api/ that no route serves is answered without a session"
+    under_root = TestClient(api.app, client=HERE, root_path=ROOT_PATH)
+    assert is_refused(
+        under_root.get(f"{ROOT_PATH}/api/models"),
+        HTTPStatus.UNAUTHORIZED,
+        RefusalKind.NOT_SIGNED_IN,
+    ), f"a route served under the root path {ROOT_PATH} is answered without a session"
     assert browser.get(SESSION).json() == {"kind": "signed_out"}, "nobody signed in is not told"
     for method, path in api.OPEN_REQUESTS - {(method, SESSION) for method in api.SAFE_METHODS}:
         crossed = browser.request(method, path, headers={api.FETCH_SITE: "cross-site"})
