@@ -10,6 +10,7 @@ import {
   usePreferencesHeld,
 } from "./preferences";
 import { ReaderPane } from "./readerpane";
+import { setRoomAside } from "./scrolling";
 import { useOneColumn } from "./windowwidth";
 import { useWords, type InterfaceLanguage } from "./words";
 import "./settingspage.css";
@@ -230,12 +231,14 @@ export function SettingsPage() {
   const title = useRef<HTMLHeadingElement>(null);
   const page = useRef<HTMLDivElement>(null);
 
-  // The page is brought into view before its title takes the keyboard: while the reader's head
-  // holds it, no room is set aside under the head (reading.css), and the page would stand under
-  // it.
+  // The page is brought into view clear of the reader's head, with the room under the head set
+  // aside for this scroll wherever the keyboard is: on the press in the list column that opened
+  // the page, or on the title, none is (reading.css), and the page would stand under the head.
   useEffect(() => {
     if (oneColumn) {
+      setRoomAside(document.documentElement, true);
       page.current?.scrollIntoView({ block: "start" });
+      setRoomAside(document.documentElement, false);
     }
     title.current?.focus({ preventScroll: true });
   }, []);
