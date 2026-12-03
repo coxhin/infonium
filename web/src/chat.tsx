@@ -14,6 +14,7 @@ import {
   citationNumbers,
   LostCitations,
   NUMBERS_APPEARING,
+  Spent,
   type Citing,
 } from "./citing";
 import {
@@ -29,19 +30,81 @@ import {
 import { NOTE_GUTTER, NoteDown, statementTaking } from "./notedown";
 import { plainWords } from "./statementwords";
 import type { Seat } from "./seat";
+import { useWords, type Words } from "./words";
 import "./chat.css";
 import "./heard.css";
 
 export type ScopeKind = Scope["kind"];
-const SCOPE_NAMES: Record<ScopeKind, string> = { item: "本文", library: "整个库" };
-const INVITATIONS: Record<ScopeKind, string> = {
-  item: "问一个关于这一篇的问题。回答里的每一句都附上原文的出处。",
-  library: "问一个关于整个库的问题。回答会检索库里的各篇，并附上出处。",
+const SCOPE_NAMES: Record<ScopeKind, Words> = {
+  item: { zh: "本文", en: "This item" },
+  library: { zh: "整个库", en: "Whole library" },
 };
-const PLACEHOLDERS: Record<ScopeKind, string> = {
-  item: "问这一篇…",
-  library: "问整个库…",
+const INVITATIONS: Record<ScopeKind, Words> = {
+  item: {
+    zh: "问一个关于这一篇的问题。回答里的每一句都附上原文的出处。",
+    en: "Ask a question about this item. Each sentence of the answer cites its passage in the source.",
+  },
+  library: {
+    zh: "问一个关于整个库的问题。回答会检索库里的各篇，并附上出处。",
+    en: "Ask a question about the whole library. The answer searches the items in it and cites its sources.",
+  },
 };
+const PLACEHOLDERS: Record<ScopeKind, Words> = {
+  item: { zh: "问这一篇…", en: "Ask about this item…" },
+  library: { zh: "问整个库…", en: "Ask the whole library…" },
+};
+// A citation's quote, and under it the title of the item it lies in.
+const QUOTED_FROM: Words<(quote: string, title: string) => string> = {
+  zh: (quote, title) => `${quote}\n——《${title}》`,
+  en: (quote, title) => `${quote}\n— “${title}”`,
+};
+const UNSOURCED: Words = {
+  zh: "回答没有说这段引文出自哪一篇",
+  en: "The answer does not say which item this citation is from.",
+};
+const NOTE_STATEMENT: Words = {
+  zh: "记到笔记：这句回答",
+  en: "Add to note: this sentence of the answer",
+};
+const NOTE_ANSWER: Words = { zh: "记到笔记：整个回答", en: "Add to note: the whole answer" };
+const SOURCES: Words = { zh: "出处：", en: "Sources: " };
+const SENT_ONCE_READ: Words = {
+  zh: "对话读完后发出…",
+  en: "Sent once the conversation is read…",
+};
+const ANSWERING: Words = { zh: "正在回答…", en: "Answering…" };
+const WRITING: Words = { zh: "正在写…", en: "Writing…" };
+// The latest search of the library for an answer, numbered where it is not the first.
+const SEARCHED: Words<(count: number, query: string) => string> = {
+  zh: (count, query) => `${count === 1 ? "检索" : `第 ${count} 次检索`}：${query}`,
+  en: (count, query) => `${count === 1 ? "Search" : `Search ${count}`}: ${query}`,
+};
+const THREAD: Words<(scope: string) => string> = {
+  zh: (scope) => `对话：${scope}`,
+  en: (scope) => `Chat: ${scope}`,
+};
+const READING_CONVERSATION: Words = { zh: "正在读取对话…", en: "Reading the conversation…" };
+const CONVERSATION_UNREAD: Words = {
+  zh: "读不到对话：",
+  en: "The conversation could not be read: ",
+};
+const READ_AGAIN: Words = { zh: "重新读取", en: "Read again" };
+const CLEAR: Words = { zh: "清空", en: "Clear" };
+const CONFIRM_CLEARING: Words = { zh: "确认清空", en: "Confirm clearing" };
+const CLEAR_ASKED: Words = { zh: "清空这段对话？", en: "Clear this conversation?" };
+const CANCEL: Words = { zh: "取消", en: "Cancel" };
+const CLEARING: Words = { zh: "正在清空…", en: "Clearing…" };
+const QUESTION_BOX: Words<(scope: string) => string> = {
+  zh: (scope) => `提问：${scope}`,
+  en: (scope) => `Ask: ${scope}`,
+};
+const KEYS: Words = {
+  zh: "Enter 发送 · Shift+Enter 换行",
+  en: "Enter to send · Shift+Enter for a new line",
+};
+const SEND: Words = { zh: "发送", en: "Send" };
+const ANSWER_AWAITED: Words = { zh: "回答中…", en: "Answering…" };
+const SCOPES: Words = { zh: "对话的范围", en: "Chat scope" };
 // How near the end, in pixels, the reader must be for the conversation to follow what is
 // newest.
 const FOLLOWING_SLACK = 24;
@@ -52,15 +115,6 @@ const QUESTION_ARRIVING: Motion = { className: "arriving", keyframes: "rise" };
 // Where a cited passage is: in the document on show, which the reader shows, or in another
 // item, which is then opened at it.
 export type Opener = (itemId: string, anchors: Anchors) => void;
-
-function Spent({ answer }: { answer: Turn["answer"] }) {
-  return (
-    <footer className="spent">
-      {answer.model} · 输入 {answer.input_tokens.toLocaleString()} · 输出{" "}
-      {answer.output_tokens.toLocaleString()} tokens
-    </footer>
-  );
-}
 
 function Answer({
   turn,
@@ -75,6 +129,7 @@ function Answer({
   seat: Seat | undefined;
   onOpen: Opener;
 }) {
+  const say = useWords();
   const { answer } = turn;
   const numberOf = useMemo(() => citationNumbers(answer.statements), [answer]);
   const sourceOf = (anchor: Anchor) =>
@@ -88,7 +143,7 @@ function Answer({
     const source = sourceOf(anchor);
     return anchor.document_id === seat?.documentId || source === undefined
       ? anchor.quote
-      : `${anchor.quote}\n——《${source.title}》`;
+      : say(QUOTED_FROM)(anchor.quote, source.title);
   }
 
   function point(anchor: Anchor) {
@@ -102,7 +157,7 @@ function Answer({
     ) {
       citing.point([anchor]);
     } else if (source === undefined) {
-      citing.fail("回答没有说这段引文出自哪一篇");
+      citing.fail((say) => say(UNSOURCED));
     } else {
       onOpen(source.item, [anchor]);
     }
@@ -123,14 +178,14 @@ function Answer({
           <LostCitations statement={statement} citesAll={false} />
           <NoteDown
             taking={statementTaking([statement], itemOf, plainWords)}
-            label="记到笔记：这句回答"
+            label={say(NOTE_STATEMENT)}
             shape="mark"
           />
         </p>
       ))}
       {scope.kind === "library" && answer.sources.length > 0 && (
         <p className="sources">
-          出处：
+          {say(SOURCES)}
           {answer.sources.map((source) => (
             <span key={source.document} title={source.title}>
               {source.title}
@@ -139,38 +194,40 @@ function Answer({
         </p>
       )}
       <div className="answer-foot">
-        <Spent answer={answer} />
+        <Spent spent={answer} />
         <NoteDown
           taking={statementTaking(answer.statements, itemOf, plainWords)}
-          label="记到笔记：整个回答"
+          label={say(NOTE_ANSWER)}
         />
       </div>
     </div>
   );
 }
 
-function writingNote(pending: Pending): string {
+function writingNote(pending: Pending): Words {
   if (!pending.sent) {
-    return "对话读完后发出…";
+    return SENT_ONCE_READ;
   }
-  return pending.statements.length === 0 ? "正在回答…" : "正在写…";
+  return pending.statements.length === 0 ? ANSWERING : WRITING;
 }
 
 // The library may be searched many times for one answer, with long queries, so only the
 // latest is shown, with how many there were; all of them are the line's title.
 function Draft({ pending }: { pending: Pending }) {
+  const say = useWords();
   const searches = pending.searches.length;
+  const latest = pending.searches[searches - 1];
   return (
     <div className="answer draft" aria-busy="true">
-      {searches > 0 && (
+      {latest !== undefined && (
         <p className="searched" title={pending.searches.join("\n")}>
-          {searches === 1 ? "检索" : `第 ${searches} 次检索`}：{pending.searches[searches - 1]}
+          {say(SEARCHED)(searches, latest)}
         </p>
       )}
       {pending.statements.map((statement, statementIndex) => (
         <p key={statementIndex} className={NOTE_GUTTER}>{statement}</p>
       ))}
-      <p className="writing">{writingNote(pending)}</p>
+      <p className="writing">{say(writingNote(pending))}</p>
     </div>
   );
 }
@@ -200,6 +257,7 @@ function Thread({
   onRetry: () => void;
   children: (turn: Turn) => ReactNode;
 }) {
+  const say = useWords();
   const scroller = useRef<HTMLDivElement>(null);
   const place = useRef(startPlace);
   const { conversation, pending } = chat;
@@ -276,20 +334,23 @@ function Thread({
       onScroll={scrolled}
       tabIndex={0}
       role="region"
-      aria-label={`对话：${SCOPE_NAMES[kind]}`}
+      aria-label={say(THREAD)(say(SCOPE_NAMES[kind]))}
     >
-      {conversation.state === "loading" && <p className="status">正在读取对话…</p>}
+      {conversation.state === "loading" && (
+        <p className="status">{say(READING_CONVERSATION)}</p>
+      )}
       {conversation.state === "failed" && (
         <p className="status failed">
-          读不到对话：{conversation.reason}{" "}
+          {say(CONVERSATION_UNREAD)}
+          {conversation.reason}{" "}
           <button className="quiet" onClick={onRetry}>
-            重新读取
+            {say(READ_AGAIN)}
           </button>
         </p>
       )}
       {conversation.state === "ready" &&
         conversation.value.turns.length === 0 &&
-        pending === undefined && <p className="status">{INVITATIONS[kind]}</p>}
+        pending === undefined && <p className="status">{say(INVITATIONS[kind])}</p>}
       {conversation.state === "ready" &&
         conversation.value.turns.map((turn, turnIndex, turns) => {
           const last = turnIndex === turns.length - 1;
@@ -325,6 +386,7 @@ function Forget({
   conversations: Conversations;
   questionBox: RefObject<HTMLTextAreaElement | null>;
 }) {
+  const say = useWords();
   const forgetButton = useRef<HTMLButtonElement>(null);
   const cancelled = useRef(false);
   const empty = chat.conversation.state !== "ready" || chat.conversation.value.turns.length === 0;
@@ -356,7 +418,7 @@ function Forget({
           disabled={empty || chat.pending !== undefined}
           onClick={() => conversations.setForgetting(scope, "confirming")}
         >
-          清空
+          {say(CLEAR)}
         </button>
       );
     case "confirming":
@@ -364,20 +426,20 @@ function Forget({
         <span
           className="confirm"
           role="group"
-          aria-label="确认清空"
+          aria-label={say(CONFIRM_CLEARING)}
           onKeyDown={(event) => event.key === "Escape" && cancel()}
         >
-          清空这段对话？
+          {say(CLEAR_ASKED)}
           <button className="danger" onClick={confirm}>
-            清空
+            {say(CLEAR)}
           </button>
           <button className="quiet" autoFocus onClick={cancel}>
-            取消
+            {say(CANCEL)}
           </button>
         </span>
       );
     case "underway":
-      return <span className="confirm">正在清空…</span>;
+      return <span className="confirm">{say(CLEARING)}</span>;
   }
 }
 
@@ -392,6 +454,7 @@ function Composer({
   conversations: Conversations;
   questionBox: RefObject<HTMLTextAreaElement | null>;
 }) {
+  const say = useWords();
   function keyed(event: KeyboardEvent<HTMLTextAreaElement>) {
     // Enter while an input method is composing picks a candidate; it sends nothing.
     if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
@@ -410,22 +473,22 @@ function Composer({
     >
       {chat.problem !== undefined && (
         <p className="status failed" role="alert">
-          {chat.problem}
+          {chat.problem(say)}
         </p>
       )}
       <textarea
         ref={questionBox}
-        aria-label={`提问：${SCOPE_NAMES[scope.kind]}`}
-        placeholder={PLACEHOLDERS[scope.kind]}
+        aria-label={say(QUESTION_BOX)(say(SCOPE_NAMES[scope.kind]))}
+        placeholder={say(PLACEHOLDERS[scope.kind])}
         rows={3}
         value={chat.typed}
         onChange={(event) => conversations.type(scope, event.target.value)}
         onKeyDown={keyed}
       />
       <div className="send">
-        <small>Enter 发送 · Shift+Enter 换行</small>
+        <small>{say(KEYS)}</small>
         <button disabled={!canAsk(chat)}>
-          {chat.pending === undefined ? "发送" : "回答中…"}
+          {say(chat.pending === undefined ? SEND : ANSWER_AWAITED)}
         </button>
       </div>
     </form>
@@ -514,12 +577,13 @@ export function ChatPanel({
   citing: Citing;
   onOpen: Opener;
 }) {
+  const say = useWords();
   const conversations = useConversations(model);
   const kind: ScopeKind = itemId === undefined ? "library" : scope;
 
   return (
     <div className="chat">
-      <div className="scopes seg" role="group" aria-label="对话的范围">
+      <div className="scopes seg" role="group" aria-label={say(SCOPES)}>
         {(Object.keys(SCOPE_NAMES) as ScopeKind[]).map((name) => (
           <button
             key={name}
@@ -527,7 +591,7 @@ export function ChatPanel({
             disabled={name === "item" && itemId === undefined}
             onClick={() => onScope(name)}
           >
-            {SCOPE_NAMES[name]}
+            {say(SCOPE_NAMES[name])}
           </button>
         ))}
       </div>

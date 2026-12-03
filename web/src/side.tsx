@@ -183,8 +183,9 @@ export function SideColumn({
   // Until the reader shows the selected item, the column points at nothing.
   const seat = seated?.itemId === selected ? seated : undefined;
   const citing = useCiting(pointer, selected, seat, unshown);
+  // The reader says why a passage is lost in words it has said already.
   useLayoutEffect(() => {
-    seating.lose.current = citing.fail;
+    seating.lose.current = (reason) => citing.fail(() => reason);
   });
 
   // Opens an item at a passage, which is shown once the item's reader is on show.
