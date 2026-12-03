@@ -360,7 +360,9 @@ class AccountStore:
     ) -> None:
         # The account's password becomes the new one once the current one is proven, and its
         # sessions but the token's end. Giving the current password counts as an attempt of the
-        # account's name and of the address until it is proven, as a sign-in does.
+        # account's name and of the address until it is proven, as a sign-in does. The new one is
+        # kept only while the account's password is still the one proven, so that a reset made
+        # during the proof is not undone by the password it replaced.
         account = self.account(owner)
         attempt = throttle.attempt([name_key(folded(account.name)), address_key(address)])
         if not proven(account.password_hash, change.current):
@@ -368,7 +370,10 @@ class AccountStore:
         throttle.forgive(attempt)
         hashed = password_hash(allowed_password(change.new))
         with self.write_transaction() as connection:
-            Accounts(connection).keep_password_hash(owner, hashed)
+            accounts = Accounts(connection)
+            if accounts.owned(owner).password_hash != account.password_hash:
+                raise AccountRefused(RefusalKind.WRONG_PASSWORD, WRONG_CURRENT_PASSWORD)
+            accounts.keep_password_hash(owner, hashed)
             Sessions(connection).end_others(owner, token)
 
     def reset_password(self, name: str, password: str) -> int:
