@@ -4,9 +4,10 @@ import { endDrag, startDrag } from "./dragging";
 import { FolderNameField, type NameDone } from "./foldername";
 import { openingAt, openingOfContextMenu, type Opening } from "./menu";
 import { RowMenu } from "./rowmenu";
-import { FIXED_NAMES, keyOf } from "./sidebarselection";
+import { FIXED_NAMES, NEW_ITEMS, keyOf } from "./sidebarselection";
 import { Sign } from "./signs";
 import { stateWord } from "./subscriptions";
+import { useWords, type Say, type Words } from "./words";
 
 // The rows of the sidebar's tree, each drawn again only when its own values change: the fixed
 // entries, in the order they stand; a folder, with the subscriptions under it; a subscription.
@@ -22,12 +23,22 @@ export function folderKey(folderId: string): string {
   return keyOf({ kind: "folder", folderId });
 }
 
+const PARTS_APART: Words = { zh: "，", en: ", " };
+const MOVE_SUBSCRIPTION: Words<(title: string) => string> = {
+  zh: (title) => `移动订阅“${title}”…`,
+  en: (title) => `Move subscription “${title}”…`,
+};
+const FOLDER_ACTIONS: Words<(name: string) => string> = {
+  zh: (name) => `分类“${name}”的操作`,
+  en: (name) => `Actions for folder “${name}”`,
+};
+
 // What a screen reader hears of a row: its name, how it stands, and its count of new items. A
 // folder is named by its own row alone, not by the subscriptions under it.
-function heardName(name: string, fresh: number, word: string | undefined): string {
-  return [name, word, fresh > 0 ? `${fresh} 篇新来源` : undefined]
+function heardName(name: string, fresh: number, word: string | undefined, say: Say): string {
+  return [name, word, fresh > 0 ? say(NEW_ITEMS)(fresh) : undefined]
     .filter((part) => part !== undefined)
-    .join("，");
+    .join(say(PARTS_APART));
 }
 
 // What a row asks of the tree. The tree hands every row the same functions for as long as it
@@ -167,11 +178,13 @@ export const FixedRow = memo(function FixedRow({
   tabbable: boolean;
   actions: RowActions;
 }) {
+  const say = useWords();
+  const name = say(FIXED_NAMES[kind]);
   return (
     <TreeRow
       rowKey={kind}
       level={1}
-      heard={heardName(FIXED_NAMES[kind], fresh, undefined)}
+      heard={heardName(name, fresh, undefined, say)}
       selected={selected}
       tabbable={tabbable}
       className={kind === "unfiled" ? "fixed last-fixed" : "fixed"}
@@ -179,7 +192,7 @@ export const FixedRow = memo(function FixedRow({
       actions={actions}
     >
       <Sign of={kind} />
-      <span className="name">{FIXED_NAMES[kind]}</span>
+      <span className="name">{name}</span>
       <RowCount count={fresh} />
       <span className="row-menu-room" />
     </TreeRow>
@@ -203,13 +216,14 @@ export const SubscriptionRow = memo(function SubscriptionRow({
   menuOpen: boolean;
   actions: RowActions;
 }) {
+  const say = useWords();
   const key = subscriptionKey(subscription.id);
-  const word = stateWord(subscription);
+  const word = stateWord(subscription, say);
   return (
     <TreeRow
       rowKey={key}
       level={level}
-      heard={heardName(subscription.title, fresh, word)}
+      heard={heardName(subscription.title, fresh, word, say)}
       selected={selected}
       tabbable={tabbable}
       className="subscription"
@@ -234,7 +248,7 @@ export const SubscriptionRow = memo(function SubscriptionRow({
       <RowCount count={fresh} />
       <RowMenuButton
         rowKey={key}
-        label={`移动订阅“${subscription.title}”…`}
+        label={say(MOVE_SUBSCRIPTION)(subscription.title)}
         active={tabbable}
         open={menuOpen}
         actions={actions}
@@ -280,13 +294,14 @@ export const FolderRow = memo(function FolderRow({
   menuInside: string | undefined;
   actions: RowActions;
 }) {
+  const say = useWords();
   const key = folderKey(folder.id);
   const ids = inside === "" ? [] : inside.split(ID_SEPARATOR);
   return (
     <TreeRow
       rowKey={key}
       level={1}
-      heard={heardName(folder.name, fresh, undefined)}
+      heard={heardName(folder.name, fresh, undefined, say)}
       selected={selected}
       tabbable={tabbable}
       expanded={!folded}
@@ -345,7 +360,7 @@ export const FolderRow = memo(function FolderRow({
       <RowCount count={fresh} />
       <RowMenuButton
         rowKey={key}
-        label={`分类“${folder.name}”的操作`}
+        label={say(FOLDER_ACTIONS)(folder.name)}
         active={tabbable}
         open={menuOpen}
         actions={actions}

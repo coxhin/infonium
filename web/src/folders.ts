@@ -10,6 +10,7 @@ import {
 } from "./client";
 import { LIST_INTERVAL_MS, useWatched, type Watched } from "./loading";
 import { followed } from "./sidebarselection";
+import { wordsNow, type Words } from "./words";
 
 // The most characters a folder's name holds, as the service counts them once the white space
 // around the name is trimmed.
@@ -19,12 +20,17 @@ const NOT_FOUND = 404;
 // What a folder holds, as the question before dissolving it says it.
 export type Held = { subscriptions: number; items: number };
 
+const GONE: Words<(folderName: string) => string> = {
+  zh: (folderName) => `分类“${folderName}”已经不在了`,
+  en: (folderName) => `The folder “${folderName}” is no longer there`,
+};
+
 // A placing refused because its folder is there no more, as one dissolved in another window. The
 // service names the folder by its id, which the reader never saw; this says it by the name the
 // page showed it by.
 export class FolderGone extends Error {
   constructor(folderName: string) {
-    super(`分类“${folderName}”已经不在了`);
+    super(wordsNow(GONE)(folderName));
   }
 }
 

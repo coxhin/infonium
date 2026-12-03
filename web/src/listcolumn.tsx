@@ -9,7 +9,7 @@ import { isOverruled, keyboardIsNowhere, useOnLanding } from "./keyboarding";
 import type { Loaded } from "./loading";
 import type { SidebarLayout } from "./sidebarlayout";
 import {
-  MEDIA_NAMES,
+  MEDIA_CHOICE_NAMES,
   keyOf,
   listed,
   selectionName,
@@ -20,28 +20,53 @@ import { Sign } from "./signs";
 import { withSubscription } from "./subscriptionlist";
 import { SubscribeForm, SubscribingHint } from "./subscriptions";
 import { SubscriptionPane } from "./subscriptionpane";
+import { useWords, type Say, type Words } from "./words";
 import "./listcolumn.css";
 
-// What the list says where a selection lists nothing, of every media or of one. A media named in
+// What a list of each media holds, as the sentences about it name it. In Chinese a media named in
 // Latin letters stands a space apart from the Chinese around it, as the interface writes PDF
 // elsewhere, and from no punctuation.
-function emptyText(selection: Selection, media: MediaChoice): string {
-  const name = media === "any" ? "文章" : MEDIA_NAMES[media];
-  const of = /^[A-Za-z]/.test(name) ? ` ${name} ` : name;
-  switch (selection.kind) {
-    case "all":
-      return media === "any"
+const HELD: Words<Record<MediaChoice, string>> = {
+  zh: { any: "文章", web: "网页", pdf: " PDF ", recording: "录音" },
+  en: { any: "items", web: "web pages", pdf: "PDFs", recording: "recordings" },
+};
+// What a list says where it lists nothing, by what a list of the media chosen holds.
+const EMPTY_TEXTS: Record<
+  Exclude<Selection["kind"], "subscription">,
+  Words<(held: string, media: MediaChoice) => string>
+> = {
+  all: {
+    zh: (held, media) =>
+      media === "any"
         ? "粘贴一个网址或上传一个文件，它会出现在这里。"
-        : `文库里没有${of.trimEnd()}。`;
-    case "new":
-      return `没有新来源：订阅带来、还没打开看过的${of}会列在这里。`;
-    case "unfiled":
-      return `不在任何分类里、手动添加的${of}会列在这里。`;
-    case "folder":
-      return `这个分类里还没有${of.trimEnd()}。可以把订阅或文章拖到侧栏的这个分类上，或用它们的菜单“移到分类…”。`;
-    case "subscription":
-      return "";
-  }
+        : `文库里没有${held.trimEnd()}。`,
+    en: (held, media) =>
+      media === "any"
+        ? "Paste an address or upload a file, and it appears here."
+        : `There are no ${held} in the library.`,
+  },
+  new: {
+    zh: (held) => `没有新来源：订阅带来、还没打开看过的${held}会列在这里。`,
+    en: (held) =>
+      `No new items: the ${held} your subscriptions bring are listed here until you open them.`,
+  },
+  unfiled: {
+    zh: (held) => `不在任何分类里、手动添加的${held}会列在这里。`,
+    en: (held) => `The ${held} you added that are in no folder are listed here.`,
+  },
+  folder: {
+    zh: (held) =>
+      `这个分类里还没有${held.trimEnd()}。可以把订阅或文章拖到侧栏的这个分类上，或用它们的菜单“移到分类…”。`,
+    en: (held) =>
+      `This folder holds no ${held} yet. Drag subscriptions or items onto it in the sidebar, or choose “Move to folder…” in their menu.`,
+  },
+};
+
+// What the list says where a selection lists nothing, of every media or of one.
+function emptyText(selection: Selection, media: MediaChoice, say: Say): string {
+  return selection.kind === "subscription"
+    ? ""
+    : say(EMPTY_TEXTS[selection.kind])(say(HELD)[media], media);
 }
 
 // The lists besides the items that the list of a selection rests on: the subscriptions, which
@@ -57,11 +82,28 @@ const RESTS_ON: Record<Selection["kind"], ListName[]> = {
   subscription: ["subscriptions"],
 };
 const OPENING_RESTS_ON: ListName[] = ["items", "subscriptions", "folders"];
-const LIST_NAMES: Record<ListName, string> = {
-  items: "文章列表",
-  subscriptions: "订阅",
-  folders: "分类",
+const LIST_NAMES: Record<ListName, Words> = {
+  items: { zh: "文章列表", en: "the list of items" },
+  subscriptions: { zh: "订阅", en: "the subscriptions" },
+  folders: { zh: "分类", en: "the folders" },
 };
+const LISTS_APART: Words = { zh: "和", en: " and " };
+const REASONS_APART: Words = { zh: "；", en: "; " };
+// That the items cannot be listed because the lists named could not be read; why follows.
+const UNLISTED: Words<(lists: string) => string> = {
+  zh: (lists) => `这里的文章还列不出来，因为${lists}没有读到：`,
+  en: (lists) => `The items here cannot be listed yet, because ${lists} could not be read: `,
+};
+const SUBSCRIBE: Words = { zh: "订阅", en: "Subscribe" };
+const LIST: Words = { zh: "列表", en: "List" };
+const OPEN_SIDEBAR: Words = { zh: "打开侧栏", en: "Open sidebar" };
+const ITEMS: Words<(count: number) => string> = {
+  zh: (count) => `${count} 篇`,
+  en: (count) => (count === 1 ? "1 item" : `${count} items`),
+};
+const CANCEL: Words = { zh: "取消", en: "Cancel" };
+const RETRY: Words = { zh: "重试", en: "Retry" };
+const OPENING: Words = { zh: "正在打开…", en: "Opening…" };
 type Read = { loaded: Loaded<unknown>; readNow: () => void };
 
 function failure(read: Read): string {
@@ -98,8 +140,10 @@ export function ListColumn({
   // What the library holds has changed by a press in the column.
   onChanged: () => void;
 }) {
+  const say = useWords();
   const { selection, media, present, subscriptions, folders, placer } = browsing;
-  const [unplaced, setUnplaced] = useState<string>();
+  // Why a subscription made was not put in the folder selected.
+  const [unplaced, setUnplaced] = useState<Words>();
   const folderMap = useMemo(
     () =>
       new Map(
@@ -134,7 +178,7 @@ export function ListColumn({
   );
 
   const subscribing = browsing.subscribing;
-  const name = subscribing ? "订阅" : selectionName(selection, folderMap);
+  const name = subscribing ? say(SUBSCRIBE) : selectionName(selection, folderMap, say);
   const listKey = `${keyOf(selection)}|${media}`;
   const view = useRef<HTMLDivElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
@@ -178,23 +222,29 @@ export function ListColumn({
 
   function onSubscribed(subscription: Subscription) {
     setUnplaced(undefined);
+    const folderName = importInto?.name ?? "";
     browsing.subscribed(subscription).then(
       () => onChanged(),
-      (error: unknown) =>
-        setUnplaced(`已订阅，但没有放进分类“${importInto?.name ?? ""}”：${requestReason(error)}`),
+      (error: unknown) => {
+        const reason = requestReason(error);
+        setUnplaced({
+          zh: `已订阅，但没有放进分类“${folderName}”：${reason}`,
+          en: `Subscribed, but not put in the folder “${folderName}”: ${reason}`,
+        });
+      },
     );
   }
 
   return (
-    <nav className="library" aria-label="列表">
+    <nav className="library" aria-label={say(LIST)}>
       {layout.width === "narrow" && (
         <div className="list-brand">
           <button
             ref={opener}
             className="sidebar-opener icon"
-            aria-label="打开侧栏"
+            aria-label={say(OPEN_SIDEBAR)}
             aria-expanded={layout.overlaid}
-            title="打开侧栏"
+            title={say(OPEN_SIDEBAR)}
             onClick={(event) => layout.open(event.currentTarget)}
           >
             <Sign of="list" />
@@ -209,14 +259,14 @@ export function ListColumn({
           {name}
         </h2>
         {listsItems && media !== "any" && (
-          <span className="list-media">{MEDIA_NAMES[media]}</span>
+          <span className="list-media">{say(MEDIA_CHOICE_NAMES[media])}</span>
         )}
         {listsItems && isRead && listedEntries.length > 0 && (
-          <span className="list-count">{listedEntries.length} 篇</span>
+          <span className="list-count">{say(ITEMS)(listedEntries.length)}</span>
         )}
         {subscribing && (
           <button className="quiet" onClick={browsing.stopSubscribing}>
-            取消
+            {say(CANCEL)}
           </button>
         )}
       </div>
@@ -225,7 +275,7 @@ export function ListColumn({
           <SubscribeForm onSubscribed={onSubscribed} />
           {unplaced !== undefined && (
             <p className="status failed" role="alert">
-              {unplaced}
+              {say(unplaced)}
             </p>
           )}
           {subscriptions.interrupted && <Interruption refusal={subscriptions.refusal} />}
@@ -236,9 +286,11 @@ export function ListColumn({
       ) : unread.length > 0 ? (
         <div className="list-view">
           <p className="status failed">
-            这里的文章还列不出来，因为{unread.map((list) => LIST_NAMES[list]).join("和")}
-            没有读到：{unread.map((list) => failure(lists[list])).join("；")}
-            <button onClick={() => unread.forEach((list) => lists[list].readNow())}>重试</button>
+            {say(UNLISTED)(unread.map((list) => say(LIST_NAMES[list])).join(say(LISTS_APART)))}
+            {unread.map((list) => failure(lists[list])).join(say(REASONS_APART))}
+            <button onClick={() => unread.forEach((list) => lists[list].readNow())}>
+              {say(RETRY)}
+            </button>
           </p>
         </div>
       ) : !waiting && selection.kind === "subscription" && browsing.pane !== undefined ? (
@@ -258,7 +310,7 @@ export function ListColumn({
       ) : (
         <div className="list-view" ref={view}>
           {waiting ? (
-            <p className="status">正在打开…</p>
+            <p className="status">{say(OPENING)}</p>
           ) : (
             <ItemList
               entries={entries}
@@ -266,7 +318,7 @@ export function ListColumn({
               listKey={listKey}
               importable={selection.kind !== "new"}
               importInto={importInto}
-              emptyText={emptyText(selection, media)}
+              emptyText={emptyText(selection, media, say)}
               interrupted={interrupted}
               refusal={refusal}
               selected={selected}

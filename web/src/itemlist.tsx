@@ -10,10 +10,31 @@ import type { Loaded } from "./loading";
 import type { Opening } from "./menu";
 import { PlaceMenu } from "./placemenu";
 import { followed } from "./sidebarselection";
+import { useWords, type Words } from "./words";
 
 // Of an item a subscription brought, while the subscriptions are not read: whether it still
 // follows its subscription, and so whether the service would take a move of it, is not known.
-const FOLLOWING_UNKNOWN = "订阅还没有读到，不知道它是否还跟着订阅；读到以后才能移动它。";
+const FOLLOWING_UNKNOWN: Words = {
+  zh: "订阅还没有读到，不知道它是否还跟着订阅；读到以后才能移动它。",
+  en: "The subscriptions are not read yet, so whether it still follows its subscription is not known; it can be moved once they are read.",
+};
+// Of an item that follows its subscription, in no folder or in the subscription's folder.
+const FOLLOWING: Words<(title: string) => string> = {
+  zh: (title) => `跟着订阅“${title}”，不在分类里；要移动它，请移动订阅。`,
+  en: (title) =>
+    `It follows the subscription “${title}”, in no folder; to move it, move the subscription.`,
+};
+const FOLLOWING_IN_FOLDER: Words<(title: string, folder: string) => string> = {
+  zh: (title, folder) => `跟着订阅“${title}”放在分类“${folder}”里；要移动它，请移动订阅。`,
+  en: (title, folder) =>
+    `It follows the subscription “${title}” in the folder “${folder}”; to move it, move the subscription.`,
+};
+const RETRY: Words = { zh: "重试", en: "Retry" };
+// The rows of the list not drawn yet.
+const MORE: Words<(count: number) => string> = {
+  zh: (count) => `还有 ${count} 篇…`,
+  en: (count) => (count === 1 ? "1 more item…" : `${count} more items…`),
+};
 // How many rows are drawn at first, a window and more of them, and how many more each time the
 // list is scrolled near the last drawn: a list of thousands is drawn as it is reached, so that
 // it shows at once.
@@ -110,6 +131,7 @@ export function ItemList({
   onRetry: () => void;
   onOpenFolder: (folderId: string) => void;
 }) {
+  const say = useWords();
   const [menu, setMenu] = useState<MenuOpen>();
   const rows = useRowsDrawn(listed.length, listKey);
   const describedPrefix = useId();
@@ -155,8 +177,8 @@ export function ItemList({
     const title = subscriptionTitles.get(subscription) ?? "";
     const folder = subscriptionFolders.get(subscription);
     return folder === undefined
-      ? `跟着订阅“${title}”，不在分类里；要移动它，请移动订阅。`
-      : `跟着订阅“${title}”放在分类“${folder}”里；要移动它，请移动订阅。`;
+      ? say(FOLLOWING)(title)
+      : say(FOLLOWING_IN_FOLDER)(title, folder);
   }
 
   // Why an item does not move by itself, where it does not: it follows its subscription, or a
@@ -164,7 +186,7 @@ export function ItemList({
   // still.
   function unmovableText(entry: ItemEntry): string | undefined {
     if (present === undefined) {
-      return entry.origin.kind === "subscribed" ? FOLLOWING_UNKNOWN : undefined;
+      return entry.origin.kind === "subscribed" ? say(FOLLOWING_UNKNOWN) : undefined;
     }
     const following = followed(entry, present);
     return following === undefined ? undefined : followingText(following);
@@ -189,7 +211,7 @@ export function ItemList({
       {entries.state === "failed" && (
         <p className="status failed">
           {entries.reason}
-          <button onClick={onRetry}>重试</button>
+          <button onClick={onRetry}>{say(RETRY)}</button>
         </p>
       )}
       {interrupted && <Interruption refusal={refusal} />}
@@ -212,7 +234,7 @@ export function ItemList({
           ))}
           {rows.count < listed.length && (
             <li ref={rows.end} className="status more">
-              还有 {listed.length - rows.count} 篇…
+              {say(MORE)(listed.length - rows.count)}
             </li>
           )}
         </ul>

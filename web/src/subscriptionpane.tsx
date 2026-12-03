@@ -5,8 +5,18 @@ import { PostingList } from "./postinglist";
 import { SubscriptionHead } from "./subscriptionhead";
 import { useSubscriptionState } from "./subscriptionstate";
 import { useNow } from "./when";
+import { useWords, type Words } from "./words";
 
-const ALREADY_SUBSCRIBED = "已经订阅过这个订阅源，这里就是它；这次没有再读取条目。";
+const ALREADY_SUBSCRIBED: Words = {
+  zh: "已经订阅过这个订阅源，这里就是它；这次没有再读取条目。",
+  en: "You subscribe to this feed already, and this is it; no items were read this time.",
+};
+const OPENING: Words = { zh: "正在打开…", en: "Opening…" };
+const UNOPENED: Words = {
+  zh: "打不开这个订阅：",
+  en: "This subscription could not be opened: ",
+};
+const RETRY: Words = { zh: "重试", en: "Retry" };
 
 // One subscription, open in the list column as the sidebar selected it: what is said of it, which
 // stays in place, and under it its head and its postings, which scroll, read again while they are
@@ -35,6 +45,7 @@ export function SubscriptionPane({
   // What the library holds has changed by a press here.
   onChanged: () => void;
 }) {
+  const say = useWords();
   const state = useSubscriptionState(subscriptionId, sought);
   const now = useNow();
   const view = useRef<HTMLDivElement>(null);
@@ -94,15 +105,16 @@ export function SubscriptionPane({
         {state.interrupted && <Interruption refusal={state.refusal} />}
         {/* Stays in the page while it says nothing, so that what it comes to say is read out. */}
         <p className="status told-again" role="status">
-          {toldAgain && ALREADY_SUBSCRIBED}
+          {toldAgain && say(ALREADY_SUBSCRIBED)}
         </p>
       </div>
       <div className="list-view" ref={view}>
-        {loaded.state === "loading" && <p className="status">正在打开…</p>}
+        {loaded.state === "loading" && <p className="status">{say(OPENING)}</p>}
         {loaded.state === "failed" && (
           <p className="status failed">
-            打不开这个订阅：{loaded.reason}
-            <button onClick={state.readNow}>重试</button>
+            {say(UNOPENED)}
+            {loaded.reason}
+            <button onClick={state.readNow}>{say(RETRY)}</button>
           </p>
         )}
         {value?.kind === "present" && (

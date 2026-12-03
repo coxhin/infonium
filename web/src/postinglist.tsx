@@ -5,10 +5,30 @@ import { itemLink } from "./links";
 import { MediaTag } from "./mediaicon";
 import { NewDot, NewHeard } from "./newmarks";
 import { usePress } from "./pressing";
-import { MEDIA_NAMES } from "./sidebarselection";
+import { ITEM_MEDIA_NAMES } from "./sidebarselection";
 import { POSTINGS_AT_A_TIME, type OlderReading } from "./subscriptionstate";
 import { Moment, toldDay, useNow } from "./when";
+import { useWords, type Words } from "./words";
 import "./heard.css";
+
+const PARTS_APART: Words = { zh: "，", en: ", " };
+const READ: Words = { zh: "读取", en: "Read" };
+const AWAITED: Words = { zh: "等待读取", en: "Waiting to be read" };
+const READING_FAILED: Words = { zh: "读取失败", en: "Reading failed" };
+const WHY: Words = { zh: "：", en: ": " };
+const RETRY: Words = { zh: "重试", en: "Retry" };
+const READING: Words = { zh: "读取中…", en: "Reading…" };
+const NOT_READ: Words = { zh: "没有读取：", en: "Not read: " };
+const NO_POSTINGS: Words = { zh: "这个订阅源现在没有条目。", en: "This feed has no items now." };
+const POSTINGS: Words = { zh: "条目", en: "Items" };
+const LOADING: Words = { zh: "正在载入…", en: "Loading…" };
+// The press that brings older postings: as many as it brings, and how many there are left.
+const OLDER: Words<(brought: number, left: number) => string> = {
+  zh: (brought, left) => `载入更早的 ${brought} 条（还有 ${left} 条）`,
+  en: (brought, left) =>
+    `Load ${brought === 1 ? "1 older item" : `${brought} older items`} (${left} left)`,
+};
+const OLDER_UNREAD: Words = { zh: "没有载入更早的条目：", en: "Older items not loaded: " };
 
 // A posting's row takes the keyboard where the row's press went away once answered; Enter there
 // does what the row offers now: opens its item, or presses 读取 or 重试.
@@ -37,11 +57,12 @@ function PostingRow({
   now: Date;
   onPosting: (posting: Posting) => void;
 }) {
+  const say = useWords();
   const { press, ask } = usePress();
   const row = useRef<HTMLLIElement>(null);
   const { admission } = posting;
   const published = posting.published !== null && (
-    <Moment at={posting.published} told={toldDay(posting.published, now)} />
+    <Moment at={posting.published} told={toldDay(posting.published, now, say)} />
   );
 
   if (admission.kind === "admitted" && admission.item.reading.kind === "read") {
@@ -65,7 +86,10 @@ function PostingRow({
             {item.media !== null && (
               <>
                 <MediaTag media={item.media} />
-                <span className="heard">，{MEDIA_NAMES[item.media]}</span>
+                <span className="heard">
+                  {say(PARTS_APART)}
+                  {say(ITEM_MEDIA_NAMES[item.media])}
+                </span>
               </>
             )}
           </small>
@@ -91,28 +115,32 @@ function PostingRow({
     case "unadmitted":
       action = (
         <button aria-disabled={press.state === "asking"} onClick={readNow}>
-          读取
+          {say(READ)}
         </button>
       );
       break;
     case "awaited":
-      state = "等待读取";
+      state = say(AWAITED);
       break;
     case "admitted":
       if (admission.item.reading.attempt.kind === "failed") {
         const { reason } = admission.item.reading.attempt;
         state = (
           <span className="posting-failed" title={reason}>
-            读取失败<span className="heard">：{reason}</span>
+            {say(READING_FAILED)}
+            <span className="heard">
+              {say(WHY)}
+              {reason}
+            </span>
           </span>
         );
         action = (
           <button aria-disabled={press.state === "asking"} onClick={readNow}>
-            重试
+            {say(RETRY)}
           </button>
         );
       } else {
-        state = "读取中…";
+        state = say(READING);
       }
       break;
   }
@@ -134,7 +162,8 @@ function PostingRow({
       {action}
       {press.state === "refused" && (
         <p className="status failed" role="alert">
-          没有读取：{press.reason}
+          {say(NOT_READ)}
+          {press.reason}
         </p>
       )}
     </li>
@@ -160,14 +189,15 @@ export function PostingList({
   onOlder: () => void;
   onPosting: (posting: Posting) => void;
 }) {
+  const say = useWords();
   const now = useNow();
   if (postings.length === 0) {
-    return <p className="status">这个订阅源现在没有条目。</p>;
+    return <p className="status">{say(NO_POSTINGS)}</p>;
   }
   const left = subscription.postings - postings.length;
   return (
     <>
-      <ul className="postings" aria-label="条目">
+      <ul className="postings" aria-label={say(POSTINGS)}>
         {postings.map((posting) => (
           <PostingRow
             key={posting.number}
@@ -187,13 +217,14 @@ export function PostingList({
           onClick={() => older.state !== "reading" && onOlder()}
         >
           {older.state === "reading"
-            ? "正在载入…"
-            : `载入更早的 ${Math.min(left, POSTINGS_AT_A_TIME)} 条（还有 ${left} 条）`}
+            ? say(LOADING)
+            : say(OLDER)(Math.min(left, POSTINGS_AT_A_TIME), left)}
         </button>
       )}
       {older.state === "failed" && (
         <p className="status failed" role="alert">
-          没有载入更早的条目：{older.reason}
+          {say(OLDER_UNREAD)}
+          {older.reason}
         </p>
       )}
     </>
