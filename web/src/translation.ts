@@ -173,15 +173,14 @@ export function useTranslation(
   }
   const key = asked ? `${itemId}:${round.count}` : `${itemId}:unasked`;
 
-  // A round that goes on or starts again begins with that request; every other load reads,
-  // and a translation the service says was never asked for is asked for where the round was
-  // begun by a press that asks for it, or where it is wanted and opening translates. A read
-  // waits for the request that began its round, or asked in it: a read that reached the service
-  // before it would answer with the run before, which a watch may take for the end. That happens
-  // when the watch that sent the request is begun again, as React does once in development,
-  // and a watch begun again while the first one's request is unanswered asks for nothing more:
-  // it takes that answer. Every request waits for the changes of the preferences sent before it,
-  // the reading language's among them.
+  // A round begun by a press that asks, goes on or starts again begins with that request, so
+  // that a press asks once; every other load reads, and a translation the service says was never
+  // asked for is asked for only where it is wanted and opening translates. A read waits for the
+  // request that began its round, or asked in it: a read that reached the service before it would
+  // answer with the run before, which a watch may take for the end. That happens when the watch
+  // that sent the request is begun again, as React does once in development, and a watch begun
+  // again asks for nothing more: it waits for that answer. Every request waits for the changes of
+  // the preferences sent before it, the reading language's among them.
   const begun = useRef<Begun>(undefined);
   function begin(request: Promise<Translation>): Promise<Translation> {
     const started: Begun = { key, request, answered: false };
@@ -192,26 +191,38 @@ export function useTranslation(
     begun.current = started;
     return request;
   }
+  // What a press asks of the service. A press on the switch reads the translation and asks for
+  // it only where it was never asked for: one that stopped goes on only when the reader says so.
+  function pressed(asking: Exclude<Asking, "read">): Promise<Translation> {
+    switch (asking) {
+      case "ask":
+        return readTranslation(itemId).then((translation) =>
+          translation.progress.kind === "unasked"
+            ? ensureTranslation(itemId, modelNow.current)
+            : translation,
+        );
+      case "ensure":
+        return ensureTranslation(itemId, modelNow.current);
+      case "anew":
+        return translateAnew(itemId, modelNow.current);
+    }
+  }
   function load(): Promise<Translation | null> {
     if (!asked) {
       return Promise.resolve(null);
     }
     const asking = round.asking;
-    if (begun.current?.key !== key && (asking === "ensure" || asking === "anew")) {
-      return begin(
-        preferencesSent().then(() =>
-          asking === "anew"
-            ? translateAnew(itemId, modelNow.current)
-            : ensureTranslation(itemId, modelNow.current),
-        ),
-      );
+    if (begun.current?.key !== key && asking !== "read") {
+      return begin(preferencesSent().then(() => pressed(asking)));
     }
     const before = begun.current?.key === key ? begun.current.request : Promise.resolve();
     return Promise.all([before.catch(() => undefined), preferencesSent()])
       .then(() => readTranslation(itemId))
       .then((translation) => {
-        const asks = asking === "ask" || (wantedNow.current && onOpeningNow.current);
-        if (translation.progress.kind !== "unasked" || !asks) {
+        if (
+          translation.progress.kind !== "unasked" ||
+          !(wantedNow.current && onOpeningNow.current)
+        ) {
           return translation;
         }
         const awaited = begun.current;

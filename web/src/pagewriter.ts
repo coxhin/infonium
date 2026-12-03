@@ -261,8 +261,12 @@ export class FramedPage {
     }
     const served = this.served.get(element) ?? [...element.childNodes];
     this.served.set(element, served);
-    const servedLanguage = this.servedLanguages.get(element) ?? element.getAttribute("lang");
-    this.servedLanguages.set(element, servedLanguage);
+    // Kept from the first write, none included: the attribute says the translation's language
+    // after one.
+    if (!this.servedLanguages.has(element)) {
+      this.servedLanguages.set(element, element.getAttribute("lang"));
+    }
+    const servedLanguage = this.servedLanguages.get(element) ?? null;
     this.words.delete(element);
     if (wanted === undefined) {
       element.replaceChildren(...served);
