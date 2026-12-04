@@ -12,7 +12,7 @@ You follow more than you can read: papers, blogs, news, podcasts and talks, much
 4. You read closely in your language: an article is translated in its own layout, a PDF on its own pages, a recording line by line as it plays, with the original beside it if you want.
 5. You ask about the source or the whole library, and the answers cite passages too. You highlight passages and write notes that link to them.
 
-infonium serves one person and has no login. It listens on its own machine only, so reach it from elsewhere through an SSH tunnel or a VPN. Digests and translations are written in the reading language you choose on the settings page; until you choose one, in the one set in `.env` as `INFONIUM_LANGUAGE`, 简体中文 by default.
+infonium serves one person and has no login, unless accounts are turned on (`INFONIUM_ACCOUNTS=true`): then each person signs in to an account of their own, made with an invite code from the admin, and sees only their own library ([Accounts](docs/reference.md#accounts)). It listens on its own machine only, so reach it from elsewhere through an SSH tunnel or a VPN. Digests and translations are written in the reading language you choose on the settings page; until you choose one, in the one set in `.env` as `INFONIUM_LANGUAGE`, 简体中文 by default.
 
 ## Requirements
 
