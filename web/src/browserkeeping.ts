@@ -42,6 +42,13 @@ const TAB_NAMES = ["openNote", "lastNoted", "sessionEnded", "tabKeptFor"] as con
 
 export type KeptName = (typeof DEVICE_NAMES | typeof ACCOUNT_NAMES | typeof TAB_NAMES)[number];
 
+const ACCOUNT = new Set<KeptName>(ACCOUNT_NAMES);
+// Whether the page still keeps and forgets the account's things for the browser: not once its
+// session has ended, or the page is being loaded again (account.ts). What it kept from then on, as
+// a press in the sidebar of a page held for a note's text, would be read as theirs by an account
+// signed in meanwhile in another window, and what it forgot would be that account's.
+let keepingForAccount = true;
+
 const DEVICE_KEYS = new Set<string>(DEVICE_NAMES.map((name) => PREFIX + name));
 const TAB = new Set<KeptName>(TAB_NAMES);
 // What is kept for one person, where accounts are off.
@@ -62,8 +69,16 @@ export function kept(name: KeptName): Kept {
   return {
     key,
     read: () => storage().getItem(key),
-    keep: (value) => storage().setItem(key, value),
-    forget: () => storage().removeItem(key),
+    keep: (value) => {
+      if (keepingForAccount || !ACCOUNT.has(name)) {
+        storage().setItem(key, value);
+      }
+    },
+    forget: () => {
+      if (keepingForAccount || !ACCOUNT.has(name)) {
+        storage().removeItem(key);
+      }
+    },
   };
 }
 
@@ -78,6 +93,13 @@ function forgetIn(storages: Storage[]): void {
       }
     }
   }
+}
+
+// From now on the page keeps and forgets nothing of the account's for the browser, the device's
+// own choices and what the tab keeps alone still kept; what account.ts forgets as the page is left
+// is forgotten all the same.
+export function keepNothingMore(): void {
+  keepingForAccount = false;
 }
 
 // Forgets what the browser keeps of the account, for the browser and for the tab.
