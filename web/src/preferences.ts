@@ -51,9 +51,11 @@ let choicesMoved = false;
 // its choice or a page was left, would be said later in a place where that change was not made.
 const sayers = new Map<keyof Preferences, number>();
 
+// The interface language follows the preferences while the page sends: one whose session has ended
+// does not set the device's language, which its other windows follow, to its account's.
 function hold(next: PreferencesHeld): void {
   held = next;
-  if (next.preferences !== undefined) {
+  if (next.preferences !== undefined && isSending()) {
     setInterfaceLanguage(next.preferences.interface_language);
   }
   listeners.forEach((notify) => notify());

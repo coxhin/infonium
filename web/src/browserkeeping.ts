@@ -42,11 +42,14 @@ const TAB_NAMES = ["openNote", "lastNoted", "sessionEnded", "tabKeptFor"] as con
 
 export type KeptName = (typeof DEVICE_NAMES | typeof ACCOUNT_NAMES | typeof TAB_NAMES)[number];
 
-const ACCOUNT = new Set<KeptName>(ACCOUNT_NAMES);
-// Whether the page still keeps and forgets the account's things for the browser: not once its
-// session has ended, or the page is being loaded again (account.ts). What it kept from then on, as
-// a press in the sidebar of a page held for a note's text, would be read as theirs by an account
-// signed in meanwhile in another window, and what it forgot would be that account's.
+// What a page whose session has ended still reads, keeps and forgets: the device's things, and the
+// mark that the page was loaded again because the session ended, which the entrance reads.
+const AFTER_THE_END = new Set<KeptName>([...DEVICE_NAMES, "sessionEnded"]);
+// Whether the page still reads, keeps and forgets the account's things, for the browser and for the
+// tab: not once its session has ended, or the page is being loaded again (account.ts). What it kept
+// from then on, as a press in the sidebar of a page held for a note's text, would be read as theirs
+// by an account signed in meanwhile in another window, or after the tab loads again; what it forgot
+// would be that account's; and what it read could be that account's.
 let keepingForAccount = true;
 
 const DEVICE_KEYS = new Set<string>(DEVICE_NAMES.map((name) => PREFIX + name));
@@ -66,16 +69,17 @@ export type Kept = {
 export function kept(name: KeptName): Kept {
   const key = PREFIX + name;
   const storage = () => (TAB.has(name) ? sessionStorage : localStorage);
+  const held = () => keepingForAccount || AFTER_THE_END.has(name);
   return {
     key,
-    read: () => storage().getItem(key),
+    read: () => (held() ? storage().getItem(key) : null),
     keep: (value) => {
-      if (keepingForAccount || !ACCOUNT.has(name)) {
+      if (held()) {
         storage().setItem(key, value);
       }
     },
     forget: () => {
-      if (keepingForAccount || !ACCOUNT.has(name)) {
+      if (held()) {
         storage().removeItem(key);
       }
     },
@@ -95,10 +99,10 @@ function forgetIn(storages: Storage[]): void {
   }
 }
 
-// From now on the page keeps and forgets nothing of the account's for the browser, the device's
-// own choices and what the tab keeps alone still kept; what account.ts forgets as the page is left
+// From now on the page reads, keeps and forgets nothing of the account's, for the browser or for
+// the tab; the device's own choices it still does, and what account.ts forgets as the page is left
 // is forgotten all the same.
-export function keepNothingMore(): void {
+export function stopKeepingForAccount(): void {
   keepingForAccount = false;
 }
 
@@ -151,9 +155,10 @@ export function keepFor(keeper: Keeper | undefined): void {
 
 // Forgets, as a page drawn for the keeper given is left, what the tab keeps, and what the browser
 // keeps unless another window has kept it since for another: an account signed in there goes on
-// with what its window keeps.
+// with what its window keeps. Whom the browser keeps for is read as it stands, as the page reads
+// nothing of the account's once it has stopped keeping for it.
 export function forgetFor(keeper: Keeper | undefined): void {
-  const now = BROWSER_KEPT_FOR.read();
+  const now = localStorage.getItem(BROWSER_KEPT_FOR.key);
   const another = now !== null && now !== keptForOf(keeper);
   forgetIn(another ? [sessionStorage] : [localStorage, sessionStorage]);
 }

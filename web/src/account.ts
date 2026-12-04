@@ -18,9 +18,9 @@ import {
   forgetAccount,
   forgetFor,
   keepFor,
-  keepNothingMore,
   kept,
   keptForOnePerson,
+  stopKeepingForAccount,
   type Keeper,
 } from "./browserkeeping";
 
@@ -92,7 +92,7 @@ function onVisitorChange(notify: () => void): () => void {
 // stays, the next press lets a later refusal load it again.
 function loadAgain(ended: boolean): void {
   leaving = true;
-  keepNothingMore();
+  stopKeepingForAccount();
   forgetFor(keeperOf(visitor));
   if (ended) {
     ENDED.keep(ENDED_MARK);
@@ -114,7 +114,7 @@ function loadAgain(ended: boolean): void {
 // sign-in ended (endednotice.tsx).
 function endHere(byRefusal: boolean): void {
   stopSending();
-  keepNothingMore();
+  stopKeepingForAccount();
   const note = noteNotKept();
   if (note === undefined) {
     loadAgain(byRefusal);
