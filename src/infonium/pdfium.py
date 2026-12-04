@@ -11,7 +11,7 @@ from typing import Annotated, Any
 
 from PIL import Image
 from pydantic import BaseModel, ConfigDict, Field
-from pypdfium2 import PdfBitmap, PdfDocument, PdfiumError, PdfTextPage, raw
+from pypdfium2 import PdfBitmap, PdfDocument, PdfiumError, PdfPage, PdfTextPage, raw
 
 from infonium.document import WORD_GAP, UnreadableSource
 
@@ -124,6 +124,17 @@ def opened_as_given(file: Path) -> PdfDocument:
         raise UnreadableSource(f"{UNREAD_PDF}: {failure}", UNREAD_PDF) from failure
 
 
+def pages_as_given(document: PdfDocument) -> Iterator[PdfPage]:
+    # The pages of a file as a reader gave it, in order: a page PDFium cannot load is the file's
+    # fault, as a file it cannot open is.
+    for index in range(len(document)):
+        try:
+            page = document[index]
+        except PdfiumError as failure:
+            raise UnreadableSource(f"{UNREAD_PDF}: {failure}", UNREAD_PDF) from failure
+        yield page
+
+
 def upright_file(file: Path, copy: Path) -> UprightFile:
     # A file for a reader that misreads a turned page: the file itself when it turns no page,
     # and otherwise a copy, written where it is asked for, in which every page has a rotation
@@ -140,7 +151,7 @@ def upright_file(file: Path, copy: Path) -> UprightFile:
     with PDFIUM_IN_USE, opened_as_given(file) as document:
         rotations: list[Quarters] = []
         rightings: list[Quarters] = []
-        for page in document:
+        for page in pages_as_given(document):
             rotation = raw.FPDFPage_GetRotation(page)
             rotations.append(rotation)
             rightings.append(

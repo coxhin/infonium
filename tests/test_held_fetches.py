@@ -15,6 +15,7 @@ from infonium.library import LOCAL_OWNER
 from infonium.reasons import told_reason
 from infonium.subscriptions import program, route_hosts
 from infonium.subscriptions.discovery import (
+    ADMIN_ROUTES,
     AdminsRoute,
     Discovered,
     RoutesAsked,
@@ -579,3 +580,43 @@ def test_the_instances_own_address_reads_to_another_account_as_any_address_off_t
             f"{step} of {address} for an account was told as {told!r}"
         )
     assert not judged_instance.asked(), f"{step} for an account asked RSSHub"
+
+
+# The instance at a public address, which egress lets a request reach: another account's address
+# typed at it is checked as the route it asks, and refused where that route names a host, before
+# the instance hears it.
+PUBLIC_INSTANCE = "http://rsshub.test"
+NAMING_AT_INSTANCE = ("/lemmy/trains@192.168.0.1", "/lemmy/@192.168.0.1")
+PLAIN_AT_INSTANCE = "/night/trains"
+
+
+def at_public_instance(step: str, address: str) -> Discovered | Fetched:
+    routes = routes_asked_by(ACCOUNT)
+    if step == "a discovery":
+        return discovered_feed(address, PUBLIC_INSTANCE, None, routes)
+    return fetched_feed(address, Validators(), rsshub_instance(PUBLIC_INSTANCE, address, routes))
+
+
+@pytest.mark.parametrize("step", sorted(ADDRESS_STEPS))
+def test_an_address_typed_at_an_instance_with_a_public_address_is_checked_as_its_route(
+    judged_instance: FeedSites, public_site: PublicSite, step: str
+) -> None:
+    host = httpx.URL(PUBLIC_INSTANCE).host
+    public_site.names[host] = ("93.184.215.30",)
+    public_site.public_names.add(host)
+    for route in NAMING_AT_INSTANCE:
+        address = f"{PUBLIC_INSTANCE}{route}"
+        public_site.reset()
+        with pytest.raises(UnreadableFeed) as refused:
+            made = at_public_instance(step, address)
+            pytest.fail(f"{step} of {address} for an account gave {made}")
+        assert str(refused.value).startswith(ADMIN_ROUTES.format(route=address)), (
+            f"{step} of {address} for an account was refused as {refused.value}"
+        )
+        assert not public_site.asked(), f"{step} of {address} for an account asked the instance"
+    public_site.reset()
+    with pytest.raises(UnreadableFeed):
+        at_public_instance(step, f"{PUBLIC_INSTANCE}{PLAIN_AT_INSTANCE}")
+    assert public_site.asked() == [f"{host}{PLAIN_AT_INSTANCE}"], (
+        f"{step} for an account did not ask the instance a route that names no host"
+    )
