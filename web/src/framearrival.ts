@@ -59,7 +59,13 @@ export function useFrameArrival(
           () => {
             unreached = 0;
             const element = frame.current;
-            if (!live || element === null || Date.now() - since < ASKED_AGAIN_MS) {
+            // The page may have arrived while the request was on its way.
+            if (
+              !live ||
+              element === null ||
+              Date.now() - since < ASKED_AGAIN_MS ||
+              latest.current.shows()
+            ) {
               return;
             }
             if (askedAgain) {
