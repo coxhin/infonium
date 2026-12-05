@@ -1,5 +1,12 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { readPageBlocks, type Anchor, type Block, type PageBlocks } from "./client";
+import {
+  readEntry,
+  readPageBlocks,
+  Refused,
+  type Anchor,
+  type Block,
+  type PageBlocks,
+} from "./client";
 import { OPENING_ORIGINAL, ORIGINAL } from "./commonwords";
 import { pageFrame } from "./framehearing";
 import {
@@ -112,6 +119,14 @@ const PARSING = "loading";
 const LOADED = "complete";
 // How much of what the frame holds in place of the page is quoted in the reason.
 const QUOTED_LENGTH = 80;
+// How often the service is asked whether it can be reached while the frame holds nothing; how
+// many times in a row it is not reached before the page is said not to have arrived, as a phone
+// may lose one request on the way; and how long the frame is waited for, while the service can
+// be reached, before its page is asked for again, once, and then before it is said not to have
+// arrived.
+const FRAME_PATIENCE_MS = 5_000;
+const FRAME_UNREACHED_TIMES = 2;
+const FRAME_ASKED_AGAIN_MS = 20_000;
 
 type Lookup = { found: true; place: PointedPlace } | { found: false; reason: string };
 
@@ -356,6 +371,74 @@ export function WebpageView({
     return () => cancelAnimationFrame(looking);
   }, [ready]);
 
+  // Safari's engine tells nothing of a frame whose page did not arrive: the frame keeps its empty
+  // document, and no end of its loading is told. So while the frame holds nothing, the service
+  // is asked every few seconds whether it can be reached, one request at a time. Where it is not
+  // reached, the page did not arrive, as other browsers tell at once. Where it is, the page, which
+  // may have been lost on the way, is asked for again after a while, once; and where it still
+  // does not come, it is said not to have arrived. The frame is looked at before each request,
+  // as it is at every frame drawn, since a tab out of sight draws none.
+  useEffect(() => {
+    if (ready === undefined || failure !== undefined) {
+      return;
+    }
+    let live = true;
+    let since = Date.now();
+    let askedAgain = false;
+    let asked = false;
+    let unreached = 0;
+    const asking = setInterval(() => {
+      if (settled.current !== undefined || settle(false)) {
+        clearInterval(asking);
+        return;
+      }
+      if (asked) {
+        return;
+      }
+      asked = true;
+      readEntry(entry.id)
+        .then(
+          () => {
+            unreached = 0;
+            const element = frame.current;
+            const waited = Date.now() - since;
+            if (
+              !live ||
+              settled.current !== undefined ||
+              element === null ||
+              waited < FRAME_ASKED_AGAIN_MS
+            ) {
+              return;
+            }
+            if (askedAgain) {
+              setFailure(wordsNow(UNREACHED));
+              return;
+            }
+            askedAgain = true;
+            since = Date.now();
+            // Setting the frame's address again asks for its page again.
+            element.src = element.src;
+          },
+          (error: unknown) => {
+            // A request that was answered, by the service or a gateway before it, tells that the
+            // way to the service holds; one that reached nothing tells that the page could not
+            // have arrived either.
+            unreached = error instanceof Refused ? 0 : unreached + 1;
+            if (live && settled.current === undefined && unreached >= FRAME_UNREACHED_TIMES) {
+              setFailure(wordsNow(UNREACHED));
+            }
+          },
+        )
+        .finally(() => {
+          asked = false;
+        });
+    }, FRAME_PATIENCE_MS);
+    return () => {
+      live = false;
+      clearInterval(asking);
+    };
+  }, [ready, failure, entry.id]);
+
   // Once the frame has its height, so that the window has the room to scroll to it.
   const measured = height !== undefined;
   useLayoutEffect(() => {
@@ -467,6 +550,9 @@ export function WebpageView({
         marked={unplaced}
         setting={setting}
       />
+      {framed === undefined && (
+        <p className="status webpage-loading webpage-waiting">{say(OPENING_ORIGINAL)}</p>
+      )}
       <iframe
         ref={frame}
         className="webpage-frame"
