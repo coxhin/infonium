@@ -42,6 +42,7 @@ from infonium.document import (
     RECORDING_MEDIA_TYPES,
     WEB_SCHEMES,
     WORD_GAP,
+    ToldFailure,
     declared_media_type,
 )
 from infonium.htmlpage import SHOWN_TEXT
@@ -258,7 +259,7 @@ class Feed(BaseModel):
     postings: list[Posting]
 
 
-class UnreadableFeed(Exception):
+class UnreadableFeed(ToldFailure):
     # An address that gives no feed to read, and why, in words a reader is shown.
     pass
 

@@ -11,10 +11,12 @@ import {
 import type { Opener } from "./chat";
 import type { Citing } from "./citing";
 import type { NoteEntry } from "./client";
+import { ADD_TO_NOTE, RETRY } from "./commonwords";
 import { reasonOf } from "./loading";
 import { failureText, onSessions, strandedNotes } from "./notekeeping";
 import {
   dropNote,
+  EMPTY_NOTE,
   makeNote,
   noteLeft,
   noteName,
@@ -26,46 +28,94 @@ import {
   useOpenings,
 } from "./notelist";
 import type { Seat } from "./seat";
+import { CLOCK, DAY_OF_ANOTHER_YEAR, DAY_OF_THIS_YEAR } from "./when";
+import { FORMAT_LANGUAGES, useWords, type Say, type Words } from "./words";
 import "./notes.css";
 
 // The editor is fetched when a note is first opened.
 const NoteEditor = lazy(() => import("./noteeditor"));
 
-const CHANGED_FORMAT = new Intl.DateTimeFormat("zh-CN", {
+// When a note was changed: the day and the time in this year, the date in another. Chinese
+// writes the day in figures, 12/3 13:05, and English as the app's other times are told
+// (when.tsx): 3 Dec 13:05, and 3 Dec 2025 in another year.
+const CHANGED_ZH = new Intl.DateTimeFormat(FORMAT_LANGUAGES.zh, {
   month: "numeric",
   day: "numeric",
   hour: "2-digit",
   minute: "2-digit",
 });
-const CHANGED_IN_ANOTHER_YEAR = new Intl.DateTimeFormat("zh-CN", { dateStyle: "medium" });
+const CHANGED_ZH_IN_ANOTHER_YEAR = new Intl.DateTimeFormat(FORMAT_LANGUAGES.zh, {
+  dateStyle: "medium",
+});
+const CHANGED: Words<(date: Date, thisYear: boolean) => string> = {
+  zh: (date, thisYear) => (thisYear ? CHANGED_ZH : CHANGED_ZH_IN_ANOTHER_YEAR).format(date),
+  en: (date, thisYear) =>
+    thisYear
+      ? `${DAY_OF_THIS_YEAR.en.format(date)} ${CLOCK.en.format(date)}`
+      : DAY_OF_ANOTHER_YEAR.en.format(date),
+};
+const SOURCES: Words<(count: number) => string> = {
+  zh: (count) => (count === 0 ? "没有引文" : `引自 ${count} 篇`),
+  en: (count) =>
+    count === 0 ? "No citations" : count === 1 ? "Cites 1 item" : `Cites ${count} items`,
+};
+const UNTITLED_NOTE: Words = { zh: "无题笔记", en: "Untitled note" };
+const CITES_THIS_ITEM: Words = { zh: "· 引自本篇", en: "· Cites this item" };
+const DELETE_NOTE: Words<(name: string) => string> = {
+  zh: (name) => `删除笔记“${name}”`,
+  en: (name) => `Delete the note “${name}”`,
+};
+const CONFIRM_DELETE_NOTE: Words<(name: string) => string> = {
+  zh: (name) => `确认删除笔记“${name}”`,
+  en: (name) => `Confirm deleting the note “${name}”`,
+};
+const DELETING: Words = { zh: "删除中…", en: "Deleting…" };
+const CONFIRM_DELETE: Words = { zh: "确认删除", en: "Confirm delete" };
+const DELETE: Words = { zh: "删除", en: "Delete" };
+const NOT_DELETED: Words = { zh: "没有删除：", en: "Not deleted: " };
+const NEW_NOTE: Words = { zh: "新建笔记", en: "New note" };
+const READING_NOTES: Words = { zh: "正在读取笔记…", en: "Reading the notes…" };
+const NOTES_UNREAD: Words = { zh: "笔记没有读到：", en: "The notes could not be read: " };
+const NO_NOTES: Words = {
+  zh: "还没有笔记。新建一篇，或把摘要、对话和高亮里的内容记到笔记。",
+  en: `No notes yet. Start a new one, or press ${ADD_TO_NOTE.en} in a digest, the chat or a highlight.`,
+};
+const STRANDED: Words = {
+  zh: "在别处删除、这里还有未保存内容的笔记",
+  en: "Notes deleted elsewhere that hold unsaved writing here",
+};
+const STRANDED_NOTE: Words = {
+  zh: "在别处删除了，这里写的还没有保存",
+  en: "Deleted elsewhere; what was written here is not saved yet",
+};
+const NOTES: Words = { zh: "笔记", en: "Notes" };
+const BACK_TO_LIST: Words = { zh: "← 笔记列表", en: "← Notes" };
+const EDITOR_FAILED: Words = { zh: "编辑器出错：", en: "The editor failed: " };
+const LOADING_EDITOR: Words = { zh: "正在载入编辑器…", en: "Loading the editor…" };
 
 type Doing = { state: "idle" } | { state: "underway" } | { state: "failed"; reason: string };
 const IDLE: Doing = { state: "idle" };
 
-function changedText(changed: string): string {
+function changedText(changed: string, say: Say): string {
   const date = new Date(changed);
-  return date.getFullYear() === new Date().getFullYear()
-    ? CHANGED_FORMAT.format(date)
-    : CHANGED_IN_ANOTHER_YEAR.format(date);
-}
-
-function sourcesText(count: number): string {
-  return count === 0 ? "没有引文" : `引自 ${count} 篇`;
+  return say(CHANGED)(date, date.getFullYear() === new Date().getFullYear());
 }
 
 // What a note is called in the list, and whether that is its title or stands for one.
 function useNoteName(entry: NoteEntry): { name: string; titled: boolean } {
+  const say = useWords();
   const words = useFirstWords(entry);
   if (entry.title.trim() !== "") {
     return { name: entry.title, titled: true };
   }
   if (words.state === "ready") {
-    return { name: words.value === "" ? "空白笔记" : words.value, titled: false };
+    return { name: words.value === "" ? say(EMPTY_NOTE) : words.value, titled: false };
   }
-  return { name: "无题笔记", titled: false };
+  return { name: say(UNTITLED_NOTE), titled: false };
 }
 
 function NoteRow({ entry, here }: { entry: NoteEntry; here: boolean }) {
+  const say = useWords();
   // Removing takes a second press, which confirms the first.
   const [confirming, setConfirming] = useState(false);
   const { name, titled } = useNoteName(entry);
@@ -88,22 +138,28 @@ function NoteRow({ entry, here }: { entry: NoteEntry; here: boolean }) {
       <button className="open" onClick={() => openNote(entry.id)}>
         <span className={titled ? "name" : "name untitled"}>{name}</span>
         <small>
-          {changedText(entry.changed)} · {sourcesText(entry.items.length)}
-          {here && <span className="here"> · 引自本篇</span>}
+          {changedText(entry.changed, say)} · {say(SOURCES)(entry.items.length)}
+          {here && <span className="here"> {say(CITES_THIS_ITEM)}</span>}
         </small>
       </button>
       <button
         className="remove quiet"
-        aria-label={confirming ? `确认删除笔记“${name}”` : `删除笔记“${name}”`}
+        aria-label={confirming ? say(CONFIRM_DELETE_NOTE)(name) : say(DELETE_NOTE)(name)}
+        data-confirming={confirming}
         disabled={removing.state === "underway"}
         onClick={remove}
         onBlur={() => setConfirming(false)}
       >
-        {removing.state === "underway" ? "删除中…" : confirming ? "确认删除" : "删除"}
+        {removing.state === "underway"
+          ? say(DELETING)
+          : confirming
+            ? say(CONFIRM_DELETE)
+            : say(DELETE)}
       </button>
       {removing.state === "failed" && (
         <p className="status failed" role="alert">
-          没有删除：{removing.reason}
+          {say(NOT_DELETED)}
+          {removing.reason}
         </p>
       )}
     </li>
@@ -111,6 +167,7 @@ function NoteRow({ entry, here }: { entry: NoteEntry; here: boolean }) {
 }
 
 function NoteList({ seat }: { seat: Seat | undefined }) {
+  const say = useWords();
   const notes = useNotes();
   const stranded = useSyncExternalStore(onSessions, strandedNotes);
   const list = useRef<HTMLDivElement>(null);
@@ -129,32 +186,33 @@ function NoteList({ seat }: { seat: Seat | undefined }) {
   return (
     <div className="notes" ref={list}>
       <header>
-        <button onClick={makeNote}>新建笔记</button>
+        <button onClick={makeNote}>{say(NEW_NOTE)}</button>
       </header>
-      {notes.state === "loading" && <p className="status">正在读取笔记…</p>}
+      {notes.state === "loading" && <p className="status">{say(READING_NOTES)}</p>}
       {notes.state === "failed" && (
         <p className="status failed">
-          笔记没有读到：{notes.reason}
-          <button onClick={rereadNotes}>重试</button>
+          {say(NOTES_UNREAD)}
+          {notes.reason}
+          <button onClick={rereadNotes}>{say(RETRY)}</button>
         </p>
       )}
       {notes.state === "ready" && notes.value.length === 0 && (
-        <p className="status">还没有笔记。新建一篇，或把摘要、对话和高亮里的内容记到笔记。</p>
+        <p className="status">{say(NO_NOTES)}</p>
       )}
       {stranded.length > 0 && (
-        <ul aria-label="在别处删除、这里还有未保存内容的笔记" className="stranded">
+        <ul aria-label={say(STRANDED)} className="stranded">
           {stranded.map(({ noteId, text }) => (
             <li key={noteId} data-note={noteId}>
               <button className="open" onClick={() => openNote(noteId)}>
-                <span className="name">{noteName(text.title, text.markdown)}</span>
-                <small>在别处删除了，这里写的还没有保存</small>
+                <span className="name">{noteName(text.title, text.markdown, say)}</span>
+                <small>{say(STRANDED_NOTE)}</small>
               </button>
             </li>
           ))}
         </ul>
       )}
       {notes.state === "ready" && notes.value.length > 0 && (
-        <ul aria-label="笔记">
+        <ul aria-label={say(NOTES)}>
           {notes.value.map((entry) => (
             <NoteRow
               key={entry.id}
@@ -164,6 +222,21 @@ function NoteList({ seat }: { seat: Seat | undefined }) {
           ))}
         </ul>
       )}
+    </div>
+  );
+}
+
+function EditorFailure({ reason }: { reason: string }) {
+  const say = useWords();
+  return (
+    <div className="notes">
+      <button className="quiet" onClick={() => openNote(undefined)}>
+        {say(BACK_TO_LIST)}
+      </button>
+      <p className="status failed">
+        {say(EDITOR_FAILED)}
+        {reason}
+      </p>
     </div>
   );
 }
@@ -181,12 +254,7 @@ class EditorBoundary extends Component<{ children: ReactNode }, { reason: string
     return this.state.reason === undefined ? (
       this.props.children
     ) : (
-      <div className="notes">
-        <button className="quiet" onClick={() => openNote(undefined)}>
-          ← 笔记列表
-        </button>
-        <p className="status failed">编辑器出错：{this.state.reason}</p>
-      </div>
+      <EditorFailure reason={this.state.reason} />
     );
   }
 }
@@ -203,6 +271,7 @@ export function NotesPanel({
   citing: Citing;
   onOpen: Opener;
 }) {
+  const say = useWords();
   const opened = useOpenedNote();
   const openings = useOpenings();
   if (opened === undefined) {
@@ -210,7 +279,7 @@ export function NotesPanel({
   }
   return (
     <EditorBoundary key={openings}>
-      <Suspense fallback={<p className="status notes-waiting">正在载入编辑器…</p>}>
+      <Suspense fallback={<p className="status notes-waiting">{say(LOADING_EDITOR)}</p>}>
         <NoteEditor noteId={opened} seat={seat} citing={citing} onOpen={onOpen} />
       </Suspense>
     </EditorBoundary>

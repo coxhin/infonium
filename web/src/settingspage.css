@@ -1,0 +1,28 @@
+/* The settings page, in the reader's place: its title in the reader's bar, where it takes the room
+   before the press that folds the column beside the reader, and under it the groups, one to a
+   preference (preferencegroups.css), in a column no wider than the text being read is set. */
+.settings-title {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  font-size: var(--fs-title);
+  font-weight: 650;
+  letter-spacing: -0.005em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.settings-page {
+  max-width: calc(var(--measure) + 4rem);
+  margin: 0 auto;
+  padding: 2rem 2rem 6rem;
+  animation: var(--arrive);
+}
+
+/* In one column the page stands under the list column, as wide as the window. */
+@media (width <= 64rem) {
+  .settings-page {
+    padding: 1.25rem var(--pad) 4rem;
+  }
+}

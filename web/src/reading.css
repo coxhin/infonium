@@ -71,7 +71,7 @@ main[data-pressed] > :is(.reading-head, .status-line) {
 }
 
 /* The bar is as high as every pane's first bar, its rule included, so that the rules under them
-   meet in one line across the window, and one row whatever its width. */
+   meet in one line across the window, and in the wide layout one row whatever its width. */
 .reading-bar {
   display: flex;
   align-items: center;
@@ -138,12 +138,40 @@ main[data-pressed] > :is(.reading-head, .status-line) {
       display: none;
     }
   }
+
+  /* English choices are some 100 pixels wider than the Chinese, and at their usual spacing fill a
+     bar 36rem wide, beside the open column in a window of 1280 pixels, with nothing to spare: in
+     a narrower bar they stand as close as the Chinese do in the narrowest. */
+  @container reading-head (max-width: 36rem) {
+    .reading-bar:lang(en) {
+      gap: 0.25rem;
+      padding-inline: 0.5rem;
+    }
+
+    .reading-choices:lang(en) {
+      gap: 0.375rem;
+    }
+
+    .reading-bar:lang(en) .seg > :is(button, label) {
+      padding-inline: 0.5rem;
+    }
+  }
 }
 
-/* In one column the bar holds less, and is as wide as the window. */
+/* In one column the bar holds less, and is as wide as the window. No pane stands beside it there
+   whose rule its own must meet, so choices wider than the window, as a phone's in English, go on
+   in a second row rather than scroll out of sight; the bar grows to hold it, its rows as far from
+   its edges as one row is, and only a choice wider than the window alone still scrolls. */
 @media (max-width: 64rem) {
   .reading-bar {
+    height: auto;
+    min-height: var(--bar-h);
+    padding-block: calc((var(--bar-h) - var(--seg-h) - 1px) / 2);
     padding-right: var(--pad);
+  }
+
+  .reading-choices {
+    flex-wrap: wrap;
   }
 
   @container reading-head (max-width: 23.5rem) {

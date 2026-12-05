@@ -50,9 +50,7 @@ LOCALE = ("LANG", "LANGUAGE", "LC_ALL", "LC_MESSAGES", "TZ")
 PROXIES = ("HTTP_PROXY", "https_proxy", "ALL_PROXY", "no_proxy", "NO_PROXY")
 TAKEN = {
     "the renderer": ("PATH", *LOCALE),
-    "the media fetcher": (
-        "PATH", *LOCALE, *PROXIES, "YTDLP_NO_PLUGINS", "YTDLP_NO_LAZY_EXTRACTORS",
-    ),
+    "the media fetcher": ("PATH", *LOCALE, "YTDLP_NO_PLUGINS", "YTDLP_NO_LAZY_EXTRACTORS"),
     "MinerU": (
         "PATH", *LOCALE, *PROXIES, "HOME", "XDG_CACHE_HOME", "LD_LIBRARY_PATH",
         "CUDA_VISIBLE_DEVICES", "CUDA_DEVICE_ORDER", "CUDA_CACHE_PATH", "MINERU_MODEL_SOURCE",
@@ -69,7 +67,7 @@ NOT_TAKEN = {
     "the media fetcher": (
         "HOME", "TMPDIR", "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "appdata", "SSL_CERT_FILE",
         "SSLKEYLOGFILE", "PYTHONPATH", "TERM", "NO_COLOR", "LD_LIBRARY_PATH",
-        "CUDA_VISIBLE_DEVICES", "MINERU_MODEL_SOURCE",
+        "CUDA_VISIBLE_DEVICES", "MINERU_MODEL_SOURCE", *PROXIES,
     ),
     "MinerU": (
         "TMPDIR", "PYTHONPATH", "LD_PRELOAD", "TERM", "XDG_CONFIG_HOME", "SSL_CERT_FILE",

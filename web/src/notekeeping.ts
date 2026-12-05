@@ -1,6 +1,7 @@
 import { useEffect, useSyncExternalStore } from "react";
 import {
   anchorsOf,
+  isSending,
   readNote,
   Refused,
   rewriteNote,
@@ -12,6 +13,8 @@ import {
   type NoteDraft,
   type Passage,
 } from "./client";
+import { SERVICE_UNREACHED, SIGN_IN_ENDED } from "./commonwords";
+import { wordsNow, type Words } from "./words";
 
 // What is written in each note this visit, and its keeping: a note is read, what is typed in
 // it is handed in a text at a time, and the text is sent to the service, one request at a time
@@ -100,8 +103,8 @@ const KEPT: Keeping = { state: "kept" };
 // The service keeps a title of up to this many characters (TITLE_CHARACTERS in note.py).
 export const TITLE_CHARACTERS = 200;
 // What the title of a text kept apart as a new note ends in, and is when it had none.
-const KEPT_APART = "（另存）";
-const UNTITLED = "无题";
+const KEPT_APART: Words = { zh: "（另存）", en: " (copy)" };
+const UNTITLED: Words = { zh: "无题", en: "Untitled" };
 const PASSAGE_ID_CHARACTERS = "0123456789abcdefghijklmnopqrstuvwxyz";
 const PASSAGE_ID_LENGTH = 8;
 // The browser sends a request that outlives the page only up to this size.
@@ -113,18 +116,35 @@ const UNBORN = "new-";
 // time, up to the last.
 const RETRY_FIRST_MS = 2000;
 const RETRY_LAST_MS = 30_000;
-export const GONE = "这篇笔记已经不在了。";
-export const UNREACHED = "连不上服务";
-export const OVERTAKEN = "这篇笔记在别处改过，这里写的没有保存。";
-export const REMOVED = "这篇笔记在别处删除了，这里写的没有保存。";
+export const GONE: Words = { zh: "这篇笔记已经不在了。", en: "This note is no longer there." };
+export const OVERTAKEN: Words = {
+  zh: "这篇笔记在别处改过，这里写的没有保存。",
+  en: "This note was changed elsewhere, and what was written here was not saved.",
+};
+export const REMOVED: Words = {
+  zh: "这篇笔记在别处删除了，这里写的没有保存。",
+  en: "This note was deleted elsewhere, and what was written here was not saved.",
+};
 // What a gateway answers when the service behind it does not; the requests about notes call no
 // model, so the service itself never answers them so (as requestReason in client.ts says).
 const GATEWAY_STATUSES: ReadonlySet<number> = new Set([502, 503, 504]);
-// What the reader is told of the refusals a reader can act on, by the service's status.
-const REFUSALS: Record<number, string | undefined> = {
-  404: "引文所在的原文已经不在库里了",
-  409: "有一段引文与原文对不上",
-  422: "标题或正文超出了服务能保存的长度",
+// What the reader is told of the refusals a reader can act on, by the service's status, and of
+// any other.
+const REFUSALS: Record<number, Words | undefined> = {
+  401: SIGN_IN_ENDED,
+  404: {
+    zh: "引文所在的原文已经不在库里了",
+    en: "The source of a citation is no longer in the library",
+  },
+  409: { zh: "有一段引文与原文对不上", en: "A citation does not match its source" },
+  422: {
+    zh: "标题或正文超出了服务能保存的长度",
+    en: "The title or the text is longer than the service can keep",
+  },
+};
+const REFUSED: Words<(status: number) => string> = {
+  zh: (status) => `服务没有收下（${status}）`,
+  en: (status) => `The service answered with an error (${status})`,
 };
 
 // A text overtaken by one kept elsewhere, or of a note removed elsewhere; the session says
@@ -136,6 +156,8 @@ const listeners = new Set<() => void>();
 const keptListeners = new Set<(note: Note) => void>();
 let writer: { noteId: string; writer: Writer } | undefined;
 let watching = false;
+// The reader leaves the page knowing that what was not kept is lost.
+let givenUp = false;
 let readCount = 0;
 // The notes started here that the service keeps now, by the id they went by before.
 const born = new Map<string, string>();
@@ -150,14 +172,16 @@ function unreached(error: unknown): boolean {
   );
 }
 
-// Why a request about a note failed, as a reader is told it: that the service was not reached,
-// or what it refused. Any other failure is a fault of the app, told as it is.
+// Why a request about a note failed, as a reader is told it at the moment it failed: that the
+// service was not reached, or what it refused. Any other failure is a fault of the app, told as
+// it is.
 export function failureText(error: unknown): string {
   if (unreached(error)) {
-    return UNREACHED;
+    return wordsNow(SERVICE_UNREACHED);
   }
   if (error instanceof Refused) {
-    return REFUSALS[error.status] ?? `服务没有收下（${error.status}）`;
+    const refusal = REFUSALS[error.status];
+    return refusal === undefined ? wordsNow(REFUSED)(error.status) : wordsNow(refusal);
   }
   return error instanceof Error ? error.message : String(error);
 }
@@ -365,7 +389,11 @@ function startReading(given: string, anew: boolean): Promise<Ready | undefined> 
         update(noteId, (held) => ({ ...held, rereading: undefined }));
         throw error;
       }
-      sessions.set(noteId, { state: "failed", reason: gone ? GONE : failureText(error), gone });
+      sessions.set(noteId, {
+        state: "failed",
+        reason: gone ? wordsNow(GONE) : failureText(error),
+        gone,
+      });
       tell();
       if (gone) {
         return undefined;
@@ -511,14 +539,14 @@ function newPassages(text: Text, kept: Text): string[] {
     .map((passage) => passage.id);
 }
 
-// The words of a refused passage, as a reader finds its chip by them.
+// The words of a refused passage, cut short, as a reader finds its chip by them.
 export function refusedWords(ready: Ready): string[] {
   return [...ready.refused].flatMap((passageId) => {
     const linked = ready.linked.get(passageId);
     const quote = linked?.passage.anchors.map((anchor) => anchor.quote).join(" … ") ?? "";
     return linked === undefined
       ? []
-      : [`「${[...quote].slice(0, QUOTED_WORDS).join("")}${[...quote].length > QUOTED_WORDS ? "…" : ""}」`];
+      : [`${[...quote].slice(0, QUOTED_WORDS).join("")}${[...quote].length > QUOTED_WORDS ? "…" : ""}`];
   });
 }
 
@@ -570,9 +598,9 @@ async function refused(noteId: string, sent: OnItsWay, error: unknown): Promise<
     keepLater(noteId);
   }
   const failure = overtaken
-    ? new NotSent(OVERTAKEN)
+    ? new NotSent(wordsNow(OVERTAKEN))
     : removed
-      ? new NotSent(REMOVED)
+      ? new NotSent(wordsNow(REMOVED))
       : new Error(reason);
   // Nothing handed in is sent again by itself, so whatever waited for a later text is not kept.
   settle(noteId, Infinity, failure);
@@ -715,7 +743,7 @@ export function keepAgain(noteId: string): void {
 export function whenKept(noteId: string, draft: number): Promise<void> {
   const ready = readyOf(noteId);
   if (ready === undefined) {
-    return Promise.reject(new Error(GONE));
+    return Promise.reject(new Error(wordsNow(GONE)));
   }
   if (ready.keeping.state === "kept" && ready.onItsWay.length === 0) {
     return Promise.resolve();
@@ -767,16 +795,18 @@ export async function putInPlace(noteId: string): Promise<void> {
 }
 
 // The text of an overtaken or removed note, all that was typed in it, is kept as a new note,
-// which is answered; the note it was written in is read as the service holds it.
+// which is answered; the note it was written in is read as the service holds it. The words its
+// title is given are in the interface's language when it is kept.
 export async function keepAsNew(noteId: string): Promise<Note> {
   writerOf(noteId)?.flush(true);
   const ready = readyOf(noteId);
   if (ready === undefined) {
-    throw new Error(GONE);
+    throw new Error(wordsNow(GONE));
   }
   const text = textOf(ready);
-  const title = [...(text.title || UNTITLED)].slice(0, TITLE_CHARACTERS - KEPT_APART.length);
-  const note = await writeNote({ ...text, title: `${title.join("")}${KEPT_APART}`, edition: 1 });
+  const apart = wordsNow(KEPT_APART);
+  const title = [...(text.title || wordsNow(UNTITLED))].slice(0, TITLE_CHARACTERS - apart.length);
+  const note = await writeNote({ ...text, title: `${title.join("")}${apart}`, edition: 1 });
   adopt(note);
   keptListeners.forEach((notify) => notify(note));
   void letGo(noteId);
@@ -790,7 +820,7 @@ export async function letGo(noteId: string): Promise<void> {
   if (readyOf(noteId) === undefined) {
     return;
   }
-  settle(noteId, Infinity, new NotSent(OVERTAKEN));
+  settle(noteId, Infinity, new NotSent(wordsNow(OVERTAKEN)));
   await startReading(noteId, true).catch(() => undefined);
 }
 
@@ -845,6 +875,51 @@ export function flushWriter(): void {
   writer?.writer.flush(false);
 }
 
+// Waits until what was typed is handed in and every text of this visit is kept, before the visit
+// ends otherwise than by the page being left, as when the account signs out. A text the service
+// refused, and one overtaken or removed elsewhere, which waits for the reader to say what to do,
+// is not kept: the wait fails at once, with why.
+export function everyTextKept(): Promise<void> {
+  flushWriter();
+  return Promise.all(
+    [...sessions].flatMap(([noteId, session]) => {
+      if (session.state !== "ready" || !unkept(session)) {
+        return [];
+      }
+      switch (session.keeping.state) {
+        case "overtaken":
+          return [Promise.reject(new Error(wordsNow(OVERTAKEN)))];
+        case "removed":
+          return [Promise.reject(new Error(wordsNow(REMOVED)))];
+        case "unkept":
+          return session.keeping.away
+            ? [whenKept(noteId, session.handedIn)]
+            : [Promise.reject(new Error(session.keeping.reason))];
+        default:
+          return [whenKept(noteId, session.handedIn)];
+      }
+    }),
+  ).then(() => undefined);
+}
+
+// The note that holds text this visit that the service is not known to keep, once what was typed
+// is handed in: the one open in the editor first; none where every text is kept.
+export function noteNotKept(): string | undefined {
+  const composing = writer?.writer.flush(false) ?? false;
+  const open = writer?.noteId;
+  const openSession = open === undefined ? undefined : sessions.get(open);
+  if (open !== undefined && (composing || (openSession?.state === "ready" && unkept(openSession)))) {
+    return open;
+  }
+  return [...sessions].find(([, session]) => session.state === "ready" && unkept(session))?.[0];
+}
+
+// Gives up the texts of this visit that are not kept, as the reader leaves the page told that they
+// are not: the browser asks no more before the page goes.
+export function giveUpTexts(): void {
+  givenUp = true;
+}
+
 function unkeptDrafts(): Text[] {
   return [...sessions.values()].flatMap((session) =>
     session.state === "ready" && session.latest !== undefined && unkept(session)
@@ -870,8 +945,11 @@ function leaving(): void {
 }
 
 // Where what is not kept cannot outlive the page, being too large, refused or the service
-// away, the browser asks before the page goes.
+// away, or the page sending nothing more, the browser asks before the page goes.
 function warnBeforeLeaving(event: BeforeUnloadEvent): void {
+  if (givenUp) {
+    return;
+  }
   leaving();
   const drafts = unkeptDrafts();
   const stuck = [...sessions.values()].some(
@@ -882,7 +960,9 @@ function warnBeforeLeaving(event: BeforeUnloadEvent): void {
   );
   if (
     drafts.length > 0 &&
-    (stuck || drafts.some((text) => !outlives({ ...text, edition: Number.MAX_SAFE_INTEGER })))
+    (stuck ||
+      !isSending() ||
+      drafts.some((text) => !outlives({ ...text, edition: Number.MAX_SAFE_INTEGER })))
   ) {
     event.preventDefault();
   }

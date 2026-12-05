@@ -292,7 +292,8 @@
 
 /* Where there is a pointer to hover, it lies over the row's end (rowmenu.css), in the row's one
    line, and the counts stand at the rows' ends. A count is not drawn while the ⋯ shows over it, as
-   it may be wider than that. */
+   it may be wider than that, nor a subscription's state where that ends the row (检查失败, Check
+   failed), which the ⋯ would cut. */
 @media (hover: hover) and (pointer: fine) {
   .sidebar-tree .row {
     padding-right: 0.5rem;
@@ -304,7 +305,11 @@
   }
 
   .sidebar-tree .has-menu:is(:hover, :has(:focus-visible, [aria-expanded="true"])) > .new-count,
-  .sidebar-tree li:focus-visible > .has-menu > .new-count {
+  .sidebar-tree li:focus-visible > .has-menu > .new-count,
+  .sidebar-tree
+    .has-menu:is(:hover, :has(:focus-visible, [aria-expanded="true"]))
+    > small:not(:has(+ .new-count)),
+  .sidebar-tree li:focus-visible > .has-menu > small:not(:has(+ .new-count)) {
     visibility: hidden;
   }
 
@@ -351,8 +356,8 @@
 }
 
 /* A quiet press hugs its words, at the left, so that its wash under the pointer is no wider than
-   what it washes; the order's sign stands at the right. Under a finger the two share what the
-   sign leaves of the row, targets a finger finds. */
+   what it washes; the signs of the settings and of the order stand at the right. Under a finger
+   the two share what the signs leave of the row, targets a finger finds. */
 .foot-row button {
   white-space: nowrap;
 }
@@ -360,6 +365,25 @@
 .foot-row .icon {
   flex: none;
   margin-left: auto;
+}
+
+.foot-row .icon ~ .icon {
+  margin-left: 0;
+}
+
+/* The English presses are wider than the row of a sidebar 13rem wide has room for beside the
+   signs, which would be pushed past its edge and hidden: there the signs go under the presses,
+   still at the right. The Chinese ones keep their one line: they are a few pixels wider than the
+   row too, which the foot's padding takes, and a wrap would send the sign of the order alone
+   under them. */
+.foot-row:lang(en) {
+  flex-wrap: wrap;
+}
+
+/* The press that opens the settings is washed while the page is open. */
+:is(.foot-row, .rail) .icon[aria-current="page"] {
+  background: var(--active);
+  color: var(--ink);
 }
 
 @media (pointer: coarse) {
@@ -406,8 +430,9 @@
 }
 
 /* The rail: the app's mark in its bar, where every pane's first rule stands under it; the press
-   that unfolds the sidebar; and one press, as tall as what is left, that opens it over the page,
-   which shows the media chosen and the count of new items. The rail keeps its own width while the
+   that unfolds the sidebar; one press, as tall as what is left but the foot, that opens it over
+   the page, which shows the media chosen and the count of new items; and at the foot the press
+   that opens the settings. The rail keeps its own width while the
    column narrows to it as the sidebar folds. */
 .app > .sidebar-place {
   display: flex;
@@ -457,6 +482,13 @@
 
 .rail .rail-open > .sign {
   margin-bottom: 0.5rem;
+}
+
+/* The press that opens the settings stands at the rail's foot, under the one that opens the
+   sidebar. */
+.rail .rail-settings {
+  flex: none;
+  margin: 0 0 0.5rem;
 }
 
 .rail-media {

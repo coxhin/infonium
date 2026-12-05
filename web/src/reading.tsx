@@ -18,6 +18,7 @@ import { Extent } from "./statusline";
 import { TranslationNote, translationCost } from "./translated";
 import { useTranslation } from "./translation";
 import { viewsOf, type Pointed, type ViewContext, type ViewName } from "./views";
+import { useWords, type Words } from "./words";
 
 export type ReadEntry = ItemEntry & { reading: { kind: "read" } };
 
@@ -30,21 +31,33 @@ export type ShownRevision =
   | { kind: "holding" }
   | { kind: "earlier"; holding: string; line: ReactNode };
 
+const REREADING: Words = { zh: "正在重新读取这一篇。", en: "This item is being read again." };
+const REREADING_ABOVE: Words = {
+  zh: "正在重新读取，下面是上一次读到的内容。",
+  en: "Reading again. Below is the text as it was last read.",
+};
+const REREADING_FAILED: Words = { zh: "重新读取失败。", en: "Reading again failed." };
+const REREADING_FAILED_ABOVE: Words = {
+  zh: "重新读取失败，下面是上一次读到的内容。",
+  en: "Reading again failed. Below is the text as it was last read.",
+};
+// Why it failed follows the sentence: in Chinese straight after its full stop, in English after
+// a space.
+const REASON: Words = { zh: "原因：", en: " Reason: " };
+
 // What the latest attempt to read an item again has come to, above the document that is kept,
 // or above an earlier revision, which is not what the last reading gave.
 function RereadingNote({ entry, earlier }: { entry: ReadEntry; earlier: boolean }) {
+  const say = useWords();
   const attempt = entry.reading.attempt;
   switch (attempt.kind) {
     case "underway":
-      return (
-        <p className="rereading">
-          {earlier ? "正在重新读取这一篇。" : "正在重新读取，下面是上一次读到的内容。"}
-        </p>
-      );
+      return <p className="rereading">{say(earlier ? REREADING : REREADING_ABOVE)}</p>;
     case "failed":
       return (
         <p className="rereading failed">
-          {earlier ? "重新读取失败。" : "重新读取失败，下面是上一次读到的内容。"}原因：
+          {say(earlier ? REREADING_FAILED : REREADING_FAILED_ABOVE)}
+          {say(REASON)}
           {attempt.reason}
         </p>
       );
@@ -71,6 +84,7 @@ export function ReadItem({
   link: string;
   revising: Revising;
 }) {
+  const say = useWords();
   const earlier = revision.kind === "earlier";
   const surface = earlier ? "flow" : surfaceOf(itemDocument.blocks);
   const views = viewsOf(itemDocument).filter((view) => !earlier || view.name === "text");
@@ -154,7 +168,7 @@ export function ReadItem({
     setting !== "source" && shown?.showsTranslation === true && translation.loaded !== undefined;
   // What the status line tells, if anything: how the translation on show stands, and which of the
   // item's revisions is on show.
-  const revisionTold = toldOfRevision(revising);
+  const revisionTold = toldOfRevision(revising, say);
   const told =
     tellsTranslation || revisionTold !== undefined ? (
       <>
@@ -177,17 +191,19 @@ export function ReadItem({
                       aria-selected={view === shown}
                       onClick={() => showView(view.name)}
                     >
-                      {view.label}
+                      {say(view.label)}
                     </button>
                   ))}
                 </div>
               )}
-              {!earlier && <SettingSwitch setting={setting} />}
+              {!earlier && (
+                <SettingSwitch setting={setting} onTranslationAsked={translation.ask} />
+              )}
             </div>
             <DisplayControl
               size={size}
               models={earlier ? undefined : translationChoice}
-              cost={tellsTranslation ? translationCost(translation) : undefined}
+              cost={tellsTranslation ? translationCost(translation, say) : undefined}
               rereading={isRereading(revising)}
               onReadAgain={revising.onReadAgain}
             />

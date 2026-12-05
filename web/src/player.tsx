@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import type { TimePlace } from "./client";
 import { reasonOf } from "./loading";
+import { useWords, type Words } from "./words";
 
 const PLAY_CUT_SHORT = "AbortError";
+const UNPLAYED: Words = { zh: "播放不了：", en: "The recording could not be played: " };
 // Play starts this long before the moment pointed at: captions timed by hand may come a
 // little after their words.
 const LEAD_SECONDS = 1;
@@ -42,6 +44,7 @@ export function Player({
   clock: Clock;
   onLength: (seconds: number | undefined) => void;
 }) {
+  const say = useWords();
   const audio = useRef<HTMLAudioElement>(null);
   const [failure, setFailure] = useState<string>();
 
@@ -104,7 +107,12 @@ export function Player({
           onLength(Number.isFinite(duration) ? duration : undefined)
         }
       />
-      {failure !== undefined && <p className="status failed">播放不了：{failure}</p>}
+      {failure !== undefined && (
+        <p className="status failed">
+          {say(UNPLAYED)}
+          {failure}
+        </p>
+      )}
     </div>
   );
 }

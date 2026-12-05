@@ -1,6 +1,7 @@
 import type { Folder, ItemEntry, Media } from "./client";
 import { isNew } from "./entry";
 import { byName } from "./nameorder";
+import type { Say, Words } from "./words";
 
 // What the sidebar has selected, which the list column shows: every item, the new ones, the
 // hand-added items in no folder, one folder, or one subscription.
@@ -16,23 +17,38 @@ export const ALL: Selection = { kind: "all" };
 // The media the sidebar narrows its counts and the lists to, or every media.
 export type MediaChoice = Media | "any";
 
-export const MEDIA_NAMES: Record<MediaChoice, string> = {
-  any: "所有类型",
-  web: "网页",
-  pdf: "PDF",
-  recording: "录音",
+// The media as the sidebar offers them to choose, each the items of that media.
+export const MEDIA_CHOICE_NAMES: Record<MediaChoice, Words> = {
+  any: { zh: "所有类型", en: "All types" },
+  web: { zh: "网页", en: "Web pages" },
+  pdf: { zh: "PDF", en: "PDFs" },
+  recording: { zh: "录音", en: "Recordings" },
 };
-export const MEDIA_CHOICES = Object.keys(MEDIA_NAMES) as MediaChoice[];
+export const MEDIA_CHOICES = Object.keys(MEDIA_CHOICE_NAMES) as MediaChoice[];
+
+// The media of one item, as its row names it.
+export const ITEM_MEDIA_NAMES: Record<Media, Words> = {
+  web: { zh: "网页", en: "Web page" },
+  pdf: { zh: "PDF", en: "PDF" },
+  recording: { zh: "录音", en: "Recording" },
+};
 
 // How the sidebar orders folders and subscriptions: by name, or by count of new items, the
 // largest first.
 export type Order = "name" | "new";
 
-export const FIXED_NAMES: Record<"all" | "new" | "unfiled", string> = {
-  all: "全部",
-  new: "新来源",
-  unfiled: "未分类",
+export const FIXED_NAMES: Record<"all" | "new" | "unfiled", Words> = {
+  all: { zh: "全部", en: "All items" },
+  new: { zh: "新来源", en: "New items" },
+  unfiled: { zh: "未分类", en: "Unfiled" },
 };
+// A count of new items, as a row of the sidebar and the rail say it.
+export const NEW_ITEMS: Words<(count: number) => string> = {
+  zh: (count) => `${count} 篇新来源`,
+  en: (count) => (count === 1 ? "1 new item" : `${count} new items`),
+};
+const FOLDER: Words = { zh: "分类", en: "Folder" };
+const SUBSCRIPTION: Words = { zh: "订阅", en: "Subscription" };
 
 export function sameSelection(one: Selection, other: Selection): boolean {
   return keyOf(one) === keyOf(other);
@@ -296,13 +312,17 @@ export function ordered<Named>(
 }
 
 // What the list column's head calls the selection: a subscription's panel names it below.
-export function selectionName(selection: Selection, folders: ReadonlyMap<string, Folder>): string {
+export function selectionName(
+  selection: Selection,
+  folders: ReadonlyMap<string, Folder>,
+  say: Say,
+): string {
   switch (selection.kind) {
     case "folder":
-      return folders.get(selection.folderId)?.name ?? "分类";
+      return folders.get(selection.folderId)?.name ?? say(FOLDER);
     case "subscription":
-      return "订阅";
+      return say(SUBSCRIPTION);
     default:
-      return FIXED_NAMES[selection.kind];
+      return say(FIXED_NAMES[selection.kind]);
   }
 }

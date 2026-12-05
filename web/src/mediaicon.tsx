@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import type { Media } from "./client";
 import type { MediaChoice } from "./sidebarselection";
 import { Drawing } from "./signs";
+import type { Words } from "./words";
 import "./mediaicon.css";
 
 const DRAWINGS: Record<MediaChoice | "none", ReactNode> = {
@@ -30,7 +31,7 @@ const DRAWINGS: Record<MediaChoice | "none", ReactNode> = {
   none: <rect x="3" y="3" width="10" height="10" rx="2" strokeDasharray="2 2" />,
 };
 
-export const NO_MEDIA_NAME = "类型不明";
+export const NO_MEDIA_NAME: Words = { zh: "类型不明", en: "Unknown type" };
 
 // The icon of a media, a sign. Where it stands beside the media's name it is not heard; where it
 // stands alone, as before an item's title, it is heard by the name it is given.

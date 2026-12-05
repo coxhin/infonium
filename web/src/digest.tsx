@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { kept } from "./browserkeeping";
 import {
   digestWritings,
   readDigestStyles,
@@ -12,12 +13,14 @@ import {
   type StyleOffer,
   type WritingEnd,
 } from "./client";
-import { useEntrance, type Entrance } from "./entrance";
+import { ADD_TO_NOTE, CANCEL } from "./commonwords";
+import { useComingIn, type ComingIn } from "./comingin";
 import {
   Citations,
   citationNumbers,
   LostCitations,
   NUMBERS_APPEARING,
+  Spent,
   type CitationNumbers,
   type Citing,
 } from "./citing";
@@ -26,6 +29,7 @@ import { MenuItem, Popup, useToggled } from "./menu";
 import { NOTE_GUTTER, NoteDown, statementTaking } from "./notedown";
 import { Sign } from "./signs";
 import { boldPieces, StatementWords } from "./statementwords";
+import { FORMAT_LANGUAGES, useWords, type Words } from "./words";
 import "./digest.css";
 
 const CUSTOM = "custom" satisfies DigestStyle;
@@ -34,8 +38,40 @@ const CUSTOM_INSTRUCTIONS_CHARACTERS = 2000;
 const SAID_SOMETHING = /\S/;
 // What the reader chose last, kept with the browser as the models chosen are: the style on
 // show, and the instructions of the custom style last written.
-const STYLE_KEY = "infonium.digestStyle";
-const INSTRUCTIONS_KEY = "infonium.customInstructions";
+const KEPT_STYLE = kept("digestStyle");
+const KEPT_INSTRUCTIONS = kept("customInstructions");
+
+const NOTE_STATEMENT: Words = {
+  zh: `${ADD_TO_NOTE.zh}：这句摘要`,
+  en: `${ADD_TO_NOTE.en}: this sentence of the digest`,
+};
+const INSTRUCTIONS: Words = { zh: "自定义摘要的要求", en: "Instructions for the custom digest" };
+const INSTRUCTIONS_EXAMPLE: Words = {
+  zh: "例如：按时间顺序列出文中的事件，每条以日期开头",
+  en: "For example: list the events of the text in order of time, each beginning with its date",
+};
+const WRITE: Words = { zh: "生成", en: "Write" };
+const WRITTEN_BY: Words = { zh: "按这些要求生成：", en: "Written to these instructions:" };
+const CHANGE_INSTRUCTIONS: Words = { zh: "修改要求", en: "Change instructions" };
+const WRITING_FAILED: Words = { zh: "生成失败：", en: "Writing failed: " };
+const WRITING: Words<(style: string) => string> = {
+  zh: (style) => `正在生成「${style}」摘要…`,
+  en: (style) => `Writing the “${style}” digest…`,
+};
+const MORE_STYLES: Words = { zh: "＋ 风格", en: "+ Style" };
+const OTHER_STYLES: Words = { zh: "其他风格", en: "Other styles" };
+const NO_DIGEST: Words = {
+  zh: "还没有摘要。选一种风格生成：",
+  en: "No digest yet. Choose a style to write one:",
+};
+const STYLES: Words = { zh: "摘要风格", en: "Digest styles" };
+const WRITTEN: Words<(description: string) => string> = {
+  zh: (description) => `${description}（已生成）`,
+  en: (description) => `${description} (written)`,
+};
+const WRITE_AGAIN: Words = { zh: "重新生成", en: "Write again" };
+const READING_DIGESTS: Words = { zh: "正在读取摘要…", en: "Reading the digests…" };
+const DIGESTS_UNREAD: Words = { zh: "读不到摘要：", en: "The digests could not be read: " };
 
 // The service offers the same styles until it starts again, so they are asked for once; a
 // failure is asked again the next time.
@@ -64,6 +100,7 @@ function Sentence({
   numberOf: CitationNumbers;
   citing: Citing;
 }) {
+  const say = useWords();
   // The citations and the mark that puts the statement into a note stay on the line of the
   // statement's last words.
   return (
@@ -80,7 +117,7 @@ function Sentence({
         <LostCitations statement={statement} citesAll />
         <NoteDown
           taking={statementTaking([statement], () => itemId, boldPieces)}
-          label="记到笔记：这句摘要"
+          label={say(NOTE_STATEMENT)}
           shape="mark"
         />
       </span>
@@ -99,7 +136,7 @@ function DigestBody({
   itemId: string;
   digest: Digest;
   citing: Citing;
-  appearing: Entrance;
+  appearing: ComingIn;
 }) {
   const numberOf = useMemo(
     () => citationNumbers(digest.sections.flatMap((section) => section.statements)),
@@ -139,10 +176,7 @@ function DigestBody({
           )}
         </section>
       ))}
-      <footer className="spent">
-        {digest.model} · 输入 {digest.input_tokens.toLocaleString()} · 输出{" "}
-        {digest.output_tokens.toLocaleString()} tokens
-      </footer>
+      <Spent spent={digest} />
     </>
   );
 }
@@ -162,24 +196,26 @@ function InstructionsBox({
   onWrite: (instructions: string) => void;
   onCancel: (() => void) | undefined;
 }) {
+  const say = useWords();
+  const format = say(FORMAT_LANGUAGES);
   const count = characterCount(text);
   const over = count > CUSTOM_INSTRUCTIONS_CHARACTERS;
   return (
     <div className="instructions-box">
       <textarea
-        aria-label="自定义摘要的要求"
-        placeholder="例如：按时间顺序列出文中的事件，每条以日期开头"
+        aria-label={say(INSTRUCTIONS)}
+        placeholder={say(INSTRUCTIONS_EXAMPLE)}
         value={text}
         rows={4}
         onChange={(event) => onChange(event.target.value)}
       />
       <div className="instructions-foot">
         <span className={over ? "count over" : "count"} aria-live="polite">
-          {count.toLocaleString()} / {CUSTOM_INSTRUCTIONS_CHARACTERS.toLocaleString()}
+          {count.toLocaleString(format)} / {CUSTOM_INSTRUCTIONS_CHARACTERS.toLocaleString(format)}
         </span>
         {onCancel !== undefined && (
           <button className="quiet" onClick={onCancel}>
-            取消
+            {say(CANCEL)}
           </button>
         )}
         <button
@@ -187,7 +223,7 @@ function InstructionsBox({
           disabled={disabled || over || !SAID_SOMETHING.test(text)}
           onClick={() => onWrite(text)}
         >
-          生成
+          {say(WRITE)}
         </button>
       </div>
     </div>
@@ -212,6 +248,7 @@ function KeptInstructions({
   onDraft: (draft: string | undefined) => void;
   onWrite: (instructions: string) => void;
 }) {
+  const say = useWords();
   if (draft !== undefined) {
     return (
       <InstructionsBox
@@ -225,14 +262,14 @@ function KeptInstructions({
   }
   return (
     <div className="kept-instructions">
-      <span className="label">按这些要求生成：</span>
+      <span className="label">{say(WRITTEN_BY)}</span>
       <p>{instructions}</p>
       <button
         className="quiet"
         disabled={disabled}
         onClick={() => onDraft(failedInstructions ?? instructions)}
       >
-        修改要求
+        {say(CHANGE_INSTRUCTIONS)}
       </button>
     </div>
   );
@@ -260,7 +297,8 @@ function StylePane({
   onWrite: (asked: ChosenStyle) => void;
   onDraft: (draft: string | undefined) => void;
 }) {
-  const appearing = useEntrance(NUMBERS_APPEARING);
+  const say = useWords();
+  const appearing = useComingIn(NUMBERS_APPEARING);
   const drawnDigest = useRef(digest);
   useLayoutEffect(() => {
     if (digest !== drawnDigest.current && digest !== undefined) {
@@ -281,15 +319,20 @@ function StylePane({
   };
   return (
     <>
-      {writing?.state === "failed" && <p className="status failed">生成失败：{writing.reason}</p>}
+      {writing?.state === "failed" && (
+        <p className="status failed">
+          {say(WRITING_FAILED)}
+          {writing.reason}
+        </p>
+      )}
       {busy ? (
-        <p className="status">正在生成「{offer.name}」摘要…</p>
+        <p className="status">{say(WRITING)(say(offer.name))}</p>
       ) : digest === undefined ? (
         <div className="unwritten">
-          <p className="description">{offer.description}</p>
+          <p className="description">{say(offer.description)}</p>
           {style === CUSTOM ? (
             <InstructionsBox
-              text={draft ?? failedInstructions ?? localStorage.getItem(INSTRUCTIONS_KEY) ?? ""}
+              text={draft ?? failedInstructions ?? KEPT_INSTRUCTIONS.read() ?? ""}
               disabled={busy}
               onChange={onDraft}
               onWrite={writeDraft}
@@ -297,7 +340,7 @@ function StylePane({
             />
           ) : (
             <button className="write" onClick={() => onWrite({ style })}>
-              生成
+              {say(WRITE)}
             </button>
           )}
         </div>
@@ -329,16 +372,17 @@ function MoreStyles({
   styles: StyleOffer[];
   onChoose: (style: DigestStyle) => void;
 }) {
+  const say = useWords();
   const { control, opening, leave } = useToggled("left");
   return (
     <>
       <button className="more-styles chip" aria-haspopup="menu" {...control}>
-        ＋ 风格
+        {say(MORE_STYLES)}
       </button>
       {opening !== undefined && (
-        <Popup opening={opening} role="menu" label="其他风格" onLeave={leave}>
+        <Popup opening={opening} role="menu" label={say(OTHER_STYLES)} onLeave={leave}>
           <p className="menu-heading" aria-hidden="true">
-            其他风格
+            {say(OTHER_STYLES)}
           </p>
           {styles.map((style) => (
             <MenuItem
@@ -354,8 +398,8 @@ function MoreStyles({
               }}
             >
               <span className="style-offer">
-                <span className="name">{style.name}</span>
-                <span className="description">{style.description}</span>
+                <span className="name">{say(style.name)}</span>
+                <span className="description">{say(style.description)}</span>
               </span>
             </MenuItem>
           ))}
@@ -384,6 +428,7 @@ function Digests({
   keptAtFirst: Digest[];
   writingsAtFirst: ReadonlyMap<DigestStyle, DigestWriting>;
 }) {
+  const say = useWords();
   const [kept, setKept] = useState(
     () => new Map(keptAtFirst.map((digest) => [digest.style, digest])),
   );
@@ -421,7 +466,7 @@ function Digests({
   }, []);
 
   function choose(style: DigestStyle) {
-    localStorage.setItem(STYLE_KEY, style);
+    KEPT_STYLE.keep(style);
     setPicked(style);
   }
 
@@ -429,7 +474,7 @@ function Digests({
   // is taken off show with them.
   function write(asked: ChosenStyle) {
     if (asked.style === CUSTOM) {
-      localStorage.setItem(INSTRUCTIONS_KEY, asked.instructions);
+      KEPT_INSTRUCTIONS.keep(asked.instructions);
     }
     citing.hide();
     choose(asked.style);
@@ -438,7 +483,7 @@ function Digests({
     follow(asked.style, writing.end);
   }
 
-  const lastChosen = localStorage.getItem(STYLE_KEY);
+  const lastChosen = KEPT_STYLE.read();
   const latest = [...kept.values()].sort(
     (one, other) => Date.parse(other.written) - Date.parse(one.written),
   )[0];
@@ -453,7 +498,7 @@ function Digests({
   if (offer === undefined) {
     return (
       <div className="digest-offers">
-        <p className="lead">还没有摘要。选一种风格生成：</p>
+        <p className="lead">{say(NO_DIGEST)}</p>
         <ul>
           {styles.map((style) => (
             <li key={style.id}>
@@ -462,8 +507,8 @@ function Digests({
                   style.id === CUSTOM ? choose(style.id) : write({ style: style.id })
                 }
               >
-                <span className="name">{style.name}</span>
-                <span className="description">{style.description}</span>
+                <span className="name">{say(style.name)}</span>
+                <span className="description">{say(style.description)}</span>
               </button>
             </li>
           ))}
@@ -478,17 +523,21 @@ function Digests({
   return (
     <>
       <div className="digest-bar">
-        <div className="digest-styles" role="group" aria-label="摘要风格">
+        <div className="digest-styles" role="group" aria-label={say(STYLES)}>
           {inRow.map((style) => (
             <button
               key={style.id}
               className="chip"
               aria-pressed={style === offer}
               data-writing={writings.get(style.id)?.state === "writing"}
-              title={kept.has(style.id) ? `${style.description}（已生成）` : style.description}
+              title={
+                kept.has(style.id)
+                  ? say(WRITTEN)(say(style.description))
+                  : say(style.description)
+              }
               onClick={() => choose(style.id)}
             >
-              {style.name}
+              {say(style.name)}
             </button>
           ))}
           {others.length > 0 && <MoreStyles styles={others} onChoose={choose} />}
@@ -496,9 +545,9 @@ function Digests({
         {digest !== undefined && (
           <button
             className="icon"
-            aria-label="重新生成"
+            aria-label={say(WRITE_AGAIN)}
             aria-disabled={busy}
-            title="重新生成"
+            title={say(WRITE_AGAIN)}
             onClick={() =>
               !busy &&
               write(
@@ -540,6 +589,7 @@ export function DigestPanel({
   model: string | undefined;
   citing: Citing;
 }) {
+  const say = useWords();
   // The item's writings, under way or failed, are taken before the digests kept are read: one
   // that ends while they are read is then still followed, though the digests read may not hold
   // its digest.
@@ -553,8 +603,13 @@ export function DigestPanel({
   }, itemId);
   return (
     <div className="digest">
-      {loaded.state === "loading" && <p className="status">正在读取摘要…</p>}
-      {loaded.state === "failed" && <p className="status failed">读不到摘要：{loaded.reason}</p>}
+      {loaded.state === "loading" && <p className="status">{say(READING_DIGESTS)}</p>}
+      {loaded.state === "failed" && (
+        <p className="status failed">
+          {say(DIGESTS_UNREAD)}
+          {loaded.reason}
+        </p>
+      )}
       {loaded.state === "ready" && (
         <Digests
           itemId={itemId}

@@ -304,7 +304,8 @@ def test_a_recording_of_one_speaker_has_no_speakers(
     app.model.reset(answering({}))
     view = document_view(app, imported(app, recordings.publish(app, talk, way)).item)
     spoken = [block["speaker"] for block in view["blocks"]]
-    assert (view["speakers"], set(spoken)) == ({"names": {}, "awaited": False}, {None}), (
+    empty = {"names": {}, "numbers": {}, "awaited": False}
+    assert (view["speakers"], set(spoken)) == (empty, {None}), (
         f"K6: a recording of one speaker has speakers: {view['speakers']} and {spoken}"
     )
 
@@ -359,6 +360,7 @@ def test_a_recording_of_six_speakers_and_more_is_kept_with_numbers(
     app.model.reset(answering({}))
     read = imported(app, recordings.publish(app, talk))
     view = speakers_view(app, read.document)
-    assert view == {"names": talk.numbered(), "awaited": False}, (
+    numbered = {"names": talk.numbered(), "numbers": talk.numbers(), "awaited": False}
+    assert view == numbered, (
         f"K6: a recording of {len(talk.ids)} speakers is not kept with numbers: {view}"
     )

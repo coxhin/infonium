@@ -9,7 +9,7 @@ import httpx
 import pytest
 from PIL import Image
 
-from infonium import pdf, webpictures
+from infonium import egress, pdf
 from infonium.document import Block, Extracted, ExtractedPicture, Figure, Paragraph
 from infonium.library import LibraryStore
 from tests.service import FILLER, SITE, App, as_owner, new_owner, stand
@@ -253,9 +253,12 @@ def test_a_page_whose_pictures_all_fail_is_read_with_its_figures_at_their_source
     app: App, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     def failing(request: httpx.Request) -> httpx.Response:
-        raise RuntimeError(f"nothing answers {request.url}")
+        # The page is fetched through the same transport as its pictures, and answered.
+        if request.url.path.startswith("/picture/"):
+            raise RuntimeError(f"nothing answers {request.url}")
+        return app.site.answer(request)
 
-    monkeypatch.setattr(webpictures, "public_transport", lambda: httpx.MockTransport(failing))
+    monkeypatch.setattr(egress, "public_transport", lambda: httpx.MockTransport(failing))
     sources = [f"{SITE}/picture/{number}.png" for number in range(3)]
     item = app.read_page("unpictured", pictured_page(*sources))
     document = document_of(app, item)

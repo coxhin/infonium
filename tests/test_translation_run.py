@@ -31,7 +31,8 @@ from tests.model_standin import (
     Reply,
     Responder,
 )
-from tests.service import LEDGER, OVERVIEW, REVISED, SITE, App
+from tests.service import LEDGER, OVERVIEW, REVISED, SITE, App, new_owner
+from tests.test_preferences import language_view
 from tests.translation_standin import (
     RECORDING,
     SECTION_END,
@@ -594,7 +595,7 @@ def test_get_starts_nothing(app: App) -> None:
     view = translation(app, document.item_id)
     assert view == {
         "document": document.document_id,
-        "language": api.settings.language,
+        "language": language_view(api.settings.language),
         "progress": {"kind": "unasked"},
         "input_tokens": 0,
         "output_tokens": 0,
@@ -1110,7 +1111,7 @@ def test_a_translation_is_kept_by_language_and_survives_a_restart(
     other = start_app(language="Suomi")
     elsewhere = translation(other, document.item_id)
     assert (elsewhere["language"], elsewhere["progress"], elsewhere["blocks"]) == (
-        "Suomi",
+        language_view("Suomi"),
         {"kind": "unasked"},
         [],
     ), "a translation into one language shows in another"
@@ -1124,7 +1125,7 @@ def test_a_translation_belongs_to_its_owner(app: App) -> None:
     blocks = long_paragraphs(2)
     document = kept(app, blocks)
     translated_whole(app, document.item_id)
-    stranger = "another-owner"
+    stranger = new_owner()
     theirs = kept_document_of(app, stranger, blocks)
     api.app.dependency_overrides[api.current_owner] = lambda: stranger
     try:

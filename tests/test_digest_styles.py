@@ -47,6 +47,7 @@ from tests.service import (
     article,
     keep_sources,
 )
+from tests.test_preferences import language_view
 
 # The judgments of the digest styles' requirements R1 to R12, through the service's endpoints:
 # the styles offered, the digests kept of each style, what the model is told for each, the
@@ -73,46 +74,85 @@ class Form(StrEnum):
     PARAGRAPH = "paragraph"
 
 
-# Each style's name and description as a reader sees them.
+# Each style's name and description as a reader sees them, in each interface language.
 STYLE_TEXTS = {
     Style.OVERVIEW: (
-        "概述与要点",
-        "3\N{EN DASH}5 句概述\N{FULLWIDTH COMMA}加 5\N{EN DASH}10 条值得记住的要点。"
-        "原来的写法\N{FULLWIDTH COMMA}适合大多数文章。",
+        {"zh": "概述与要点", "en": "Overview and takeaways"},
+        {
+            "zh": "3\N{EN DASH}5 句概述\N{FULLWIDTH COMMA}加 5\N{EN DASH}10 条值得记住的要点。"
+            "原来的写法\N{FULLWIDTH COMMA}适合大多数文章。",
+            "en": "An overview in 3\N{EN DASH}5 sentences, then 5\N{EN DASH}10 takeaways worth "
+            "remembering. The original style, suited to most articles.",
+        },
     ),
     Style.GUIDE: (
-        "导读",
-        "一段概要\N{FULLWIDTH LEFT PARENTHESIS}关键词加粗\N{FULLWIDTH RIGHT PARENTHESIS}"
-        "\N{FULLWIDTH COMMA}加 3\N{EN DASH}6 个关键主题。仿 Gemini Notebook 的来源导读。",
+        {"zh": "导读", "en": "Guide"},
+        {
+            "zh": "一段概要\N{FULLWIDTH LEFT PARENTHESIS}关键词加粗\N{FULLWIDTH RIGHT PARENTHESIS}"
+            "\N{FULLWIDTH COMMA}加 3\N{EN DASH}6 个关键主题。仿 Gemini Notebook 的来源导读。",
+            "en": "A paragraph of overview, its key words in bold, then 3\N{EN DASH}6 key topics. "
+            "Modelled on the source guide of Gemini Notebook.",
+        },
     ),
     Style.FLASH: (
-        "快讯",
-        "1\N{EN DASH}3 句\N{FULLWIDTH COMMA}最要紧的事先说\N{FULLWIDTH COMMA}再补一两处关键的"
-        "数字或后果。仿新闻快讯的倒金字塔导语。适合扫一眼\N{FULLWIDTH COMMA}决定读不读。",
+        {"zh": "快讯", "en": "Flash"},
+        {
+            "zh": "1\N{EN DASH}3 句\N{FULLWIDTH COMMA}最要紧的事先说\N{FULLWIDTH COMMA}再补一两处"
+            "关键的数字或后果。仿新闻快讯的倒金字塔导语。适合扫一眼\N{FULLWIDTH COMMA}决定读不读。",
+            "en": "1\N{EN DASH}3 sentences, the most important thing first, then a key number or "
+            "consequence or two. Modelled on the inverted-pyramid lead of a news flash. For a "
+            "glance that decides whether to read on.",
+        },
     ),
     Style.BRIEF: (
-        "简报",
-        "一句话结论、为什么重要、关键事实、保留与接下来。仿 Axios 的 Smart Brevity 和"
-        "“结论先行”\N{FULLWIDTH LEFT PARENTHESIS}BLUF\N{FULLWIDTH RIGHT PARENTHESIS}。"
-        "适合新闻、公告、报告。",
+        {"zh": "简报", "en": "Brief"},
+        {
+            "zh": "一句话结论、为什么重要、关键事实、保留与接下来。仿 Axios 的 Smart Brevity 和"
+            "“结论先行”\N{FULLWIDTH LEFT PARENTHESIS}BLUF\N{FULLWIDTH RIGHT PARENTHESIS}。"
+            "适合新闻、公告、报告。",
+            "en": "The bottom line in one sentence, why it matters, key facts, caveats and what "
+            "comes next. Modelled on Axios's Smart Brevity and BLUF (bottom line up front). For "
+            "news, announcements and reports.",
+        },
     ),
     Style.PAPER: (
-        "论文精读",
-        "一句话、问题与动机、方法、结果、局限。参考 Keshav 的三遍读论文法和 Fabric 的 "
-        "summarize_paper。适合论文和技术报告。",
+        {"zh": "论文精读", "en": "Paper close reading"},
+        {
+            "zh": "一句话、问题与动机、方法、结果、局限。参考 Keshav 的三遍读论文法和 Fabric 的 "
+            "summarize_paper。适合论文和技术报告。",
+            "en": "The work in one sentence, its problem and motivation, method, results and "
+            "limitations. Based on Keshav's three-pass way of reading a paper and Fabric's "
+            "summarize_paper. For papers and technical reports.",
+        },
     ),
     Style.OUTLINE: (
-        "章节速览",
-        "顺着原文的顺序分成 3\N{EN DASH}10 段\N{FULLWIDTH COMMA}每段一个标题和几条要点"
-        "\N{FULLWIDTH SEMICOLON}引文能跳到那一段\N{FULLWIDTH COMMA}录音能跳到那一刻。"
-        "参考通义听悟的章节速览。适合长文、讲座、播客。",
+        {"zh": "章节速览", "en": "Sections at a glance"},
+        {
+            "zh": "顺着原文的顺序分成 3\N{EN DASH}10 段\N{FULLWIDTH COMMA}每段一个标题和几条要点"
+            "\N{FULLWIDTH SEMICOLON}引文能跳到那一段\N{FULLWIDTH COMMA}录音能跳到那一刻。"
+            "参考通义听悟的章节速览。适合长文、讲座、播客。",
+            "en": "3\N{EN DASH}10 sections in the source's own order, each a heading and a few "
+            "points; a citation goes to its passage, and in a recording to its moment. Based on "
+            "the chapter overview of Alibaba's Tingwu. For long articles, lectures and podcasts.",
+        },
     ),
     Style.FAQ: (
-        "问答",
-        "4\N{EN DASH}8 个读者会问的问题\N{FULLWIDTH COMMA}每个都用原文回答。"
-        "仿 NotebookLM 的 FAQ 和通义听悟的问答回顾。",
+        {"zh": "问答", "en": "Questions and answers"},
+        {
+            "zh": "4\N{EN DASH}8 个读者会问的问题\N{FULLWIDTH COMMA}每个都用原文回答。"
+            "仿 NotebookLM 的 FAQ 和通义听悟的问答回顾。",
+            "en": "4\N{EN DASH}8 questions a reader would ask, each answered from the source. "
+            "Modelled on NotebookLM's FAQ and the Q&A review of Alibaba's Tingwu.",
+        },
     ),
-    Style.CUSTOM: ("自定义", "写下你想要的结构、篇幅和语气。引用、语言和标点的规则照旧。"),
+    Style.CUSTOM: (
+        {"zh": "自定义", "en": "Custom"},
+        {
+            "zh": "写下你想要的结构、篇幅和语气。引用、语言和标点的规则照旧。",
+            "en": "Describe the structure, length and tone you want. The rules for citations, "
+            "language and punctuation still hold.",
+        },
+    ),
 }
 BUILT_IN = tuple(style for style in Style if style != Style.CUSTOM)
 INSTRUCTIONS_LIMIT = 2_000
@@ -367,8 +407,8 @@ def test_the_eight_styles_are_offered_in_order_with_their_names_and_descriptions
             "description": description,
             "custom": style["id"] == Style.CUSTOM,
         }, (
-            f"the style {style['id']} is not offered with its name, its description and whether "
-            f"it is the custom style alone: {style}"
+            f"the style {style['id']} is not offered with its name and its description in each "
+            f"interface language and whether it is the custom style alone: {style}"
         )
 
 
@@ -899,6 +939,12 @@ def read_as_instants(digests: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return [{**digest, "written": datetime.fromisoformat(digest["written"])} for digest in digests]
 
 
+def with_language_view(translation: dict[str, Any]) -> dict[str, Any]:
+    # A translation as it was answered before reading languages, its language named alone, as
+    # it is answered now: its language by its name, its tag and its names in the interface.
+    return {**translation, "language": language_view(translation["language"])}
+
+
 def as_answered_before(entry: dict[str, Any]) -> dict[str, Any]:
     # An item's entry as it was answered before entries told when their items were seen, what
     # media they are and which folder they are in: an item of a library kept before that was
@@ -919,7 +965,8 @@ def without_speakers(document: dict[str, Any]) -> dict[str, Any]:
         {**block, "speaker": None} if block["kind"] == "paragraph" else block
         for block in document["blocks"]
     ]
-    return {**document, "blocks": blocks, "speakers": {"names": {}, "awaited": False}}
+    speakers = {"names": {}, "numbers": {}, "awaited": False}
+    return {**document, "blocks": blocks, "speakers": speakers}
 
 
 def test_a_library_kept_before_digest_styles_opens_with_all_else_it_held_as_it_was(
@@ -936,7 +983,7 @@ def test_a_library_kept_before_digest_styles_opens_with_all_else_it_held_as_it_w
             ("document", f"/api/items/{item}/document", without_speakers(kept.document)),
             ("revisions", f"/api/items/{item}/revisions", kept.revisions),
             ("highlights", f"/api/items/{item}/highlights", kept.highlights),
-            ("translation", f"/api/items/{item}/translation", kept.translation),
+            ("translation", f"/api/items/{item}/translation", with_language_view(kept.translation)),
         ):
             now = answered(app, path)
             assert (as_answered_before(now) if what == ENTRY_PART else now) == before, (

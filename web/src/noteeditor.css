@@ -66,6 +66,14 @@ div.keeping button {
   margin-left: 0;
 }
 
+/* What infonium refused of a text pasted in stands across the head, under the way back and the
+   keeping, and begins at its left as a text not sent does: in the head's first column, beside the
+   way back, it would squeeze the keeping into the second, one letter a line. */
+.note-editor > header > .refused-passages {
+  grid-column: 1 / -1;
+  text-align: left;
+}
+
 .keeping button {
   margin-left: 0.375rem;
   font-size: var(--fs-s);

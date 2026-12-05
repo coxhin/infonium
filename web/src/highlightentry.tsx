@@ -1,11 +1,13 @@
 import { memo, useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { anchorsOf, type Highlight, type Passage } from "./client";
+import { ADD_TO_NOTE } from "./commonwords";
 import { announce } from "./announce";
 import { CutText, useCut } from "./cuttext";
 import { CommentField, typingUnkept, type CommentNow } from "./highlightcomment";
 import { RemoveControl } from "./highlightremoval";
 import { wasMarkedAgain, type Opened } from "./highlights";
 import { NoteDown, type Taking } from "./notedown";
+import { useWords, wordsNow, type Words } from "./words";
 
 // What an entry asks of the list it is in. The list keeps these the same from render to
 // render, so that an entry is drawn again only when its own highlight changes.
@@ -68,7 +70,7 @@ function passageNow(highlight: Highlight): Passage {
 // The marked words, cut after a few lines; the rest is in reach of a press. Pressed is whether
 // the passage is the one on show, where the list can show it; a list that opens the item does
 // not, and its press is no toggle.
-function Words({
+function MarkedWords({
   highlight,
   pressed,
   actions,
@@ -106,21 +108,37 @@ function Words({
   );
 }
 
+const MOVED_TITLE: Words = {
+  zh: "重新读取后，这段文字和标记时不完全一样，这里是现在的文字",
+  en: "Since the item was read again, these words are not quite those marked; this is the text as it is now",
+};
+const MOVED: Words = { zh: "文字与标记时略有不同", en: "The words differ slightly from those marked" };
+const LOST_HERE: Words<(revision: number) => string> = {
+  zh: (revision) => `当前版本里找不到这段，它标在第 ${revision} 版。`,
+  en: (revision) =>
+    `This passage is not in the current revision; it was marked in Revision ${revision}.`,
+};
+const OPEN_REVISION: Words<(revision: number) => string> = {
+  zh: (revision) => `打开第 ${revision} 版`,
+  en: (revision) => `Open Revision ${revision}`,
+};
+
 // Where the highlight stands, when that is not simply where it was marked.
 function StandingNote({ highlight, actions }: { highlight: Highlight; actions: EntryActions }) {
+  const say = useWords();
   const { standing } = highlight;
   if (standing.kind === "found") {
     return standing.exact ? null : (
-      <p className="moved" title="重新读取后，这段文字和标记时不完全一样，这里是现在的文字">
-        文字与标记时略有不同
+      <p className="moved" title={say(MOVED_TITLE)}>
+        {say(MOVED)}
       </p>
     );
   }
   return (
     <p className="lost-here">
-      当前版本里找不到这段，它标在第 {highlight.revision} 版。
+      {say(LOST_HERE)(highlight.revision)}
       <button className="bare" onClick={() => actions.openRevision(highlight)}>
-        打开第 {highlight.revision} 版
+        {say(OPEN_REVISION)(highlight.revision)}
       </button>
     </p>
   );
@@ -153,7 +171,27 @@ function bringIntoView(element: HTMLElement): void {
   }
 }
 
-const MARKED_ALREADY = "这段已经标过了，就是这一条。";
+const MARKED_ALREADY: Words = {
+  zh: "这段已经标过了，就是这一条。",
+  en: "This passage was marked already: it is this highlight.",
+};
+const OPENED_IN_NOTEBOOK: Words = {
+  zh: "笔记本里打开了高亮：",
+  en: "Highlight opened in the notebook:",
+};
+// What is said of an opened highlight: how it was opened, its first words, and, opened for a
+// comment, that one can be written.
+const OPENED_SAID: Words<(opened: string, words: string, commenting: boolean) => string> = {
+  zh: (opened, words, commenting) => `${opened}${words}${commenting ? "。可以写批注了" : ""}`,
+  en: (opened, words, commenting) =>
+    `${opened} ${words}${commenting ? ". You can write a comment now." : ""}`,
+};
+const WRITE_COMMENT: Words = { zh: "写批注", en: "Add comment" };
+const EDIT_COMMENT: Words = { zh: "改批注", en: "Edit comment" };
+const NOTE_DOWN_HIGHLIGHT: Words = {
+  zh: `${ADD_TO_NOTE.zh}：这条高亮`,
+  en: `${ADD_TO_NOTE.en}: this highlight`,
+};
 
 // An opened highlight is brought into view once its entry is on show; one opened from the
 // source is said, and one opened for a comment gets the comment's field. One the reader marked
@@ -193,8 +231,8 @@ function useOpening(
     });
     if (!chosenInList.has(opening)) {
       const words = startOf(wordsOf(passageNow(highlight)));
-      const opened = wasMarkedAgain(opening) ? MARKED_ALREADY : "笔记本里打开了高亮：";
-      announce(`${opened}${words}${opening.commenting ? "。可以写批注了" : ""}`);
+      const opened = wordsNow(wasMarkedAgain(opening) ? MARKED_ALREADY : OPENED_IN_NOTEBOOK);
+      announce(wordsNow(OPENED_SAID)(opened, words, opening.commenting));
     }
   }, [opening]);
   return again;
@@ -216,6 +254,7 @@ export const HighlightEntry = memo(function HighlightEntry({
   opening: Opened | undefined;
   actions: EntryActions;
 }) {
+  const say = useWords();
   const entry = useRef<HTMLLIElement>(null);
   const editButton = useRef<HTMLButtonElement>(null);
   const commentNow = useRef<CommentNow>(null);
@@ -242,8 +281,8 @@ export const HighlightEntry = memo(function HighlightEntry({
       data-standing={highlight.standing.kind}
       data-commented={highlight.comment !== ""}
     >
-      <Words highlight={highlight} pressed={pressed} actions={actions} />
-      {markedAgain && <p className="marked-again">{MARKED_ALREADY}</p>}
+      <MarkedWords highlight={highlight} pressed={pressed} actions={actions} />
+      {markedAgain && <p className="marked-again">{say(MARKED_ALREADY)}</p>}
       <StandingNote highlight={highlight} actions={actions} />
       <CommentField
         highlight={highlight}
@@ -255,7 +294,7 @@ export const HighlightEntry = memo(function HighlightEntry({
       <div className="entry-foot">
         {!editing && (
           <button ref={editButton} className="edit-comment bare" onClick={() => setEditing(true)}>
-            {highlight.comment === "" ? "写批注" : "改批注"}
+            {highlight.comment === "" ? say(WRITE_COMMENT) : say(EDIT_COMMENT)}
           </button>
         )}
         <span className="entry-actions">
@@ -264,7 +303,7 @@ export const HighlightEntry = memo(function HighlightEntry({
               highlight,
               async () => (await commentNow.current?.()) ?? highlight.comment,
             )}
-            label="记到笔记：这条高亮"
+            label={say(NOTE_DOWN_HIGHLIGHT)}
             kind="bare"
           />
           <RemoveControl highlight={highlight} onRemoved={actions.removed} />

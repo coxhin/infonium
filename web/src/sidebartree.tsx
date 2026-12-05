@@ -39,6 +39,9 @@ import {
   subscriptionKey,
   type RowActions,
 } from "./treerows";
+import { useWords, type Words } from "./words";
+
+const TREE: Words = { zh: "分类与订阅", en: "Folders and subscriptions" };
 
 // A folder as the tree shows it: the subscriptions in it, in the order chosen.
 type Branch = { folder: Folder; subscriptions: Subscription[] };
@@ -183,6 +186,7 @@ export function SidebarTree({
   onRename: (folderId: string, name: string) => Promise<void>;
   onDissolve: (folderId: string) => Promise<void>;
 }) {
+  const say = useWords();
   const tree = useRef<HTMLUListElement>(null);
   const selectedKey = keyOf(selection);
   const [active, setActive] = useState(selectedKey);
@@ -423,7 +427,7 @@ export function SidebarTree({
       <ul
         ref={tree}
         role="tree"
-        aria-label="分类与订阅"
+        aria-label={say(TREE)}
         className="sidebar-tree"
         onKeyDown={onKeyDown}
       >

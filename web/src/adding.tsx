@@ -5,6 +5,7 @@ import { reasonOf } from "./loading";
 import { fetchRenderer } from "./pages";
 import { Sign } from "./signs";
 import { PDF_MEDIA_TYPE } from "./views";
+import { useWords, type Words } from "./words";
 import "./adding.css";
 
 // What came of the last import: nothing to tell, one under way, one refused, one not placed in
@@ -14,12 +15,45 @@ type Importing =
   | { state: "idle" }
   | { state: "running" }
   | { state: "failed"; reason: string }
-  | { state: "unplaced"; reason: string }
+  | { state: "unplaced"; refusal: Words }
   | { state: "elsewhere"; folderId: string };
 
 // Kinds of file the upload dialog offers; what a file really is, the server tells from its bytes.
 const UPLOADABLE = "application/pdf,audio/*,video/*,text/html,.html,.htm";
-const UPLOAD = "上传 PDF、音频或视频";
+const UPLOAD: Words = { zh: "上传 PDF、音频或视频", en: "Upload a PDF, audio or video" };
+const IMPORTING: Words = { zh: "导入中…", en: "Importing…" };
+const IMPORT: Words = { zh: "导入", en: "Import" };
+// In English the kinds alone, beside the sign of a link: the whole sentence is wider than the
+// field of the list column.
+const PASTE: Words = {
+  zh: "粘贴网址：文章、PDF、视频、播客",
+  en: "Article, PDF, video or podcast",
+};
+const ADDRESS: Words = { zh: "要导入的网址", en: "Address to import" };
+const ADDRESS_INTO: Words<(folderName: string) => string> = {
+  zh: (folderName) => `要导入到分类“${folderName}”的网址`,
+  en: (folderName) => `Address to import into the folder “${folderName}”`,
+};
+const INTO: Words<(folderName: string) => string> = {
+  zh: (folderName) => `导入的文章会放进分类“${folderName}”。`,
+  en: (folderName) => `What you import goes into the folder “${folderName}”.`,
+};
+// The folder an address imported stands in already, by its name where the page knows it, as the
+// sentence says it and as the press that opens it does.
+const ANOTHER_FOLDER: Words = { zh: "另一个分类", en: "another folder" };
+const THAT_FOLDER: Words = { zh: "另一个分类", en: "that folder" };
+const FOLDER_CALLED: Words<(name: string) => string> = {
+  zh: (name) => `分类“${name}”`,
+  en: (name) => `the folder “${name}”`,
+};
+const ELSEWHERE: Words<(called: string) => string> = {
+  zh: (called) => `这一篇已经在${called}里，没有移到这里。`,
+  en: (called) => `This item is already in ${called}, and was not moved here.`,
+};
+const OPEN_FOLDER: Words<(called: string) => string> = {
+  zh: (called) => `打开${called}`,
+  en: (called) => `Open ${called}`,
+};
 
 // Where an import goes: into the folder selected, or where the service puts it.
 export type ImportInto = { folderId: string; name: string } | undefined;
@@ -35,13 +69,15 @@ function ElsewhereSaid({
   placer: Placer;
   onOpen: (folderId: string) => void;
 }) {
+  const say = useWords();
   const name = placer.folders.find((folder) => folder.id === folderId)?.name;
-  const called = name === undefined ? "另一个分类" : `分类“${name}”`;
+  const called = name === undefined ? say(ANOTHER_FOLDER) : say(FOLDER_CALLED)(name);
+  const opened = name === undefined ? say(THAT_FOLDER) : called;
   return (
     <p className="status" role="status">
-      这一篇已经在{called}里，没有移到这里。
+      {say(ELSEWHERE)(called)}
       <button className="quiet" onClick={() => onOpen(folderId)}>
-        打开{called}
+        {say(OPEN_FOLDER)(opened)}
       </button>
     </p>
   );
@@ -60,23 +96,24 @@ function AddingPress({
   typed: boolean;
   onUpload: () => void;
 }) {
+  const say = useWords();
   if (running) {
     return (
       <button type="button" className="small" aria-disabled="true">
-        导入中…
+        {say(IMPORTING)}
       </button>
     );
   }
   return typed ? (
     <button type="submit" className="small">
-      导入
+      {say(IMPORT)}
     </button>
   ) : (
     <button
       type="button"
       className="icon small"
-      aria-label={UPLOAD}
-      title={UPLOAD}
+      aria-label={say(UPLOAD)}
+      title={say(UPLOAD)}
       onClick={(event: MouseEvent) => event.detail < 2 && onUpload()}
     >
       <Sign of="upload" />
@@ -101,6 +138,7 @@ export function Adding({
   onImported: (entry: ItemEntry) => void;
   onOpenFolder: (folderId: string) => void;
 }) {
+  const say = useWords();
   const [url, setUrl] = useState("");
   const [importing, setImporting] = useState<Importing>({ state: "idle" });
   const file = useRef<HTMLInputElement>(null);
@@ -134,9 +172,13 @@ export function Adding({
       setImporting({ state: "idle" });
       onImported(entry);
     } catch (error) {
+      const reason = requestReason(error);
       setImporting({
         state: "unplaced",
-        reason: `已导入，但没有放进分类“${into.name}”：${requestReason(error)}`,
+        refusal: {
+          zh: `已导入，但没有放进分类“${into.name}”：${reason}`,
+          en: `Imported, but not put in the folder “${into.name}”: ${reason}`,
+        },
       });
       onImported(entry);
     }
@@ -173,9 +215,9 @@ export function Adding({
         <input
           type="url"
           required
-          placeholder="粘贴网址：文章、PDF、视频、播客"
+          placeholder={say(PASTE)}
           aria-label={
-            importInto === undefined ? "要导入的网址" : `要导入到分类“${importInto.name}”的网址`
+            importInto === undefined ? say(ADDRESS) : say(ADDRESS_INTO)(importInto.name)
           }
           value={url}
           onChange={(event) => setUrl(event.target.value)}
@@ -187,12 +229,10 @@ export function Adding({
         />
         <input ref={file} type="file" hidden accept={UPLOADABLE} onChange={importFile} />
       </form>
-      {importInto !== undefined && (
-        <p className="into">导入的文章会放进分类“{importInto.name}”。</p>
-      )}
+      {importInto !== undefined && <p className="into">{say(INTO)(importInto.name)}</p>}
       {(importing.state === "failed" || importing.state === "unplaced") && (
         <p className="status failed" role="alert">
-          {importing.reason}
+          {importing.state === "failed" ? importing.reason : say(importing.refusal)}
         </p>
       )}
       {importing.state === "elsewhere" && (

@@ -1,4 +1,5 @@
 import type { Block, Mark, Style } from "./client";
+import { wordsNow, type Words } from "./words";
 
 // What the reader's own text and a web page written into both need of a block's text: its
 // offsets, its pieces between the ends of its marks, the element of each style, and the cells
@@ -28,10 +29,15 @@ export function unitOffsets(text: string): number[] {
   return offsets;
 }
 
+const PAST_THE_END: Words = {
+  zh: "这段文字的位置超出了原文的长度，原文可能已经变化。",
+  en: "This passage lies past the end of the source, which may have changed.",
+};
+
 export function unitOffset(offsets: number[], offset: number): number {
   const units = offsets[offset];
   if (units === undefined) {
-    throw new Error("这段文字的位置超出了原文的长度，原文可能已经变化。");
+    throw new Error(wordsNow(PAST_THE_END));
   }
   return units;
 }

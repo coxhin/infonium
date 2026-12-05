@@ -1,5 +1,7 @@
 import re
 from collections.abc import Callable, Mapping
+from enum import StrEnum
+from functools import partial
 from http import HTTPStatus
 from typing import Annotated
 from urllib.parse import parse_qs, urlencode, urljoin, urlsplit
@@ -8,14 +10,19 @@ import httpx
 import trafilatura
 from pydantic import BaseModel, Field, StringConstraints, ValidationError
 
+from infonium import egress
 from infonium.document import (
+    NOT_PUBLIC_SOURCE,
     PAGE_MEDIA_TYPES,
-    STATUS_NAMES,
+    UNREACHABLE,
     WORD_GAP,
     declared_media_type,
     error_status,
     error_text,
+    status_name,
 )
+from infonium.egress import RefusalKind
+from infonium.subscriptions import route_hosts
 from infonium.subscriptions.feed import (
     ADDRESS_CHARACTERS,
     ALTERNATE,
@@ -36,6 +43,7 @@ from infonium.subscriptions.fetcher import (
     Answer,
     Changed,
     Fetched,
+    Instance,
     LedAway,
     Limit,
     Oversized,
@@ -48,6 +56,10 @@ from infonium.subscriptions.fetcher import (
     unreached,
 )
 from infonium.subscriptions.radar import (
+    FRAGMENT,
+    PATH_APART,
+    QUERY,
+    QUERY_APART,
     RADAR_RULES_PATH,
     HeldRules,
     RadarRoute,
@@ -60,10 +72,6 @@ from infonium.subscriptions.radar import (
 # RSSHub is kept as its route, and asked at the instance that INFONIUM_RSSHUB_BASE_URL names
 # when it is asked, so that the instance may move.
 RSSHUB_SCHEME = "rsshub://"
-ROUTE_APART = "/"
-ROUTE_QUERY = "?"
-QUERY_APART = "&"
-ROUTE_FRAGMENT = "#"
 ROUTE_ADDRESS_PATTERN = rf"^{re.escape(RSSHUB_SCHEME)}\S+$"
 RouteAddress = Annotated[
     str, StringConstraints(pattern=ROUTE_ADDRESS_PATTERN, max_length=ADDRESS_CHARACTERS)
@@ -72,10 +80,13 @@ RouteAddress = Annotated[
 # reader wrote it, or a rule of RSSHub gave it: no fragment, no slash at its start or two in a
 # row, and each character as itself where it may stand so, an escape otherwise. White space and
 # control characters are escapes, and so is a character that would say what it does not: a
-# slash within a part of the path, &, =, + or # within a query, and the percent sign.
+# slash or a backslash within a part of the path, &, =, + or # within a query, and the percent
+# sign. RSSHub's server reads a path as WHATWG's parser does, to which a backslash is a slash: a
+# backslash is written escaped wherever it was typed, so that it parts nothing.
 ESCAPE_OR_CHARACTER = re.compile(r"((?:%[0-9A-Fa-f]{2})+)|(.)", re.DOTALL)
 ESCAPE = "%{:02X}"
-ESCAPED_IN_PATH = frozenset("/?#%")
+BACKSLASH = "\\"
+ESCAPED_IN_PATH = frozenset("/?#%" + BACKSLASH)
 ESCAPED_IN_QUERY = frozenset("&=+#%")
 # Where an address leads to no feed by the other rules, the route that RSSHub's own rules give
 # for it is tried. The rules of the instance are fetched by each discovery that comes to them,
@@ -85,7 +96,7 @@ ESCAPED_IN_QUERY = frozenset("&=+#%")
 # page of 5 MiB, 8.7 MiB of rules shaped as RSSHub's took 3.4 s and 232 MiB, and 8 MiB of short
 # rules of one site 5.9 s and 390 MiB. Rules that hold more are told as RSSHub's. An instance
 # that does not answer costs a discovery one refused connection.
-RULES_ADDRESS = RSSHUB_SCHEME + RADAR_RULES_PATH.removeprefix(ROUTE_APART)
+RULES_ADDRESS = RSSHUB_SCHEME + RADAR_RULES_PATH.removeprefix(PATH_APART)
 RULES_LIMIT_BYTES = 8 * 1024**2
 RULES_LIMIT_SECONDS = 30.0
 # What a request to RSSHub carries of the key the instance asks for, where it is given one:
@@ -176,9 +187,13 @@ GIVE_A_FEED = (
 WITH_ADVICE = "{sentence}; " + GIVE_A_FEED
 # Where a fault of the instance kept its rules from being asked, the reader is told it after why
 # the address leads to no feed, and is advised a feed alone: a route would meet the same fault.
+GIVE_A_FEED_ALONE = "give the address of a feed instead"
 NO_FEED_NOR_ROUTE = (
-    "{refusal}; give the address of a feed instead. No route of RSSHub was looked for: {fault}"
+    "{refusal}; " + GIVE_A_FEED_ALONE + ". No route of RSSHub was looked for: {fault}"
 )
+# A route refused as the admin's alone is advised a feed alone as well: another route that names
+# a site's address would be refused alike.
+FEED_ADVISED = "{sentence}; " + GIVE_A_FEED_ALONE
 NOT_AN_ADDRESS = "{address} is neither a web address nor a route of RSSHub"
 NAMES_NO_FEED = (
     "{address} is a web page that names no feed, and none was found where its site would keep one"
@@ -197,6 +212,9 @@ SHOWN_OF_LONG_ADDRESS = 100
 LONG_ADDRESS = "{address} is longer than the {most} characters infonium keeps of an address"
 ROUTE_REFUSED = "RSSHub at {instance} answered the route {route} with {said}"
 SAID = "{status}: {message}"
+# What a reader other than the admin is told of RSSHub's failures: neither where the instance
+# is, nor what its page of an error says, nor infonium's settings for it.
+ROUTE_REFUSED_SHARED = "RSSHub answered the route {route} with {status}"
 MANY_ROUTES = (
     "RSSHub has {count} routes for {address}, none of which matches it better than the"
     " others: {routes}{rest}"
@@ -221,6 +239,23 @@ KEY_MISSING = "RSSHub at {instance} asks for a key, and INFONIUM_RSSHUB_ACCESS_K
 # the key into that address, the redirect is not followed, and the reader is told where it leads.
 KEY_KEPT = "{said}; INFONIUM_RSSHUB_BASE_URL names the instance the key is for"
 RULES_OUTGROWN = "RSSHub's rules at {instance} hold more than infonium reads"
+SILENT_RSSHUB_SHARED = "RSSHub did not answer; infonium's log holds why"
+ROUTE_BROKEN_OFF_SHARED = "RSSHub did not finish answering the route {route}"
+KEY_REFUSED_SHARED = "RSSHub refused infonium's key"
+KEY_MISSING_SHARED = "RSSHub asks for a key, and infonium has none for it"
+KEY_KEPT_SHARED = (
+    "RSSHub led the route {route} on to another server with infonium's key in the address, and"
+    " infonium gives the key to RSSHub alone"
+)
+RULES_OUTGROWN_SHARED = "RSSHub's rules hold more than infonium reads"
+# A sentence in which the instance is named otherwise than by an address of it is told to a
+# reader other than the admin as this.
+INSTANCE_NAMED = "RSSHub could not give {address}; infonium's log holds why"
+# Where addresses stand in a sentence: from their scheme to the next space. And where a host
+# stands in one by itself, as the host of a site that turned infonium away: neither within a
+# longer name nor as a scheme, written as a sentence writes a host, in lower case.
+ADDRESS_IN_SENTENCE = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*://\S*")
+HOST_IN_SENTENCE = r"(?<![\w.-]){host}(?![\w.-]|://)"
 NO_APPLE_FEED = "Apple Podcasts names no feed of the show at {address}"
 YOUTUBE_CONSENT = (
     "YouTube answered {address} with its page that asks for consent to cookies, which names no"
@@ -230,11 +265,44 @@ YOUTUBE_CONSENT = (
 # What yt-dlp said is told after the sentence, where it said something.
 NO_CHANNEL = "YouTube names no channel at {address}"
 TOLD_WITH = "{sentence}: {said}"
+# A feed that a page names, or a place where its site would keep one, that leads off the public
+# internet is passed over as one that cannot be read, and is not named: it is no address the
+# reader gave. A reader other than the admin is told it, and one that could not be reached,
+# alike.
+PASSED_OVER = NOT_PUBLIC_SOURCE.format(source="it")
+PASSED_OVER_SHARED = UNREACHABLE.format(source="it")
+# What a host off the public internet that a route names is refused with, as egress refuses
+# one; whatever it says, a reader is told of the address they gave.
+NAMED_OFF_THE_INTERNET = "{host}, which {route} names, has no public address here"
+# RSSHub fetches the page of every posting of a route asked in full text, wherever the posting
+# leads; infonium cannot hold that to the public internet.
+FULL_TEXT_ASKED = (
+    "{route} asks RSSHub for the page of every posting (mode=fulltext), which infonium cannot hold"
+    " to the public internet"
+)
+ADMIN_ROUTES = (
+    "{route} names a site's address for RSSHub to fetch from, and only the admin may subscribe to"
+    " a route of RSSHub that names one"
+)
+
+
+class RoutesAsked(StrEnum):
+    # The routes of RSSHub that a reader's operation may ask: the admin's, every one; another
+    # account's, those that name no site's address. RSSHub fetches beyond a route without
+    # infonium's judgment, as it follows a redirect and reads the links of a page it fetched, so
+    # a route that names a host may reach this machine's networks whatever is judged of the host.
+    EVERY = "every"
+    NAMING_NO_HOST = "naming_no_host"
 
 
 class RSSHubFault(UnreadableFeed):
     # What went wrong with the RSSHub instance, or with infonium's settings for it: told as it
     # is, without the advice to give another address.
+    pass
+
+
+class AdminsRoute(UnreadableFeed):
+    # A route of RSSHub that only the admin may subscribe to, refused to another account.
     pass
 
 
@@ -296,13 +364,17 @@ def written_one_way(part: str, escaped_here: frozenset[str]) -> str:
 def route_path(route: str) -> str:
     # A route written one way, as a browser would ask for it, with one slash before each part
     # of its path however many it was written with, and without a fragment.
-    path, _, query = asked_as(route).partition(ROUTE_FRAGMENT)[0].partition(ROUTE_QUERY)
-    parts = [written_one_way(part, ESCAPED_IN_PATH) for part in path.split(ROUTE_APART) if part]
+    path, _, query = asked_as(route).partition(FRAGMENT)[0].partition(QUERY)
+    parts = [
+        written_one_way(part.replace(BACKSLASH, escaped(BACKSLASH)), ESCAPED_IN_PATH)
+        for part in path.split(PATH_APART)
+        if part
+    ]
     asked = [
         written_one_way(piece, ESCAPED_IN_QUERY) for piece in query.split(QUERY_APART) if piece
     ]
-    written = ROUTE_APART + ROUTE_APART.join(parts)
-    return written + ROUTE_QUERY + QUERY_APART.join(asked) if asked else written
+    written = PATH_APART + PATH_APART.join(parts)
+    return written + QUERY + QUERY_APART.join(asked) if asked else written
 
 
 def route_of(address: str) -> str:
@@ -311,14 +383,14 @@ def route_of(address: str) -> str:
 
 def route_address(route: str) -> str:
     # The address a route is kept under.
-    return RSSHUB_SCHEME + route_path(route).removeprefix(ROUTE_APART)
+    return RSSHUB_SCHEME + route_path(route).removeprefix(PATH_APART)
 
 
 def served_at(address: str, rsshub: str) -> str:
     # The web address a feed's address stands for: a route at the RSSHub instance given, a web
     # address as it is. The discovery and the poll of a feed both ask for the feed here.
     if is_route(address):
-        return rsshub.rstrip(ROUTE_APART) + route_of(address)
+        return rsshub.rstrip(PATH_APART) + route_of(address)
     return address
 
 
@@ -336,10 +408,10 @@ def page_limit(status: int, declared: str) -> Limit:
     return Limit(most_bytes=FEED_LIMIT_BYTES, most_seconds=FEED_LIMIT_SECONDS)
 
 
-def fetched_answer(address: str, allowance: Allowance) -> Answer:
+def fetched_answer(address: str, allowance: Allowance, instance: Instance) -> Answer:
     # What an address answers with, held to a page's bounds where it declares a page and to a
     # feed's otherwise, and to what the discovery may still do.
-    answer = answer_within(address, Validators(), allowance, page_limit)
+    answer = answer_within(address, Validators(), allowance, page_limit, instance)
     if answer.status != HTTPStatus.OK:
         raise UnreadableFeed(error_status(answer.address, answer.status))
     return answer
@@ -353,8 +425,8 @@ def discovered_of(answer: Answer, asked: str, kept: str) -> Discovered:
     return Discovered(address=kept, fetched=changed(answer))
 
 
-def feed_at(address: str, allowance: Allowance) -> Discovered:
-    answer = fetched_answer(address, allowance)
+def feed_at(address: str, allowance: Allowance, instance: Instance) -> Discovered:
+    answer = fetched_answer(address, allowance, instance)
     return discovered_of(answer, address, answer.address)
 
 
@@ -398,49 +470,63 @@ def named_channel(address: str) -> str:
     # The id of the channel that an address names by its handle or an older name, as yt-dlp
     # finds it. Where yt-dlp fails, or what it reports holds no id of a channel's shape, the
     # address is refused, with what yt-dlp said on one line, without its prefix and colours.
-    # Loaded here, as loading yt-dlp at the fetcher's start would cost every poll 0.09 s.
+    # Loaded here, as loading yt-dlp at the fetcher's start would cost every poll 0.09 s. yt-dlp is
+    # held to public addresses as in fetching a media page; where it was refused a host off the
+    # public internet, the address led there.
     import yt_dlp.utils
 
-    from infonium.media import REQUEST_RETRIES, SILENCE_LIMIT_SECONDS, UNCOLOURED
+    from infonium.media import (
+        REQUEST_RETRIES,
+        SILENCE_LIMIT_SECONDS,
+        UNCOLOURED,
+        HeldDownloader,
+        unreached_host,
+    )
 
     refused = NO_CHANNEL.format(address=address)
-    try:
-        with yt_dlp.YoutubeDL(
-            # yt-dlp takes False for no cache folder, where its stubs allow only a folder's path.
-            {  # type: ignore[arg-type]
-                "allowed_extractors": [re.escape(CHANNEL_EXTRACTOR)],
-                "playlist_items": NO_ENTRY,
-                "cachedir": False,
-                "socket_timeout": SILENCE_LIMIT_SECONDS,
-                "extractor_retries": REQUEST_RETRIES,
-                "color": {"stderr": UNCOLOURED, "stdout": UNCOLOURED},
-                "quiet": True,
-                "no_warnings": True,
-            }
-        ) as finder:
+    with HeldDownloader(
+        {
+            "allowed_extractors": [re.escape(CHANNEL_EXTRACTOR)],
+            "playlist_items": NO_ENTRY,
+            "cachedir": False,
+            "socket_timeout": SILENCE_LIMIT_SECONDS,
+            "extractor_retries": REQUEST_RETRIES,
+            "color": {"stderr": UNCOLOURED, "stdout": UNCOLOURED},
+            "quiet": True,
+            "no_warnings": True,
+        }
+    ) as finder:
+        try:
             found = finder.extract_info(address, download=False)
-    except yt_dlp.utils.DownloadError as failure:
-        uncoloured = yt_dlp.utils.remove_terminal_sequences(str(failure)).strip()
-        said = WORD_GAP.join(uncoloured.removeprefix(YTDLP_ERROR).split())
-        told = TOLD_WITH.format(sentence=refused, said=said) if said else refused
-        raise UnreadableFeed(told) from failure
+        except yt_dlp.utils.DownloadError as failure:
+            refusal = finder.refused()
+            if refusal is not None and refusal.kind == RefusalKind.NOT_PUBLIC:
+                raise egress.NotPublicAddress(refusal.reason) from failure
+            if refusal is not None:
+                said = unreached_host(address, refusal)
+                raise UnreadableFeed(said, UNREACHABLE.format(source=address)) from failure
+            uncoloured = yt_dlp.utils.remove_terminal_sequences(str(failure)).strip()
+            said = WORD_GAP.join(uncoloured.removeprefix(YTDLP_ERROR).split())
+            told = TOLD_WITH.format(sentence=refused, said=said) if said else refused
+            raise UnreadableFeed(told, refused) from failure
     try:
         return NamedChannel.model_validate(found).channel_id
     except ValidationError as failure:
         raise UnreadableFeed(refused) from failure
 
 
-def discovered_at(address: str, allowance: Allowance) -> Discovered:
+def discovered_at(address: str, allowance: Allowance, instance: Instance) -> Discovered:
     # The feed itself, or the first that reads of the feeds a page names and then of the places
     # where its site would keep one: on YouTube the feed of the channel whose id the page
     # carries, elsewhere the places where feeds commonly are. A feed that cannot be fetched or
-    # read is passed over for the next. Where YouTube answers with its page that asks for
-    # consent, the feed is that of the channel the address names by its handle or an older
-    # name, found through yt-dlp; any other address is refused there.
-    answer = fetched_answer(address, allowance)
+    # read, or that leads off the public internet, is passed over for the next. Where YouTube
+    # answers with its page that asks for consent, the feed is that of the channel the address
+    # names by its handle or an older name, found through yt-dlp; any other address is refused
+    # there.
+    answer = fetched_answer(address, allowance, instance)
     host = urlsplit(answer.address).hostname
     if host == YOUTUBE_CONSENT_HOST and is_named_channel(address):
-        return feed_at(channel_feed(named_channel(address)), allowance)
+        return feed_at(channel_feed(named_channel(address)), allowance, instance)
     if host == YOUTUBE_CONSENT_HOST:
         raise UnreadableFeed(YOUTUBE_CONSENT.format(address=address))
     if not is_page(answer.content, answer.declared):
@@ -451,16 +537,21 @@ def discovered_at(address: str, allowance: Allowance) -> Discovered:
         if host in YOUTUBE_HOSTS
         else [urljoin(answer.address, path) for path in COMMON_FEED_PATHS]
     )
-    reasons: list[str] = []
+    reasons: list[UnreadableFeed] = []
     for feed in allowance.left([*named, *elsewhere]):
         try:
-            return feed_at(feed, allowance)
+            return feed_at(feed, allowance, instance)
         except UnreadableFeed as refusal:
-            reasons.append(str(refusal))
+            reasons.append(refusal)
         except (httpx.HTTPError, httpx.InvalidURL) as failure:
-            reasons.append(unreached(feed, failure))
+            reasons.append(UnreadableFeed(unreached(feed, failure), PASSED_OVER_SHARED))
+        except egress.NotPublicAddress:
+            reasons.append(UnreadableFeed(PASSED_OVER, PASSED_OVER_SHARED))
     if named:
-        raise UnreadableFeed(NAMED_FEEDS_UNREADABLE.format(address=address, reason=reasons[0]))
+        raise UnreadableFeed(
+            NAMED_FEEDS_UNREADABLE.format(address=address, reason=reasons[0]),
+            NAMED_FEEDS_UNREADABLE.format(address=address, reason=reasons[0].shared),
+        )
     raise UnreadableFeed(NAMES_NO_FEED.format(address=address))
 
 
@@ -476,8 +567,10 @@ def youtube_feed(address: str) -> list[str]:
     return []
 
 
-def apple_podcasts_feed(address: str, show: str, allowance: Allowance) -> Discovered:
-    lookup = fetched_answer(APPLE_LOOKUP.format(show=show), allowance)
+def apple_podcasts_feed(
+    address: str, show: str, allowance: Allowance, instance: Instance
+) -> Discovered:
+    lookup = fetched_answer(APPLE_LOOKUP.format(show=show), allowance, instance)
     try:
         shows = ApplePodcastsLookup.model_validate_json(lookup.content).results
     except ValidationError as failure:
@@ -485,7 +578,7 @@ def apple_podcasts_feed(address: str, show: str, allowance: Allowance) -> Discov
     feeds = web_addresses([show.feed for show in shows if show.feed], lookup.address)
     if not feeds:
         raise UnreadableFeed(NO_APPLE_FEED.format(address=address))
-    return feed_at(feeds[0], allowance)
+    return feed_at(feeds[0], allowance, instance)
 
 
 def rsshub_message(page: bytes) -> str:
@@ -497,70 +590,134 @@ def rsshub_message(page: bytes) -> str:
 
 def said_by_rsshub(status: int, page: bytes) -> str:
     # What RSSHub answered a route with: the status, and what its page of the error says.
-    named = STATUS_NAMES.get(status, str(status))
     said = rsshub_message(page)
-    return SAID.format(status=named, message=said) if said else named
+    return SAID.format(status=status_name(status), message=said) if said else status_name(status)
+
+
+def checked_route(address: str, routes: RoutesAsked, route: str) -> None:
+    # Whether the RSSHub instance may be asked a route, which a request that the address a reader
+    # gave leads to asks of it: not one that asks for the page of every posting, not one that
+    # names a host where the reader may not ask that, and not one that names a host off the
+    # public internet. Another account's route is refused where any of its parts may be read as
+    # a host, a part written into a site's host among them, before anything is looked up, so
+    # that its refusal tells nothing of how this machine resolves a name.
+    if route_hosts.asks_full_text(route):
+        raise UnreadableFeed(FULL_TEXT_ASKED.format(route=address))
+    if routes is RoutesAsked.NAMING_NO_HOST:
+        if route_hosts.named_hosts(route) or route_hosts.hosts_written_out(route):
+            raise AdminsRoute(ADMIN_ROUTES.format(route=address))
+        return
+    off_the_internet = route_hosts.refused_host(route)
+    if off_the_internet is not None:
+        said = NAMED_OFF_THE_INTERNET.format(host=off_the_internet, route=address)
+        raise egress.NotPublicAddress(said)
+
+
+def rsshub_instance(rsshub: str, address: str, routes: RoutesAsked) -> Instance:
+    # The RSSHub instance at the address given, as the fetches for an address a reader gave hold
+    # it, asked only the routes given. The admin's requests that egress judges are checked as
+    # routes as well where they come to the instance; another account's are judged as any other
+    # address is, so that its refusals do not tell which address the instance has, and checked
+    # as routes only where egress lets them reach it, at a public address.
+    checked = partial(checked_route, address, routes)
+    return Instance(rsshub, checked, checks_judged=routes is RoutesAsked.EVERY)
+
+
+def without_instance(said: str, instance: Instance, address: str) -> str:
+    # A sentence of a failure of the address a reader gave, as a reader other than the admin is
+    # told it: every address at the RSSHub instance in it written as the route it asks there. A
+    # sentence that still names the instance's host, but in the address the reader gave, is
+    # withheld.
+    def as_route(found: re.Match[str]) -> str:
+        try:
+            route = instance.route_at(httpx.URL(found[0]))
+        except httpx.InvalidURL:
+            return found[0]
+        return found[0] if route is None else route_address(route)
+
+    told = ADDRESS_IN_SENTENCE.sub(as_route, said)
+    host = HOST_IN_SENTENCE.format(host=re.escape(instance.url.host))
+    named = re.search(host, told.replace(address, "")) is not None
+    return INSTANCE_NAMED.format(address=address) if named else told
 
 
 def asked_of_rsshub(
     address: str,
-    rsshub: str,
+    instance: Instance,
     key: str | None,
     validators: Validators,
     allowance: Allowance,
     limit_of: Callable[[int, str], Limit],
 ) -> Answer:
-    # What the RSSHub instance at the address given answers a route's address with, asked with
-    # its key. An instance that does not answer, one that refuses the key, and one that would
-    # lead the key away to another server, are told as what they are; the address with the key
-    # is in no sentence.
-    instance = rsshub.rstrip(ROUTE_APART)
-    asked = served_at(address, rsshub)
+    # What the RSSHub instance answers a route's address with, asked with its key. An instance
+    # that does not answer, one that refuses the key, and one that would lead the key away to
+    # another server, are told as what they are; the address with the key is in no sentence. A
+    # route the instance may not be asked is not asked, and nor is one a request of the instance
+    # leads to; the instance is reached as it is, and every request a redirect of its leads to
+    # elsewhere is judged by egress.
+    rsshub = instance.address.rstrip(PATH_APART)
+    asked = served_at(address, instance.address)
+    route = route_of(address)
     try:
-        answer = answer_within(asked, validators, allowance, limit_of, rsshub_query(key))
+        answer = answer_within(
+            asked, validators, allowance, limit_of, instance.asked_with(rsshub_query(key))
+        )
     except LedAway as failure:
-        raise RSSHubFault(KEY_KEPT.format(said=failure)) from failure
+        kept = KEY_KEPT.format(said=failure)
+        raise RSSHubFault(kept, KEY_KEPT_SHARED.format(route=route)) from failure
     except NOT_REACHED as failure:
         reason = FAILED.format(kind=type(failure).__name__, said=error_text(failure))
-        raise SilentRSSHub(SILENT_RSSHUB.format(instance=instance, reason=reason)) from failure
+        silent = SILENT_RSSHUB.format(instance=rsshub, reason=reason)
+        raise SilentRSSHub(silent, SILENT_RSSHUB_SHARED) from failure
     except httpx.TransportError as failure:
         reason = FAILED.format(kind=type(failure).__name__, said=error_text(failure))
-        route = route_of(address)
-        said = ROUTE_BROKEN_OFF.format(instance=instance, route=route, reason=reason)
-        raise UnreadableFeed(said) from failure
+        said = ROUTE_BROKEN_OFF.format(instance=rsshub, route=route, reason=reason)
+        raise UnreadableFeed(said, ROUTE_BROKEN_OFF_SHARED.format(route=route)) from failure
     refused = answer.status == HTTPStatus.FORBIDDEN
     if refused and rsshub_message(answer.content).startswith(KEY_ERROR):
-        raise RSSHubFault((KEY_REFUSED if key else KEY_MISSING).format(instance=instance))
+        if key:
+            raise RSSHubFault(KEY_REFUSED.format(instance=rsshub), KEY_REFUSED_SHARED)
+        raise RSSHubFault(KEY_MISSING.format(instance=rsshub), KEY_MISSING_SHARED)
     return answer
 
 
-def route_refused(address: str, rsshub: str, answer: Answer) -> UnreadableFeed:
+def route_refused(address: str, instance: Instance, answer: Answer) -> UnreadableFeed:
     said = said_by_rsshub(answer.status, answer.content)
-    instance = rsshub.rstrip(ROUTE_APART)
+    route = route_of(address)
     return UnreadableFeed(
-        ROUTE_REFUSED.format(instance=instance, route=route_of(address), said=said)
+        ROUTE_REFUSED.format(instance=instance.address.rstrip(PATH_APART), route=route, said=said),
+        ROUTE_REFUSED_SHARED.format(route=route, status=status_name(answer.status)),
     )
 
 
-def routed_feed(address: str, rsshub: str, key: str | None, allowance: Allowance) -> Discovered:
-    # The feed at a route of the RSSHub instance at the address given, kept as the route. Where
-    # RSSHub answers the route with an error, the reader is told what it said.
-    answer = asked_of_rsshub(address, rsshub, key, Validators(), allowance, page_limit)
+def routed_feed(
+    address: str, instance: Instance, key: str | None, allowance: Allowance
+) -> Discovered:
+    # The feed at a route of the RSSHub instance, kept as the route. Where RSSHub answers the
+    # route with an error, the reader is told what it said.
+    answer = asked_of_rsshub(address, instance, key, Validators(), allowance, page_limit)
     if answer.status != HTTPStatus.OK:
-        raise route_refused(address, rsshub, answer)
+        raise route_refused(address, instance, answer)
     return discovered_of(answer, address, address)
 
 
-def polled_route(address: str, validators: Validators, rsshub: str, key: str | None) -> Fetched:
+def polled_route(
+    address: str,
+    validators: Validators,
+    rsshub: str,
+    key: str | None,
+    routes: RoutesAsked = RoutesAsked.NAMING_NO_HOST,
+) -> Fetched:
     # One poll of a route, as fetched_feed polls a feed, at the RSSHub instance given at the
-    # time of the poll, with its key; what RSSHub answers with an error is told as for a
-    # discovery.
+    # time of the poll, with its key, where the route is one of those given; what RSSHub answers
+    # with an error is told as for a discovery.
     allowance = Allowance(requests=1 + MOST_REDIRECTS, ends=ends_in(FEED_LIMIT_SECONDS))
-    answer = asked_of_rsshub(address, rsshub, key, validators, allowance, feed_limit)
+    instance = rsshub_instance(rsshub, address, routes)
+    answer = asked_of_rsshub(address, instance, key, validators, allowance, feed_limit)
     if answer.status == HTTPStatus.NOT_MODIFIED:
         return Unchanged()
     if answer.status != HTTPStatus.OK:
-        raise route_refused(address, rsshub, answer)
+        raise route_refused(address, instance, answer)
     return changed(answer)
 
 
@@ -570,14 +727,16 @@ def rules_limit(status: int, declared: str) -> Limit:
     return page_limit(status, declared)
 
 
-def rules_of(rsshub: str, key: str | None, ends: float) -> HeldRules:
+def rules_of(instance: Instance, key: str | None, ends: float) -> HeldRules:
     # The radar rules of the instance, fetched with one request within their own bounds and
     # what is left of the discovery's minute. Rules that hold more than the fetcher makes ready
     # are told as RSSHub's.
     allowance = Allowance(requests=1, ends=min(ends, ends_in(RULES_LIMIT_SECONDS)))
-    outgrown = RSSHubFault(RULES_OUTGROWN.format(instance=rsshub.rstrip(ROUTE_APART)))
+    outgrown = RSSHubFault(
+        RULES_OUTGROWN.format(instance=instance.address.rstrip(PATH_APART)), RULES_OUTGROWN_SHARED
+    )
     try:
-        answer = asked_of_rsshub(RULES_ADDRESS, rsshub, key, Validators(), allowance, rules_limit)
+        answer = asked_of_rsshub(RULES_ADDRESS, instance, key, Validators(), allowance, rules_limit)
     except Oversized as failure:
         raise outgrown from failure
     if answer.status != HTTPStatus.OK:
@@ -588,12 +747,14 @@ def rules_of(rsshub: str, key: str | None, ends: float) -> HeldRules:
         raise outgrown from failure
 
 
-def radar_routes(address: str, rsshub: str, key: str | None, ends: float) -> list[RadarRoute]:
+def radar_routes(
+    address: str, instance: Instance, key: str | None, ends: float
+) -> list[RadarRoute]:
     # The routes RSSHub's rules give for an address; none where the instance answers with what
     # is not its rules. An instance that does not answer, a key it refuses, and rules that hold
     # more than infonium reads, are told.
     try:
-        rules = rules_of(rsshub, key, ends)
+        rules = rules_of(instance, key, ends)
     except RSSHubFault:
         raise
     except (UnreadableFeed, httpx.HTTPError, httpx.InvalidURL, ValidationError):
@@ -620,24 +781,25 @@ def best_routes(address: str, found: list[RadarRoute]) -> list[str]:
 
 
 def routes_by_rules(
-    address: str, rsshub: str, key: str | None, ends: float, refusal: Exception
+    address: str, instance: Instance, key: str | None, ends: float, refusal: Exception
 ) -> list[str]:
     # The route RSSHub's rules give for an address that its site's own means refused, for the
     # reason given. Where a fault of the instance kept its rules from being asked, the reader is
     # told why the address leads to no feed, and the fault. Where the site itself was not
     # reached, an instance that does not answer gives no route, and another fault is told alone.
     try:
-        return best_routes(address, radar_routes(address, rsshub, key, ends))
+        return best_routes(address, radar_routes(address, instance, key, ends))
     except RSSHubFault as fault:
         if isinstance(refusal, UnreadableFeed):
             said = NO_FEED_NOR_ROUTE.format(refusal=refusal, fault=fault)
-            raise RSSHubFault(said) from fault
+            shared = NO_FEED_NOR_ROUTE.format(refusal=refusal.shared, fault=fault.shared)
+            raise RSSHubFault(said, shared) from fault
         if isinstance(fault, SilentRSSHub):
             return []
         raise
 
 
-def found_at(address: str, allowance: Allowance) -> Discovered:
+def found_at(address: str, allowance: Allowance, instance: Instance) -> Discovered:
     # The feed an address leads to by its site's own means: a show on Apple Podcasts, a channel
     # or a playlist of YouTube named by its id, the feed itself, or a page that leads to one.
     parts = urlsplit(address)
@@ -645,13 +807,13 @@ def found_at(address: str, allowance: Allowance) -> Discovered:
     shows = APPLE_SHOW.findall(parts.path) if host == APPLE_PODCASTS_HOST else []
     kept = youtube_feed(address) if host in YOUTUBE_HOSTS else []
     if shows:
-        return apple_podcasts_feed(address, shows[-1], allowance)
+        return apple_podcasts_feed(address, shows[-1], allowance, instance)
     if kept:
-        return feed_at(kept[0], allowance)
-    return discovered_at(address, allowance)
+        return feed_at(kept[0], allowance, instance)
+    return discovered_at(address, allowance, instance)
 
 
-def found_by_rules(address: str, rsshub: str, key: str | None) -> Discovered:
+def found_by_rules(address: str, instance: Instance, key: str | None) -> Discovered:
     # The feed an address leads to by the rules above; where none of them leads to a feed, as
     # where the site turns infonium away, the route of the rule of RSSHub that matches the
     # address best, and where none matches it, why the rest found no feed; where a fault of the
@@ -665,30 +827,39 @@ def found_by_rules(address: str, rsshub: str, key: str | None) -> Discovered:
         kept = route_address(address[len(RSSHUB_SCHEME) :])
         if not re.fullmatch(ROUTE_ADDRESS_PATTERN, kept):
             raise UnreadableFeed(NOT_AN_ADDRESS.format(address=address))
-        return routed_feed(kept, rsshub, key, Allowance(requests=MOST_REQUESTS, ends=ends))
+        return routed_feed(kept, instance, key, Allowance(requests=MOST_REQUESTS, ends=ends))
     if not web_addresses([address], address):
         raise UnreadableFeed(NOT_AN_ADDRESS.format(address=address))
     try:
         site = Allowance(requests=MOST_REQUESTS - KEPT_FOR_RSSHUB, ends=ends)
-        return found_at(address, site)
+        return found_at(address, site, instance)
     except (UnreadableFeed, httpx.HTTPError, httpx.InvalidURL) as refusal:
-        routes = routes_by_rules(address, rsshub, key, ends, refusal)
+        routes = routes_by_rules(address, instance, key, ends, refusal)
         if not routes:
             raise
-    return routed_feed(routes[0], rsshub, key, Allowance(requests=KEPT_FOR_RSSHUB, ends=ends))
+    return routed_feed(routes[0], instance, key, Allowance(requests=KEPT_FOR_RSSHUB, ends=ends))
 
 
-def discovered_feed(address: str, rsshub: str, key: str | None = None) -> Discovered:
+def discovered_feed(
+    address: str,
+    rsshub: str,
+    key: str | None = None,
+    routes: RoutesAsked = RoutesAsked.NAMING_NO_HOST,
+) -> Discovered:
     # The feed that an address a reader gave leads to: the feed itself, a page that names its
     # feed, a show or a channel whose site keeps its feed elsewhere, or a route of the RSSHub
-    # instance at the address given, asked with its key where it is given one. Shows on Apple
-    # Podcasts, and YouTube's channels and playlists named by their ids, are found by their
-    # addresses alone. Whichever rule refuses the address, the reader is told what they may give
-    # instead; where the instance itself is at fault, that is told, and no route is advised. A
-    # failure to connect is left as httpx raises it.
+    # instance at the address given, of the routes given, asked with its key where it is given
+    # one. Shows on Apple Podcasts, and YouTube's channels and playlists named by their ids, are
+    # found by their addresses alone. Whichever rule refuses the address, the reader is told what
+    # they may give instead; where the instance itself is at fault, that is told, and no route is
+    # advised. A failure to connect is left as httpx raises it, and an address that leads off the
+    # public internet as egress does.
     try:
-        return found_by_rules(address, rsshub, key)
+        return found_by_rules(address, rsshub_instance(rsshub, address, routes), key)
     except RSSHubFault:
         raise
+    except AdminsRoute as refusal:
+        advised = FEED_ADVISED.format(sentence=refusal)
+        raise UnreadableFeed(advised, FEED_ADVISED.format(sentence=refusal.shared)) from refusal
     except UnreadableFeed as refusal:
-        raise UnreadableFeed(with_advice(str(refusal))) from refusal
+        raise UnreadableFeed(with_advice(str(refusal)), with_advice(refusal.shared)) from refusal

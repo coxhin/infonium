@@ -1,5 +1,6 @@
 import { useEffect, type ReactNode } from "react";
 import type { Anchors, ItemDocument, ItemEntry } from "./client";
+import { ORIGINAL } from "./commonwords";
 import { itemTitle } from "./entry";
 import { reasonOf } from "./loading";
 import type { Marking } from "./marking";
@@ -8,6 +9,7 @@ import { Reader, showPassage, usePassageKept, type Playing } from "./reader";
 import type { Setting } from "./setting";
 import type { TranslationState } from "./translation";
 import { WebpageView } from "./webpage";
+import type { Words } from "./words";
 import type { ZoomKind } from "./zoom";
 
 export const PDF_MEDIA_TYPE = "application/pdf";
@@ -45,7 +47,7 @@ export type ViewContext = {
 // translation is the only kind for which a translation is asked for.
 export type View = {
   name: ViewName;
-  label: string;
+  label: Words;
   showsTranslation: boolean;
   size?: ZoomKind;
   Draw: (context: ViewContext) => ReactNode;
@@ -96,19 +98,24 @@ function TextView({
 
 const PAGES: View = {
   name: "pages",
-  label: "原件",
+  label: ORIGINAL,
   showsTranslation: true,
   size: "pages",
   Draw: PagesView,
 };
 const TEXT: View = {
   name: "text",
-  label: "文本",
+  label: { zh: "文本", en: "Text" },
   showsTranslation: true,
   size: "text",
   Draw: TextView,
 };
-const WEBPAGE: View = { name: "webpage", label: "原件", showsTranslation: true, Draw: WebpageView };
+const WEBPAGE: View = {
+  name: "webpage",
+  label: ORIGINAL,
+  showsTranslation: true,
+  Draw: WebpageView,
+};
 
 // The views of a source, as its document says what the source is, the first being the one
 // the reader opens on. Every source has its text; a PDF also has its pages, and a web article

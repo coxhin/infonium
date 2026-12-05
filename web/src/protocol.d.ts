@@ -4,6 +4,57 @@
  */
 
 export interface paths {
+    "/api/account/password": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Change Password */
+        put: operations["change_password_api_account_password_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/account/welcomed": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Mark Welcomed */
+        post: operations["mark_welcomed_api_account_welcomed_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/accounts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Register */
+        post: operations["register_api_accounts_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/conversation": {
         parameters: {
             query?: never;
@@ -139,6 +190,41 @@ export interface paths {
         put?: never;
         post?: never;
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/invites": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Invites */
+        get: operations["list_invites_api_invites_get"];
+        put?: never;
+        /** Make Invite */
+        post: operations["make_invite_api_invites_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/invites/{invite_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Revoke Invite */
+        delete: operations["revoke_invite_api_invites__invite_id__delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -490,6 +576,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/languages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Languages Offered */
+        get: operations["languages_offered_api_languages_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/models": {
         parameters: {
             query?: never;
@@ -556,6 +659,43 @@ export interface paths {
         put: operations["place_api_placements_put"];
         post?: never;
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/preferences": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Preferences Applied */
+        get: operations["preferences_applied_api_preferences_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Change Preferences */
+        patch: operations["change_preferences_api_preferences_patch"];
+        trace?: never;
+    };
+    "/api/session": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Session Now */
+        get: operations["session_now_api_session_get"];
+        put?: never;
+        /** Sign In */
+        post: operations["sign_in_api_session_post"];
+        /** Sign Out */
+        delete: operations["sign_out_api_session_delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -686,6 +826,23 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** AccountRefusal */
+        AccountRefusal: {
+            /** Detail */
+            detail: string;
+            kind: components["schemas"]["RefusalKind"];
+        };
+        /** AccountView */
+        AccountView: {
+            /** Admin */
+            admin: boolean;
+            /** Name */
+            name: string;
+            /** Owner */
+            owner: string;
+            /** Welcomed */
+            welcomed: boolean;
+        };
         /** AdmittedItem */
         AdmittedItem: {
             item: components["schemas"]["ItemEntry"];
@@ -818,11 +975,9 @@ export interface components {
         DigestStyleView: {
             /** Custom */
             custom: boolean;
-            /** Description */
-            description: string;
+            description: components["schemas"]["Words"];
             id: components["schemas"]["DigestStyle"];
-            /** Name */
-            name: string;
+            name: components["schemas"]["Words"];
         };
         /** DigestView */
         DigestView: {
@@ -862,6 +1017,14 @@ export interface components {
             kind: "drafted";
             /** Statements */
             statements: string[];
+        };
+        /** Expired */
+        Expired: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "expired";
         };
         /** Failed */
         Failed: {
@@ -1017,6 +1180,24 @@ export interface components {
             /** Standing */
             standing: components["schemas"]["Found"] | components["schemas"]["Lost"];
         };
+        /**
+         * InterfaceLanguage
+         * @enum {string}
+         */
+        InterfaceLanguage: "zh" | "en";
+        /** InviteDraft */
+        InviteDraft: {
+            /**
+             * Days
+             * @default 7
+             */
+            days: number;
+            /**
+             * Note
+             * @default
+             */
+            note: string;
+        };
         /** ItemEntry */
         ItemEntry: {
             /** Folder */
@@ -1073,6 +1254,21 @@ export interface components {
             media_type: string;
             /** Snapshot */
             snapshot: string;
+        };
+        /** LanguageView */
+        LanguageView: {
+            interface_names: components["schemas"]["Words"];
+            /** Name */
+            name: string;
+            /** Tag */
+            tag: string;
+        };
+        /** LanguagesView */
+        LanguagesView: {
+            /** Default */
+            default: string;
+            /** Languages */
+            languages: components["schemas"]["LanguageView"][];
         };
         /** Link */
         Link: {
@@ -1157,6 +1353,25 @@ export interface components {
             /** Text */
             text: string;
         };
+        /** ListedInvite */
+        ListedInvite: {
+            /**
+             * Expires
+             * Format: date-time
+             */
+            expires: string;
+            /** Id */
+            id: string;
+            /**
+             * Made
+             * Format: date-time
+             */
+            made: string;
+            /** Note */
+            note: string;
+            /** State */
+            state: components["schemas"]["Open"] | components["schemas"]["UsedBy"] | components["schemas"]["Expired"] | components["schemas"]["Revoked"];
+        };
         /** Lost */
         Lost: {
             /**
@@ -1185,6 +1400,12 @@ export interface components {
             models: components["schemas"]["ModelView"][];
             /** Translation */
             translation: string;
+        };
+        /** NewInvite */
+        NewInvite: {
+            /** Code */
+            code: string;
+            invite: components["schemas"]["ListedInvite"];
         };
         /** NoteDraft */
         NoteDraft: {
@@ -1253,6 +1474,14 @@ export interface components {
             passages: components["schemas"]["LinkedPassage"][];
             /** Title */
             title: string;
+        };
+        /** Open */
+        Open: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "open";
         };
         /** PageBlocks */
         PageBlocks: {
@@ -1344,6 +1573,13 @@ export interface components {
             /** Anchors */
             anchors: components["schemas"]["Anchor"][];
         };
+        /** PasswordChange */
+        PasswordChange: {
+            /** Current */
+            current: string;
+            /** New */
+            new: string;
+        };
         /** Placing */
         Placing: {
             /** Folder */
@@ -1427,6 +1663,30 @@ export interface components {
             /** Title */
             title: string;
         };
+        /** Preferences */
+        Preferences: {
+            /** Answering Model */
+            answering_model: string;
+            interface_language: components["schemas"]["InterfaceLanguage"];
+            /** Reading Language */
+            reading_language: string;
+            /** Translate On Opening */
+            translate_on_opening: boolean;
+            /** Translation Model */
+            translation_model: string;
+        };
+        /** PreferencesChange */
+        PreferencesChange: {
+            /** Answering Model */
+            answering_model?: string | null;
+            interface_language?: components["schemas"]["InterfaceLanguage"] | null;
+            /** Reading Language */
+            reading_language?: string | null;
+            /** Translate On Opening */
+            translate_on_opening?: boolean | null;
+            /** Translation Model */
+            translation_model?: string | null;
+        };
         /** Question */
         Question: {
             /** Text */
@@ -1473,6 +1733,21 @@ export interface components {
              */
             style: "brief" | "faq" | "flash" | "guide" | "outline" | "overview" | "paper";
         };
+        /**
+         * RefusalKind
+         * @enum {string}
+         */
+        RefusalKind: "accounts_off" | "not_signed_in" | "wrong_details" | "too_many_attempts" | "invite_unknown" | "invite_used" | "invite_expired" | "invite_revoked" | "invite_not_open" | "name_taken" | "name_not_allowed" | "password_too_short" | "password_too_long" | "wrong_password" | "not_admin";
+        /** Registration */
+        Registration: {
+            interface_language: components["schemas"]["InterfaceLanguage"];
+            /** Invite */
+            invite: string;
+            /** Name */
+            name: string;
+            /** Password */
+            password: string;
+        };
         /** Revision */
         Revision: {
             /** Document */
@@ -1487,6 +1762,19 @@ export interface components {
              * Format: date-time
              */
             read: string;
+        };
+        /** Revoked */
+        Revoked: {
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "revoked";
         };
         /** Searched */
         Searched: {
@@ -1536,6 +1824,38 @@ export interface components {
              */
             kind: "settled";
         };
+        /** SignIn */
+        SignIn: {
+            /** Name */
+            name: string;
+            /** Password */
+            password: string;
+        };
+        /** SignedIn */
+        SignedIn: {
+            account: components["schemas"]["AccountView"];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "signed_in";
+        };
+        /** SignedOut */
+        SignedOut: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "signed_out";
+        };
+        /** SingleUser */
+        SingleUser: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "single_user";
+        };
         /** SpeakerNaming */
         SpeakerNaming: {
             /** Name */
@@ -1548,6 +1868,10 @@ export interface components {
             /** Names */
             names: {
                 [key: string]: string;
+            };
+            /** Numbers */
+            numbers: {
+                [key: string]: number;
             };
         };
         /** Statement */
@@ -1752,8 +2076,7 @@ export interface components {
             document: string;
             /** Input Tokens */
             input_tokens: number;
-            /** Language */
-            language: string;
+            language: components["schemas"]["LanguageView"];
             /** Output Tokens */
             output_tokens: number;
             /** Progress */
@@ -1829,6 +2152,21 @@ export interface components {
             /** Name */
             name: string;
         };
+        /** UsedBy */
+        UsedBy: {
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "used";
+            /** Name */
+            name: string;
+        };
         /** ValidationError */
         ValidationError: {
             /** Context */
@@ -1842,6 +2180,13 @@ export interface components {
             /** Error Type */
             type: string;
         };
+        /** Words */
+        Words: {
+            /** En */
+            en: string;
+            /** Zh */
+            zh: string;
+        };
     };
     responses: never;
     parameters: never;
@@ -1851,6 +2196,189 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    change_password_api_account_password_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PasswordChange"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountRefusal"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountRefusal"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountRefusal"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountRefusal"];
+                };
+            };
+        };
+    };
+    mark_welcomed_api_account_welcomed_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountView"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountRefusal"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountRefusal"];
+                };
+            };
+        };
+    };
+    register_api_accounts_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Registration"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountView"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountRefusal"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountRefusal"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountRefusal"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountRefusal"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountRefusal"];
+                };
+            };
+        };
+    };
     library_conversation_api_conversation_get: {
         parameters: {
             query?: never;
@@ -1869,12 +2397,21 @@ export interface operations {
                     "application/json": components["schemas"]["Conversation"];
                 };
             };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountRefusal"];
+                };
+            };
         };
     };
     ask_about_library_api_conversation_post: {
         parameters: {
             query?: {
-                /** @description The model to ask, one of those GET /api/models offers; without one, the default of the operation */
+                /** @description The model to ask, one of those GET /api/models offers; without one, the owner's preference for the operation */
                 model?: string | null;
             };
             header?: never;
@@ -1894,6 +2431,15 @@ export interface operations {
                 };
                 content: {
                     "application/jsonl": unknown;
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountRefusal"];
                 };
             };
             /** @description Conflict */
@@ -1941,6 +2487,15 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountRefusal"];
+                };
+            };
             /** @description Conflict */
             409: {
                 headers: {
@@ -1970,6 +2525,15 @@ export interface operations {
                     "application/json": components["schemas"]["DigestStyleView"][];
                 };
             };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountRefusal"];
+                };
+            };
         };
     };
     document_picture_api_documents__document_id__pictures__name__get: {
@@ -1990,6 +2554,15 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountRefusal"];
+                };
             };
             /** @description Not Found */
             404: {
@@ -2029,6 +2602,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SpeakersView"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountRefusal"];
                 };
             };
             /** @description Not Found */
@@ -2076,6 +2658,15 @@ export interface operations {
                     "application/json": components["schemas"]["SpeakersView"];
                 };
             };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountRefusal"];
+                };
+            };
             /** @description Not Found */
             404: {
                 headers: {
@@ -2114,6 +2705,15 @@ export interface operations {
                     "application/json": components["schemas"]["FolderView"][];
                 };
             };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountRefusal"];
+                };
+            };
         };
     };
     make_folder_api_folders_post: {
@@ -2136,6 +2736,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["FolderView"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountRefusal"];
                 };
             };
             /** @description Conflict */
@@ -2175,6 +2784,15 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountRefusal"];
+                };
             };
             /** @description Not Found */
             404: {
@@ -2218,6 +2836,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["FolderView"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountRefusal"];
                 };
             };
             /** @description Not Found */
@@ -2267,6 +2894,169 @@ export interface operations {
                     "application/json": components["schemas"]["ItemHighlights"][];
                 };
             };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountRefusal"];
+                };
+            };
+        };
+    };
+    list_invites_api_invites_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ListedInvite"][];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountRefusal"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountRefusal"];
+                };
+            };
+        };
+    };
+    make_invite_api_invites_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InviteDraft"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NewInvite"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountRefusal"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountRefusal"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    revoke_invite_api_invites__invite_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                invite_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountRefusal"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountRefusal"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Failure"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountRefusal"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
         };
     };
     list_items_api_items_get: {
@@ -2285,6 +3075,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ItemEntry"][];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountRefusal"];
                 };
             };
         };
@@ -2309,6 +3108,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ItemEntry"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountRefusal"];
                 };
             };
             /** @description Validation Error */
@@ -2353,6 +3161,15 @@ export interface operations {
                     "application/json": components["schemas"]["Failure"];
                 };
             };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountRefusal"];
+                };
+            };
             /** @description Validation Error */
             422: {
                 headers: {
@@ -2382,6 +3199,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ItemEntry"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountRefusal"];
                 };
             };
             /** @description Not Found */
@@ -2424,6 +3250,15 @@ export interface operations {
                     "application/json": components["schemas"]["Conversation"];
                 };
             };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountRefusal"];
+                };
+            };
             /** @description Not Found */
             404: {
                 headers: {
@@ -2447,7 +3282,7 @@ export interface operations {
     ask_about_item_api_items__item_id__conversation_post: {
         parameters: {
             query?: {
-                /** @description The model to ask, one of those GET /api/models offers; without one, the default of the operation */
+                /** @description The model to ask, one of those GET /api/models offers; without one, the owner's preference for the operation */
                 model?: string | null;
             };
             header?: never;
@@ -2469,6 +3304,15 @@ export interface operations {
                 };
                 content: {
                     "application/jsonl": unknown;
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountRefusal"];
                 };
             };
             /** @description Not Found */
@@ -2527,6 +3371,15 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountRefusal"];
+                };
+            };
             /** @description Not Found */
             404: {
                 headers: {
@@ -2559,7 +3412,7 @@ export interface operations {
     write_digest_api_items__item_id__digest_post: {
         parameters: {
             query?: {
-                /** @description The model to ask, one of those GET /api/models offers; without one, the default of the operation */
+                /** @description The model to ask, one of those GET /api/models offers; without one, the owner's preference for the operation */
                 model?: string | null;
             };
             header?: never;
@@ -2581,6 +3434,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DigestView"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountRefusal"];
                 };
             };
             /** @description Not Found */
@@ -2641,6 +3503,15 @@ export interface operations {
                     "application/json": components["schemas"]["DigestView"][];
                 };
             };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountRefusal"];
+                };
+            };
             /** @description Not Found */
             404: {
                 headers: {
@@ -2681,6 +3552,15 @@ export interface operations {
                     "application/json": components["schemas"]["DocumentView"];
                 };
             };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountRefusal"];
+                };
+            };
             /** @description Not Found */
             404: {
                 headers: {
@@ -2719,6 +3599,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HighlightView"][];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountRefusal"];
                 };
             };
             /** @description Not Found */
@@ -2763,6 +3652,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HighlightView"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountRefusal"];
                 };
             };
             /** @description Not Found */
@@ -2813,6 +3711,15 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountRefusal"];
+                };
+            };
             /** @description Not Found */
             404: {
                 headers: {
@@ -2858,6 +3765,15 @@ export interface operations {
                     "application/json": components["schemas"]["HighlightView"];
                 };
             };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountRefusal"];
+                };
+            };
             /** @description Not Found */
             404: {
                 headers: {
@@ -2901,6 +3817,15 @@ export interface operations {
                     "text/html": string;
                 };
             };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountRefusal"];
+                };
+            };
             /** @description Not Found */
             404: {
                 headers: {
@@ -2941,6 +3866,15 @@ export interface operations {
                     "application/json": components["schemas"]["PageBlocks"];
                 };
             };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountRefusal"];
+                };
+            };
             /** @description Not Found */
             404: {
                 headers: {
@@ -2979,6 +3913,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ItemEntry"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountRefusal"];
                 };
             };
             /** @description Not Found */
@@ -3030,6 +3973,15 @@ export interface operations {
                     "application/json": components["schemas"]["ItemRevisions"];
                 };
             };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountRefusal"];
+                };
+            };
             /** @description Not Found */
             404: {
                 headers: {
@@ -3072,6 +4024,15 @@ export interface operations {
                     "application/json": components["schemas"]["DocumentView"];
                 };
             };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountRefusal"];
+                };
+            };
             /** @description Not Found */
             404: {
                 headers: {
@@ -3112,6 +4073,15 @@ export interface operations {
                     "application/json": components["schemas"]["ItemEntry"];
                 };
             };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountRefusal"];
+                };
+            };
             /** @description Not Found */
             404: {
                 headers: {
@@ -3149,6 +4119,15 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountRefusal"];
+                };
             };
             /** @description Not Found */
             404: {
@@ -3192,6 +4171,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Found"] | components["schemas"]["Lost"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountRefusal"];
                 };
             };
             /** @description Not Found */
@@ -3243,6 +4231,15 @@ export interface operations {
                     "application/json": components["schemas"]["TranslationView"];
                 };
             };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountRefusal"];
+                };
+            };
             /** @description Not Found */
             404: {
                 headers: {
@@ -3266,7 +4263,7 @@ export interface operations {
     ensure_translation_api_items__item_id__translation_put: {
         parameters: {
             query?: {
-                /** @description The model to ask, one of those GET /api/models offers; without one, the default of the operation */
+                /** @description The model to ask, one of those GET /api/models offers; without one, the owner's preference for the operation */
                 model?: string | null;
             };
             header?: never;
@@ -3284,6 +4281,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TranslationView"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountRefusal"];
                 };
             };
             /** @description Not Found */
@@ -3309,7 +4315,7 @@ export interface operations {
     translate_anew_api_items__item_id__translation_post: {
         parameters: {
             query?: {
-                /** @description The model to ask, one of those GET /api/models offers; without one, the default of the operation */
+                /** @description The model to ask, one of those GET /api/models offers; without one, the owner's preference for the operation */
                 model?: string | null;
             };
             header?: never;
@@ -3327,6 +4333,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TranslationView"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountRefusal"];
                 };
             };
             /** @description Not Found */
@@ -3352,7 +4367,7 @@ export interface operations {
     retranslate_block_api_items__item_id__translation_blocks__block_number__post: {
         parameters: {
             query?: {
-                /** @description The model to ask, one of those GET /api/models offers; without one, the default of the operation */
+                /** @description The model to ask, one of those GET /api/models offers; without one, the owner's preference for the operation */
                 model?: string | null;
             };
             header?: never;
@@ -3372,6 +4387,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TranslatedBlock"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountRefusal"];
                 };
             };
             /** @description Not Found */
@@ -3421,6 +4445,35 @@ export interface operations {
             };
         };
     };
+    languages_offered_api_languages_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LanguagesView"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountRefusal"];
+                };
+            };
+        };
+    };
     models_offered_api_models_get: {
         parameters: {
             query?: never;
@@ -3437,6 +4490,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ModelsView"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountRefusal"];
                 };
             };
         };
@@ -3457,6 +4519,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["NoteEntry"][];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountRefusal"];
                 };
             };
         };
@@ -3481,6 +4552,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["NoteView"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountRefusal"];
                 };
             };
             /** @description Not Found */
@@ -3532,6 +4612,15 @@ export interface operations {
                     "application/json": components["schemas"]["NoteView"];
                 };
             };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountRefusal"];
+                };
+            };
             /** @description Not Found */
             404: {
                 headers: {
@@ -3574,6 +4663,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["NoteView"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountRefusal"];
                 };
             };
             /** @description Not Found */
@@ -3632,6 +4730,15 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountRefusal"];
+                };
+            };
             /** @description Not Found */
             404: {
                 headers: {
@@ -3672,6 +4779,15 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountRefusal"];
+                };
+            };
             /** @description Not Found */
             404: {
                 headers: {
@@ -3701,6 +4817,202 @@ export interface operations {
             };
         };
     };
+    preferences_applied_api_preferences_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Preferences"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountRefusal"];
+                };
+            };
+        };
+    };
+    change_preferences_api_preferences_patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PreferencesChange"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Preferences"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountRefusal"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    session_now_api_session_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SingleUser"] | components["schemas"]["SignedOut"] | components["schemas"]["SignedIn"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountRefusal"];
+                };
+            };
+        };
+    };
+    sign_in_api_session_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SignIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountView"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountRefusal"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountRefusal"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountRefusal"];
+                };
+            };
+        };
+    };
+    sign_out_api_session_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountRefusal"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountRefusal"];
+                };
+            };
+        };
+    };
     list_subscriptions_api_subscriptions_get: {
         parameters: {
             query?: never;
@@ -3717,6 +5029,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SubscriptionView"][];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountRefusal"];
                 };
             };
             /** @description Service Unavailable */
@@ -3761,6 +5082,15 @@ export interface operations {
                     "application/json": components["schemas"]["Failure"];
                 };
             };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountRefusal"];
+                };
+            };
             /** @description Validation Error */
             422: {
                 headers: {
@@ -3799,6 +5129,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SubscriptionView"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountRefusal"];
                 };
             };
             /** @description Not Found */
@@ -3847,6 +5186,15 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountRefusal"];
+                };
             };
             /** @description Not Found */
             404: {
@@ -3901,6 +5249,15 @@ export interface operations {
                     "application/json": components["schemas"]["SubscriptionView"];
                 };
             };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountRefusal"];
+                };
+            };
             /** @description Not Found */
             404: {
                 headers: {
@@ -3948,6 +5305,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SubscriptionView"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountRefusal"];
                 };
             };
             /** @description Not Found */
@@ -4003,6 +5369,15 @@ export interface operations {
                     "application/json": components["schemas"]["PostingView"][];
                 };
             };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountRefusal"];
+                };
+            };
             /** @description Not Found */
             404: {
                 headers: {
@@ -4054,6 +5429,15 @@ export interface operations {
                     "application/json": components["schemas"]["PostingView"];
                 };
             };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountRefusal"];
+                };
+            };
             /** @description Not Found */
             404: {
                 headers: {
@@ -4101,6 +5485,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SubscriptionView"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountRefusal"];
                 };
             };
             /** @description Not Found */

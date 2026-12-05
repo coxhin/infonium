@@ -2,9 +2,20 @@ import { useMemo, type ReactNode, type Ref } from "react";
 import type { Block, ItemEntry } from "./client";
 import { clockTime } from "./clocktime";
 import { pagePlaces } from "./places";
-import { MEDIA_NAMES } from "./sidebarselection";
+import { ITEM_MEDIA_NAMES } from "./sidebarselection";
+import { useWords, type Words } from "./words";
 import { PERCENT, useZoom, type ZoomKind } from "./zoom";
 import "./statusline.css";
+
+// What follows a count of a PDF's pages or of a web page's blocks.
+const PAGES: Words<(count: number) => string> = {
+  zh: () => " 页",
+  en: (count) => (count === 1 ? " page" : " pages"),
+};
+const PARAGRAPHS: Words<(count: number) => string> = {
+  zh: () => " 段",
+  en: (count) => (count === 1 ? " paragraph" : " paragraphs"),
+};
 
 // A figure among the words of the status line, in the face of figures.
 export function Figure({ children }: { children: ReactNode }) {
@@ -39,11 +50,13 @@ export function Extent({
   length: number | undefined;
   size: ZoomKind | undefined;
 }) {
+  const say = useWords();
   const last = useMemo(() => lastPage(blocks), [blocks]);
   const isRecording = media === "recording";
+  const count = media === "pdf" ? (pages ?? last) : blocks.length;
   return (
     <span className="extent">
-      {media !== null && MEDIA_NAMES[media]}
+      {media !== null && say(ITEM_MEDIA_NAMES[media])}
       {isRecording && length !== undefined && (
         <>
           {" · "}
@@ -53,8 +66,8 @@ export function Extent({
       {!isRecording && (
         <>
           {" · "}
-          <Figure>{media === "pdf" ? (pages ?? last) : blocks.length}</Figure>
-          {media === "pdf" ? " 页" : " 段"}
+          <Figure>{count}</Figure>
+          {say(media === "pdf" ? PAGES : PARAGRAPHS)(count)}
         </>
       )}
       {size !== undefined && (

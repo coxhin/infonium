@@ -224,9 +224,24 @@
   /* A failure said on the actions on a selection, whose bar is the theme's opposite: the other
      theme's --failure. */
   --tip-failure: light-dark(var(--failure-dark), var(--failure-light));
-  /* The face a translation set over a PDF's page is printed in, which its fitting measured. */
+  /* The faces a translation set over a PDF's page is printed in, which its fitting measures in:
+     one for each reading language's letters, a serif face first. The first is Simplified
+     Chinese's, and every language's without a face of its own. */
   --font-page-translation:
     "Noto Serif CJK SC", "Source Han Serif SC", "Songti SC", "Noto Sans CJK SC", serif;
+  --font-page-translation-zh-hant:
+    "Noto Serif CJK TC", "Source Han Serif TC", "Songti TC", "PMingLiU", "AR PL UMing TW",
+    "Noto Sans CJK TC", serif;
+  --font-page-translation-ja:
+    "Noto Serif CJK JP", "Source Han Serif JP", "Hiragino Mincho ProN", "Yu Mincho", "IPAMincho",
+    "Noto Sans CJK JP", serif;
+  --font-page-translation-ko:
+    "Noto Serif CJK KR", "Source Han Serif KR", "AppleMyungjo", "Batang", "Baekmuk Batang",
+    "Noto Sans CJK KR", serif;
+  --font-page-translation-latin:
+    "Iowan Old Style", "Charter", "Noto Serif", "Liberation Serif", "Times New Roman", serif;
+  --font-page-translation-cyrillic:
+    "PT Serif", "Noto Serif", "Liberation Serif", "Times New Roman", serif;
   /* The mark at the foot of a flow cut short: a part of its flow's size, never too small to see. */
   --fs-cut-mark: max(0.7em, 9px);
   /* The height of the status line, its rule included, while it says no more than one row holds. */

@@ -9,11 +9,11 @@ from pathlib import Path
 from types import FrameType
 from typing import Any
 
-import httpx
 import pytest
 from hypothesis import given
 from pydantic import BaseModel
 
+from infonium import egress
 from infonium.subscriptions.feed import (
     UnreadableFeed,
     read_feed,
@@ -317,15 +317,15 @@ def test_a_feed_that_refers_to_a_file_of_this_machine_reads_no_file(
     )
 
 
-def no_fetch(method: str, url: str, **options: Any) -> Any:
-    pytest.fail(f"reading a feed fetched {url}")
+def no_fetch() -> Any:
+    pytest.fail("reading a feed made a transport for a fetch")
 
 
 @pytest.mark.parametrize("sample", sorted(REMOTE_SAMPLES))
 def test_a_feed_that_refers_to_what_a_server_holds_fetches_nothing(
     sample: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(httpx, "stream", no_fetch)
+    monkeypatch.setattr(egress, "public_transport", no_fetch)
     with touches().watched() as touched:
         read_or_refused(REMOTE_SAMPLES[sample].encode(), RSS_KIND, ADDRESS)
     assert not touched, f"reading a feed with {sample} touched {touched}"

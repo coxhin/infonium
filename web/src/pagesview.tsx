@@ -2,7 +2,7 @@ import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { layoutOf, placedOf, translatedText, writtenUnspaced, type AreaText } from "./areas";
 import { useArrivalPosition } from "./arrival";
 import { sourceLink, type PagePlace, type TranslatedBlock } from "./client";
-import { useWatching } from "./entrance";
+import { useWatching } from "./comingin";
 import { NO_MARKING } from "./marking";
 import { PageViewer, type PageMarks } from "./pages";
 import { PageText } from "./pagelines";
@@ -16,10 +16,15 @@ import { SEGMENT_GAP } from "./translated";
 import { Arriving } from "./translatedflow";
 import { linkedAreas, sourceLinksOn, type SourceLink } from "./translatedlinks";
 import type { Pointed, ViewContext } from "./views";
+import { useWords, type Words } from "./words";
 
 const NO_PAGES: PagePlace[] = [];
 const NO_LINKS: ReadonlyMap<number, PageLink[]> = new Map();
 const NO_BLOCKS: ReadonlyMap<number, TranslatedBlock> = new Map();
+const TABLES_UNTRANSLATED: Words = {
+  zh: "页面上的表格仍是原文；表格的译文在「文本」里。",
+  en: "Tables on the pages are left in the source; their translation is in “Text”.",
+};
 
 // Where each block's translation is set is worked out once for each translation of it.
 const placedKept = new WeakMap<TranslatedBlock, AreaText[]>();
@@ -54,6 +59,7 @@ export function PagesView({
   onShow,
   onCounted,
 }: ViewContext) {
+  const say = useWords();
   // A document's text and its places never change under its id: a reading that settles into
   // the document on show gives at most its figures the pictures they lacked, which the pages do
   // not draw. So what the pages are worked out from is the blocks the document first came with,
@@ -157,8 +163,8 @@ export function PagesView({
     const unspaced = writtenUnspaced(
       [...translation.blocks.values()].map((block) => translatedText(block, SEGMENT_GAP).text),
     );
-    return pageTextsOf(onPages, layout, unspaced);
-  }, [shown, translation.blocks, blocks, layout, sourceLinks]);
+    return pageTextsOf(onPages, layout, unspaced, translation.lang);
+  }, [shown, translation.blocks, translation.lang, blocks, layout, sourceLinks]);
   // The passage pointed at, as it glows: its words on the source's lines, and where a
   // translation is on show, the sentences of each block's translation that stand for them.
   const glow = useMemo<Glow | undefined>(() => {
@@ -194,7 +200,7 @@ export function PagesView({
   return (
     <>
       {shown && hasTables && (
-        <p className="pages-note">页面上的表格仍是原文；表格的译文在「文本」里。</p>
+        <p className="pages-note">{say(TABLES_UNTRANSLATED)}</p>
       )}
       <Arriving value={arriving}>
         <PageViewer

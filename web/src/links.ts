@@ -1,6 +1,8 @@
 import { useSyncExternalStore } from "react";
 
 const ITEM_LINK = /^#\/items\/([0-9a-f]+)(?:\/revisions\/([1-9][0-9]*))?$/;
+// The link of the settings page, which opens in the reader's place.
+export const SETTINGS_LINK = "#/settings";
 
 // What a link of the app opens: an item, as the document it holds now or, where the link
 // names one, as an earlier revision of it.
@@ -35,11 +37,15 @@ function onLinkChange(notify: () => void): () => void {
 }
 
 function currentLink(): string {
+  if (location.hash === SETTINGS_LINK) {
+    return SETTINGS_LINK;
+  }
   const linked = linkedItem(location.hash);
   return linked === undefined ? "" : linkOf(linked);
 }
 
-// The link the window is at, as the app writes it; empty where it opens no item.
+// The link the window is at, as the app writes it; empty where it opens neither an item nor the
+// settings page.
 export function useLink(): string {
   return useSyncExternalStore(onLinkChange, currentLink);
 }

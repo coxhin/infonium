@@ -1,0 +1,145 @@
+/* The admin's invite codes on the settings page: the note and the press that makes a code, the code
+   just made in a box of its own, and the list of codes, one to a row. */
+
+/* Making a code: the note and the press beside it, the press under it where the room is short. */
+.invite-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 0.5rem;
+  max-width: 30rem;
+}
+
+.invite-form .field {
+  flex: 1 1 14rem;
+}
+
+.new-code {
+  max-width: 30rem;
+  margin-top: 1rem;
+  padding: 0.875rem 1rem;
+  border: 1px solid var(--line-2);
+  border-radius: var(--r-pop);
+  background: var(--surface-2);
+  animation: var(--pop);
+}
+
+.new-code-heading {
+  margin: 0 0 0.375rem;
+  color: var(--ink-2);
+  font-size: var(--fs-s);
+  font-weight: 600;
+}
+
+.new-code-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1rem;
+}
+
+.new-code-text {
+  font-family: var(--font-mono);
+  font-size: var(--fs-h3);
+  letter-spacing: 0.04em;
+  user-select: all;
+  -webkit-user-select: all;
+}
+
+.new-code-line {
+  margin: 0.5rem 0 0;
+  color: var(--ink-2);
+  font-size: var(--fs-s);
+}
+
+.new-code + .setting-subheading,
+.invite-form + .setting-subheading,
+.status + .setting-subheading {
+  margin-top: 1.5rem;
+}
+
+.invites {
+  max-width: 37rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  container-type: inline-size;
+}
+
+/* A code: its note and how it stands on one line, when it was made and when it expires and the
+   press that revokes it on the next. The note keeps some room, and a long name in how the code
+   stands wraps. */
+.invite {
+  display: grid;
+  grid-template-columns: minmax(8rem, 1fr) auto;
+  align-items: baseline;
+  gap: 0.125rem 1rem;
+  padding: 0.5rem 0;
+  border-top: 1px solid var(--line);
+}
+
+.invite-note {
+  overflow-wrap: anywhere;
+}
+
+.invite-state,
+.invite-made {
+  color: var(--ink-2);
+  font-size: var(--fs-s);
+}
+
+.invite-state {
+  overflow-wrap: anywhere;
+  text-align: end;
+}
+
+.invite[data-state="open"] .invite-state {
+  color: var(--accent-ink);
+}
+
+.invite-made {
+  color: var(--ink-3);
+}
+
+/* A code that cannot be revoked has nothing beside when it was made and expires, which takes the
+   whole line. */
+.invite:not(:has(> button)) > .invite-made {
+  grid-column: 1 / -1;
+}
+
+.invite > button.bare {
+  justify-self: end;
+  font-size: var(--fs-s);
+}
+
+.invite-confirm {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.25rem 0.75rem;
+  color: var(--ink-2);
+  font-size: var(--fs-s);
+}
+
+.invite > .status {
+  grid-column: 1 / -1;
+  margin: 0;
+  font-size: var(--fs-s);
+}
+
+/* In a narrow list, as on a phone, each part of a code takes a line of its own, so that a long
+   name in how it stands wraps rather than squeezing its note away. */
+@container (width <= 28rem) {
+  .invite {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .invite-state {
+    text-align: start;
+  }
+
+  .invite > button.bare {
+    justify-self: start;
+  }
+}

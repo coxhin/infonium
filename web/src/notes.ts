@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from "react";
+import { kept } from "./browserkeeping";
 import { readEntry, writeNote, type Anchors } from "./client";
 import { itemTitle } from "./entry";
 import { appended, quoteMarkdown, statementMarkdown } from "./notemarkdown";
@@ -25,6 +26,7 @@ import {
 } from "./notekeeping";
 import { noteName, openedNote, openNote } from "./notelist";
 import type { WordsPiece } from "./statementwords";
+import { ENGLISH_LIST, wordsNow, type Words } from "./words";
 
 // What is put into a note from elsewhere in the app, the one way to put it there, and the one
 // way to ask for a note to be shown.
@@ -45,19 +47,32 @@ export type Noted = { noteId: string; title: string };
 // asking for the same note again shows it again.
 export type Shown = { noteId: string; asking: number };
 
-const UNTITLED_SOURCE = "摘录";
-// What a source is called in an excerpt when it cannot be read; the excerpt is then refused
-// or kept as the note's own request says.
-const UNNAMED_SOURCE = "原文";
+// The title of a note made for an excerpt whose source has none, and what a source is called in
+// an excerpt when it cannot be read; the excerpt is then refused or kept as the note's own
+// request says. Both are written into the note in the language the interface is in then.
+const UNTITLED_SOURCE: Words = { zh: "摘录", en: "Excerpts" };
+const UNNAMED_SOURCE: Words = { zh: "原文", en: "Source" };
+// Why an excerpt is not in a note, and the sources it was taken from.
+const TAKEN_FROM: Words<(reason: string, titles: string[]) => string> = {
+  zh: (reason, titles) => `${reason}（摘自${titles.map((title) => `《${title}》`).join("、")}）`,
+  en: (reason, titles) =>
+    `${reason} (from ${ENGLISH_LIST.format(titles.map((title) => `“${title}”`))})`,
+};
 // How many times an excerpt is put into a note that was written elsewhere meanwhile.
 const ATTEMPTS = 3;
 
 const listeners = new Set<() => void>();
 let shown: Shown | undefined;
 // The note an excerpt was last put into in this tab, kept with the tab so that a reload keeps it.
-const LAST_NOTED_KEY = "infonium.lastNoted";
-let lastNoted: string | undefined = sessionStorage.getItem(LAST_NOTED_KEY) ?? undefined;
+const KEPT_LAST_NOTED = kept("lastNoted");
+let lastNoted: string | undefined;
 let excerpts: Promise<unknown> = Promise.resolve();
+
+// Reads the note this tab last put an excerpt into, as a library is drawn: only then is it known
+// whom the page is for, and what the tab kept for another account forgotten (browserkeeping.ts).
+export function readKeptLastNoted(): void {
+  lastNoted = KEPT_LAST_NOTED.read() ?? undefined;
+}
 
 // What the sources of an excerpt are called, by item, for those whose title could be read.
 async function sourceTitles(cited: Cited[]): Promise<Map<string, string>> {
@@ -83,13 +98,14 @@ function written(
   titles: ReadonlyMap<string, string>,
   taken: (passageId: string) => boolean,
 ): { markdown: string; linked: Map<string, Linked> } {
+  const unnamed = wordsNow(UNNAMED_SOURCE);
   const linked = new Map<string, Linked>();
   for (const one of citedOf(excerpt)) {
     const passageId = newPassageId((candidate) => taken(candidate) || linked.has(candidate));
     linked.set(passageId, {
       passage: { anchors: one.anchors },
       itemId: one.itemId,
-      title: titles.get(one.itemId) ?? UNNAMED_SOURCE,
+      title: titles.get(one.itemId) ?? unnamed,
       whereabouts: { kind: "found", anchors: one.anchors, exact: true },
     });
   }
@@ -98,7 +114,7 @@ function written(
     excerpt.kind === "quote"
       ? quoteMarkdown(
           excerpt.cited.anchors.map((anchor) => anchor.quote),
-          titles.get(excerpt.cited.itemId) ?? UNNAMED_SOURCE,
+          titles.get(excerpt.cited.itemId) ?? unnamed,
           passageId,
           excerpt.comment,
         )
@@ -110,24 +126,21 @@ function draftPassages(linked: ReadonlyMap<string, Linked>): Text["passages"] {
   return [...linked].map(([id, { passage }]) => ({ id, passage }));
 }
 
-function sourcesOf(titles: ReadonlyMap<string, string>): string {
-  return [...new Set(titles.values())].map((title) => `《${title}》`).join("、");
-}
-
 // Why an excerpt is not in a note, and the sources it was taken from where their titles were
 // read; the control that asked says that it was not noted.
 function notNoted(error: unknown, titles: ReadonlyMap<string, string>): Error {
   if (error instanceof NotSent) {
     return error;
   }
-  const from = titles.size === 0 ? "" : `（摘自${sourcesOf(titles)}）`;
-  return new Error(`${failureText(error)}${from}`);
+  const reason = failureText(error);
+  const sources = [...new Set(titles.values())];
+  return new Error(sources.length === 0 ? reason : wordsNow(TAKEN_FROM)(reason, sources));
 }
 
 async function intoNewNote(excerpt: Excerpt, titles: ReadonlyMap<string, string>): Promise<Noted> {
   const { markdown, linked } = written(excerpt, titles, () => false);
   const [first] = linked.values();
-  const title = first?.title || UNTITLED_SOURCE;
+  const title = first?.title || wordsNow(UNTITLED_SOURCE);
   const note = await writeNote({ title, markdown, passages: draftPassages(linked), edition: 1 });
   adopt(note);
   return { noteId: note.id, title };
@@ -154,10 +167,10 @@ async function intoNote(
       return undefined;
     }
     if (read.keeping.state === "overtaken") {
-      throw new NotSent(OVERTAKEN);
+      throw new NotSent(wordsNow(OVERTAKEN));
     }
     if (read.keeping.state === "removed") {
-      throw new NotSent(REMOVED);
+      throw new NotSent(wordsNow(REMOVED));
     }
     // What is under way goes first, so that the excerpt's own request is sent at once and
     // what comes of it is its own.
@@ -204,9 +217,12 @@ async function intoNote(
       throw error;
     }
     editor?.append(markdown);
-    return { noteId: currentId(noteId), title: noteName(before.title, appended(before.markdown, markdown)) };
+    return {
+      noteId: currentId(noteId),
+      title: noteName(before.title, appended(before.markdown, markdown), wordsNow),
+    };
   }
-  throw new NotSent(OVERTAKEN);
+  throw new NotSent(wordsNow(OVERTAKEN));
 }
 
 async function putDown(excerpt: Excerpt): Promise<Noted> {
@@ -217,7 +233,7 @@ async function putDown(excerpt: Excerpt): Promise<Noted> {
       (target === undefined ? undefined : await intoNote(target, excerpt, titles)) ??
       (await intoNewNote(excerpt, titles));
     lastNoted = noted.noteId;
-    sessionStorage.setItem(LAST_NOTED_KEY, noted.noteId);
+    KEPT_LAST_NOTED.keep(noted.noteId);
     return noted;
   } catch (error) {
     throw notNoted(error, titles);

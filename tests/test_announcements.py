@@ -13,6 +13,7 @@ from hypothesis import strategies as st
 from pydantic import BaseModel
 
 from infonium import media
+from infonium.egress import Refusal
 from infonium.subscriptions.feed import Feed, Posting
 from tests.feed_standin import FeedStandin
 from tests.naming import (
@@ -187,12 +188,15 @@ class StandinYtDlp:
     def urlopen(self, url: str) -> Iterator[BytesIO]:
         yield BytesIO(self.captions)
 
+    def refused(self) -> Refusal | None:
+        return None
+
 
 def page_fetched(told: Told) -> media.CompletedFetch:
     # What the fetch of a media page of which a site tells so much gives.
     with (
         TemporaryDirectory() as folder,
-        patch.object(media, "YoutubeDL", StandinYtDlp(told, TOKEN, WITNESS)),
+        patch.object(media, "HeldDownloader", StandinYtDlp(told, TOKEN, WITNESS)),
     ):
         return media.page_fetch(f"{MEDIA_PAGE}{TOKEN}", Path(folder))
 
@@ -271,7 +275,7 @@ def served(monkeypatch: pytest.MonkeyPatch, told: Told, talk: Talk, app: App) ->
     published = recordings.publish(app, talk)
     token = published.address.removeprefix(MEDIA_PAGE)
     monkeypatch.setattr(media, "fetch_media", FETCH_MEDIA)
-    monkeypatch.setattr(media, "YoutubeDL", StandinYtDlp(told, token, talk))
+    monkeypatch.setattr(media, "HeldDownloader", StandinYtDlp(told, token, talk))
     monkeypatch.setattr(media, "audio_track", recordings.audio_track)
     monkeypatch.setattr(media, "audio_length", lambda audio: LONG_SECONDS)
     monkeypatch.setattr(

@@ -24,7 +24,10 @@ from infonium.document import (
     turned_away,
     word_count,
 )
-from infonium.reasons import CUT_SHORT, REASON_LIMIT_CHARACTERS, failure_reason
+from infonium.library import LOCAL_OWNER
+from infonium.reasons import CUT_SHORT, REASON_LIMIT_CHARACTERS, failure_reason, told_reason
+from tests.public_sites import PublicSite, moved
+from tests.service import new_owner
 from tests.test_guard import check_addresses
 
 URL = "https://example.test/posts/night-train"
@@ -301,3 +304,62 @@ def test_a_service_that_failed_is_given_without_the_secrets_of_its_address(
             f"a reason does not name the address that was asked: {reason}"
         )
         assert is_one_line(reason) and len(reason) <= REASON_LENGTH, "a reason is not one line"
+
+
+# Addresses a reader may give that lead off the public internet: one on loopback, by address
+# and by name, one of a home network, and public ones that redirect to an address of a private
+# network and to one of this machine.
+OFF_THE_INTERNET = (
+    "http://127.0.0.1:8750/v1/models",
+    "http://localhost:8750/v1/models",
+    "http://192.168.0.1/",
+    "http://news.test/moved",
+    "http://news.test/home",
+)
+REDIRECTED_TO = {"/moved": "http://10.1.2.3/admin", "/home": "http://127.0.0.1:8750/v1/models"}
+
+
+@pytest.mark.parametrize("address", OFF_THE_INTERNET)
+def test_a_link_that_leads_off_the_public_internet_is_refused_by_its_own_address(
+    public_site: PublicSite, tmp_path: Path, address: str
+) -> None:
+    public_site.answers.update({path: moved(target) for path, target in REDIRECTED_TO.items()})
+    with pytest.raises(UnreadableSource) as refused:
+        intake.fetched(address, tmp_path)
+    assert (
+        str(refused.value) == f"{address} leads to an address that is not on the public internet"
+    ), (
+        f"a link that leads off the public internet was not refused by its own address alone: "
+        f"{refused.value}"
+    )
+
+
+# E11: a name that has no address and a name of an address of a home network are told to the
+# admin as they are, and to another reader alike, as the address the reader gave not reached:
+# told apart, they would tell which names this machine's networks hold.
+NAMELESS = "http://nowhere.test/"
+HOME_NAME = "router.test"
+NAMED_HOME = f"http://{HOME_NAME}/"
+GIVEN = "<address>"
+
+
+def test_a_name_that_has_no_address_and_one_of_a_home_network_read_alike_for_an_account(
+    public_site: PublicSite, tmp_path: Path
+) -> None:
+    public_site.names[HOME_NAME] = ("192.168.0.1",)
+    account = new_owner()
+    told: dict[str, tuple[str, str]] = {}
+    for address in (NAMELESS, NAMED_HOME):
+        with pytest.raises(UnreadableSource) as refused:
+            intake.fetched(address, tmp_path)
+            pytest.fail(f"{address} was fetched")
+        told[address] = (
+            told_reason(refused.value, LOCAL_OWNER).replace(address, GIVEN),
+            told_reason(refused.value, account).replace(address, GIVEN),
+        )
+    admin = {address: reasons[0] for address, reasons in told.items()}
+    shared = {address: reasons[1] for address, reasons in told.items()}
+    assert len(set(admin.values())) == len(admin), f"the admin was told them alike: {admin}"
+    assert set(shared.values()) == {f"{GIVEN} could not be reached"}, (
+        f"another reader was told them apart, or more than that each was not reached: {shared}"
+    )

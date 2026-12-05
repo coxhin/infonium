@@ -1,137 +1,173 @@
 import { useEditorState, type Editor } from "@tiptap/react";
 import { useState, type KeyboardEvent, type Ref } from "react";
+import { useWords, type Say, type Words } from "./words";
 
 // The controls above a note's text: each kind of text by a press, with its keys and the
 // Markdown that makes it named in its title.
 
 export const MOD = /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘" : "Ctrl";
-const LINK_TOOL = "链接";
-const SINK_TOOL = "缩进一层";
-const LIFT_TOOL = "退出一层";
 
 type Control = {
-  name: string;
+  name: Words;
   glyph: string;
   keys: string | undefined;
-  typed: string | undefined;
+  typed: Words | undefined;
   run: (editor: Editor) => boolean;
   active: ((editor: Editor) => boolean) | undefined;
 };
 
+// Markdown that holds no words, typed the same in either language.
+function marksAlone(typed: string): Words {
+  return { zh: typed, en: typed };
+}
+
+const SINK: Control = {
+  name: { zh: "缩进一层", en: "Indent" },
+  glyph: "⇥",
+  keys: "Tab",
+  typed: undefined,
+  run: (editor) => editor.chain().focus().sinkListItem("listItem").run(),
+  active: undefined,
+};
+const LIFT: Control = {
+  name: { zh: "退出一层", en: "Unindent" },
+  glyph: "⇤",
+  keys: "Shift+Tab",
+  typed: undefined,
+  run: (editor) => editor.chain().focus().liftListItem("listItem").run(),
+  active: undefined,
+};
+
 const CONTROLS: Control[] = [
   {
-    name: "一级标题",
+    name: { zh: "一级标题", en: "Heading 1" },
     glyph: "H1",
     keys: `${MOD}+Alt+1`,
-    typed: "# ",
+    typed: marksAlone("# "),
     run: (editor) => editor.chain().focus().toggleHeading({ level: 1 }).run(),
     active: (editor) => editor.isActive("heading", { level: 1 }),
   },
   {
-    name: "二级标题",
+    name: { zh: "二级标题", en: "Heading 2" },
     glyph: "H2",
     keys: `${MOD}+Alt+2`,
-    typed: "## ",
+    typed: marksAlone("## "),
     run: (editor) => editor.chain().focus().toggleHeading({ level: 2 }).run(),
     active: (editor) => editor.isActive("heading", { level: 2 }),
   },
   {
-    name: "三级标题",
+    name: { zh: "三级标题", en: "Heading 3" },
     glyph: "H3",
     keys: `${MOD}+Alt+3`,
-    typed: "### ",
+    typed: marksAlone("### "),
     run: (editor) => editor.chain().focus().toggleHeading({ level: 3 }).run(),
     active: (editor) => editor.isActive("heading", { level: 3 }),
   },
   {
-    name: "加粗",
+    name: { zh: "加粗", en: "Bold" },
     glyph: "B",
     keys: `${MOD}+B`,
-    typed: "**文字**",
+    typed: { zh: "**文字**", en: "**text**" },
     run: (editor) => editor.chain().focus().toggleBold().run(),
     active: (editor) => editor.isActive("bold"),
   },
   {
-    name: "斜体",
+    name: { zh: "斜体", en: "Italic" },
     glyph: "I",
     keys: `${MOD}+I`,
-    typed: "*文字*",
+    typed: { zh: "*文字*", en: "*text*" },
     run: (editor) => editor.chain().focus().toggleItalic().run(),
     active: (editor) => editor.isActive("italic"),
   },
   {
-    name: "删除线",
+    name: { zh: "删除线", en: "Strikethrough" },
     glyph: "S",
     keys: `${MOD}+Shift+S`,
-    typed: "~~文字~~",
+    typed: { zh: "~~文字~~", en: "~~text~~" },
     run: (editor) => editor.chain().focus().toggleStrike().run(),
     active: (editor) => editor.isActive("strike"),
   },
   {
-    name: "行内代码",
+    name: { zh: "行内代码", en: "Inline code" },
     glyph: "`",
     keys: `${MOD}+E`,
-    typed: "`文字`",
+    typed: { zh: "`文字`", en: "`text`" },
     run: (editor) => editor.chain().focus().toggleCode().run(),
     active: (editor) => editor.isActive("code"),
   },
   {
-    name: "无序列表",
+    name: { zh: "无序列表", en: "Bulleted list" },
     glyph: "•",
     keys: `${MOD}+Shift+8`,
-    typed: "- ",
+    typed: marksAlone("- "),
     run: (editor) => editor.chain().focus().toggleBulletList().run(),
     active: (editor) => editor.isActive("bulletList"),
   },
   {
-    name: "有序列表",
+    name: { zh: "有序列表", en: "Numbered list" },
     glyph: "1.",
     keys: `${MOD}+Shift+7`,
-    typed: "1. ",
+    typed: marksAlone("1. "),
     run: (editor) => editor.chain().focus().toggleOrderedList().run(),
     active: (editor) => editor.isActive("orderedList"),
   },
+  SINK,
+  LIFT,
   {
-    name: SINK_TOOL,
-    glyph: "⇥",
-    keys: "Tab",
-    typed: undefined,
-    run: (editor) => editor.chain().focus().sinkListItem("listItem").run(),
-    active: undefined,
-  },
-  {
-    name: LIFT_TOOL,
-    glyph: "⇤",
-    keys: "Shift+Tab",
-    typed: undefined,
-    run: (editor) => editor.chain().focus().liftListItem("listItem").run(),
-    active: undefined,
-  },
-  {
-    name: "引用",
+    name: { zh: "引用", en: "Quote" },
     glyph: "❝",
     keys: `${MOD}+Shift+B`,
-    typed: "> ",
+    typed: marksAlone("> "),
     run: (editor) => editor.chain().focus().toggleBlockquote().run(),
     active: (editor) => editor.isActive("blockquote"),
   },
   {
-    name: "代码块",
+    name: { zh: "代码块", en: "Code block" },
     glyph: "{ }",
     keys: `${MOD}+Alt+C`,
-    typed: "``` ",
+    typed: marksAlone("``` "),
     run: (editor) => editor.chain().focus().toggleCodeBlock().run(),
     active: (editor) => editor.isActive("codeBlock"),
   },
   {
-    name: "分隔线",
+    name: { zh: "分隔线", en: "Divider" },
     glyph: "—",
     keys: undefined,
-    typed: "---",
+    typed: marksAlone("---"),
     run: (editor) => editor.chain().focus().setHorizontalRule().run(),
     active: undefined,
   },
 ];
+
+// The link's control, which is drawn apart from the others.
+const LINK = "link";
+// The control the keyboard's Tab stops at.
+type Stop = Control | typeof LINK;
+
+const LINK_NAME: Words = { zh: "链接", en: "Link" };
+const LINK_TITLE: Words<(mod: string) => string> = {
+  zh: (mod) => `链接（按 ${mod}+K，或输入 [文字](网址)）`,
+  en: (mod) => `Link (${mod}+K, or type [text](address))`,
+};
+const FORMATTING: Words = { zh: "格式", en: "Formatting" };
+// A control's title: its name, with the keys that do what it does and the Markdown that makes it.
+const CONTROL_TITLE: Words<
+  (name: string, keys: string | undefined, typed: string | undefined) => string
+> = {
+  zh: (name, keys, typed) => {
+    const ways = [
+      keys === undefined ? undefined : `按 ${keys}`,
+      typed === undefined ? undefined : `或输入 ${typed}`,
+    ].filter((way) => way !== undefined);
+    return ways.length === 0 ? name : `${name}（${ways.join("，")}）`;
+  },
+  en: (name, keys, typed) => {
+    const ways = [keys, typed === undefined ? undefined : `type ${typed}`].filter(
+      (way) => way !== undefined,
+    );
+    return ways.length === 0 ? name : `${name} (${ways.join(", or ")})`;
+  },
+};
 
 const ROVING_KEYS: Record<string, ((at: number, count: number) => number) | undefined> = {
   ArrowRight: (at, count) => (at + 1) % count,
@@ -154,12 +190,9 @@ function rove(event: KeyboardEvent<HTMLDivElement>) {
   event.preventDefault();
 }
 
-function controlTitle(control: Control): string {
-  const ways = [
-    control.keys === undefined ? undefined : `按 ${control.keys}`,
-    control.typed === undefined ? undefined : `或输入 ${control.typed}`,
-  ].filter((way) => way !== undefined);
-  return ways.length === 0 ? control.name : `${control.name}（${ways.join("，")}）`;
+function controlTitle(control: Control, say: Say): string {
+  const typed = control.typed === undefined ? undefined : say(control.typed);
+  return say(CONTROL_TITLE)(say(control.name), control.keys, typed);
 }
 
 function keyNames(keys: string | undefined): string | undefined {
@@ -177,7 +210,8 @@ export function NoteTools({
   onLink: () => void;
   ref: Ref<HTMLDivElement>;
 }) {
-  const [toolAt, setToolAt] = useState(CONTROLS[0]?.name ?? LINK_TOOL);
+  const say = useWords();
+  const [toolAt, setToolAt] = useState<Stop>(CONTROLS[0] ?? LINK);
   const active = useEditorState({
     editor,
     selector: ({ editor: shown }) => ({
@@ -187,25 +221,31 @@ export function NoteTools({
     }),
   });
 
-  function disabled(tool: string): boolean {
-    return (tool === SINK_TOOL && !active.sinkable) || (tool === LIFT_TOOL && !active.liftable);
+  function disabled(tool: Stop): boolean {
+    return (tool === SINK && !active.sinkable) || (tool === LIFT && !active.liftable);
   }
   // The control the keyboard's Tab stops at: the one last focused, while it can be used.
-  const stop = disabled(toolAt) ? CONTROLS[0]?.name : toolAt;
+  const stop = disabled(toolAt) ? CONTROLS[0] : toolAt;
 
   return (
-    <div className="note-tools" role="toolbar" aria-label="格式" ref={ref} onKeyDown={rove}>
+    <div
+      className="note-tools"
+      role="toolbar"
+      aria-label={say(FORMATTING)}
+      ref={ref}
+      onKeyDown={rove}
+    >
       {CONTROLS.map((control, index) => (
         <button
-          key={control.name}
+          key={control.glyph}
           className="icon"
-          aria-label={control.name}
-          title={controlTitle(control)}
+          aria-label={say(control.name)}
+          title={controlTitle(control, say)}
           aria-keyshortcuts={keyNames(control.keys)}
           aria-pressed={control.active === undefined ? undefined : active.controls[index]}
-          disabled={disabled(control.name)}
-          tabIndex={control.name === stop ? 0 : -1}
-          onFocus={() => setToolAt(control.name)}
+          disabled={disabled(control)}
+          tabIndex={control === stop ? 0 : -1}
+          onFocus={() => setToolAt(control)}
           onMouseDown={(event) => event.preventDefault()}
           onClick={() => control.run(editor)}
         >
@@ -214,16 +254,16 @@ export function NoteTools({
       ))}
       <button
         className="icon"
-        aria-label={LINK_TOOL}
-        title={`链接（按 ${MOD}+K，或输入 [文字](网址)）`}
+        aria-label={say(LINK_NAME)}
+        title={say(LINK_TITLE)(MOD)}
         aria-keyshortcuts={keyNames(`${MOD}+K`)}
         aria-pressed={linking}
-        tabIndex={LINK_TOOL === stop ? 0 : -1}
-        onFocus={() => setToolAt(LINK_TOOL)}
+        tabIndex={stop === LINK ? 0 : -1}
+        onFocus={() => setToolAt(LINK)}
         onMouseDown={(event) => event.preventDefault()}
         onClick={onLink}
       >
-        链接
+        {say(LINK_NAME)}
       </button>
     </div>
   );

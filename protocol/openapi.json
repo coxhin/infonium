@@ -1,6 +1,51 @@
 {
   "components": {
     "schemas": {
+      "AccountRefusal": {
+        "properties": {
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/RefusalKind"
+          }
+        },
+        "required": [
+          "detail",
+          "kind"
+        ],
+        "title": "AccountRefusal",
+        "type": "object"
+      },
+      "AccountView": {
+        "properties": {
+          "admin": {
+            "title": "Admin",
+            "type": "boolean"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "owner": {
+            "title": "Owner",
+            "type": "string"
+          },
+          "welcomed": {
+            "title": "Welcomed",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "owner",
+          "name",
+          "admin",
+          "welcomed"
+        ],
+        "title": "AccountView",
+        "type": "object"
+      },
       "AdmittedItem": {
         "properties": {
           "item": {
@@ -298,15 +343,13 @@
             "type": "boolean"
           },
           "description": {
-            "title": "Description",
-            "type": "string"
+            "$ref": "#/components/schemas/Words"
           },
           "id": {
             "$ref": "#/components/schemas/DigestStyle"
           },
           "name": {
-            "title": "Name",
-            "type": "string"
+            "$ref": "#/components/schemas/Words"
           }
         },
         "required": [
@@ -457,6 +500,21 @@
           "statements"
         ],
         "title": "Drafted",
+        "type": "object"
+      },
+      "Expired": {
+        "properties": {
+          "kind": {
+            "const": "expired",
+            "default": "expired",
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "title": "Expired",
         "type": "object"
       },
       "Failed": {
@@ -864,6 +922,33 @@
         "title": "HighlightView",
         "type": "object"
       },
+      "InterfaceLanguage": {
+        "enum": [
+          "zh",
+          "en"
+        ],
+        "title": "InterfaceLanguage",
+        "type": "string"
+      },
+      "InviteDraft": {
+        "properties": {
+          "days": {
+            "default": 7,
+            "maximum": 365.0,
+            "minimum": 1.0,
+            "title": "Days",
+            "type": "integer"
+          },
+          "note": {
+            "default": "",
+            "maxLength": 200,
+            "title": "Note",
+            "type": "string"
+          }
+        },
+        "title": "InviteDraft",
+        "type": "object"
+      },
       "ItemEntry": {
         "properties": {
           "folder": {
@@ -1054,6 +1139,49 @@
           "media_type"
         ],
         "title": "KeptSource",
+        "type": "object"
+      },
+      "LanguageView": {
+        "properties": {
+          "interface_names": {
+            "$ref": "#/components/schemas/Words"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "tag": {
+            "title": "Tag",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "tag",
+          "interface_names"
+        ],
+        "title": "LanguageView",
+        "type": "object"
+      },
+      "LanguagesView": {
+        "properties": {
+          "default": {
+            "title": "Default",
+            "type": "string"
+          },
+          "languages": {
+            "items": {
+              "$ref": "#/components/schemas/LanguageView"
+            },
+            "title": "Languages",
+            "type": "array"
+          }
+        },
+        "required": [
+          "languages",
+          "default"
+        ],
+        "title": "LanguagesView",
         "type": "object"
       },
       "Link": {
@@ -1271,6 +1399,63 @@
         "title": "ListItem",
         "type": "object"
       },
+      "ListedInvite": {
+        "properties": {
+          "expires": {
+            "format": "date-time",
+            "title": "Expires",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "made": {
+            "format": "date-time",
+            "title": "Made",
+            "type": "string"
+          },
+          "note": {
+            "title": "Note",
+            "type": "string"
+          },
+          "state": {
+            "discriminator": {
+              "mapping": {
+                "expired": "#/components/schemas/Expired",
+                "open": "#/components/schemas/Open",
+                "revoked": "#/components/schemas/Revoked",
+                "used": "#/components/schemas/UsedBy"
+              },
+              "propertyName": "kind"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Open"
+              },
+              {
+                "$ref": "#/components/schemas/UsedBy"
+              },
+              {
+                "$ref": "#/components/schemas/Expired"
+              },
+              {
+                "$ref": "#/components/schemas/Revoked"
+              }
+            ],
+            "title": "State"
+          }
+        },
+        "required": [
+          "id",
+          "note",
+          "made",
+          "expires",
+          "state"
+        ],
+        "title": "ListedInvite",
+        "type": "object"
+      },
       "Lost": {
         "properties": {
           "kind": {
@@ -1337,6 +1522,23 @@
           "answering"
         ],
         "title": "ModelsView",
+        "type": "object"
+      },
+      "NewInvite": {
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "invite": {
+            "$ref": "#/components/schemas/ListedInvite"
+          }
+        },
+        "required": [
+          "code",
+          "invite"
+        ],
+        "title": "NewInvite",
         "type": "object"
       },
       "NoteDraft": {
@@ -1479,6 +1681,21 @@
           "changed"
         ],
         "title": "NoteView",
+        "type": "object"
+      },
+      "Open": {
+        "properties": {
+          "kind": {
+            "const": "open",
+            "default": "open",
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "title": "Open",
         "type": "object"
       },
       "PageBlocks": {
@@ -1685,6 +1902,26 @@
         "title": "Passage",
         "type": "object"
       },
+      "PasswordChange": {
+        "properties": {
+          "current": {
+            "maxLength": 256,
+            "title": "Current",
+            "type": "string"
+          },
+          "new": {
+            "maxLength": 256,
+            "title": "New",
+            "type": "string"
+          }
+        },
+        "required": [
+          "current",
+          "new"
+        ],
+        "title": "PasswordChange",
+        "type": "object"
+      },
       "Placing": {
         "properties": {
           "folder": {
@@ -1874,6 +2111,99 @@
         "title": "PostingView",
         "type": "object"
       },
+      "Preferences": {
+        "properties": {
+          "answering_model": {
+            "title": "Answering Model",
+            "type": "string"
+          },
+          "interface_language": {
+            "$ref": "#/components/schemas/InterfaceLanguage"
+          },
+          "reading_language": {
+            "title": "Reading Language",
+            "type": "string"
+          },
+          "translate_on_opening": {
+            "title": "Translate On Opening",
+            "type": "boolean"
+          },
+          "translation_model": {
+            "title": "Translation Model",
+            "type": "string"
+          }
+        },
+        "required": [
+          "interface_language",
+          "reading_language",
+          "translation_model",
+          "answering_model",
+          "translate_on_opening"
+        ],
+        "title": "Preferences",
+        "type": "object"
+      },
+      "PreferencesChange": {
+        "additionalProperties": false,
+        "properties": {
+          "answering_model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Answering Model"
+          },
+          "interface_language": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/InterfaceLanguage"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reading_language": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reading Language"
+          },
+          "translate_on_opening": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Translate On Opening"
+          },
+          "translation_model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Translation Model"
+          }
+        },
+        "title": "PreferencesChange",
+        "type": "object"
+      },
       "Question": {
         "properties": {
           "text": {
@@ -2032,6 +2362,57 @@
         "title": "RecipeChoice",
         "type": "object"
       },
+      "RefusalKind": {
+        "enum": [
+          "accounts_off",
+          "not_signed_in",
+          "wrong_details",
+          "too_many_attempts",
+          "invite_unknown",
+          "invite_used",
+          "invite_expired",
+          "invite_revoked",
+          "invite_not_open",
+          "name_taken",
+          "name_not_allowed",
+          "password_too_short",
+          "password_too_long",
+          "wrong_password",
+          "not_admin"
+        ],
+        "title": "RefusalKind",
+        "type": "string"
+      },
+      "Registration": {
+        "properties": {
+          "interface_language": {
+            "$ref": "#/components/schemas/InterfaceLanguage"
+          },
+          "invite": {
+            "maxLength": 19,
+            "title": "Invite",
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 32,
+            "title": "Name",
+            "type": "string"
+          },
+          "password": {
+            "maxLength": 256,
+            "title": "Password",
+            "type": "string"
+          }
+        },
+        "required": [
+          "invite",
+          "name",
+          "password",
+          "interface_language"
+        ],
+        "title": "Registration",
+        "type": "object"
+      },
       "Revision": {
         "properties": {
           "document": {
@@ -2056,6 +2437,27 @@
           "read"
         ],
         "title": "Revision",
+        "type": "object"
+      },
+      "Revoked": {
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "kind": {
+            "const": "revoked",
+            "default": "revoked",
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "at"
+        ],
+        "title": "Revoked",
         "type": "object"
       },
       "Searched": {
@@ -2179,6 +2581,75 @@
         "title": "Settled",
         "type": "object"
       },
+      "SignIn": {
+        "properties": {
+          "name": {
+            "maxLength": 32,
+            "title": "Name",
+            "type": "string"
+          },
+          "password": {
+            "maxLength": 256,
+            "title": "Password",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "password"
+        ],
+        "title": "SignIn",
+        "type": "object"
+      },
+      "SignedIn": {
+        "properties": {
+          "account": {
+            "$ref": "#/components/schemas/AccountView"
+          },
+          "kind": {
+            "const": "signed_in",
+            "default": "signed_in",
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "account"
+        ],
+        "title": "SignedIn",
+        "type": "object"
+      },
+      "SignedOut": {
+        "properties": {
+          "kind": {
+            "const": "signed_out",
+            "default": "signed_out",
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "title": "SignedOut",
+        "type": "object"
+      },
+      "SingleUser": {
+        "properties": {
+          "kind": {
+            "const": "single_user",
+            "default": "single_user",
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "title": "SingleUser",
+        "type": "object"
+      },
       "SpeakerNaming": {
         "properties": {
           "name": {
@@ -2210,10 +2681,22 @@
             },
             "title": "Names",
             "type": "object"
+          },
+          "numbers": {
+            "patternProperties": {
+              "^speaker_[0-7]$": {
+                "description": "The number a speaker goes by until they are named: their place, counted from 1, in the order in which the speakers of a document first speak.",
+                "minimum": 1.0,
+                "type": "integer"
+              }
+            },
+            "title": "Numbers",
+            "type": "object"
           }
         },
         "required": [
           "names",
+          "numbers",
           "awaited"
         ],
         "title": "SpeakersView",
@@ -2678,8 +3161,7 @@
             "type": "integer"
           },
           "language": {
-            "title": "Language",
-            "type": "string"
+            "$ref": "#/components/schemas/LanguageView"
           },
           "output_tokens": {
             "title": "Output Tokens",
@@ -2886,6 +3368,32 @@
         "title": "Upload",
         "type": "object"
       },
+      "UsedBy": {
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "kind": {
+            "const": "used",
+            "default": "used",
+            "title": "Kind",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "name",
+          "at"
+        ],
+        "title": "UsedBy",
+        "type": "object"
+      },
       "ValidationError": {
         "properties": {
           "ctx": {
@@ -2925,6 +3433,24 @@
         ],
         "title": "ValidationError",
         "type": "object"
+      },
+      "Words": {
+        "properties": {
+          "en": {
+            "title": "En",
+            "type": "string"
+          },
+          "zh": {
+            "title": "Zh",
+            "type": "string"
+          }
+        },
+        "required": [
+          "zh",
+          "en"
+        ],
+        "title": "Words",
+        "type": "object"
       }
     }
   },
@@ -2934,12 +3460,219 @@
   },
   "openapi": "3.1.0",
   "paths": {
+    "/api/account/password": {
+      "put": {
+        "operationId": "change_password_api_account_password_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PasswordChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountRefusal"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountRefusal"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountRefusal"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountRefusal"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "summary": "Change Password"
+      }
+    },
+    "/api/account/welcomed": {
+      "post": {
+        "operationId": "mark_welcomed_api_account_welcomed_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountRefusal"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountRefusal"
+                }
+              }
+            },
+            "description": "Forbidden"
+          }
+        },
+        "summary": "Mark Welcomed"
+      }
+    },
+    "/api/accounts": {
+      "post": {
+        "operationId": "register_api_accounts_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Registration"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountRefusal"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountRefusal"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountRefusal"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountRefusal"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountRefusal"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "summary": "Register"
+      }
+    },
     "/api/conversation": {
       "delete": {
         "operationId": "forget_library_conversation_api_conversation_delete",
         "responses": {
           "204": {
             "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountRefusal"
+                }
+              }
+            },
+            "description": "Unauthorized"
           },
           "409": {
             "content": {
@@ -2966,6 +3699,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountRefusal"
+                }
+              }
+            },
+            "description": "Unauthorized"
           }
         },
         "summary": "Library Conversation"
@@ -2974,7 +3717,7 @@
         "operationId": "ask_about_library_api_conversation_post",
         "parameters": [
           {
-            "description": "The model to ask, one of those GET /api/models offers; without one, the default of the operation",
+            "description": "The model to ask, one of those GET /api/models offers; without one, the owner's preference for the operation",
             "in": "query",
             "name": "model",
             "required": false,
@@ -2987,7 +3730,7 @@
                   "type": "null"
                 }
               ],
-              "description": "The model to ask, one of those GET /api/models offers; without one, the default of the operation",
+              "description": "The model to ask, one of those GET /api/models offers; without one, the owner's preference for the operation",
               "title": "Model"
             }
           }
@@ -3035,6 +3778,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountRefusal"
+                }
+              }
+            },
+            "description": "Unauthorized"
           },
           "409": {
             "content": {
@@ -3087,6 +3840,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountRefusal"
+                }
+              }
+            },
+            "description": "Unauthorized"
           }
         },
         "summary": "Digest Styles"
@@ -3118,6 +3881,16 @@
         "responses": {
           "200": {
             "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountRefusal"
+                }
+              }
+            },
+            "description": "Unauthorized"
           },
           "404": {
             "content": {
@@ -3167,6 +3940,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountRefusal"
+                }
+              }
+            },
+            "description": "Unauthorized"
           },
           "404": {
             "content": {
@@ -3237,6 +4020,16 @@
             },
             "description": "Successful Response"
           },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountRefusal"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
           "404": {
             "content": {
               "application/json": {
@@ -3278,6 +4071,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountRefusal"
+                }
+              }
+            },
+            "description": "Unauthorized"
           }
         },
         "summary": "List Folders"
@@ -3304,6 +4107,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountRefusal"
+                }
+              }
+            },
+            "description": "Unauthorized"
           },
           "409": {
             "content": {
@@ -3346,6 +4159,16 @@
         "responses": {
           "204": {
             "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountRefusal"
+                }
+              }
+            },
+            "description": "Unauthorized"
           },
           "404": {
             "content": {
@@ -3404,6 +4227,16 @@
             },
             "description": "Successful Response"
           },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountRefusal"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
           "404": {
             "content": {
               "application/json": {
@@ -3455,9 +4288,189 @@
               }
             },
             "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountRefusal"
+                }
+              }
+            },
+            "description": "Unauthorized"
           }
         },
         "summary": "Library Highlights"
+      }
+    },
+    "/api/invites": {
+      "get": {
+        "operationId": "list_invites_api_invites_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ListedInvite"
+                  },
+                  "title": "Response List Invites Api Invites Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountRefusal"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountRefusal"
+                }
+              }
+            },
+            "description": "Forbidden"
+          }
+        },
+        "summary": "List Invites"
+      },
+      "post": {
+        "operationId": "make_invite_api_invites_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InviteDraft"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NewInvite"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountRefusal"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountRefusal"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Make Invite"
+      }
+    },
+    "/api/invites/{invite_id}": {
+      "delete": {
+        "operationId": "revoke_invite_api_invites__invite_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "invite_id",
+            "required": true,
+            "schema": {
+              "title": "Invite Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountRefusal"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountRefusal"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountRefusal"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Revoke Invite"
       }
     },
     "/api/items": {
@@ -3477,6 +4490,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountRefusal"
+                }
+              }
+            },
+            "description": "Unauthorized"
           }
         },
         "summary": "List Items"
@@ -3503,6 +4526,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountRefusal"
+                }
+              }
+            },
+            "description": "Unauthorized"
           },
           "422": {
             "content": {
@@ -3552,6 +4585,16 @@
             },
             "description": "Bad Request"
           },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountRefusal"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -3590,6 +4633,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountRefusal"
+                }
+              }
+            },
+            "description": "Unauthorized"
           },
           "404": {
             "content": {
@@ -3632,6 +4685,16 @@
         "responses": {
           "204": {
             "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountRefusal"
+                }
+              }
+            },
+            "description": "Unauthorized"
           },
           "404": {
             "content": {
@@ -3690,6 +4753,16 @@
             },
             "description": "Successful Response"
           },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountRefusal"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
           "404": {
             "content": {
               "application/json": {
@@ -3726,7 +4799,7 @@
             }
           },
           {
-            "description": "The model to ask, one of those GET /api/models offers; without one, the default of the operation",
+            "description": "The model to ask, one of those GET /api/models offers; without one, the owner's preference for the operation",
             "in": "query",
             "name": "model",
             "required": false,
@@ -3739,7 +4812,7 @@
                   "type": "null"
                 }
               ],
-              "description": "The model to ask, one of those GET /api/models offers; without one, the default of the operation",
+              "description": "The model to ask, one of those GET /api/models offers; without one, the owner's preference for the operation",
               "title": "Model"
             }
           }
@@ -3787,6 +4860,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountRefusal"
+                }
+              }
+            },
+            "description": "Unauthorized"
           },
           "404": {
             "content": {
@@ -3846,7 +4929,7 @@
             }
           },
           {
-            "description": "The model to ask, one of those GET /api/models offers; without one, the default of the operation",
+            "description": "The model to ask, one of those GET /api/models offers; without one, the owner's preference for the operation",
             "in": "query",
             "name": "model",
             "required": false,
@@ -3859,7 +4942,7 @@
                   "type": "null"
                 }
               ],
-              "description": "The model to ask, one of those GET /api/models offers; without one, the default of the operation",
+              "description": "The model to ask, one of those GET /api/models offers; without one, the owner's preference for the operation",
               "title": "Model"
             }
           }
@@ -3905,6 +4988,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountRefusal"
+                }
+              }
+            },
+            "description": "Unauthorized"
           },
           "404": {
             "content": {
@@ -3979,6 +5072,16 @@
             },
             "description": "Successful Response"
           },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountRefusal"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
           "404": {
             "content": {
               "application/json": {
@@ -4027,6 +5130,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountRefusal"
+                }
+              }
+            },
+            "description": "Unauthorized"
           },
           "404": {
             "content": {
@@ -4080,6 +5193,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountRefusal"
+                }
+              }
+            },
+            "description": "Unauthorized"
           },
           "404": {
             "content": {
@@ -4137,6 +5260,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountRefusal"
+                }
+              }
+            },
+            "description": "Unauthorized"
           },
           "404": {
             "content": {
@@ -4198,6 +5331,16 @@
         "responses": {
           "204": {
             "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountRefusal"
+                }
+              }
+            },
+            "description": "Unauthorized"
           },
           "404": {
             "content": {
@@ -4267,6 +5410,16 @@
             },
             "description": "Successful Response"
           },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountRefusal"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
           "404": {
             "content": {
               "application/json": {
@@ -4328,6 +5481,16 @@
             },
             "description": "Successful Response"
           },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountRefusal"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
           "404": {
             "content": {
               "application/json": {
@@ -4377,6 +5540,16 @@
             },
             "description": "Successful Response"
           },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountRefusal"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
           "404": {
             "content": {
               "application/json": {
@@ -4425,6 +5598,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountRefusal"
+                }
+              }
+            },
+            "description": "Unauthorized"
           },
           "404": {
             "content": {
@@ -4484,6 +5667,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountRefusal"
+                }
+              }
+            },
+            "description": "Unauthorized"
           },
           "404": {
             "content": {
@@ -4546,6 +5739,16 @@
             },
             "description": "Successful Response"
           },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountRefusal"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
           "404": {
             "content": {
               "application/json": {
@@ -4595,6 +5798,16 @@
             },
             "description": "Successful Response"
           },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountRefusal"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
           "404": {
             "content": {
               "application/json": {
@@ -4636,6 +5849,16 @@
         "responses": {
           "200": {
             "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountRefusal"
+                }
+              }
+            },
+            "description": "Unauthorized"
           },
           "404": {
             "content": {
@@ -4711,6 +5934,16 @@
             },
             "description": "Successful Response"
           },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountRefusal"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
           "404": {
             "content": {
               "application/json": {
@@ -4770,6 +6003,16 @@
             },
             "description": "Successful Response"
           },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountRefusal"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
           "404": {
             "content": {
               "application/json": {
@@ -4806,7 +6049,7 @@
             }
           },
           {
-            "description": "The model to ask, one of those GET /api/models offers; without one, the default of the operation",
+            "description": "The model to ask, one of those GET /api/models offers; without one, the owner's preference for the operation",
             "in": "query",
             "name": "model",
             "required": false,
@@ -4819,7 +6062,7 @@
                   "type": "null"
                 }
               ],
-              "description": "The model to ask, one of those GET /api/models offers; without one, the default of the operation",
+              "description": "The model to ask, one of those GET /api/models offers; without one, the owner's preference for the operation",
               "title": "Model"
             }
           }
@@ -4834,6 +6077,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountRefusal"
+                }
+              }
+            },
+            "description": "Unauthorized"
           },
           "404": {
             "content": {
@@ -4871,7 +6124,7 @@
             }
           },
           {
-            "description": "The model to ask, one of those GET /api/models offers; without one, the default of the operation",
+            "description": "The model to ask, one of those GET /api/models offers; without one, the owner's preference for the operation",
             "in": "query",
             "name": "model",
             "required": false,
@@ -4884,7 +6137,7 @@
                   "type": "null"
                 }
               ],
-              "description": "The model to ask, one of those GET /api/models offers; without one, the default of the operation",
+              "description": "The model to ask, one of those GET /api/models offers; without one, the owner's preference for the operation",
               "title": "Model"
             }
           }
@@ -4899,6 +6152,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountRefusal"
+                }
+              }
+            },
+            "description": "Unauthorized"
           },
           "404": {
             "content": {
@@ -4950,7 +6213,7 @@
             }
           },
           {
-            "description": "The model to ask, one of those GET /api/models offers; without one, the default of the operation",
+            "description": "The model to ask, one of those GET /api/models offers; without one, the owner's preference for the operation",
             "in": "query",
             "name": "model",
             "required": false,
@@ -4963,7 +6226,7 @@
                   "type": "null"
                 }
               ],
-              "description": "The model to ask, one of those GET /api/models offers; without one, the default of the operation",
+              "description": "The model to ask, one of those GET /api/models offers; without one, the owner's preference for the operation",
               "title": "Model"
             }
           }
@@ -4978,6 +6241,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountRefusal"
+                }
+              }
+            },
+            "description": "Unauthorized"
           },
           "404": {
             "content": {
@@ -5033,6 +6306,34 @@
         "summary": "Retranslate Block"
       }
     },
+    "/api/languages": {
+      "get": {
+        "operationId": "languages_offered_api_languages_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LanguagesView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountRefusal"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          }
+        },
+        "summary": "Languages Offered"
+      }
+    },
     "/api/models": {
       "get": {
         "operationId": "models_offered_api_models_get",
@@ -5046,6 +6347,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountRefusal"
+                }
+              }
+            },
+            "description": "Unauthorized"
           }
         },
         "summary": "Models Offered"
@@ -5068,6 +6379,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountRefusal"
+                }
+              }
+            },
+            "description": "Unauthorized"
           }
         },
         "summary": "List Notes"
@@ -5094,6 +6415,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountRefusal"
+                }
+              }
+            },
+            "description": "Unauthorized"
           },
           "404": {
             "content": {
@@ -5147,6 +6478,16 @@
           "204": {
             "description": "Successful Response"
           },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountRefusal"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
           "404": {
             "content": {
               "application/json": {
@@ -5193,6 +6534,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountRefusal"
+                }
+              }
+            },
+            "description": "Unauthorized"
           },
           "404": {
             "content": {
@@ -5250,6 +6601,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountRefusal"
+                }
+              }
+            },
+            "description": "Unauthorized"
           },
           "404": {
             "content": {
@@ -5312,6 +6673,16 @@
           "204": {
             "description": "Successful Response"
           },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountRefusal"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
           "404": {
             "content": {
               "application/json": {
@@ -5346,6 +6717,222 @@
         "summary": "Place"
       }
     },
+    "/api/preferences": {
+      "get": {
+        "operationId": "preferences_applied_api_preferences_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Preferences"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountRefusal"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          }
+        },
+        "summary": "Preferences Applied"
+      },
+      "patch": {
+        "operationId": "change_preferences_api_preferences_patch",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PreferencesChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Preferences"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountRefusal"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Change Preferences"
+      }
+    },
+    "/api/session": {
+      "delete": {
+        "operationId": "sign_out_api_session_delete",
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountRefusal"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountRefusal"
+                }
+              }
+            },
+            "description": "Forbidden"
+          }
+        },
+        "summary": "Sign Out"
+      },
+      "get": {
+        "operationId": "session_now_api_session_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "discriminator": {
+                    "mapping": {
+                      "signed_in": "#/components/schemas/SignedIn",
+                      "signed_out": "#/components/schemas/SignedOut",
+                      "single_user": "#/components/schemas/SingleUser"
+                    },
+                    "propertyName": "kind"
+                  },
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/SingleUser"
+                    },
+                    {
+                      "$ref": "#/components/schemas/SignedOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/SignedIn"
+                    }
+                  ],
+                  "title": "Response Session Now Api Session Get"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountRefusal"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          }
+        },
+        "summary": "Session Now"
+      },
+      "post": {
+        "operationId": "sign_in_api_session_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SignIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountRefusal"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountRefusal"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountRefusal"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "summary": "Sign In"
+      }
+    },
     "/api/subscriptions": {
       "get": {
         "operationId": "list_subscriptions_api_subscriptions_get",
@@ -5363,6 +6950,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountRefusal"
+                }
+              }
+            },
+            "description": "Unauthorized"
           },
           "503": {
             "content": {
@@ -5410,6 +7007,16 @@
             },
             "description": "Bad Request"
           },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountRefusal"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -5451,6 +7058,16 @@
         "responses": {
           "204": {
             "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountRefusal"
+                }
+              }
+            },
+            "description": "Unauthorized"
           },
           "404": {
             "content": {
@@ -5508,6 +7125,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountRefusal"
+                }
+              }
+            },
+            "description": "Unauthorized"
           },
           "404": {
             "content": {
@@ -5578,6 +7205,16 @@
             },
             "description": "Successful Response"
           },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountRefusal"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
           "404": {
             "content": {
               "application/json": {
@@ -5636,6 +7273,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountRefusal"
+                }
+              }
+            },
+            "description": "Unauthorized"
           },
           "404": {
             "content": {
@@ -5732,6 +7379,16 @@
             },
             "description": "Successful Response"
           },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountRefusal"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
           "404": {
             "content": {
               "application/json": {
@@ -5803,6 +7460,16 @@
             },
             "description": "Successful Response"
           },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountRefusal"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
           "404": {
             "content": {
               "application/json": {
@@ -5861,6 +7528,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountRefusal"
+                }
+              }
+            },
+            "description": "Unauthorized"
           },
           "404": {
             "content": {

@@ -3,6 +3,7 @@ import { requestReason } from "./client";
 import { draggedOver, endDrag, type Dragged } from "./dragging";
 import { FolderGone, type Placer } from "./folders";
 import { selectionOfKey } from "./sidebarselection";
+import type { Words } from "./words";
 
 // A drag of the page's over the sidebar: where what is dragged would go, why the service refused
 // the last drop, and the handlers of the sidebar's element.
@@ -12,7 +13,7 @@ export type SidebarDrop = {
   over: string | null | undefined;
   // Why the service refused the last drop, said at the sidebar's head, which stays in view
   // whether the folder dropped on does or not.
-  refusal: string | undefined;
+  refusal: Words | undefined;
   onDragOver: (event: DragEvent<HTMLElement>) => void;
   onDragLeave: (event: DragEvent<HTMLElement>) => void;
   onDrop: (event: DragEvent<HTMLElement>) => void;
@@ -33,11 +34,23 @@ function dropOf(
   return dragged.folder === folderId ? undefined : { dragged, folderId };
 }
 
+// Why a drop was refused, out of its folder or into the one named: a folder gone is named in the
+// refusal itself.
+function refusalOf(error: unknown, folderName: string | undefined): Words {
+  if (error instanceof FolderGone) {
+    return { zh: `没有移动：${error.message}`, en: `Not moved: ${error.message}` };
+  }
+  const reason = requestReason(error);
+  return folderName === undefined
+    ? { zh: `没有移出分类：${reason}`, en: `Not moved out of its folder: ${reason}` }
+    : { zh: `没有移到“${folderName}”：${reason}`, en: `Not moved to “${folderName}”: ${reason}` };
+}
+
 // A subscription or an item dragged onto the sidebar: dropped on a folder, it goes into that
 // folder; dropped anywhere else, out of the folder it is in.
 export function useSidebarDrop(placer: Placer): SidebarDrop {
   const [over, setOver] = useState<string | null>();
-  const [refusal, setRefusal] = useState<string>();
+  const [refusal, setRefusal] = useState<Words>();
 
   // A drag that ends anywhere leaves nothing marked.
   useEffect(() => {
@@ -75,8 +88,10 @@ export function useSidebarDrop(placer: Placer): SidebarDrop {
     }
     event.preventDefault();
     const { dragged, folderId } = drop;
-    const target = placer.folders.find((folder) => folder.id === folderId);
-    const doing = folderId === null ? "没有移出分类" : `没有移到“${target?.name ?? ""}”`;
+    const folderName =
+      folderId === null
+        ? undefined
+        : (placer.folders.find((folder) => folder.id === folderId)?.name ?? "");
     setRefusal(undefined);
     placer
       .place({
@@ -84,14 +99,7 @@ export function useSidebarDrop(placer: Placer): SidebarDrop {
         subscriptions: dragged.kind === "subscription" ? [dragged.id] : [],
         items: dragged.kind === "item" ? [dragged.id] : [],
       })
-      .catch((error: unknown) =>
-        // A folder gone is named in the refusal itself.
-        setRefusal(
-          error instanceof FolderGone
-            ? `没有移动：${error.message}`
-            : `${doing}：${requestReason(error)}`,
-        ),
-      );
+      .catch((error: unknown) => setRefusal(refusalOf(error, folderName)));
   }
 
   return { over, refusal, onDragOver, onDragLeave, onDrop };

@@ -2,10 +2,12 @@ import { useDeferredValue, useEffect, useId, useRef, useState, type KeyboardEven
 import { Brand } from "./brand";
 import type { Browsing } from "./browsing";
 import type { Folder, Subscription } from "./client";
+import { RETRY, SETTINGS_PAGE } from "./commonwords";
 import { draggedOver } from "./dragging";
 import { FolderNameField, type NameDone } from "./foldername";
 import { Interruption } from "./interruption";
 import { isOverruled, keyboardIsNowhere, useOnLanding, type Landing } from "./keyboarding";
+import { SETTINGS_LINK, useLink } from "./links";
 import type { Watched } from "./loading";
 import { MediaIcon } from "./mediaicon";
 import { OrderMenu } from "./ordermenu";
@@ -13,15 +15,41 @@ import { useSidebarDrop } from "./sidebardrop";
 import { SHORTCUT_NAME, type SidebarLayout } from "./sidebarlayout";
 import {
   MEDIA_CHOICES,
-  MEDIA_NAMES,
+  MEDIA_CHOICE_NAMES,
+  NEW_ITEMS,
   keyOf,
   type MediaChoice,
   type Selection,
 } from "./sidebarselection";
 import { SidebarTree } from "./sidebartree";
 import { Sign } from "./signs";
+import { useWords, type Words } from "./words";
 import "./heard.css";
 import "./sidebar.css";
+
+const FOLDERS_UNREAD: Words = { zh: "分类没有读到：", en: "The folders could not be read: " };
+const SUBSCRIPTIONS_UNREAD: Words = {
+  zh: "订阅没有读到：",
+  en: "The subscriptions could not be read: ",
+};
+const SIDEBAR: Words = { zh: "侧栏", en: "Sidebar" };
+const UNFOLD: Words = { zh: "展开侧栏", en: "Expand sidebar" };
+const FOLD: Words = { zh: "收起侧栏", en: "Collapse sidebar" };
+// A press as its title names it, with the keys that press it too.
+const WITH_SHORTCUT: Words<(name: string) => string> = {
+  zh: (name) => `${name}（${SHORTCUT_NAME}）`,
+  en: (name) => `${name} (${SHORTCUT_NAME})`,
+};
+const MEDIA: Words = { zh: "类型", en: "Type" };
+const DROP_OUT: Words = { zh: "放在这里，移出分类", en: "Drop here to move it out of its folder" };
+const SUBSCRIBE: Words = { zh: "＋ 订阅", en: "+ Subscribe" };
+const MAKE_FOLDER: Words = { zh: "＋ 分类", en: "+ Folder" };
+// The press of the rail that opens the sidebar, by the media chosen and the count of new items,
+// where there are any.
+const OPEN: Words<(media: string, fresh: string | undefined) => string> = {
+  zh: (media, fresh) => `打开侧栏：${media}${fresh === undefined ? "" : `，${fresh}`}`,
+  en: (media, fresh) => `Open sidebar: ${media}${fresh === undefined ? "" : `, ${fresh}`}`,
+};
 
 // The sidebar's own failures: a list it could not read, with why and a way to try again, and a
 // service that does not answer.
@@ -32,18 +60,21 @@ function ListFailures({
   folders: Watched<Folder[]>;
   subscriptions: Watched<Subscription[]>;
 }) {
+  const say = useWords();
   return (
     <>
       {folders.loaded.state === "failed" && (
         <p className="status failed">
-          分类没有读到：{folders.loaded.reason}
-          <button onClick={folders.readNow}>重试</button>
+          {say(FOLDERS_UNREAD)}
+          {folders.loaded.reason}
+          <button onClick={folders.readNow}>{say(RETRY)}</button>
         </p>
       )}
       {subscriptions.loaded.state === "failed" && (
         <p className="status failed">
-          订阅没有读到：{subscriptions.loaded.reason}
-          <button onClick={subscriptions.readNow}>重试</button>
+          {say(SUBSCRIPTIONS_UNREAD)}
+          {subscriptions.loaded.reason}
+          <button onClick={subscriptions.readNow}>{say(RETRY)}</button>
         </p>
       )}
       {(folders.interrupted || subscriptions.interrupted) && (
@@ -69,11 +100,31 @@ function SidebarBrand({ overlaid, layout }: { overlaid: boolean; layout: Sidebar
   );
 }
 
+// The press that opens the settings page in the reader's place, marked while the page is open.
+function SettingsPress({ className, onOpened }: { className: string; onOpened: () => void }) {
+  const say = useWords();
+  const open = useLink() === SETTINGS_LINK;
+  return (
+    <button
+      className={className}
+      aria-label={say(SETTINGS_PAGE)}
+      aria-current={open ? "page" : undefined}
+      title={say(SETTINGS_PAGE)}
+      onClick={() => {
+        location.hash = SETTINGS_LINK;
+        onOpened();
+      }}
+    >
+      <Sign of="settings" />
+    </button>
+  );
+}
+
 // The whole sidebar: the app's name and the press that folds it in the bar at its head, the media,
-// the tree, and at its foot the presses that subscribe and make a folder, and the order. Shown as
-// a column, or over the page, where a selection, Escape, a press outside it or the keyboard
-// leaving it closes it. Dragged onto it outside the folders, a subscription or an item leaves its
-// folder.
+// the tree, and at its foot the presses that subscribe, make a folder and open the settings, and
+// the order. Shown as a column, or over the page, where a selection, Escape, a press outside it or
+// the keyboard leaving it closes it, and so do a subscription and the settings begun from it.
+// Dragged onto it outside the folders, a subscription or an item leaves its folder.
 function SidebarBody({
   overlaid,
   browsing,
@@ -83,6 +134,7 @@ function SidebarBody({
   browsing: Browsing;
   layout: SidebarLayout;
 }) {
+  const say = useWords();
   const own = useRef<HTMLElement>(null);
   const makeButton = useRef<HTMLButtonElement>(null);
   const mediaName = useId();
@@ -166,8 +218,8 @@ function SidebarBody({
   // column, it folds it.
   const folding =
     overlaid && layout.width !== "narrow"
-      ? { label: "展开侧栏", press: layout.unfold }
-      : { label: "收起侧栏", press: overlaid ? layout.close : layout.fold };
+      ? { label: say(UNFOLD), press: layout.unfold }
+      : { label: say(FOLD), press: overlaid ? layout.close : layout.fold };
 
   return (
     <nav
@@ -175,7 +227,7 @@ function SidebarBody({
       className="sidebar"
       data-overlaid={overlaid}
       data-dropping={drop.over === null}
-      aria-label="侧栏"
+      aria-label={say(SIDEBAR)}
       onKeyDown={onKeyDown}
       onBlur={(event) => {
         const next = event.relatedTarget;
@@ -197,16 +249,16 @@ function SidebarBody({
         <button
           className="sidebar-fold icon"
           aria-label={folding.label}
-          title={`${folding.label}（${SHORTCUT_NAME}）`}
+          title={say(WITH_SHORTCUT)(folding.label)}
           onClick={folding.press}
         >
           <Sign of="sidebar" />
         </button>
       </div>
       <fieldset className="media-choice seg">
-        <legend className="heard">类型</legend>
+        <legend className="heard">{say(MEDIA)}</legend>
         {MEDIA_CHOICES.map((choice) => (
-          <label key={choice} title={MEDIA_NAMES[choice]}>
+          <label key={choice} title={say(MEDIA_CHOICE_NAMES[choice])}>
             <input
               type="radio"
               name={mediaName}
@@ -215,13 +267,13 @@ function SidebarBody({
               onChange={() => browsing.chooseMedia(choice)}
             />
             <MediaIcon media={choice} />
-            <span className="heard">{MEDIA_NAMES[choice]}</span>
+            <span className="heard">{say(MEDIA_CHOICE_NAMES[choice])}</span>
           </label>
         ))}
       </fieldset>
       {drop.refusal !== undefined && (
         <p className="sidebar-said status failed" role="alert">
-          {drop.refusal}
+          {say(drop.refusal)}
         </p>
       )}
       <div className="sidebar-scroll">
@@ -246,17 +298,18 @@ function SidebarBody({
         />
       </div>
       <div className="sidebar-foot">
-        {drop.over === null && <p className="drop-out">放在这里，移出分类</p>}
+        {drop.over === null && <p className="drop-out">{say(DROP_OUT)}</p>}
         {naming && (
           <FolderNameField asked={{ kind: "new" }} onSend={browsing.placer.make} onDone={named} />
         )}
         <div className="foot-row">
           <button className="quiet" onClick={subscribe}>
-            ＋ 订阅
+            {say(SUBSCRIBE)}
           </button>
           <button ref={makeButton} className="quiet" onClick={startNaming}>
-            ＋ 分类
+            {say(MAKE_FOLDER)}
           </button>
+          <SettingsPress className="icon" onOpened={() => overlaid && layout.close()} />
           <OrderMenu order={order} onChoose={browsing.chooseOrder} />
         </div>
       </div>
@@ -266,7 +319,8 @@ function SidebarBody({
 
 // The sidebar folded: the app's mark, under it the press that unfolds it, and the media's icons,
 // the one chosen marked, with the count of new items; a press on these opens the whole sidebar
-// over the list column, and a drag that comes over the rail opens it to be dropped on. A row of
+// over the list column, and a drag that comes over the rail opens it to be dropped on. At its foot
+// stands the press that opens the settings, which closes the sidebar opened over the page. A row of
 // the sidebar the keyboard is sent to is not drawn while it is folded: the keyboard lands on the
 // press that opens it, whose tree takes it to the row selected.
 function Rail({
@@ -280,6 +334,7 @@ function Rail({
   landing: Landing | undefined;
   layout: SidebarLayout;
 }) {
+  const say = useWords();
   const openedByDrag = useRef(false);
   const opener = useRef<HTMLButtonElement>(null);
   useOnLanding(landing, (asked) => {
@@ -303,7 +358,10 @@ function Rail({
     };
   }, [layout.close]);
 
-  const told = `打开侧栏：${MEDIA_NAMES[media]}${fresh > 0 ? `，${fresh} 篇新来源` : ""}`;
+  const told = say(OPEN)(
+    say(MEDIA_CHOICE_NAMES[media]),
+    fresh > 0 ? say(NEW_ITEMS)(fresh) : undefined,
+  );
   return (
     <div
       className="rail"
@@ -319,8 +377,8 @@ function Rail({
       </h1>
       <button
         className="rail-unfold icon"
-        aria-label="展开侧栏"
-        title={`展开侧栏（${SHORTCUT_NAME}）`}
+        aria-label={say(UNFOLD)}
+        title={say(WITH_SHORTCUT)(say(UNFOLD))}
         onClick={layout.unfold}
       >
         <Sign of="sidebar" />
@@ -345,6 +403,7 @@ function Rail({
           </span>
         )}
       </button>
+      <SettingsPress className="rail-settings icon" onOpened={layout.close} />
     </div>
   );
 }

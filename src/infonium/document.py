@@ -48,6 +48,16 @@ Seconds = Annotated[
 ]
 # A speaker of a recording by the voice the speaker engine tells them by: it tells eight apart.
 SpeakerId = Annotated[str, StringConstraints(pattern=r"^speaker_[0-7]$")]
+SpeakerNumber = Annotated[
+    int,
+    Field(
+        ge=1,
+        description=(
+            "The number a speaker goes by until they are named: their place, counted from 1, in"
+            " the order in which the speakers of a document first speak."
+        ),
+    ),
+]
 # A media type as it is registered: a type and a subtype in lower case, with no parameters.
 MEDIA_TYPE_PATTERN = r"^[a-z0-9][a-z0-9!#$&^_.+-]*/[a-z0-9][a-z0-9!#$&^_.+-]*$"
 MediaType = Annotated[str, StringConstraints(pattern=MEDIA_TYPE_PATTERN)]
@@ -94,11 +104,6 @@ SOFT_HYPHEN = "\N{SOFT HYPHEN}"
 CHINESE_MARKS = (
     "\N{FULLWIDTH COMMA}\N{IDEOGRAPHIC FULL STOP}\N{FULLWIDTH COLON}\N{FULLWIDTH SEMICOLON}"
     "\N{FULLWIDTH EXCLAMATION MARK}\N{FULLWIDTH QUESTION MARK}"
-)
-# A term kept in English with its Chinese word in brackets after it, as a Chinese translation
-# writes a gloss.
-CHINESE_GLOSS = (
-    "Fresnel lens\N{FULLWIDTH LEFT PARENTHESIS}菲涅尔透镜\N{FULLWIDTH RIGHT PARENTHESIS}"
 )
 # Chinese characters, kana, and the punctuation and full-width forms written with them. Text
 # in these takes no space between words.
@@ -364,7 +369,17 @@ class Speaker(BaseModel):
     numbered: bool
 
 
-class UnreadableSource(Exception):
+class ToldFailure(Exception):
+    # A failure that infonium words itself, and what a reader other than the admin is told of
+    # it: the reason itself, or, where the reason names something of this machine or its
+    # services, as an engine's address, what a service answered or what a program wrote, the
+    # shorter form given, which names none of it.
+    def __init__(self, reason: str, shared: str | None = None) -> None:
+        super().__init__(reason)
+        self.shared = reason if shared is None else shared
+
+
+class UnreadableSource(ToldFailure):
     pass
 
 
@@ -380,6 +395,17 @@ ERROR_STATUS = "{source} answered {status}"
 TURNED_AWAY = "{site} turned infonium away with a check in place of the page"
 BROKEN_OFF_SOURCE = "the network of this machine changed while {source} was loading"
 STATUS_NAMES = {status.value: f"{status.value} {status.phrase}" for status in HTTPStatus}
+# What a reader is told of an address that leads off the public internet, itself or through
+# a redirect, a page or a feed: infonium fetches from public addresses alone, and names no
+# address but the one the reader gave.
+NOT_PUBLIC_SOURCE = "{source} leads to an address that is not on the public internet"
+# What a reader other than the admin is told of it, and of a name that has no address and a
+# connection that failed, alike: told apart, they would tell which names this machine's
+# networks hold.
+UNREACHABLE = "{source} could not be reached"
+# What a reader other than the admin is told of a fetch of the address they gave that failed
+# otherwise, whose reason is in words that are not infonium's.
+UNFETCHED = "{source} could not be fetched; infonium's log holds why"
 
 
 def declared_media_type(declared: str) -> str:
@@ -395,10 +421,14 @@ def is_recording(media_type: str) -> bool:
     return media_type.startswith(RECORDING_MEDIA_TYPES)
 
 
-def error_status(source: str, status: int) -> str:
+def status_name(status: int) -> str:
     # A status is told by its number and the name HTTP gives it; a number that HTTP leaves
     # unnamed, such as one a single service made up, is told by itself.
-    return ERROR_STATUS.format(source=source, status=STATUS_NAMES.get(status, str(status)))
+    return STATUS_NAMES.get(status, str(status))
+
+
+def error_status(source: str, status: int) -> str:
+    return ERROR_STATUS.format(source=source, status=status_name(status))
 
 
 def turned_away(asked: str) -> str:
@@ -471,11 +501,16 @@ def speakers_of(blocks: list[Block]) -> list[SpeakerId]:
     return list(dict.fromkeys(speaker for speaker in speaking if speaker is not None))
 
 
+def speaker_numbers(blocks: list[Block]) -> dict[SpeakerId, SpeakerNumber]:
+    # The number each speaker of a document's paragraphs goes by until they are named.
+    return {speaker: number for number, speaker in enumerate(speakers_of(blocks), start=1)}
+
+
 def numbered_speakers(blocks: list[Block]) -> dict[SpeakerId, Speaker]:
-    # The speakers of a document's paragraphs, numbered in the order in which they first speak.
+    # The speakers of a document's paragraphs, each going by their number.
     return {
         speaker: Speaker(name=NUMBERED_SPEAKER.format(number=number), numbered=True)
-        for number, speaker in enumerate(speakers_of(blocks), start=1)
+        for speaker, number in speaker_numbers(blocks).items()
     }
 
 

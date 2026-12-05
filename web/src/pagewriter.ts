@@ -173,15 +173,26 @@ export type PointedPlace = { holder: Element; selector: string; passage: Range }
 // of the source, or the source followed by the translation.
 export type Shown = "source" | "translation" | "both";
 
+// Says an element's words are in the language of the tag; none: in the language of what holds it.
+function sayLanguage(element: Element, lang: string | null | undefined): void {
+  if (lang === null || lang === undefined) {
+    element.removeAttribute("lang");
+  } else {
+    element.setAttribute("lang", lang);
+  }
+}
+
 // The page in the frame, as it was served and as far as infonium has changed it: the elements
-// whose content holds a translation now, each with the nodes it held as served, put back as
-// they were when the page is shown in its source again; and, of the elements whose words
-// have been compared with their text, the correspondence, until their content changes.
+// whose content holds a translation now, each with the nodes it held as served, and the language
+// it said it was in, put back as they were when the page is shown in its source again; and, of
+// the elements whose words have been compared with their text, the correspondence, until their
+// content changes.
 export class FramedPage {
   readonly document: Document;
   readonly view: Window & typeof globalThis;
   readonly pointedRule: CSSStyleSheet;
   readonly served = new Map<Element, Node[]>();
+  readonly servedLanguages = new Map<Element, string | null>();
   readonly written = new Map<Element, { setting: Setting; translated: TranslatedBlock }>();
   readonly words = new Map<Element, FrameWords>();
   // The letters that end the names of what infonium draws in this page.
@@ -234,12 +245,14 @@ export class FramedPage {
   }
 
   // Puts in an element the content the setting asks for: the nodes it was served with, these
-  // nodes in their place, or these nodes after them; and says whether its content changed.
+  // nodes in their place, or these nodes after them; and says whether its content changed. What
+  // holds the translation says it is in the language of the tag.
   write(
     element: Element,
     setting: Setting,
     translated: TranslatedBlock | undefined,
     nodes: () => Node[],
+    lang: string | undefined,
   ): boolean {
     const before = this.written.get(element);
     const wanted = setting === "source" ? undefined : translated;
@@ -248,18 +261,28 @@ export class FramedPage {
     }
     const served = this.served.get(element) ?? [...element.childNodes];
     this.served.set(element, served);
+    // Kept from the first write, none included: the attribute says the translation's language
+    // after one.
+    if (!this.servedLanguages.has(element)) {
+      this.servedLanguages.set(element, element.getAttribute("lang"));
+    }
+    const servedLanguage = this.servedLanguages.get(element) ?? null;
     this.words.delete(element);
     if (wanted === undefined) {
       element.replaceChildren(...served);
+      sayLanguage(element, servedLanguage);
       this.written.delete(element);
       return true;
     }
     if (setting === "translation") {
       element.replaceChildren(...nodes());
+      sayLanguage(element, lang ?? servedLanguage);
     } else {
       const beside = this.document.createElement(TRANSLATION_ELEMENT);
+      sayLanguage(beside, lang);
       beside.append(...nodes());
       element.replaceChildren(...served, beside);
+      sayLanguage(element, servedLanguage);
     }
     this.written.set(element, { setting, translated: wanted });
     return true;
@@ -597,14 +620,15 @@ export function selectorOf(pageBlocks: PageBlocks, holder: Element): string {
   return `[${attribute}="${holder.getAttribute(attribute) ?? ""}"]`;
 }
 
-// Writes into every placed element what the setting asks for of its block, and returns the
-// elements whose content changed.
+// Writes into every placed element what the setting asks for of its block, the translation in
+// the language of the tag, and returns the elements whose content changed.
 export function writeBlocks(
   framed: FramedPage,
   pageBlocks: PageBlocks,
   blocks: Block[],
   setting: Setting,
   translations: ReadonlyMap<number, TranslatedBlock>,
+  lang: string | undefined,
 ): Element[] {
   const page = framed.document;
   const changed: Element[] = [];
@@ -618,8 +642,12 @@ export function writeBlocks(
       const element = blockElementOf(page, pageBlocks, number);
       const wrote =
         element !== null &&
-        framed.write(element, setting, translated, () =>
-          translated === undefined ? [] : translatedNodes(page, translated),
+        framed.write(
+          element,
+          setting,
+          translated,
+          () => (translated === undefined ? [] : translatedNodes(page, translated)),
+          lang,
         );
       if (wrote) {
         changed.push(element);
@@ -636,8 +664,12 @@ export function writeBlocks(
         text === undefined ||
         (setting === "both" && text.trim() === sources[row]?.[cell]?.trim());
       if (
-        framed.write(element, setting, unchanged ? undefined : translated, () =>
-          linesOf(page, text ?? ""),
+        framed.write(
+          element,
+          setting,
+          unchanged ? undefined : translated,
+          () => linesOf(page, text ?? ""),
+          lang,
         )
       ) {
         changed.push(element);

@@ -9,18 +9,23 @@ import {
 } from "react";
 import { percent, type AreaText, type Box } from "./areas";
 import { MarkedText } from "./blocks";
-import { TRANSLATION_ARRIVING, useEntrance } from "./entrance";
+import { TRANSLATION_ARRIVING, useComingIn } from "./comingin";
 import { leadingRatioOf, type Setting } from "./fitting";
 import { acrossWidth, cqw } from "./flowlengths";
 import { edgesOf, type Flow } from "./flows";
 import type { Colours } from "./pagedrawing";
 import { useSelectedBlock, type MarkState, type SelectionDrawing } from "./pagemarking";
+import { useWords, type Words } from "./words";
 
 // A flow of a page's translation as it is drawn: its paper, its areas and what a press on it
 // does.
 
 // How long a press waits, in milliseconds, to be told from the first of a double press.
 const DOUBLE_PRESS = 250;
+const REVEALING: Words = {
+  zh: "按下看这几段的原文",
+  en: "Press to see these paragraphs in the source",
+};
 
 // Whether a block's translation comes onto the pages in the drawing its areas are first drawn
 // in: as it arrives while the pages are watched, or as a setting shows it then (pagesview.tsx
@@ -60,7 +65,7 @@ function TranslatedArea({
 }) {
   const selected = useSelectedBlock(drawing, text.blockNumber);
   const arrives = useContext(Arriving);
-  const arriving = useEntrance(TRANSLATION_ARRIVING);
+  const arriving = useComingIn(TRANSLATION_ARRIVING);
   useLayoutEffect(() => {
     if (arrives(text.blockNumber)) {
       arriving.begin();
@@ -138,6 +143,7 @@ export function TranslatedFlow({
   markedBlocks: ReadonlyMap<number, MarkState>;
   drawing: SelectionDrawing;
 }) {
+  const say = useWords();
   const element = useRef<HTMLDivElement>(null);
   // A press turns the flow once it is plain that it selected nothing: a drag that selects its
   // text ends in a click too, and a double click begins with one.
@@ -200,7 +206,7 @@ export function TranslatedFlow({
         tabIndex={pressable ? 0 : undefined}
         role={pressable ? "button" : undefined}
         aria-pressed={pressable ? open : undefined}
-        aria-label={revealing ? "按下看这几段的原文" : undefined}
+        aria-label={revealing ? say(REVEALING) : undefined}
         onClick={pressable ? pressed : undefined}
         onKeyDown={
           pressable

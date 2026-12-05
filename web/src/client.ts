@@ -1,6 +1,8 @@
 import createClient from "openapi-fetch";
+import { SERVICE_UNREACHED, SIGN_IN_ENDED } from "./commonwords";
 import type { components, paths } from "./protocol";
 import { reasonOf } from "./loading";
+import { wordsNow, type Words } from "./words";
 
 type Schemas = components["schemas"];
 export type ItemEntry = Schemas["ItemEntry"];
@@ -22,6 +24,11 @@ export type Anchor = Schemas["Anchor"];
 export type Statement = Schemas["Statement"];
 export type Translation = Schemas["TranslationView"];
 export type ModelsOffered = Schemas["ModelsView"];
+export type Preferences = Schemas["Preferences"];
+// A change names only what it changes; the interface never unchooses, which the service takes
+// a null for.
+export type PreferencesChange = Partial<Preferences>;
+export type ReadingLanguages = Schemas["LanguagesView"];
 export type TranslatedBlock = Schemas["TranslatedBlock"];
 export type Segment = Schemas["Segment"];
 export type PageBlocks = Schemas["PageBlocks"];
@@ -45,6 +52,14 @@ export type Admission = Posting["admission"];
 export type Media = Schemas["Media"];
 export type Folder = Schemas["FolderView"];
 export type Placing = Schemas["Placing"];
+export type Account = Schemas["AccountView"];
+// Whom the service serves this browser: one person, where accounts are off; where they are on,
+// nobody signed in, or an account.
+export type Session = Schemas["SingleUser"] | Schemas["SignedOut"] | Schemas["SignedIn"];
+export type Registration = Schemas["Registration"];
+export type ListedInvite = Schemas["ListedInvite"];
+export type NewInvite = Schemas["NewInvite"];
+export type RefusalKind = Schemas["RefusalKind"];
 // The anchors of a passage: one at least, of one document, in the order of its blocks.
 export type Anchors = [Anchor, ...Anchor[]];
 // What happens while a question is answered. The protocol lists these as the items of a
@@ -54,7 +69,7 @@ export type ChatEvent =
   | Schemas["Searched"]
   | Schemas["Answered"]
   | Schemas["Unanswered"];
-type Refusal = Schemas["Failure"] | Schemas["HTTPValidationError"];
+type Refusal = Schemas["Failure"] | Schemas["HTTPValidationError"] | Schemas["AccountRefusal"];
 
 const SOURCE_PATH = "/api/items/{item_id}/source" satisfies keyof paths;
 const PAGE_PATH = "/api/items/{item_id}/page" satisfies keyof paths;
@@ -67,6 +82,71 @@ const DOCUMENT_PLACE = "{document_id}";
 const NAME_PLACE = "{name}";
 
 const api = createClient<paths>();
+
+// Once accounts are on, the service refuses every request with 401 whose session has ended, here
+// or elsewhere, but the request that signs in, which it refuses so for a wrong name or password.
+const UNAUTHORIZED = 401;
+const RETRY_AFTER = "Retry-After";
+const SIGNING_IN = { method: "POST", path: "/api/session" satisfies keyof paths };
+const NOT_SIGNED_IN: RefusalKind = "not_signed_in";
+const sessionEndings = new Set<() => void>();
+// Whether the page still sends its requests; see stopSending.
+let sending = true;
+// The owner id of the account the page is drawn for, which goes with each of its requests, so that
+// the service refuses them, as it does where the session ended, once the browser's cookie carries
+// another account's session, signed in in another of its windows; none while nobody is signed in.
+const PAGE_ACCOUNT = "X-Infonium-Account";
+let drawnFor: string | null = null;
+api.use({
+  onRequest({ request }) {
+    if (sending) {
+      if (drawnFor !== null) {
+        request.headers.set(PAGE_ACCOUNT, drawnFor);
+      }
+      return request;
+    }
+    const answer: Schemas["AccountRefusal"] = {
+      detail: wordsNow(SIGN_IN_ENDED),
+      kind: NOT_SIGNED_IN,
+    };
+    return new Response(JSON.stringify(answer), {
+      status: UNAUTHORIZED,
+      headers: { "Content-Type": "application/json" },
+    });
+  },
+  onResponse({ request, response }) {
+    const signingIn =
+      request.method === SIGNING_IN.method && new URL(request.url).pathname === SIGNING_IN.path;
+    if (response.status === UNAUTHORIZED && !signingIn) {
+      sessionEndings.forEach((ended) => ended());
+    }
+    return undefined;
+  },
+});
+
+// Names the account the page is drawn for from now on, by its owner id, or none.
+export function drawPageFor(owner: string | null): void {
+  drawnFor = owner;
+}
+
+// Calls the function given whenever a request is refused because the session it carried has
+// ended; the function returned stops the calls.
+export function onSessionEnded(ended: () => void): () => void {
+  sessionEndings.add(ended);
+  return () => sessionEndings.delete(ended);
+}
+
+// From now on the page sends no request of its own: each is answered at once, as the service
+// answers one whose session has ended, and leaves the page no more. A page whose session ended
+// stays so for the rest of its visit, as one kept open for a note's text: its requests would carry
+// whatever session the browser holds next, as another account's signed in in another window.
+export function stopSending(): void {
+  sending = false;
+}
+
+export function isSending(): boolean {
+  return sending;
+}
 
 // Where the file an item's document was read from is served: the PDF, or the recording.
 export function sourceLink(itemId: string): string {
@@ -90,11 +170,17 @@ export function pictureLink(documentId: string, name: string): string {
 // passages; the passage's id follows.
 export const PASSAGE_LINK = "passage:";
 
+const PLACELESS: Words = { zh: "这段文字没有位置", en: "The passage has no place" };
+// Between the problems the service found in a request, where it found more than one.
+const PROBLEMS_APART: Words = { zh: "；", en: "; " };
+const UNSUCCESSFUL: Words = { zh: "请求没有成功", en: "The request did not succeed" };
+const NOTHING_SENT: Words = { zh: "服务没有送来任何内容", en: "The service sent nothing" };
+
 // The anchors of a passage the service gave, which holds one at least.
 export function anchorsOf(passage: Passage): Anchors {
   const [first, ...rest] = passage.anchors;
   if (first === undefined) {
-    throw new Error("这段文字没有位置");
+    throw new Error(wordsNow(PLACELESS));
   }
   return [first, ...rest];
 }
@@ -104,26 +190,66 @@ function refusalText(refusal: Refusal | undefined): string {
   if (typeof detail === "string") {
     return detail;
   }
-  return detail?.map((problem) => problem.msg).join("；") ?? "请求没有成功";
+  return (
+    detail?.map((problem) => problem.msg).join(wordsNow(PROBLEMS_APART)) ??
+    wordsNow(UNSUCCESSFUL)
+  );
 }
 
 // The service answered a request with a status other than success, so it did nothing of what
 // was asked. The status tells the kinds of refusal apart where a reader is told them apart;
-// explained, whether the answer said why, as the service's own answers do and a gateway's do not.
+// explained, whether the answer said why, as the service's own answers do and a gateway's do not;
+// the kind, why an operation on accounts was refused, which a page says in its own words; for an
+// attempt held back, in how many seconds it may be made again; and for a request refused as
+// malformed, the fields of its body whose values the service could not take, by their names.
 export class Refused extends Error {
-  constructor(
-    message: string,
-    readonly status: number,
-    readonly explained: boolean,
-  ) {
-    super(message);
+  readonly status: number;
+  readonly explained: boolean;
+  readonly kind: RefusalKind | undefined;
+  readonly retryAfter: number | undefined;
+  readonly malformed: readonly string[];
+
+  constructor(refusal: {
+    message: string;
+    status: number;
+    explained: boolean;
+    kind: RefusalKind | undefined;
+    retryAfter: number | undefined;
+    malformed: readonly string[];
+  }) {
+    super(refusal.message);
+    this.status = refusal.status;
+    this.explained = refusal.explained;
+    this.kind = refusal.kind;
+    this.retryAfter = refusal.retryAfter;
+    this.malformed = refusal.malformed;
   }
 }
 
-// What a request was answered with is a Failure where the service refused it, and the bare
-// text of a page where a gateway did.
+// The fields of a request's body that the service could not take: each problem it found names
+// its place, which ends in the field's name.
+function malformedFields(problems: readonly Schemas["ValidationError"][]): string[] {
+  return problems
+    .map((problem) => problem.loc[problem.loc.length - 1])
+    .filter((place) => typeof place === "string");
+}
+
+// What a request was answered with is a Failure where the service refused it, an AccountRefusal
+// where it refused an operation on accounts, an HTTPValidationError where it found the request
+// malformed, and the bare text of a page where a gateway did.
 function refused(refusal: Refusal | undefined, response: Response): Refused {
-  return new Refused(refusalText(refusal), response.status, refusal?.detail !== undefined);
+  const retryAfter = Number.parseInt(response.headers.get(RETRY_AFTER) ?? "", 10);
+  // A gateway's text is a string, which holds no kind and cannot be asked for one.
+  const answered = typeof refusal === "object" && refusal !== null;
+  const detail = refusal?.detail;
+  return new Refused({
+    message: refusalText(refusal),
+    status: response.status,
+    explained: detail !== undefined,
+    kind: answered && "kind" in refusal ? refusal.kind : undefined,
+    retryAfter: Number.isNaN(retryAfter) ? undefined : retryAfter,
+    malformed: Array.isArray(detail) ? malformedFields(detail) : [],
+  });
 }
 
 async function settled<Data>(
@@ -140,7 +266,6 @@ async function settled<Data>(
 // answers 502 itself where a model call failed, which a request that calls no model never
 // meets, and 503 where the subscriptions' schedule has stopped, saying why.
 const UNANSWERED_STATUSES: ReadonlySet<number> = new Set([502, 503, 504]);
-const UNANSWERED = "连不上服务";
 
 // Whether a request that calls no model failed because the service did not answer it: a
 // gateway said so, or no answer came at all.
@@ -151,10 +276,12 @@ export function isUnanswered(error: unknown): boolean {
 }
 
 // Why a request that calls no model failed, as the reader is told it: a service that did not
-// answer is said as such rather than by the gateway's bare refusal, and one that refused says
-// why in its own words.
+// answer is said as such rather than by the gateway's bare refusal, or the browser's words for a
+// request that reached nothing, and one that refused says why in its own words.
 export function requestReason(error: unknown): string {
-  return error instanceof Refused && isUnanswered(error) ? UNANSWERED : reasonOf(error);
+  return error instanceof UnreachedService || (error instanceof Refused && isUnanswered(error))
+    ? wordsNow(SERVICE_UNREACHED)
+    : reasonOf(error);
 }
 
 // A request that answers with nothing when it succeeds.
@@ -189,7 +316,7 @@ async function* eventLines(
     throw refused(error, response);
   }
   if (data === undefined || data === null) {
-    throw new Error("服务没有送来任何内容");
+    throw new Error(wordsNow(NOTHING_SENT));
   }
   const arriving = data.getReader();
   const decoder = new TextDecoder();
@@ -267,6 +394,22 @@ function chosen(model: string | undefined) {
 
 export function readModels(): Promise<ModelsOffered> {
   return settled(api.GET("/api/models"));
+}
+
+// The owner's preferences as they apply, each the owner's choice or its default.
+export function readPreferences(): Promise<Preferences> {
+  return settled(api.GET("/api/preferences"));
+}
+
+// Changes the preferences the change names, and answers all of them as they apply then.
+export function changePreferences(change: PreferencesChange): Promise<Preferences> {
+  return settled(api.PATCH("/api/preferences", { body: change }));
+}
+
+// The languages translations are made into and digests written in, in the order they are
+// offered, and the one an owner who chose none reads in.
+export function readReadingLanguages(): Promise<ReadingLanguages> {
+  return settled(api.GET("/api/languages"));
 }
 
 // The styles a digest may be written in, in the order they are offered.
@@ -659,4 +802,53 @@ export function dissolveFolder(folderId: string): Promise<void> {
 // refused, and nothing changes, where one of them cannot be placed so.
 export function place(placing: Placing): Promise<void> {
   return done(api.PUT("/api/placements", { body: placing }));
+}
+
+// The requests about accounts tell a service that does not answer from one that refuses, as the
+// entrance and the settings page say each in their own words.
+
+// Whom the service serves this browser, by the session its cookie carries.
+export function readSession(): Promise<Session> {
+  return settled(reached(api.GET("/api/session")));
+}
+
+// Signs in: the service answers the account, and gives the browser the session's cookie.
+export function signIn(name: string, password: string): Promise<Account> {
+  return settled(reached(api.POST("/api/session", { body: { name, password } })));
+}
+
+// Ends the session, and the service clears its cookie.
+export function signOut(): Promise<void> {
+  return done(reached(api.DELETE("/api/session")));
+}
+
+// Makes an account by an invite code and signs in to it.
+export function register(registration: Registration): Promise<Account> {
+  return settled(reached(api.POST("/api/accounts", { body: registration })));
+}
+
+// Gives the account a new password; its sessions on other devices end.
+export function changePassword(current: string, next: string): Promise<void> {
+  return done(reached(api.PUT("/api/account/password", { body: { current, new: next } })));
+}
+
+export function markWelcomed(): Promise<Account> {
+  return settled(reached(api.POST("/api/account/welcomed")));
+}
+
+export function listInvites(): Promise<ListedInvite[]> {
+  return settled(reached(api.GET("/api/invites")));
+}
+
+// A new invite code, valid for the days given, which the answer alone shows.
+export function makeInvite(note: string, days: number): Promise<NewInvite> {
+  return settled(reached(api.POST("/api/invites", { body: { note, days } })));
+}
+
+export function revokeInvite(inviteId: string): Promise<void> {
+  return done(
+    reached(
+      api.DELETE("/api/invites/{invite_id}", { params: { path: { invite_id: inviteId } } }),
+    ),
+  );
 }

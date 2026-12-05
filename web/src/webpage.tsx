@@ -1,5 +1,6 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { readPageBlocks, type Anchor, type Block, type PageBlocks } from "./client";
+import { OPENING_ORIGINAL, ORIGINAL } from "./commonwords";
 import { pageFrame } from "./framehearing";
 import {
   bringIntoFrame,
@@ -25,13 +26,85 @@ import {
 } from "./pagewriter";
 import type { Setting } from "./setting";
 import type { Pointed, ViewContext } from "./views";
+import { useWords, wordsNow, type Words } from "./words";
 import "./webpage.css";
 
-const UNPLACED = "这段引文所在的段落在原件里没有单独的位置，标不出来；请到「文本」里看。";
-const UNREACHED = "没有取到原件的页面，连接失败或被拒绝了";
-const EMPTY = "原件的页面是空的";
-const OTHER_PAGE = "取回的不是这一篇的原件页面";
-const REPLACED = "原件的页面被别的内容换掉了";
+// Why the page cannot be shown, or a passage in it, said as it is found.
+const UNPLACED: Words = {
+  zh: "这段引文所在的段落在原件里没有单独的位置，标不出来；请到「文本」里看。",
+  en:
+    "The paragraph of this citation has no place of its own in the original, so it cannot be " +
+    "marked here; see it in “Text”.",
+};
+const UNREACHED: Words = {
+  zh: "没有取到原件的页面，连接失败或被拒绝了",
+  en: "The original page did not arrive: the connection failed or was refused",
+};
+const EMPTY: Words = { zh: "原件的页面是空的", en: "The original page is empty" };
+const OTHER_PAGE: Words = {
+  zh: "取回的不是这一篇的原件页面",
+  en: "What came back is not this item's original page",
+};
+// What the frame holds in place of the page, quoted after the reason.
+const HELD: Words<(said: string) => string> = {
+  zh: (said) => `：「${said}」`,
+  en: (said) => `: “${said}”`,
+};
+const REPLACED: Words = {
+  zh: "原件的页面被别的内容换掉了",
+  en: "The original page was replaced by something else",
+};
+const UNOPENED: Words<(reason: string) => string> = {
+  zh: (reason) => `原件打不开：${reason}`,
+  en: (reason) => `The original could not be opened: ${reason}`,
+};
+// Said after the reason the page cannot be shown.
+const WHOLE_IN_TEXT: Words = {
+  zh: "。「文本」里有这一篇的全部内容。",
+  en: ". “Text” has all of this item.",
+};
+// How many of the blocks have no element of their own in the page, and of the reader's
+// highlights run through them, as the note above the page tells it.
+type Unplaced = { total: number; unplaced: number; translated: boolean; marked: number };
+const ALL_PLACED: Words<(total: number) => ReactNode> = {
+  zh: (total) => <>本文 {total} 段在原件里都有自己的位置。</>,
+  en: (total) =>
+    total === 1 ? (
+      <>The paragraph of this item has a place of its own in the original.</>
+    ) : (
+      <>All {total} paragraphs of this item have a place of their own in the original.</>
+    ),
+};
+const SOME_UNPLACED: Words<(counts: Unplaced) => ReactNode> = {
+  zh: ({ total, unplaced, translated, marked }) => (
+    <>
+      本文 {total} 段中有 {unplaced} 段在原件里没有单独的位置，按网页原样显示
+      {translated && "，不换成译文"}；「文本」里有全部 {total} 段。
+      {marked > 0 && `你的高亮中有 ${marked} 处落在这些段里，这里标不出，「文本」里有。`}
+    </>
+  ),
+  en: ({ total, unplaced, translated, marked }) => {
+    const these = unplaced === 1 ? "this paragraph" : "these paragraphs";
+    return (
+      <>
+        {total === 1
+          ? "The paragraph of this item has no place of its own in the original, and is shown as " +
+            "the web page has it"
+          : unplaced === 1
+            ? `1 of the ${total} paragraphs of this item has no place of its own in the original, ` +
+              "and is shown as the web page has it"
+            : `${unplaced} of the ${total} paragraphs of this item have no place of their own in ` +
+              "the original, and are shown as the web page has them"}
+        {translated && ", untranslated"}; “Text” has {total === 1 ? "it" : `all ${total}`}.
+        {marked === 1 &&
+          ` 1 of your highlights lies in ${these} and cannot be marked here; “Text” has it.`}
+        {marked > 1 &&
+          ` ${marked} of your highlights lie in ${these} and cannot be marked here; ` +
+            "“Text” has them."}
+      </>
+    );
+  },
+};
 const ABOUT_BLANK = "about:blank";
 // The state of a document whose HTML is still being parsed.
 const PARSING = "loading";
@@ -54,7 +127,7 @@ function pointedPlaceOf(
   const block = blocks[anchor.block_number];
   const holder = holderOf(page, pageBlocks, blocks, anchor.block_number);
   if (block === undefined || holder === null) {
-    return { found: false, reason: UNPLACED };
+    return { found: false, reason: wordsNow(UNPLACED) };
   }
   const words =
     block.kind !== "table" && framed.holdsSource(holder)
@@ -86,17 +159,18 @@ function holdingOf(
   const view = frame.contentWindow;
   // A document the app cannot reach is the browser's own page of a failed load.
   if (page === null || view === null) {
-    return ended ? { kind: "other", reason: UNREACHED } : { kind: "nothing" };
+    return ended ? { kind: "other", reason: wordsNow(UNREACHED) } : { kind: "nothing" };
   }
   const root = page.documentElement;
   if (page.URL === ABOUT_BLANK || root === null) {
-    return ended ? { kind: "other", reason: EMPTY } : { kind: "nothing" };
+    return ended ? { kind: "other", reason: wordsNow(EMPTY) } : { kind: "nothing" };
   }
   if (root.getAttribute(attribute) === itemId) {
     return { kind: "page", page, view: view as Window & typeof globalThis };
   }
   const said = (page.title || root.textContent || "").trim().slice(0, QUOTED_LENGTH);
-  return { kind: "other", reason: said === "" ? OTHER_PAGE : `${OTHER_PAGE}：「${said}」` };
+  const reason = wordsNow(OTHER_PAGE);
+  return { kind: "other", reason: said === "" ? reason : reason + wordsNow(HELD)(said) };
 }
 
 // The highlights that run through a block that has no element of its own in the page, and so
@@ -119,15 +193,13 @@ function UnplacedNote({
   marked: number;
   setting: Setting;
 }) {
+  const say = useWords();
   const unplaced = total - placed;
-  if (unplaced === 0) {
-    return <p className="webpage-note">本文 {total} 段在原件里都有自己的位置。</p>;
-  }
   return (
     <p className="webpage-note">
-      本文 {total} 段中有 {unplaced} 段在原件里没有单独的位置，按网页原样显示
-      {setting !== "source" && "，不换成译文"}；「文本」里有全部 {total} 段。
-      {marked > 0 && `你的高亮中有 ${marked} 处落在这些段里，这里标不出，「文本」里有。`}
+      {unplaced === 0
+        ? say(ALL_PLACED)(total)
+        : say(SOME_UNPLACED)({ total, unplaced, translated: setting !== "source", marked })}
     </p>
   );
 }
@@ -148,6 +220,7 @@ export function WebpageView({
   onShow,
   onLost,
 }: ViewContext) {
+  const say = useWords();
   const pageBlocks = useLoaded(() => readPageBlocks(entry.id), entry.id);
   const frame = useRef<HTMLIFrameElement>(null);
   const [framed, setFramed] = useState<FramedPage>();
@@ -232,7 +305,7 @@ export function WebpageView({
             // The browser keeps the page whole where the app it stands in is left, for the reader
             // to come back to; it is gone only where it is not kept.
             if (!persisted) {
-              setFailure(REPLACED);
+              setFailure(wordsNow(REPLACED));
             }
           });
           const parsed = () => {
@@ -261,7 +334,7 @@ export function WebpageView({
             parsed();
           }
         } else if (settled.current !== holding.page) {
-          setFailure(REPLACED);
+          setFailure(wordsNow(REPLACED));
         }
         return true;
     }
@@ -302,13 +375,20 @@ export function WebpageView({
       // of, so it is let go.
       const selected = new Set(selection.selectedHolders());
       keepingPlace(placeToKeep(framed.document, holders, holder), framed.view, () => {
-        const changed = writeBlocks(framed, ready, blocks, setting, translation.blocks);
+        const changed = writeBlocks(
+          framed,
+          ready,
+          blocks,
+          setting,
+          translation.blocks,
+          translation.lang,
+        );
         if (changed.some((element) => selected.has(element))) {
           selection.letGo();
         }
       });
     }
-  }, [framed, ready, blocks, setting, translation.blocks, onShow, pointed]);
+  }, [framed, ready, blocks, setting, translation.blocks, translation.lang, onShow, pointed]);
 
   useLayoutEffect(() => {
     const first = shownPointing.current !== pointed;
@@ -320,7 +400,7 @@ export function WebpageView({
     }
     if (failed !== undefined) {
       if (first) {
-        onLost(`原件打不开：${failed}`);
+        onLost(wordsNow(UNOPENED)(failed));
         shownPointing.current = pointed;
       }
       return;
@@ -337,7 +417,7 @@ export function WebpageView({
       framed.unmark();
       following.follow(undefined);
       if (first) {
-        onLost(lookups.find((lookup) => !lookup.found)?.reason ?? UNPLACED);
+        onLost(lookups.find((lookup) => !lookup.found)?.reason ?? wordsNow(UNPLACED));
       }
     } else {
       framed.mark(places, first);
@@ -371,12 +451,13 @@ export function WebpageView({
   if (failed !== undefined) {
     return (
       <p className="status failed webpage-failed">
-        原件打不开：{failed}。「文本」里有这一篇的全部内容。
+        {say(UNOPENED)(failed)}
+        {say(WHOLE_IN_TEXT)}
       </p>
     );
   }
   if (ready === undefined) {
-    return <p className="status webpage-loading">正在打开原件…</p>;
+    return <p className="status webpage-loading">{say(OPENING_ORIGINAL)}</p>;
   }
   return (
     <div className="webpage">
@@ -390,7 +471,7 @@ export function WebpageView({
         ref={frame}
         className="webpage-frame"
         {...pageFrame(entry.id)}
-        title="原件"
+        title={say(ORIGINAL)}
         // Nothing of the frame is drawn until it is known to hold this item's page.
         style={{ height, visibility: framed === undefined ? "hidden" : undefined }}
         onLoad={() => settle(true)}

@@ -1,6 +1,8 @@
 import { useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { requestReason, type Highlight } from "./client";
+import { CANCEL } from "./commonwords";
 import { unmark } from "./highlights";
+import { useWords, type Words } from "./words";
 
 // Why the service refused to remove a highlight, by highlight. The entry leaves the list as
 // soon as its removal is asked for, and is drawn anew when the refusal puts it back, so the
@@ -26,6 +28,16 @@ function onRefusal(notify: () => void): () => void {
 
 type Removing = "idle" | "confirming";
 
+const NOT_REMOVED: Words = { zh: "没有移除：", en: "Not removed: " };
+const REMOVE_THIS: Words = { zh: "移除这条高亮", en: "Remove this highlight" };
+const REMOVE: Words = { zh: "移除", en: "Remove" };
+const CONFIRMING: Words = { zh: "确认移除高亮", en: "Confirm removing the highlight" };
+const REMOVE_ASKED: Words<(commented: boolean) => string> = {
+  zh: (commented) => `移除这条高亮${commented ? "和它的批注" : ""}？`,
+  en: (commented) =>
+    commented ? "Remove this highlight and its comment?" : "Remove this highlight?",
+};
+
 // Removing a highlight takes its comment with it, so it is asked for twice. Removed says that
 // the entry has gone from the list, for the keyboard to be put where the reader goes on.
 export function RemoveControl({
@@ -35,6 +47,7 @@ export function RemoveControl({
   highlight: Highlight;
   onRemoved: () => void;
 }) {
+  const say = useWords();
   const [removing, setRemoving] = useState<Removing>("idle");
   const problem = useSyncExternalStore(onRefusal, () => refusals.get(highlight.id));
   const removeButton = useRef<HTMLButtonElement>(null);
@@ -58,7 +71,7 @@ export function RemoveControl({
     try {
       await unmark(highlight.item, highlight.id);
     } catch (error) {
-      refuse(highlight.id, `没有移除：${requestReason(error)}`);
+      refuse(highlight.id, requestReason(error));
     }
   }
 
@@ -68,33 +81,34 @@ export function RemoveControl({
         <button
           ref={removeButton}
           className="bare"
-          aria-label="移除这条高亮"
+          aria-label={say(REMOVE_THIS)}
           onClick={() => {
             refuse(highlight.id, undefined);
             setRemoving("confirming");
           }}
         >
-          移除
+          {say(REMOVE)}
         </button>
       )}
       {removing === "confirming" && (
         <span
           className="confirm"
           role="group"
-          aria-label="确认移除高亮"
+          aria-label={say(CONFIRMING)}
           onKeyDown={(event) => event.key === "Escape" && cancel()}
         >
-          移除这条高亮{highlight.comment === "" ? "" : "和它的批注"}？
+          {say(REMOVE_ASKED)(highlight.comment !== "")}
           <button className="bare danger" onClick={() => void confirm()}>
-            移除
+            {say(REMOVE)}
           </button>
           <button className="bare" autoFocus onClick={cancel}>
-            取消
+            {say(CANCEL)}
           </button>
         </span>
       )}
       {problem !== undefined && (
         <span className="status failed" role="alert">
+          {say(NOT_REMOVED)}
           {problem}
         </span>
       )}

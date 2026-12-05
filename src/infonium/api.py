@@ -1,21 +1,47 @@
 import asyncio
+import json
 import logging
+import math
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
 from enum import StrEnum
 from functools import cache, partial
-from http import HTTPStatus
+from http import HTTPMethod, HTTPStatus
 from pathlib import PurePath
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Final, Literal
 from urllib.parse import urldefrag, urlsplit
 
 import openai
 from fastapi import APIRouter, Depends, FastAPI, Query, Request, Response, UploadFile
+from fastapi.encoders import jsonable_encoder
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse
-from pydantic import AfterValidator, AwareDatetime, BaseModel, Field, HttpUrl
+from pydantic import (
+    AfterValidator,
+    AwareDatetime,
+    BaseModel,
+    ConfigDict,
+    Field,
+    HttpUrl,
+    StrictBool,
+)
+from pydantic_core import PydanticCustomError
+from starlette._utils import get_route_path
+from starlette.concurrency import run_in_threadpool
 from starlette.middleware.gzip import DEFAULT_EXCLUDED_CONTENT_TYPES, GZipMiddleware
 
+from infonium.accounts.account import (
+    Account,
+    AccountStore,
+    PasswordChange,
+    Registration,
+    SignIn,
+)
+from infonium.accounts.invite import InviteDraft, ListedInvite, NewInvite
+from infonium.accounts.refusal import AccountRefused, RefusalKind
+from infonium.accounts.session import SESSION_COOKIE, SESSION_LASTS, FoundSession, new_token
+from infonium.accounts.throttle import HeldBack, Throttle
 from infonium.asking import UnusableTranslation
 from infonium.blockholders import BLOCK_ATTRIBUTE, CELL_ATTRIBUTE, PAGE_ATTRIBUTE
 from infonium.chat import (
@@ -49,9 +75,12 @@ from infonium.document import (
     MediaType,
     SpeakerId,
     SpeakerName,
+    SpeakerNumber,
     Tagged,
+    ToldFailure,
     error_text,
     is_recording,
+    speaker_numbers,
 )
 from infonium.embedding import EmbeddingEngine
 from infonium.folder import (
@@ -85,6 +114,12 @@ from infonium.language_model import (
     glm_model,
     openai_model,
 )
+from infonium.languages import (
+    READING_LANGUAGES,
+    ReadingLanguage,
+    language_by_name,
+    reading_language,
+)
 from infonium.library import (
     LOCAL_OWNER,
     Holding,
@@ -110,7 +145,13 @@ from infonium.library_conversation import (
 from infonium.model_connection import Ending, Pace
 from infonium.note import Edition, NoteDraft, Notes, ShownNote, StaleDraft
 from infonium.passage import Passage, PassageNotHeld, Standing, held_passage
-from infonium.reasons import failure_reason
+from infonium.preferences import (
+    Defaults,
+    Preferences,
+    PreferenceShelf,
+    applied,
+)
+from infonium.reasons import kept_reason, told_reason
 from infonium.recipe import CUSTOM_DESCRIPTION, CUSTOM_NAME, RECIPES, DigestStyle
 from infonium.refinding import standing_in
 from infonium.revalidation import Revalidation
@@ -139,8 +180,20 @@ from infonium.subscriptions.subscription import (
 )
 from infonium.translation import Progress, TranslatedBlock
 from infonium.translator import TranslationNotAsked, TranslationStanding, Translator
+from infonium.words import InterfaceLanguage, Words
 
 JSON = "application/json"
+# How a refusal of a malformed request is written: as FastAPI writes JSON, but for what UTF-8
+# cannot hold, and without the values refused, which may be a password, as that FastAPI gives
+# under its input. A number that is not finite, for which JSON has no form, is written as the
+# text a request writes it as.
+WRITTEN_AS = "utf-8"
+UNWRITABLE_ESCAPED = "backslashreplace"
+COMPACT = (",", ":")
+VALUE_REFUSED = "input"
+NOT_A_NUMBER = "NaN"
+INFINITY = "Infinity"
+NEGATIVE_INFINITY = "-Infinity"
 # How many sources are read at once. A reading may hold a model on a graphics card for
 # minutes, so the number is small.
 READERS = 2
@@ -194,20 +247,60 @@ OPENAI_LOGGER = "openai"
 NO_GLM_KEY = (
     "{model} is reached at GLM's endpoint with GLM's key, and INFONIUM_GLM_API_KEY is not set"
 )
+MODEL_AWAY = "{model} cannot be reached now; infonium's log holds why"
 NOT_OFFERED = "no model is offered by the name {model}; the models are {models}"
+# What the refusals of a model are called among the reasons a value is refused.
+UNOFFERED_MODEL = "unoffered_model"
+UNREACHABLE_MODEL = "unreachable_model"
 HEARD_PAGE = (
     "Whether the page is served so that Safari, too, lets the page that frames it listen to what"
     " happens in it: its sandbox then allows scripts, of which its policy lets none of the page's"
     " own run. Asked for by anything but a frame of infonium's own, it is served as it is without"
 )
 CHOSEN_MODEL = (
-    "The model to ask, one of those GET /api/models offers; without one, the default of the"
-    " operation"
+    "The model to ask, one of those GET /api/models offers; without one, the owner's preference"
+    " for the operation"
 )
 NAMES_BETWEEN = ", "
 # What an ASGI server's message says of itself, and the message that the connection is gone.
 MESSAGE_TYPE = "type"
 DISCONNECT = "http.disconnect"
+# The requests that need no session while accounts are on, which a visitor makes before signing
+# in: what the session is, signing in and registering. Every other request under API_PREFIX
+# needs one.
+API_PREFIX = "/api/"
+SESSION_PATH = "/api/session"
+ACCOUNTS_PATH = "/api/accounts"
+OPEN_REQUESTS = frozenset(
+    {
+        (HTTPMethod.GET, SESSION_PATH),
+        (HTTPMethod.POST, SESSION_PATH),
+        (HTTPMethod.POST, ACCOUNTS_PATH),
+    }
+)
+NO_SESSION = "nobody is signed in, or the sign-in has ended"
+# The owner id of the account a page of the app was drawn for, which it sends with every request
+# of its own: the browser's cookie may carry another account's session by then, signed in in
+# another of its windows, and the page's requests are then no longer that account's.
+PAGE_ACCOUNT = "x-infonium-account"
+ANOTHER_ACCOUNT = "this page was drawn for another account than the one signed in now"
+ACCOUNTS_ARE_OFF = "accounts are off: infonium serves one person, who does not sign in"
+ADMIN_ALONE = "only the admin may make, list and revoke invite codes"
+# The cookie of a session goes with every request of infonium's own, and with a reader's
+# following a link to infonium, but with no request another site's page makes; no script reads
+# it, and one given over HTTPS goes over HTTPS alone.
+COOKIE_PATH = "/"
+COOKIE_SITES: Final = "lax"
+HTTPS = "https"
+SET_COOKIE = "set-cookie"
+RETRY_AFTER = "retry-after"
+# What a browser is told as an account signs out, or its session is found ended: to forget the
+# answers it keeps, which may be the account's.
+CLEAR_SITE_DATA = "clear-site-data"
+KEPT_ANSWERS = '"cache"'
+# The address that attempts are counted from where the server names no client, as one on a Unix
+# socket does not.
+UNNAMED_CLIENT = "unnamed"
 
 settings = Settings()
 
@@ -267,7 +360,17 @@ def block_index() -> BlockIndex:
     )
 
 
-class UnreachableModel(Exception):
+@cache
+def account_store() -> AccountStore:
+    return AccountStore(settings.data_dir)
+
+
+@cache
+def throttle() -> Throttle:
+    return Throttle(clock=partial(datetime.now, UTC))
+
+
+class UnreachableModel(ToldFailure):
     # infonium lacks what it needs to reach the model's endpoint.
     pass
 
@@ -283,7 +386,7 @@ def offered_models() -> list[str]:
 def glm_endpoint(name: str) -> GlmEndpoint:
     # GLM's endpoint, for one of its models, which cannot be reached without GLM's key.
     if settings.glm_api_key is None:
-        raise UnreachableModel(NO_GLM_KEY.format(model=name))
+        raise UnreachableModel(NO_GLM_KEY.format(model=name), MODEL_AWAY.format(model=name))
     return GlmEndpoint(
         base_url=settings.glm_base_url,
         api_key=settings.glm_api_key,
@@ -322,7 +425,7 @@ def answering() -> Answering:
 
 @cache
 def translator() -> Translator:
-    return Translator(store=library_store(), language=settings.language, models=language_model)
+    return Translator(store=library_store(), models=language_model)
 
 
 @asynccontextmanager
@@ -335,6 +438,10 @@ async def running(service: FastAPI) -> AsyncIterator[None]:
     # The openai client says at INFO when it sends a request again; a slow answer is
     # explained by that beside the times of each request.
     logging.getLogger(OPENAI_LOGGER).setLevel(logging.INFO)
+    if settings.accounts:
+        # The accounts' tables are made, and the hash that a name without an account is proven
+        # against, before the first request.
+        account_store()
     namer().resume()
     intake().resume()
     translator().resume()
@@ -348,10 +455,27 @@ async def running(service: FastAPI) -> AsyncIterator[None]:
     intake().close()
     namer().close()
     translator().close()
+    if settings.accounts:
+        account_store().close()
     library_store().close()
 
 
-app = FastAPI(title="infonium", lifespan=running)
+class AccountRefusal(BaseModel):
+    # An operation on accounts that was refused, and why: in a sentence, and by its kind, for a
+    # reader to say in its own words.
+    detail: str
+    kind: RefusalKind
+
+
+def account_refusals(*statuses: HTTPStatus) -> dict[int | str, dict[str, Any]]:
+    return {status: {"model": AccountRefusal} for status in statuses}
+
+
+# While accounts are on, every request but those of OPEN_REQUESTS is refused so where it carries
+# no session that lasts.
+app = FastAPI(
+    title="infonium", lifespan=running, responses=account_refusals(HTTPStatus.UNAUTHORIZED)
+)
 # An answer is compressed once its version is named, by what the service gives of it.
 # A PDF is sent as its bytes are: its streams are compressed already, and the reader's viewer
 # fetches it in parts, which it does only of a file sent uncompressed.
@@ -415,9 +539,12 @@ class ItemEntry(BaseModel):
 
 class SpeakersView(BaseModel):
     # The speakers of a recording by the names they go by, none where they are not told apart.
+    # A speaker nobody has named goes by a number, which their name holds in the words the models
+    # are told; the numbers are given apart as well, for a reader to say in its own language.
     # While names are awaited, a model is being asked who they are, and they may come to go by
     # others.
     names: dict[SpeakerId, SpeakerName]
+    numbers: dict[SpeakerId, SpeakerNumber]
     awaited: bool
 
 
@@ -448,12 +575,28 @@ class DigestView(BaseModel):
 
 
 class DigestStyleView(BaseModel):
-    # A style a reader may choose a digest in, with its name and what its digest holds; a
-    # custom one is written by the reader's own instructions.
+    # A style a reader may choose a digest in, with its name and what its digest holds in each
+    # interface language; a custom one is written by the reader's own instructions.
     id: DigestStyle
-    name: str
-    description: str
+    name: Words
+    description: Words
     custom: bool
+
+
+class LanguageView(BaseModel):
+    # A reading language: its name, which the models are told and the interface offers; its
+    # tag of BCP 47, which marks text written in it; and its name in each interface language,
+    # which a sentence of the interface names it by.
+    name: str
+    tag: str
+    interface_names: Words
+
+
+class LanguagesView(BaseModel):
+    # The reading languages, in the order a reader is offered them, and the one an owner who
+    # chose none reads in, by its name.
+    languages: list[LanguageView]
+    default: str
 
 
 class TranslationView(BaseModel):
@@ -465,7 +608,7 @@ class TranslationView(BaseModel):
     # document's blocks that a translation translates, in order, whatever its progress: the
     # rest are never translated.
     document: str
-    language: str
+    language: LanguageView
     progress: Progress
     input_tokens: int
     output_tokens: int
@@ -476,22 +619,52 @@ class TranslationView(BaseModel):
 def offered_model(name: str) -> str:
     offered = offered_models()
     if name not in offered:
-        raise ValueError(NOT_OFFERED.format(model=name, models=NAMES_BETWEEN.join(offered)))
+        raise PydanticCustomError(
+            UNOFFERED_MODEL, NOT_OFFERED.format(model=name, models=NAMES_BETWEEN.join(offered))
+        )
     return name
 
 
-# The model a reader chose for what an operation asks of a model; none, the default.
+def is_ready(name: str) -> bool:
+    # Whether infonium has what it needs to reach the model: one of GLM's needs GLM's key.
+    return name not in settings.glm_models or settings.glm_api_key is not None
+
+
+def reachable_model(name: str) -> str:
+    # A model an owner may prefer: one offered, which infonium can reach.
+    if not is_ready(offered_model(name)):
+        raise PydanticCustomError(UNREACHABLE_MODEL, NO_GLM_KEY.format(model=name))
+    return name
+
+
+# The model a reader chose for what an operation asks of a model; none, the owner's
+# preference.
 ChosenModel = Annotated[
     Annotated[str, AfterValidator(offered_model)] | None, Query(description=CHOSEN_MODEL)
 ]
 
 
-def translating_with(model: str | None) -> str:
-    return settings.translation_model if model is None else model
+class PreferencesChange(BaseModel):
+    # The preferences a change names, each to the value it gives, the others as they were; one
+    # given as null is unchosen, and follows its default again. A preference it does not know
+    # is refused, as a value not offered is, and so is anything but true or false for whether
+    # opening translates.
+    model_config = ConfigDict(extra="forbid")
+
+    interface_language: InterfaceLanguage | None = None
+    reading_language: Annotated[str, AfterValidator(language_by_name)] | None = None
+    translation_model: Annotated[str, AfterValidator(reachable_model)] | None = None
+    answering_model: Annotated[str, AfterValidator(reachable_model)] | None = None
+    translate_on_opening: StrictBool | None = None
 
 
-def answering_with(model: str | None) -> str:
-    return settings.model if model is None else model
+def preference_defaults() -> Defaults:
+    return Defaults(
+        reading_language=settings.language,
+        translation_model=settings.translation_model,
+        answering_model=settings.model,
+        usable_models=[name for name in offered_models() if is_ready(name)],
+    )
 
 
 class ModelView(BaseModel):
@@ -503,8 +676,9 @@ class ModelView(BaseModel):
 
 class ModelsView(BaseModel):
     # The models a reader may choose, in the order a reader is offered them, and those asked
-    # where the reader chooses none: the one that translates a document, and the one that
-    # writes digests, answers questions and translates one block again.
+    # where neither a request nor the owner's preferences choose one: the one that translates
+    # a document, and the one that writes digests, answers questions and translates one block
+    # again.
     models: list[ModelView]
     translation: str
     answering: str
@@ -682,22 +856,119 @@ def explained(status: HTTPStatus) -> Callable[[Request, Exception], Response]:
     return explain
 
 
+def failed(status: HTTPStatus) -> Callable[[Request, Exception], Response]:
+    # A failure of what infonium relies on, a model, a feed's site or RSSHub, told as the reader
+    # whose request it is may be told it.
+    def tell(request: Request, error: Exception) -> Response:
+        return refusal(status, told_reason(error, request.state.owner))
+
+    return tell
+
+
 app.add_exception_handler(NotInLibrary, explained(HTTPStatus.NOT_FOUND))
 app.add_exception_handler(NamelessUpload, explained(HTTPStatus.BAD_REQUEST))
-app.add_exception_handler(openai.OpenAIError, explained(HTTPStatus.BAD_GATEWAY))
-app.add_exception_handler(UnstructuredCompletion, explained(HTTPStatus.BAD_GATEWAY))
-app.add_exception_handler(UnmeteredCompletion, explained(HTTPStatus.BAD_GATEWAY))
+app.add_exception_handler(openai.OpenAIError, failed(HTTPStatus.BAD_GATEWAY))
+app.add_exception_handler(UnstructuredCompletion, failed(HTTPStatus.BAD_GATEWAY))
+app.add_exception_handler(UnmeteredCompletion, failed(HTTPStatus.BAD_GATEWAY))
 app.add_exception_handler(ConversationBusy, explained(HTTPStatus.CONFLICT))
-app.add_exception_handler(UnusableTranslation, explained(HTTPStatus.BAD_GATEWAY))
+app.add_exception_handler(UnusableTranslation, failed(HTTPStatus.BAD_GATEWAY))
 app.add_exception_handler(TranslationNotAsked, explained(HTTPStatus.CONFLICT))
 app.add_exception_handler(PassageNotHeld, explained(HTTPStatus.CONFLICT))
 app.add_exception_handler(NothingToReadAgain, explained(HTTPStatus.CONFLICT))
 app.add_exception_handler(StaleDraft, explained(HTTPStatus.PRECONDITION_FAILED))
-app.add_exception_handler(UnreachableModel, explained(HTTPStatus.SERVICE_UNAVAILABLE))
-app.add_exception_handler(UnreadableFeed, explained(HTTPStatus.BAD_REQUEST))
+app.add_exception_handler(UnreachableModel, failed(HTTPStatus.SERVICE_UNAVAILABLE))
+app.add_exception_handler(UnreadableFeed, failed(HTTPStatus.BAD_REQUEST))
 app.add_exception_handler(ScheduleStopped, explained(HTTPStatus.SERVICE_UNAVAILABLE))
 app.add_exception_handler(FolderNameTaken, explained(HTTPStatus.CONFLICT))
 app.add_exception_handler(FollowsSubscription, explained(HTTPStatus.CONFLICT))
+
+
+def told_problem(problem: dict[str, Any], owner: str | None) -> dict[str, Any]:
+    # A value refused, as the reader of an owner is told of it, without the value: a model
+    # chosen that infonium cannot reach for want of GLM's key is a failure of what infonium
+    # relies on.
+    told = {name: said for name, said in problem.items() if name != VALUE_REFUSED}
+    if problem["type"] != UNREACHABLE_MODEL:
+        return told
+    away = UnreachableModel(problem["msg"], MODEL_AWAY.format(model=problem[VALUE_REFUSED]))
+    return told | {"msg": told_reason(away, owner)}
+
+
+def finite(value: Any) -> Any:
+    # A value as JSON holds it, a number that is not finite written as text.
+    match value:
+        case float() if math.isnan(value):
+            return NOT_A_NUMBER
+        case float() if math.isinf(value):
+            return INFINITY if value > 0 else NEGATIVE_INFINITY
+        case dict():
+            return {name: finite(held) for name, held in value.items()}
+        case list():
+            return [finite(held) for held in value]
+        case _:
+            return value
+
+
+@app.exception_handler(RequestValidationError)
+def refused_values(request: Request, refused: RequestValidationError) -> Response:
+    # The answer FastAPI gives itself, with each problem told as the reader may be told of it,
+    # without the value refused. A lone surrogate given cannot be written in UTF-8, and failed
+    # that answer with 500, so it alone is written as Python's backslashreplace writes it, which
+    # inside a JSON string is JSON's escape of it.
+    problems = [told_problem(problem, request.state.owner) for problem in refused.errors()]
+    written = json.dumps(
+        {"detail": finite(jsonable_encoder(problems))},
+        ensure_ascii=False,
+        separators=COMPACT,
+        allow_nan=False,
+    )
+    return Response(
+        content=written.encode(WRITTEN_AS, UNWRITABLE_ESCAPED),
+        status_code=HTTPStatus.UNPROCESSABLE_ENTITY,
+        media_type=JSON,
+    )
+
+
+# The status each refusal of an operation on accounts is answered with.
+REFUSAL_STATUS = {
+    RefusalKind.ACCOUNTS_OFF: HTTPStatus.FORBIDDEN,
+    RefusalKind.NOT_SIGNED_IN: HTTPStatus.UNAUTHORIZED,
+    RefusalKind.WRONG_DETAILS: HTTPStatus.UNAUTHORIZED,
+    RefusalKind.TOO_MANY_ATTEMPTS: HTTPStatus.TOO_MANY_REQUESTS,
+    RefusalKind.INVITE_UNKNOWN: HTTPStatus.FORBIDDEN,
+    RefusalKind.INVITE_USED: HTTPStatus.FORBIDDEN,
+    RefusalKind.INVITE_EXPIRED: HTTPStatus.FORBIDDEN,
+    RefusalKind.INVITE_REVOKED: HTTPStatus.FORBIDDEN,
+    RefusalKind.INVITE_NOT_OPEN: HTTPStatus.CONFLICT,
+    RefusalKind.NAME_TAKEN: HTTPStatus.CONFLICT,
+    RefusalKind.NAME_NOT_ALLOWED: HTTPStatus.BAD_REQUEST,
+    RefusalKind.PASSWORD_TOO_SHORT: HTTPStatus.BAD_REQUEST,
+    RefusalKind.PASSWORD_TOO_LONG: HTTPStatus.BAD_REQUEST,
+    RefusalKind.WRONG_PASSWORD: HTTPStatus.FORBIDDEN,
+    RefusalKind.NOT_ADMIN: HTTPStatus.FORBIDDEN,
+}
+
+
+def account_refusal(kind: RefusalKind, reason: str) -> Response:
+    return Response(
+        content=AccountRefusal(detail=reason, kind=kind).model_dump_json(),
+        status_code=REFUSAL_STATUS[kind],
+        media_type=JSON,
+    )
+
+
+@app.exception_handler(AccountRefused)
+def refused_account(request: Request, refused: AccountRefused) -> Response:
+    return account_refusal(refused.kind, error_text(refused))
+
+
+@app.exception_handler(HeldBack)
+def held_back(request: Request, held: HeldBack) -> Response:
+    # A refusal for too many failed attempts says when they may be made again.
+    refused = account_refusal(held.kind, error_text(held))
+    refused.headers[RETRY_AFTER] = str(held.seconds)
+    return refused
+
 
 NOT_IN_LIBRARY: dict[int | str, dict[str, Any]] = {HTTPStatus.NOT_FOUND: {"model": Failure}}
 NAMELESS: dict[int | str, dict[str, Any]] = {HTTPStatus.BAD_REQUEST: {"model": Failure}}
@@ -733,6 +1004,82 @@ MOST_POSTINGS_LISTED = 200
 # What a model's failure to answer is told as, once the lines of an answer have begun.
 
 
+def give_session(response: Response, request: Request, token: str) -> None:
+    # The cookie that carries the session, which lasts as long as the session does unused.
+    response.set_cookie(
+        SESSION_COOKIE,
+        token,
+        max_age=int(SESSION_LASTS.total_seconds()),
+        path=COOKIE_PATH,
+        secure=request.url.scheme == HTTPS,
+        httponly=True,
+        samesite=COOKIE_SITES,
+    )
+
+
+def forget_session(response: Response, request: Request) -> None:
+    # The cookie of a session that has ended is cleared, and the browser forgets the answers it
+    # keeps, which may be the account's.
+    response.delete_cookie(
+        SESSION_COOKIE,
+        path=COOKIE_PATH,
+        secure=request.url.scheme == HTTPS,
+        httponly=True,
+        samesite=COOKIE_SITES,
+    )
+    response.headers[CLEAR_SITE_DATA] = KEPT_ANSWERS
+
+
+def needs_session(request: Request) -> bool:
+    # By the path the router matches a route by: a server given a root path, as uvicorn's
+    # --root-path, puts it before the path, and the router takes it off again.
+    path = get_route_path(request.scope)
+    return path.startswith(API_PREFIX) and (request.method, path) not in OPEN_REQUESTS
+
+
+async def found_session(request: Request) -> FoundSession | None:
+    # The session the request's cookie carries, if it carries one that lasts. Finding it may
+    # write down its use, which waits for any other writer, so it is done beside the loop that
+    # serves the requests.
+    token = request.cookies.get(SESSION_COOKIE)
+    if token is None:
+        return None
+    return await run_in_threadpool(account_store().session, token, datetime.now(UTC))
+
+
+# The gate is added before refuse_other_sites, which so stands in front of it.
+@app.middleware("http")
+async def session_gate(
+    request: Request, answered: Callable[[Request], Awaitable[Response]]
+) -> Response:
+    # The one place that knows whose a request is, which every request passes, whatever route
+    # it is for. Accounts off, every request is the owner local's. On, a request is the owner's
+    # whose session its cookie carries; one that needs a session and carries none that lasts is
+    # refused, and the cookie of an ended one cleared. The cookie of a session whose use is
+    # written down now is given again, unless the answer gives or clears it itself.
+    if not settings.accounts:
+        request.state.owner = LOCAL_OWNER
+        return await answered(request)
+    found = await found_session(request)
+    request.state.owner = None if found is None else found.owner
+    page_account = request.headers.get(PAGE_ACCOUNT)
+    if found is not None and page_account not in (None, found.owner) and needs_session(request):
+        # A page left open for an account whose cookie carries another's session now: refused as
+        # one whose session ended, so that it writes nothing to the other account's library, and
+        # loads again for the account signed in. The cookie is the other account's, and stays.
+        response = account_refusal(RefusalKind.NOT_SIGNED_IN, ANOTHER_ACCOUNT)
+    elif found is None and needs_session(request):
+        refused = account_refusal(RefusalKind.NOT_SIGNED_IN, NO_SESSION)
+        if SESSION_COOKIE in request.cookies:
+            forget_session(refused, request)
+        return refused
+    else:
+        response = await answered(request)
+    if found is not None and found.renewed and SET_COOKIE not in response.headers:
+        give_session(response, request, found.token)
+    return response
+
+
 @app.middleware("http")
 async def refuse_other_sites(
     request: Request, answered: Callable[[Request], Awaitable[Response]]
@@ -752,11 +1099,32 @@ async def refuse_other_sites(
     return await answered(request)
 
 
-def current_owner() -> str:
-    return LOCAL_OWNER
+def current_owner(request: Request) -> str:
+    # The owner the gate found the request to be of, which a request that needs a session has.
+    owner: str | None = request.state.owner
+    if owner is None:
+        raise AccountRefused(RefusalKind.NOT_SIGNED_IN, NO_SESSION)
+    return owner
 
 
 Owner = Annotated[str, Depends(current_owner)]
+
+
+def owner_preferences(owner: Owner) -> Preferences:
+    with library_store().read_transaction(owner) as transaction:
+        chosen = PreferenceShelf(transaction).chosen()
+    return applied(chosen, preference_defaults())
+
+
+OwnerPreferences = Annotated[Preferences, Depends(owner_preferences)]
+
+
+def translating_with(model: str | None, preferences: Preferences) -> str:
+    return preferences.translation_model if model is None else model
+
+
+def answering_with(model: str | None, preferences: Preferences) -> str:
+    return preferences.answering_model if model is None else model
 
 
 def questioned_item(item_id: str, owner: Owner) -> Iterator[Questioned]:
@@ -783,10 +1151,10 @@ async def ended_on_leaving(request: Request, ending: Ending) -> None:
     ending.end()
 
 
-def chosen_answerer(model: ChosenModel = None) -> LanguageModel:
+def chosen_answerer(preferences: OwnerPreferences, model: ChosenModel = None) -> LanguageModel:
     # The model that answers a question, made before a line of the answer is sent, so that
     # one that cannot be reached is refused as the request.
-    return answering_model(answering_with(model))
+    return answering_model(answering_with(model, preferences))
 
 
 Answerer = Annotated[LanguageModel, Depends(chosen_answerer)]
@@ -870,10 +1238,16 @@ def posting_view(shown: ShownPosting, placed: Placed) -> PostingView:
     )
 
 
+def language_view(language: ReadingLanguage) -> LanguageView:
+    return LanguageView(
+        name=language.name, tag=language.tag, interface_names=language.interface_names
+    )
+
+
 def translation_view(standing: TranslationStanding) -> TranslationView:
     return TranslationView(
         document=standing.document,
-        language=standing.language,
+        language=language_view(standing.language),
         progress=standing.progress,
         input_tokens=standing.input_tokens,
         output_tokens=standing.output_tokens,
@@ -895,10 +1269,16 @@ def digest_view(digest: Digest) -> DigestView:
 
 
 def written_digest(
-    holding: Holding, owner: str, chosen: ChosenStyle, model: LanguageModel
+    holding: Holding,
+    owner: str,
+    chosen: ChosenStyle,
+    model: LanguageModel,
+    language: ReadingLanguage,
 ) -> Digest:
+    # Written in the reading language given, which the digest keeps whatever the owner reads
+    # in later.
     completion = model.structured(
-        instructions=digest_instructions(settings.language, chosen),
+        instructions=digest_instructions(language, chosen),
         prompt=numbered_blocks(holding.title, holding.document),
         output=DraftDigest,
     )
@@ -962,8 +1342,10 @@ def see_item(item_id: str, owner: Owner) -> ItemEntry:
 
 
 def speakers_view(transaction: OwnerTransaction, document: Document) -> SpeakersView:
+    numbers = speaker_numbers(document.blocks)
     return SpeakersView(
         names={id: speaker.name for id, speaker in document.speakers.items()},
+        numbers={id: numbers[id] for id, speaker in document.speakers.items() if speaker.numbered},
         awaited=AwaitedNames(transaction).holds(document.id),
     )
 
@@ -1104,51 +1486,63 @@ def item_digests(item_id: str, owner: Owner) -> list[DigestView]:
 
 @app.post("/api/items/{item_id}/digest", responses=NOT_IN_LIBRARY | UPSTREAM_FAILED | UNREACHABLE)
 def write_digest(
-    item_id: str, chosen: ChosenStyle, owner: Owner, model: ChosenModel = None
+    item_id: str,
+    chosen: ChosenStyle,
+    owner: Owner,
+    preferences: OwnerPreferences,
+    model: ChosenModel = None,
 ) -> DigestView:
-    # Writes the digest of the item's document in the style chosen with the model chosen, and
-    # keeps it in place of the one of that style kept before. A digest that cannot be written
-    # leaves that one as it was.
+    # Writes the digest of the item's document in the style chosen with the model chosen, in
+    # the owner's reading language, and keeps it in place of the one of that style kept
+    # before. A digest that cannot be written leaves that one as it was.
     with library_store().library(owner) as library:
         holding = library.holding(item_id)
-    model_asked = language_model(answering_with(model))
-    return digest_view(written_digest(holding, owner, chosen, model_asked))
+    model_asked = language_model(answering_with(model, preferences))
+    return digest_view(
+        written_digest(
+            holding, owner, chosen, model_asked, reading_language(preferences.reading_language)
+        )
+    )
 
 
 @app.get("/api/items/{item_id}/translation", responses=NOT_IN_LIBRARY)
-def item_translation(item_id: str, owner: Owner) -> TranslationView:
-    # The translation of the item's document into the language of digests, as far as it has
-    # come; nothing is started.
-    return translation_view(translator().standing(owner, item_id))
+def item_translation(item_id: str, owner: Owner, preferences: OwnerPreferences) -> TranslationView:
+    # The translation of the item's document into the owner's reading language, as far as it
+    # has come; nothing is started.
+    language = reading_language(preferences.reading_language)
+    return translation_view(translator().standing(owner, item_id, language))
 
 
 @app.get("/api/models")
 def models_offered() -> ModelsView:
     return ModelsView(
-        models=[
-            ModelView(
-                name=name,
-                ready=name not in settings.glm_models or settings.glm_api_key is not None,
-            )
-            for name in offered_models()
-        ],
+        models=[ModelView(name=name, ready=is_ready(name)) for name in offered_models()],
         translation=settings.translation_model,
         answering=settings.model,
     )
 
 
 @app.put("/api/items/{item_id}/translation", responses=NOT_IN_LIBRARY)
-def ensure_translation(item_id: str, owner: Owner, model: ChosenModel = None) -> TranslationView:
-    # Starts the translation with the model chosen unless it is under way, done or unneeded.
-    # One that stopped goes on from the blocks it has, with that model.
-    return translation_view(translator().ensure(owner, item_id, translating_with(model)))
+def ensure_translation(
+    item_id: str, owner: Owner, preferences: OwnerPreferences, model: ChosenModel = None
+) -> TranslationView:
+    # Starts the translation into the owner's reading language with the model chosen unless it
+    # is under way, done or unneeded. One that stopped goes on from the blocks it has, with
+    # that model.
+    language = reading_language(preferences.reading_language)
+    started = translator().ensure(owner, item_id, language, translating_with(model, preferences))
+    return translation_view(started)
 
 
 @app.post("/api/items/{item_id}/translation", responses=NOT_IN_LIBRARY)
-def translate_anew(item_id: str, owner: Owner, model: ChosenModel = None) -> TranslationView:
-    # Starts the translation from its first block with the model chosen, in place of what
-    # was translated before.
-    return translation_view(translator().anew(owner, item_id, translating_with(model)))
+def translate_anew(
+    item_id: str, owner: Owner, preferences: OwnerPreferences, model: ChosenModel = None
+) -> TranslationView:
+    # Starts the translation into the owner's reading language from its first block with the
+    # model chosen, in place of what was translated into it before.
+    language = reading_language(preferences.reading_language)
+    started = translator().anew(owner, item_id, language, translating_with(model, preferences))
+    return translation_view(started)
 
 
 @app.post(
@@ -1156,12 +1550,45 @@ def translate_anew(item_id: str, owner: Owner, model: ChosenModel = None) -> Tra
     responses=NOT_IN_LIBRARY | UPSTREAM_FAILED | NOT_ASKED | UNREACHABLE,
 )
 def retranslate_block(
-    item_id: str, block_number: BlockNumber, owner: Owner, model: ChosenModel = None
+    item_id: str,
+    block_number: BlockNumber,
+    owner: Owner,
+    preferences: OwnerPreferences,
+    model: ChosenModel = None,
 ) -> TranslatedBlock:
-    # Translates one block again with the model chosen for digests and answers, and keeps the
-    # result in place of the block's earlier translation. A translation that was never asked
-    # for, or that is not needed, has no block to translate again.
-    return translator().retranslated(owner, item_id, block_number, answering_with(model))
+    # Translates one block of the translation into the owner's reading language again with
+    # the model chosen for digests and answers, and keeps the result in place of the block's
+    # earlier translation. A translation that was never asked for, or that is not needed, has
+    # no block to translate again.
+    language = reading_language(preferences.reading_language)
+    return translator().retranslated(
+        owner, item_id, language, block_number, answering_with(model, preferences)
+    )
+
+
+@app.get("/api/preferences")
+def preferences_applied(preferences: OwnerPreferences) -> Preferences:
+    # The owner's preferences as they apply, each the owner's choice or its default.
+    return preferences
+
+
+@app.patch("/api/preferences")
+def change_preferences(change: PreferencesChange, owner: Owner) -> Preferences:
+    # The preferences the change names become what it gives; a language or a model that is
+    # not offered, or a model that cannot be reached, is refused.
+    with library_store().write_transaction(owner) as transaction:
+        shelf = PreferenceShelf(transaction)
+        chosen = shelf.chosen().model_copy(update=change.model_dump(exclude_unset=True))
+        shelf.keep(chosen)
+    return applied(chosen, preference_defaults())
+
+
+@app.get("/api/languages")
+def languages_offered() -> LanguagesView:
+    return LanguagesView(
+        languages=[language_view(language) for language in READING_LANGUAGES],
+        default=settings.language,
+    )
 
 
 @cache
@@ -1236,7 +1663,7 @@ def told(
                         kept(transaction).keep_turn(step)
                     yield Answered(turn=step)
     except MODEL_FAILURES as failure:
-        yield Unanswered(reason=failure_reason(failure))
+        yield Unanswered(reason=kept_reason(failure, owner))
     except IndexFailed:
         yield Unanswered(reason=SEARCH_FAILED)
 
@@ -1620,3 +2047,157 @@ def read_posting(subscription_id: str, number: PostingNumber, owner: Owner) -> P
 
 
 app.include_router(subscriptions)
+
+
+class AccountView(BaseModel):
+    # An account as the one signed in to it sees it, with its owner id, which a page sends with
+    # its requests to say whose they are (PAGE_ACCOUNT).
+    owner: str
+    name: str
+    admin: bool
+    welcomed: bool
+
+
+class SessionKind(StrEnum):
+    SINGLE_USER = "single_user"
+    SIGNED_OUT = "signed_out"
+    SIGNED_IN = "signed_in"
+
+
+class SingleUser(Tagged):
+    # Accounts are off: nobody signs in, and every request is the owner local's.
+    kind: Literal[SessionKind.SINGLE_USER] = SessionKind.SINGLE_USER
+
+
+class SignedOut(Tagged):
+    # Accounts are on, and the request carries no session that lasts.
+    kind: Literal[SessionKind.SIGNED_OUT] = SessionKind.SIGNED_OUT
+
+
+class SignedIn(Tagged):
+    kind: Literal[SessionKind.SIGNED_IN] = SessionKind.SIGNED_IN
+    account: AccountView
+
+
+SessionView = Annotated[SingleUser | SignedOut | SignedIn, Field(discriminator="kind")]
+
+
+def account_view(account: Account) -> AccountView:
+    return AccountView(
+        owner=account.owner, name=account.name, admin=account.admin, welcomed=account.welcomed
+    )
+
+
+def client_address(request: Request) -> str:
+    # The address a request's failed attempts are counted from: the client's, as the server
+    # names it, which behind a proxy the server trusts is the one the proxy names.
+    return UNNAMED_CLIENT if request.client is None else request.client.host
+
+
+def accounts_on() -> None:
+    if not settings.accounts:
+        raise AccountRefused(RefusalKind.ACCOUNTS_OFF, ACCOUNTS_ARE_OFF)
+
+
+def admin_alone(owner: Owner) -> None:
+    if not account_store().account(owner).admin:
+        raise AccountRefused(RefusalKind.NOT_ADMIN, ADMIN_ALONE)
+
+
+@app.get(SESSION_PATH)
+def session_now(request: Request) -> SessionView:
+    # Whether accounts are on, and whose session the request carries, if any.
+    if not settings.accounts:
+        return SingleUser()
+    owner: str | None = request.state.owner
+    if owner is None:
+        return SignedOut()
+    return SignedIn(account=account_view(account_store().account(owner)))
+
+
+# Every other operation on accounts is refused while accounts are off.
+accounts = APIRouter(
+    dependencies=[Depends(accounts_on)], responses=account_refusals(HTTPStatus.FORBIDDEN)
+)
+
+
+@accounts.post(SESSION_PATH, responses=account_refusals(HTTPStatus.TOO_MANY_REQUESTS))
+def sign_in(signing_in: SignIn, request: Request, response: Response) -> AccountView:
+    # Signs in, with a session of a new token, which its cookie carries.
+    token = new_token()
+    account = account_store().sign_in(
+        signing_in, client_address(request), throttle(), token, datetime.now(UTC)
+    )
+    give_session(response, request, token)
+    return account_view(account)
+
+
+@accounts.delete(SESSION_PATH, status_code=HTTPStatus.NO_CONTENT)
+def sign_out(request: Request, response: Response) -> None:
+    account_store().end_session(request.cookies[SESSION_COOKIE])
+    forget_session(response, request)
+
+
+@accounts.post(
+    ACCOUNTS_PATH,
+    responses=account_refusals(
+        HTTPStatus.BAD_REQUEST, HTTPStatus.CONFLICT, HTTPStatus.TOO_MANY_REQUESTS
+    ),
+)
+def register(registration: Registration, request: Request, response: Response) -> AccountView:
+    # Makes an account by an invite code, and signs in to it, with a session of a new token.
+    token = new_token()
+    account = account_store().register(
+        registration, client_address(request), throttle(), token, datetime.now(UTC)
+    )
+    give_session(response, request, token)
+    return account_view(account)
+
+
+@accounts.put(
+    "/api/account/password",
+    status_code=HTTPStatus.NO_CONTENT,
+    responses=account_refusals(HTTPStatus.BAD_REQUEST, HTTPStatus.TOO_MANY_REQUESTS),
+)
+def change_password(change: PasswordChange, request: Request, owner: Owner) -> None:
+    # The account's other sessions end; the request's goes on.
+    account_store().change_password(
+        owner, change, client_address(request), throttle(), request.cookies[SESSION_COOKIE]
+    )
+
+
+@accounts.post("/api/account/welcomed")
+def mark_welcomed(owner: Owner) -> AccountView:
+    return account_view(account_store().welcome(owner))
+
+
+# The invite codes, which the admin alone makes, lists and revokes.
+invites = APIRouter(
+    dependencies=[Depends(accounts_on), Depends(admin_alone)],
+    responses=account_refusals(HTTPStatus.FORBIDDEN),
+)
+
+
+@invites.get("/api/invites")
+def list_invites() -> list[ListedInvite]:
+    # Every code, the one made last first.
+    return account_store().invites(datetime.now(UTC))
+
+
+@invites.post("/api/invites")
+def make_invite(draft: InviteDraft, owner: Owner) -> NewInvite:
+    # A new code, shown in this answer alone: the library keeps only its hash.
+    return account_store().make_invite(owner, draft, datetime.now(UTC))
+
+
+@invites.delete(
+    "/api/invites/{invite_id}",
+    status_code=HTTPStatus.NO_CONTENT,
+    responses=NOT_IN_LIBRARY | account_refusals(HTTPStatus.CONFLICT),
+)
+def revoke_invite(invite_id: str) -> None:
+    account_store().revoke_invite(invite_id, datetime.now(UTC))
+
+
+app.include_router(accounts)
+app.include_router(invites)

@@ -4,12 +4,13 @@ from itertools import accumulate
 
 from pydantic import BaseModel
 
-from infonium.document import BlockNumber, Document
+from infonium.document import BlockNumber, Document, ToldFailure
 from infonium.glossary import Term, first_uses, occurring_terms
 from infonium.language_model import (
     MODEL_FAILURES,
     LanguageModel,
 )
+from infonium.languages import ReadingLanguage
 from infonium.reasons import failure_reason
 from infonium.rendition import (
     FirstUse,
@@ -46,7 +47,7 @@ UNUSABLE = "the model's replies could not be used in {attempts} attempts"
 logger = logging.getLogger(__name__)
 
 
-class UnusableTranslation(Exception):
+class UnusableTranslation(ToldFailure):
     # The model answered every request for some blocks, but none of its replies could be used.
     pass
 
@@ -62,8 +63,13 @@ class Work(BaseModel):
     numbers: list[BlockNumber]
 
 
-def document_first_uses(document: Document, terms: list[Term]) -> dict[str, BlockNumber]:
-    # The first of the blocks that are translated to use each term kept as it is written.
+def document_first_uses(
+    document: Document, terms: list[Term], language: ReadingLanguage
+) -> dict[str, BlockNumber]:
+    # The first of the blocks that are translated to use each term kept as it is written,
+    # where it takes a gloss there: a language that takes no gloss has no first use named.
+    if language.gloss is None:
+        return {}
     texts = {number: document.blocks[number].text for number in translated_numbers(document)}
     return first_uses(terms, texts)
 
@@ -140,7 +146,7 @@ def with_attempts[Result](ask: Callable[[], Result]) -> Result:
 
 
 def translate_blocks(
-    model: LanguageModel, language: str, work: Work, keep: Keeper, goes_on: GoesOn
+    model: LanguageModel, language: ReadingLanguage, work: Work, keep: Keeper, goes_on: GoesOn
 ) -> None:
     # Asks for the blocks, then again for those that did not come back usable, until each
     # has or as many requests are made as a translation makes, and as long as the blocks are

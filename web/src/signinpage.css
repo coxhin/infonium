@@ -1,0 +1,43 @@
+/* Signing in and registering, in the entrance's card (entrance.css): the two ways in, as tabs over a
+   form, whose fields have their labels set firmer and stand taller than elsewhere. */
+
+/* The two ways in, each half of the track. */
+.entrance-ways.seg {
+  display: grid;
+}
+
+.entrance-form {
+  display: grid;
+  gap: 0.875rem;
+}
+
+.entrance-line {
+  margin: 0;
+  color: var(--ink-2);
+  font-size: var(--fs-s);
+  line-height: 1.55;
+}
+
+.entrance-form .field label {
+  margin-bottom: 0.3125rem;
+  font-weight: 600;
+}
+
+.entrance-form .field input {
+  min-height: 2.25rem; /* 36px */
+}
+
+/* That the sign-in ended stands out from the form under it as a note, not as a refusal. */
+.entrance-card .entrance-ended {
+  padding: 0.5rem 0.625rem;
+  border-radius: var(--r-ctl);
+  background: var(--accent-tint);
+  color: var(--ink);
+}
+
+/* Under a finger the fields are as tall as a finger is wide. */
+@media (pointer: coarse) {
+  .entrance-form .field input {
+    min-height: 2.75rem; /* 44px */
+  }
+}

@@ -155,14 +155,6 @@ class Site:
             case _:
                 return httpx.Response(404)
 
-    @contextmanager
-    def stream(self, method: str, url: str, **options: Any) -> Iterator[httpx.Response]:
-        with (
-            httpx.Client(transport=httpx.MockTransport(self.answer)) as client,
-            client.stream(method, url, **options) as response,
-        ):
-            yield response
-
 
 def given_json(text: str) -> object:
     # What a message gives as JSON; a message in words gives nothing.
@@ -241,7 +233,8 @@ def as_owner(owner: str) -> Iterator[None]:
 
 
 def new_owner() -> str:
-    return f"reader-{uuid4().hex}"
+    # An owner id of the form an account's takes.
+    return uuid4().hex
 
 
 class App:

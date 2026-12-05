@@ -49,6 +49,30 @@
   padding: 0 0.05em;
 }
 
+/* Each language in a face for its letters, by the language the translation says it is in
+   (pagetranslation.tsx): Traditional Chinese, Japanese and Korean in their own, the languages
+   written in Latin letters in one, Russian in one for Cyrillic. */
+.page-translation:lang(zh-Hant) .area {
+  font-family: var(--font-page-translation-zh-hant);
+}
+
+.page-translation:lang(ja) .area {
+  font-family: var(--font-page-translation-ja);
+}
+
+.page-translation:lang(ko) .area {
+  font-family: var(--font-page-translation-ko);
+}
+
+.page-translation:is(:lang(en), :lang(fr), :lang(es), :lang(de), :lang(it), :lang(pt), :lang(fi))
+  .area {
+  font-family: var(--font-page-translation-latin);
+}
+
+.page-translation:lang(ru) .area {
+  font-family: var(--font-page-translation-cyrillic);
+}
+
 /* A block's translation that comes onto a page while the reader watches, as it arrives or as a
    setting shows it, fades in over the paper laid for it, which hides the source's lines at
    once; one drawn as its page comes near or as its view comes back comes in with its page

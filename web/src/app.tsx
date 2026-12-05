@@ -1,4 +1,5 @@
 import { Component, useEffect, useRef, useState, type ReactNode } from "react";
+import { useVisitor, useVisitorAsked } from "./account";
 import {
   isUnanswered,
   listItems,
@@ -7,32 +8,80 @@ import {
   readEntry,
   readRevisionDocument,
   seeItem,
+  type Account,
   type ItemDocument,
   type ItemEntry,
   type ItemRevisions,
   type Revision,
 } from "./client";
 import { ArrivedPages } from "./arrival";
+import { EndedNotice } from "./endednotice";
+import { OPENING } from "./commonwords";
 import { fetchFormulaSetting, formulasReadyFor } from "./formula";
 import { fetchRenderer } from "./pages";
 import { ListColumn } from "./listcolumn";
-import { itemLink, linkedItem, linkOf, useLink } from "./links";
+import { itemLink, linkedItem, linkOf, SETTINGS_LINK, useLink } from "./links";
 import { LIST_INTERVAL_MS, reasonOf, useWatched, type Loaded, type Watched } from "./loading";
+import { openKeptNote } from "./notelist";
+import { readKeptLastNoted } from "./notes";
 import { isBeingRead } from "./entry";
 import { useRevisions } from "./itemrevisions";
 import { useBrowsing } from "./browsing";
+import { usePreferencesKept } from "./preferences";
 import { ReaderPane } from "./readerpane";
 import { ReadItem, type ReadEntry } from "./reading";
 import { EarlierLine, NOT_REREADING, type Rereading, type Revising } from "./revisions";
 import type { Seat } from "./seat";
+import { SettingsPage } from "./settingspage";
 import { SeatingProvider, SideColumn, useCannotShow, useSeating } from "./side";
 import { SideFoldProvider } from "./sidefold";
 import { Sidebar } from "./sidebar";
 import { useSidebarLayout } from "./sidebarlayout";
+import { ServiceUnanswered } from "./serviceunanswered";
+import { SignInPage } from "./signinpage";
 import { PDF_MEDIA_TYPE } from "./views";
+import { WelcomePage } from "./welcomepage";
+import { useWords, type Say, type Words } from "./words";
 
-const STILL_READING = "这一篇还在读取，读完后才能打开这段引文。";
-const READING_FAILED = "这一篇读取失败，打不开这段引文。";
+const STILL_READING: Words = {
+  zh: "这一篇还在读取，读完后才能打开这段引文。",
+  en: "This item is still being read. The citation opens once it has been read.",
+};
+const READING_FAILED: Words = {
+  zh: "这一篇读取失败，打不开这段引文。",
+  en: "This item could not be read, so the citation cannot be opened.",
+};
+const SHOWING_FAILED: Words = { zh: "显示出错：", en: "This could not be shown: " };
+const OPEN_CURRENT: Words = { zh: "打开现在的版本", en: "Open the current revision" };
+const REVISIONS_UNREAD: Words<(reason: string) => string> = {
+  zh: (reason) => `读不到这一篇的版本：${reason}`,
+  en: (reason) => `The revisions of this item could not be read: ${reason}`,
+};
+const NO_SUCH_REVISION: Words<(number: number) => string> = {
+  zh: (number) => `这一篇没有第 ${number} 次读取的版本。`,
+  en: (number) => `This item has no Revision ${number}.`,
+};
+const DOCUMENT_UNOPENED: Words<(reason: string) => string> = {
+  zh: (reason) => `打不开这一篇的原文：${reason}`,
+  en: (reason) => `The source of this item could not be opened: ${reason}`,
+};
+const REVISION_UNOPENED: Words<(number: number, reason: string) => string> = {
+  zh: (number, reason) => `打不开第 ${number} 次读取的版本：${reason}`,
+  en: (number, reason) => `Revision ${number} could not be opened: ${reason}`,
+};
+const ITEM_UNOPENED: Words<(reason: string) => string> = {
+  zh: (reason) => `打不开这一篇：${reason}`,
+  en: (reason) => `This item could not be opened: ${reason}`,
+};
+const READING: Words = {
+  zh: "正在读取，PDF 和录音可能需要几分钟…",
+  en: "Reading. A PDF or a recording may take a few minutes…",
+};
+const UNREAD: Words = { zh: "读取失败：", en: "Reading failed: " };
+const NOTHING_OPEN: Words = {
+  zh: "粘贴一个网址或上传一个文件，或从左侧打开一篇。",
+  en: "Paste an address or upload a file, or open an item on the left.",
+};
 
 // What the reader says where it has no item to show.
 function Notice({ failed, children }: { failed: boolean; children: ReactNode }) {
@@ -40,6 +89,16 @@ function Notice({ failed, children }: { failed: boolean; children: ReactNode }) 
     <ReaderPane>
       <p className={failed ? "status failed" : "status"}>{children}</p>
     </ReaderPane>
+  );
+}
+
+function ShowingFailed({ reason }: { reason: string }) {
+  const say = useWords();
+  return (
+    <Notice failed>
+      {say(SHOWING_FAILED)}
+      {reason}
+    </Notice>
   );
 }
 
@@ -56,7 +115,7 @@ class PaneBoundary extends Component<{ children: ReactNode }, { reason: string |
     return this.state.reason === undefined ? (
       this.props.children
     ) : (
-      <Notice failed>显示出错：{this.state.reason}</Notice>
+      <ShowingFailed reason={this.state.reason} />
     );
   }
 }
@@ -64,10 +123,11 @@ class PaneBoundary extends Component<{ children: ReactNode }, { reason: string |
 // A revision of the item that cannot be shown, said in the reader's place and to the column,
 // with the way to what the item holds now.
 function UnshownRevision({ itemId, reason }: { itemId: string; reason: string }) {
+  const say = useWords();
   useCannotShow(itemId, reason);
   return (
     <Notice failed>
-      {reason} <a href={itemLink(itemId)}>打开现在的版本</a>
+      {reason} <a href={itemLink(itemId)}>{say(OPEN_CURRENT)}</a>
     </Notice>
   );
 }
@@ -84,6 +144,7 @@ function wantedOf(
   entry: ReadEntry,
   revision: number | undefined,
   revisions: Loaded<ItemRevisions>,
+  say: Say,
 ): Wanted {
   const link = linkOf({ itemId: entry.id, revision });
   const holding: Wanted = { kind: "holding", document: entry.reading.document, link };
@@ -94,13 +155,13 @@ function wantedOf(
     case "loading":
       return { kind: "pending" };
     case "failed":
-      return { kind: "unshown", reason: `读不到这一篇的版本：${revisions.reason}` };
+      return { kind: "unshown", reason: say(REVISIONS_UNREAD)(revisions.reason) };
     case "ready":
       break;
   }
   const named = revisions.value.revisions.find((held) => held.number === revision);
   if (named === undefined) {
-    return { kind: "unshown", reason: `这一篇没有第 ${revision} 次读取的版本。` };
+    return { kind: "unshown", reason: say(NO_SUCH_REVISION)(revision) };
   }
   if (named.document === entry.reading.document) {
     return holding;
@@ -122,6 +183,10 @@ function shownDocument(shown: Shown): string {
 // the document the item held when it was opened.
 type Opened = { shown: Shown; itemDocument: ItemDocument; holding: string };
 
+// Why a document of the item, the one it holds or that of an earlier revision, could not be
+// opened.
+type Unopened = { key: string; revision: number | undefined; reason: string };
+
 // The reader of a read item. A document of another revision, or the document the item comes
 // to hold after a new reading, the same one included, is loaded while the reader on show
 // stays, so that the column beside it never sees the reader gone: the seat changes its
@@ -139,8 +204,9 @@ function DocumentPane({
   wanted: Shown | undefined;
   revising: Omit<Revising, "shownDocument" | "earlier">;
 }) {
+  const say = useWords();
   const [opened, setOpened] = useState<Opened>();
-  const [failed, setFailed] = useState<{ key: string; reason: string }>();
+  const [failed, setFailed] = useState<Unopened>();
   const key = wanted === undefined ? undefined : shownKey(wanted);
   // A reading that settles into the document on show, as one of a page whose text is unchanged,
   // may have given figures of it the pictures they lacked, so the document is loaded again once
@@ -173,23 +239,26 @@ function DocumentPane({
         current &&
         setFailed({
           key: shownKey(wanted),
-          reason:
-            wanted.kind === "holding"
-              ? `打不开这一篇的原文：${reasonOf(error)}`
-              : `打不开第 ${wanted.earlier.number} 次读取的版本：${reasonOf(error)}`,
+          revision: wanted.kind === "holding" ? undefined : wanted.earlier.number,
+          reason: reasonOf(error),
         }),
     );
     return () => {
       current = false;
     };
   }, [key, underway]);
-  const failure = failed !== undefined && failed.key === key ? failed.reason : undefined;
+  const failure =
+    failed === undefined || failed.key !== key
+      ? undefined
+      : failed.revision === undefined
+        ? say(DOCUMENT_UNOPENED)(failed.reason)
+        : say(REVISION_UNOPENED)(failed.revision, failed.reason);
   useCannotShow(entry.id, failure);
   if (failure !== undefined) {
     return <Notice failed>{failure}</Notice>;
   }
   if (opened === undefined) {
-    return <Notice failed={false}>正在打开…</Notice>;
+    return <Notice failed={false}>{say(OPENING)}</Notice>;
   }
   const { shown, itemDocument, holding } = opened;
   const link =
@@ -240,6 +309,7 @@ function ReadPane({
   interrupted: boolean;
   onWatch: (entry: ItemEntry) => void;
 }) {
+  const say = useWords();
   const { reading } = entry;
   const revisions = useRevisions(entry.id, `${reading.document}:${reading.attempt.kind}`);
   const [rereading, setRereading] = useState<Rereading>(() => rereadingAtOpening(reading));
@@ -288,7 +358,7 @@ function ReadPane({
     }
   }
 
-  const wanted = wantedOf(entry, revision, revisions);
+  const wanted = wantedOf(entry, revision, revisions, say);
   if (wanted.kind === "unshown") {
     return <UnshownRevision itemId={entry.id} reason={wanted.reason} />;
   }
@@ -310,14 +380,14 @@ function ReadPane({
 }
 
 // Why an item, as far as it is loaded, cannot be shown; nothing while it may yet be.
-function unshownReason(entry: Loaded<ItemEntry>): string | undefined {
+function unshownReason(entry: Loaded<ItemEntry>, say: Say): string | undefined {
   if (entry.state === "failed") {
-    return `打不开这一篇：${entry.reason}`;
+    return say(ITEM_UNOPENED)(entry.reason);
   }
   if (entry.state === "loading" || entry.value.reading.kind === "read") {
     return undefined;
   }
-  return entry.value.reading.attempt.kind === "failed" ? READING_FAILED : STILL_READING;
+  return say(entry.value.reading.attempt.kind === "failed" ? READING_FAILED : STILL_READING);
 }
 
 function ItemPane({
@@ -329,14 +399,15 @@ function ItemPane({
   revision: number | undefined;
   onReading: () => void;
 }) {
+  const say = useWords();
   const {
     loaded: entry,
     interrupted,
     watchFrom,
   } = useWatched(() => readEntry(itemId), itemId, isBeingRead);
-  useCannotShow(itemId, unshownReason(entry));
+  useCannotShow(itemId, unshownReason(entry, say));
   if (entry.state === "loading") {
-    return <Notice failed={false}>正在打开…</Notice>;
+    return <Notice failed={false}>{say(OPENING)}</Notice>;
   }
   if (entry.state === "failed") {
     return <Notice failed>{entry.reason}</Notice>;
@@ -361,10 +432,15 @@ function ItemPane({
       return reading.attempt.arrival?.media_type === PDF_MEDIA_TYPE ? (
         <ArrivedPages itemId={itemId} />
       ) : (
-        <Notice failed={false}>正在读取，PDF 和录音可能需要几分钟…</Notice>
+        <Notice failed={false}>{say(READING)}</Notice>
       );
     case "failed":
-      return <Notice failed>读取失败：{reading.attempt.reason}</Notice>;
+      return (
+        <Notice failed>
+          {say(UNREAD)}
+          {reading.attempt.reason}
+        </Notice>
+      );
   }
 }
 
@@ -434,9 +510,11 @@ function BrowsingColumns({
   );
 }
 
-// The four panes.
+// The four panes. In the reader's place stands the item the link opens, or the settings page.
 function Panes() {
-  const linked = linkedItem(useLink());
+  const say = useWords();
+  const link = useLink();
+  const linked = linkedItem(link);
   const selected = linked?.itemId;
   const [imports, setImports] = useState(0);
   // The list is read again at once after an import, a reading started again in the reader, and
@@ -470,8 +548,12 @@ function Panes() {
           selected={selected}
           onImported={openImported}
         />
-        {selected === undefined ? (
-          <Notice failed={false}>粘贴一个网址或上传一个文件，或从左侧打开一篇。</Notice>
+        {link === SETTINGS_LINK ? (
+          <PaneBoundary key={SETTINGS_LINK}>
+            <SettingsPage />
+          </PaneBoundary>
+        ) : selected === undefined ? (
+          <Notice failed={false}>{say(NOTHING_OPEN)}</Notice>
         ) : (
           // An import may have started the open item's reading again, so the pane is rebuilt
           // after every import and reads the item again.
@@ -491,10 +573,64 @@ function Panes() {
   );
 }
 
-export function App() {
+// The library of whom the app is for: the panes, or for an account not yet welcomed, the welcome
+// in their place. Its preferences are kept from the first.
+// What this tab kept of its notes: the one open, and the one an excerpt was put into last.
+function readKeptNotes(): true {
+  openKeptNote();
+  readKeptLastNoted();
+  return true;
+}
+
+// The library, of the one person or of the account signed in; where its session ended while a
+// note held text not kept, the same library, kept as it was, under what the page says of it.
+function Library({
+  account,
+  unkeptNote,
+}: {
+  account: Account | undefined;
+  unkeptNote: string | undefined;
+}) {
+  // Read as the library is first drawn, before anything in it reads them, and in the same pass:
+  // a pass of its own would let the question of whom the page is for go before the panes'
+  // requests (account.ts, useVisitorAsked).
+  useState(readKeptNotes);
+  usePreferencesKept();
   return (
-    <SideFoldProvider>
-      <Panes />
-    </SideFoldProvider>
+    <>
+      {unkeptNote !== undefined && (
+        <EndedNotice forAccount={account !== undefined} noteId={unkeptNote} />
+      )}
+      {account !== undefined && !account.welcomed ? (
+        <WelcomePage name={account.name} />
+      ) : (
+        <SideFoldProvider>
+          <Panes />
+        </SideFoldProvider>
+      )}
+    </>
   );
+}
+
+// The app, as whom it is for: nothing until the service says, and why where it does not; the
+// entrance while nobody is signed in, with accounts on; and otherwise the library, of the one
+// person it serves with accounts off, or of the account signed in, which stays drawn where its
+// session ends while a note holds text not kept.
+export function App() {
+  const visitor = useVisitor();
+  useVisitorAsked();
+  switch (visitor.kind) {
+    case "asking":
+      return null;
+    case "unanswered":
+      return <ServiceUnanswered error={visitor.error} />;
+    case "signed_out":
+      return <SignInPage ended={visitor.ended} />;
+    case "single_user":
+      return <Library account={undefined} unkeptNote={undefined} />;
+    case "signed_in":
+      return <Library account={visitor.account} unkeptNote={undefined} />;
+    case "ended":
+      return <Library account={visitor.account} unkeptNote={visitor.note} />;
+  }
 }

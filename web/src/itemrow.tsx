@@ -1,18 +1,24 @@
 import { memo, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 import type { ItemEntry } from "./client";
+import { MOVE_TO_FOLDER } from "./commonwords";
 import { endDrag, startDrag } from "./dragging";
 import { itemLink } from "./links";
 import { MediaIcon, MediaTag, NO_MEDIA_NAME } from "./mediaicon";
 import { isMenuKey, openingAt, openingOfContextMenu, type Opening } from "./menu";
 import { NewDot, NewHeard } from "./newmarks";
 import { RowMenu } from "./rowmenu";
-import { MEDIA_NAMES } from "./sidebarselection";
+import { ITEM_MEDIA_NAMES } from "./sidebarselection";
+import { useWords, type Words } from "./words";
 import "./heard.css";
 
-const ATTEMPT_NOTES: Record<ItemEntry["reading"]["attempt"]["kind"], string> = {
-  underway: " · 读取中…",
-  settled: "",
-  failed: " · 读取失败",
+const ATTEMPT_NOTES: Record<ItemEntry["reading"]["attempt"]["kind"], Words> = {
+  underway: { zh: " · 读取中…", en: " · Reading…" },
+  settled: { zh: "", en: "" },
+  failed: { zh: " · 读取失败", en: " · Reading failed" },
+};
+const MOVE: Words<(title: string) => string> = {
+  zh: (title) => `移动“${title}”…`,
+  en: (title) => `Move “${title}”…`,
 };
 
 // How long the pointer rests on a title, in milliseconds, before it is found whether the title's
@@ -91,6 +97,7 @@ export const ItemRow = memo(function ItemRow({
   menuOpen: boolean;
   onMenu: (entry: ItemEntry, opening: Opening) => void;
 }) {
+  const say = useWords();
   const movable = unmovable === undefined;
   const { attempt } = entry.reading;
 
@@ -126,7 +133,7 @@ export const ItemRow = memo(function ItemRow({
       >
         <MediaIcon
           media={entry.media ?? "none"}
-          heardAs={entry.media === null ? NO_MEDIA_NAME : MEDIA_NAMES[entry.media]}
+          heardAs={say(entry.media === null ? NO_MEDIA_NAME : ITEM_MEDIA_NAMES[entry.media])}
         />
         <span className="item-text">
           <ItemTitle whole={title} rowTells={unmovable}>
@@ -139,7 +146,7 @@ export const ItemRow = memo(function ItemRow({
               {source}
             </span>
             <span className={attempt.kind === "failed" ? "attempt failed" : "attempt"}>
-              {ATTEMPT_NOTES[attempt.kind]}
+              {say(ATTEMPT_NOTES[attempt.kind])}
             </span>
             {entry.media !== null && <MediaTag media={entry.media} />}
           </small>
@@ -147,8 +154,8 @@ export const ItemRow = memo(function ItemRow({
       </a>
       {movable ? (
         <RowMenu
-          label={`移动“${title}”…`}
-          title="移到分类…"
+          label={say(MOVE)(title)}
+          title={say(MOVE_TO_FOLDER)}
           open={menuOpen}
           onPress={(event) => onMenu(entry, openingAt(event.currentTarget))}
         />

@@ -1,4 +1,6 @@
 import { useEffect, useRef, useSyncExternalStore, type RefObject } from "react";
+import { kept, type Kept } from "./browserkeeping";
+import { useWords, type Words } from "./words";
 import "./zoom.css";
 
 // How large the reader shows a source, apart from the rest of the window: the pages of a PDF by
@@ -28,18 +30,51 @@ export const PERCENT = 100;
 // The shown zoom is near enough a step to count as on it.
 const NEAR_STEP = 0.005;
 
+// What each zoom makes smaller or larger: as its row is headed, and as its presses name it.
+const HEADS: Record<ZoomKind, Words> = {
+  pages: { zh: "页面大小", en: "Page size" },
+  text: { zh: "文字大小", en: "Text size" },
+};
+const ZOOMED: Record<ZoomKind, Words> = {
+  pages: { zh: "页面", en: "the pages" },
+  text: { zh: "文字", en: "the text" },
+};
+const SMALLER: Words<(zoomed: string) => string> = {
+  zh: (zoomed) => `缩小${zoomed}`,
+  en: (zoomed) => `Make ${zoomed} smaller`,
+};
+const SMALLER_HINT: Words<(zoomed: string) => string> = {
+  zh: (zoomed) => `缩小${zoomed}（也可按住 Ctrl 滚动滚轮，或双指捏合）`,
+  en: (zoomed) => `Make ${zoomed} smaller (or hold Ctrl and turn the wheel, or pinch)`,
+};
+const NATURAL_SIZE: Words<(zoomed: string) => string> = {
+  zh: (zoomed) => `${zoomed}恢复原大`,
+  en: (zoomed) => `Return ${zoomed} to natural size`,
+};
+const AT_PERCENT: Words<(zoomed: string, percent: number) => string> = {
+  zh: (zoomed, percent) => `${zoomed}现在是 ${percent}%，按下恢复原大`,
+  en: (zoomed, percent) => `At ${percent}%. Press to return ${zoomed} to natural size.`,
+};
+const LARGER: Words<(zoomed: string) => string> = {
+  zh: (zoomed) => `放大${zoomed}`,
+  en: (zoomed) => `Make ${zoomed} larger`,
+};
+const LARGER_HINT: Words<(zoomed: string) => string> = {
+  zh: (zoomed) => `放大${zoomed}（也可按住 Ctrl 滚动滚轮，或双指张开）`,
+  en: (zoomed) => `Make ${zoomed} larger (or hold Ctrl and turn the wheel, or spread two fingers)`,
+};
+
 const listeners = new Set<() => void>();
 
-function keyOf(kind: ZoomKind): string {
-  return `infonium.zoom.${kind}`;
-}
+// Where the browser keeps each zoom, which is the device's: it stays when an account signs out.
+const KEPT_ZOOMS: Record<ZoomKind, Kept> = { pages: kept("zoom.pages"), text: kept("zoom.text") };
 
 function bounded(zoom: number): number {
   return Math.round(Math.min(MOST, Math.max(LEAST, zoom)) * PERCENT) / PERCENT;
 }
 
 function storedZoom(kind: ZoomKind): number {
-  const value = Number(localStorage.getItem(keyOf(kind)));
+  const value = Number(KEPT_ZOOMS[kind].read());
   return Number.isFinite(value) && value > 0 ? bounded(value) : NATURAL;
 }
 
@@ -54,7 +89,7 @@ function onZoomChange(notify: () => void): () => void {
 }
 
 export function chooseZoom(kind: ZoomKind, zoom: number): void {
-  localStorage.setItem(keyOf(kind), String(bounded(zoom)));
+  KEPT_ZOOMS[kind].keep(String(bounded(zoom)));
   listeners.forEach((notify) => notify());
 }
 
@@ -113,19 +148,22 @@ export function useWheelZoom(
 // natural size when pressed, and larger. A press that has come to its bound can be pressed no more
 // but keeps the keyboard, as a disabled button would not.
 export function ZoomControl({ kind }: { kind: ZoomKind }) {
+  const say = useWords();
   const zoom = useZoom(kind);
-  const label = kind === "pages" ? "页面" : "文字";
+  const percent = Math.round(zoom * PERCENT);
+  const head = say(HEADS[kind]);
+  const zoomed = say(ZOOMED[kind]);
   return (
-    <div className="zoom-row" role="group" aria-label={`${label}大小`}>
-      <span aria-hidden="true">{label}大小</span>
+    <div className="zoom-row" role="group" aria-label={head}>
+      <span aria-hidden="true">{head}</span>
       <div className="zoom-control">
         <button
           type="button"
           className="icon"
           onClick={() => chooseZoom(kind, stepped(zoom, false))}
           aria-disabled={zoom <= LEAST}
-          aria-label={`缩小${label}`}
-          title={`缩小${label}（也可按住 Ctrl 滚动滚轮，或双指捏合）`}
+          aria-label={say(SMALLER)(zoomed)}
+          title={say(SMALLER_HINT)(zoomed)}
         >
           −
         </button>
@@ -133,18 +171,18 @@ export function ZoomControl({ kind }: { kind: ZoomKind }) {
           type="button"
           className="zoom-value quiet"
           onClick={() => chooseZoom(kind, NATURAL)}
-          title={`${label}恢复原大`}
-          aria-label={`${label}现在是 ${Math.round(zoom * PERCENT)}%，按下恢复原大`}
+          title={say(NATURAL_SIZE)(zoomed)}
+          aria-label={say(AT_PERCENT)(zoomed, percent)}
         >
-          {Math.round(zoom * PERCENT)}%
+          {percent}%
         </button>
         <button
           type="button"
           className="icon"
           onClick={() => chooseZoom(kind, stepped(zoom, true))}
           aria-disabled={zoom >= MOST}
-          aria-label={`放大${label}`}
-          title={`放大${label}（也可按住 Ctrl 滚动滚轮，或双指张开）`}
+          aria-label={say(LARGER)(zoomed)}
+          title={say(LARGER_HINT)(zoomed)}
         >
           +
         </button>

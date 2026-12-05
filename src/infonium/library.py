@@ -455,6 +455,13 @@ arrival_snapshot = sqlalchemy.func.json_extract(
 )
 
 
+def is_admin(owner: str | None) -> bool:
+    # The admin is the one user of a self-hosted library, with accounts off, and the first
+    # account made, which takes that user's id, with accounts on; no other owner is. None is the
+    # owner of a request that carries no session.
+    return owner == LOCAL_OWNER
+
+
 def item_identity(owner: str, distinction: str) -> str:
     # What tells one of an owner's items from another: a link's url, or the hash of an
     # upload's bytes.

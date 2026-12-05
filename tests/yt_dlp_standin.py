@@ -4,8 +4,10 @@ from typing import Any
 from pydantic import BaseModel
 from yt_dlp.utils import DownloadError
 
+from infonium.egress import Refusal
+
 # A stand-in for yt-dlp, as a discovery asks it for the id of a channel named by its handle:
-# yt_dlp.YoutubeDL(options).extract_info(address, download=False), plainly or as a context
+# media.HeldDownloader(options).extract_info(address, download=False), plainly or as a context
 # manager. It records the options each YoutubeDL was made with and every address it was asked,
 # and answers as a test scripts it: with what extract_info gives, or by raising DownloadError.
 
@@ -66,6 +68,9 @@ class YtDlpStandin:
 
             def close(self) -> None:
                 pass
+
+            def refused(self) -> Refusal | None:
+                return None
 
             @staticmethod
             def sanitize_info(info: Any, remove_private_keys: bool = False) -> Any:
