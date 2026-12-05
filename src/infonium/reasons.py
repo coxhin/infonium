@@ -27,12 +27,19 @@ MODEL_ENDPOINT = "the model's endpoint"
 # there keep their addresses in the admin's reasons: they are the admin's own services, which the
 # admin tells apart by them. Any other request through the API asks a model.
 ENGINE_PATH_ENDS = ("/audio/transcriptions", "/embeddings")
-# A name written in a text stands on its own where it is not part of a longer word: it has no
-# letter, digit, underscore or hyphen before it, and after it none of them, nor a dot with one of
-# them after the dot, as `http://api` begins `http://api.example.test`, another address. A name
-# may end a longer one, as the relay's host ends the names of the hosts below it.
+# A name written in a text stands on its own where it is not part of a longer word. Before it
+# stands no letter, digit, underscore or hyphen, but as the end of an escape, of JSON's, as `\n`
+# or `\u0027`, or of an address's, as `%2F`; after it none of them, nor a dot with one of them
+# after the dot, as `http://api` begins `http://api.example.test`, another address. A name may end
+# a longer one, as the relay's host ends the names of the hosts below it.
 NAME_PART = r"A-Za-z0-9_\-"
-STANDS_ALONE = (rf"(?<![{NAME_PART}])", rf"(?![{NAME_PART}]|\.[{NAME_PART}])")
+BEFORE_A_NAME = (
+    rf"(?:(?<![{NAME_PART}])|(?<=\\[bfnrt])|(?<=\\u[0-9A-Fa-f]{{4}})|(?<=%[0-9A-Fa-f]{{2}}))"
+)
+AFTER_A_NAME = rf"(?![{NAME_PART}]|\.[{NAME_PART}])"
+# Where a host of one word stands in an address: after a scheme's slashes, as JSON may write them,
+# or after a user's name, or before a port. Elsewhere the same word may be one of what was said.
+IN_AN_ADDRESS = (r"(?:(?<=//)|(?<=\\/\\/)|(?<=@))", r"(?=:\d)")
 # How a reason of a failed request through OpenAI's API begins: the address the request went to,
 # then what came of it. A reason kept before a model's endpoint was left unnamed may begin so.
 ASKED_HEAD = re.compile(r"(?P<address>https?://\S+) (?:answered \d{3}: |did not answer: )")
@@ -55,30 +62,41 @@ def endpoint_of(error: BaseException) -> httpx2.URL | None:
     return None
 
 
+def one_word(host: str) -> bool:
+    # Whether a host is a name of one word, as a name of a local network is.
+    return re.fullmatch(f"[{NAME_PART}]+", host) is not None
+
+
 def address_forms(address: httpx2.URL) -> list[str]:
-    # The ways an address may be written, the longest first: whole, without the parts that may
-    # hold a secret, without its last slash, its origin with either scheme, its host and port,
-    # and its host. A host of one word, as a name of a local network, goes only with a scheme or
-    # its port, as the same word may stand in what was said: `model` in "The model m does not
-    # exist".
-    bare = address.copy_with(userinfo=b"", query=None, fragment=None)
-    netloc = address.netloc.decode()
-    forms = {str(address), str(bare), str(bare).rstrip("/"), netloc, address.host}
-    forms |= {str(bare.copy_with(path="/")).rstrip("/"), f"http://{netloc}", f"https://{netloc}"}
-    if re.fullmatch(f"[{NAME_PART}]+", address.host):
-        forms.discard(address.host)
+    # The ways an address may be written, the longest first, as it was given and with its host
+    # without a last dot: whole, without the parts that may hold a secret, without its last slash,
+    # its origin with either scheme, its host and port, and its host, but a host of one word.
+    forms = set()
+    for written in (address, address.copy_with(host=address.host.rstrip("."))):
+        bare = written.copy_with(userinfo=b"", query=None, fragment=None)
+        netloc = written.netloc.decode()
+        forms |= {str(written), str(bare), str(bare).rstrip("/"), netloc, written.host}
+        forms |= {f"http://{netloc}", f"https://{netloc}"}
+        if one_word(written.host):
+            forms.discard(written.host)
     return sorted(forms - {""}, key=len, reverse=True)
 
 
 def with_endpoint_unnamed(said: str, endpoint: httpx2.URL) -> str:
     # What is said, with a model's endpoint called MODEL_ENDPOINT wherever a form of its address
-    # stands on its own, written in any case. The forms are looked for together, the longest
-    # first, so that nothing put in is looked into again. An engine keeps its address.
+    # stands on its own, and its host of one word where it stands in an address, written in any
+    # case. The names are looked for together, the longest first, so that nothing put in is
+    # looked into again. An engine keeps its address.
     if endpoint.path.rstrip("/").endswith(ENGINE_PATH_ENDS):
         return said
     forms = "|".join(re.escape(form) for form in address_forms(endpoint))
-    before, after = STANDS_ALONE
-    return re.sub(f"{before}(?:{forms}){after}", MODEL_ENDPOINT, said, flags=re.IGNORECASE)
+    names = [f"{BEFORE_A_NAME}(?:{forms}){AFTER_A_NAME}"]
+    host = endpoint.host.rstrip(".")
+    if one_word(host):
+        after_a_scheme, before_a_port = IN_AN_ADDRESS
+        word = re.escape(host)
+        names += [f"{after_a_scheme}{word}{AFTER_A_NAME}", f"{BEFORE_A_NAME}{word}{before_a_port}"]
+    return re.sub("|".join(names), MODEL_ENDPOINT, said, flags=re.IGNORECASE)
 
 
 def shown_reason(kept: str) -> str:

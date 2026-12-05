@@ -411,9 +411,10 @@ def test_a_models_failure_is_told_to_every_reader_without_its_endpoints_address(
 
 
 # Addresses of models' endpoints, each with what may be said beside it and what the admin is
-# told of that: a name of the endpoint stands on its own, in any case, and may end a longer name;
-# a host of one word goes only with a scheme or its port; and a name that only begins with the
-# endpoint's, or holds it inside, is another, and stays.
+# told of that: a name of the endpoint stands on its own, in any case and after an escape of
+# JSON's or an address's, and may end a longer name; a host of one word goes only where it
+# stands in an address; a host given with a last dot goes without it too; and a name that only
+# begins with the endpoint's, or holds it inside, is another, and stays.
 ENDPOINT_NAMES = (
     (
         "https://relay.example.test:8443/v1/responses",
@@ -424,8 +425,27 @@ ENDPOINT_NAMES = (
     ),
     (
         "http://model:8000/v1/chat/completions",
-        "The model m does not exist at https://model:8000/v1; model:80001 is another",
-        f"The model m does not exist at {MODEL_ENDPOINT}/v1; model:80001 is another",
+        "The model m does not exist at https://model:8000/v1 or model:9000; model: m",
+        f"The model m does not exist at {MODEL_ENDPOINT}/v1 or {MODEL_ENDPOINT}:9000; model: m",
+    ),
+    (
+        "http://relay:3000/v1/responses",
+        r"http://relay/v1, //relay/v1, https:\/\/relay\/v1, key@relay and relay:443 are down; "
+        "relay says no",
+        rf"http://{MODEL_ENDPOINT}/v1, //{MODEL_ENDPOINT}/v1, https:\/\/{MODEL_ENDPOINT}\/v1, "
+        rf"key@{MODEL_ENDPOINT} and {MODEL_ENDPOINT}:443 are down; relay says no",
+    ),
+    (
+        "https://relay.example.test./v1/responses",
+        "relay.example.test says no at https://relay.example.test/v1",
+        f"{MODEL_ENDPOINT} says no at {MODEL_ENDPOINT}/v1",
+    ),
+    (
+        "https://relay.example.test:8443/v1/responses",
+        r'{"error": "failed\nrelay.example.test said 502 to \u0027RELAY.example.test:8443\u0027", '
+        r'"at": "https%3A%2F%2Frelay.example.test%2Fv1"}',
+        rf'{{"error": "failed\n{MODEL_ENDPOINT} said 502 to \u0027{MODEL_ENDPOINT}\u0027", '
+        rf'"at": "https%3A%2F%2F{MODEL_ENDPOINT}%2Fv1"}}',
     ),
     (
         "http://api/v1/responses",
