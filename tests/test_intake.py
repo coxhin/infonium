@@ -36,6 +36,7 @@ from infonium.reasons import (
     said_of,
     shown_reason,
     told_reason,
+    with_endpoint_unnamed,
 )
 from tests.public_sites import PublicSite, moved
 from tests.service import new_owner
@@ -318,9 +319,12 @@ def test_a_service_that_failed_is_given_without_the_secrets_of_its_address(
 
 
 # Endpoints of models, as a relay's may be: a name of the internet with a port, and names of a
-# local network, one a word of what the admin is told in its place, one inside other words; an
-# engine behind the same API, whose address the admin is told; and what each is asked for.
-RELAYS = ("relay.example.test:8443", "model:8000", "api")
+# local network, one with a port and a word of what the admin is told in its place, one without a
+# port and inside other words; each with what the admin is told for it where the endpoint names
+# itself, in capitals: a name of one word without its port stays, as the same word may be one of
+# what was said. Then an engine behind the same API, whose address the admin is told; and what
+# each is asked for.
+RELAYS = {"relay.example.test:8443": MODEL_ENDPOINT, "model:8000": MODEL_ENDPOINT, "api": "API"}
 ENGINE = "engine.test"
 ASKED_OF_A_MODEL: dict[str, Callable[[openai.OpenAI], object]] = {
     "responses": lambda client: client.responses.create(model="m", input="?"),
@@ -369,12 +373,12 @@ def failures_at(
 def test_a_models_failure_is_told_to_every_reader_without_its_endpoints_address(
     status: int,
 ) -> None:
-    told_admin = [
-        f"{MODEL_ENDPOINT} answered {status}: the upstream of {MODEL_ENDPOINT}/v1 is busy, as "
-        f"{MODEL_ENDPOINT} says; rapid retries of models failed",
-        f"{MODEL_ENDPOINT} did not answer: Connection error.",
-    ]
-    for relay, (asked, asking) in product(RELAYS, ASKED_OF_A_MODEL.items()):
+    for (relay, named), (asked, asking) in product(RELAYS.items(), ASKED_OF_A_MODEL.items()):
+        told_admin = [
+            f"{MODEL_ENDPOINT} answered {status}: the upstream of {MODEL_ENDPOINT}/v1 is busy, "
+            f"as {named} says; rapid retries of models failed",
+            f"{MODEL_ENDPOINT} did not answer: Connection error.",
+        ]
         failures = failures_at(relay, status, asking)
         for failure, expected in zip(failures, told_admin, strict=True):
             logged = failure_reason(failure)
@@ -404,6 +408,49 @@ def test_a_models_failure_is_told_to_every_reader_without_its_endpoints_address(
             assert ENGINE not in told_reason(failure, new_owner()), (
                 f"another account was told the address of an engine asked for {asked}"
             )
+
+
+# Addresses of models' endpoints, each with what may be said beside it and what the admin is
+# told of that: a name of the endpoint stands on its own, in any case, and may end a longer name;
+# a host of one word goes only with a scheme or its port; and a name that only begins with the
+# endpoint's, or holds it inside, is another, and stays.
+ENDPOINT_NAMES = (
+    (
+        "https://relay.example.test:8443/v1/responses",
+        "RELAY.example.test:8443 and status.relay.example.test, not relay.example.testing or "
+        "relay.example.test.cdn.test",
+        f"{MODEL_ENDPOINT} and status.{MODEL_ENDPOINT}, not relay.example.testing or "
+        "relay.example.test.cdn.test",
+    ),
+    (
+        "http://model:8000/v1/chat/completions",
+        "The model m does not exist at https://model:8000/v1; model:80001 is another",
+        f"The model m does not exist at {MODEL_ENDPOINT}/v1; model:80001 is another",
+    ),
+    (
+        "http://api/v1/responses",
+        "an invalid api key, as API says at https://api/v1, upstream of https://api.openai.test",
+        f"an invalid api key, as API says at {MODEL_ENDPOINT}/v1, upstream of "
+        "https://api.openai.test",
+    ),
+    (
+        "http://10.0.0.7:8000/v1/responses",
+        "10.0.0.7 is down, not 10.0.0.70 or 110.0.0.7",
+        f"{MODEL_ENDPOINT} is down, not 10.0.0.70 or 110.0.0.7",
+    ),
+    (
+        "http://[::1]:8000/v1/responses",
+        "[::1]:8000 and http://[::1]:8000/v1 refused, not fe80::1",
+        f"{MODEL_ENDPOINT} and {MODEL_ENDPOINT}/v1 refused, not fe80::1",
+    ),
+)
+
+
+@pytest.mark.parametrize(("endpoint", "said", "told"), ENDPOINT_NAMES)
+def test_the_admin_is_told_a_models_endpoint_unnamed_where_its_name_stands_alone(
+    endpoint: str, said: str, told: str
+) -> None:
+    assert with_endpoint_unnamed(said, httpx2.URL(endpoint)) == told
 
 
 # Addresses a reader may give that lead off the public internet: one on loopback, by address

@@ -27,11 +27,12 @@ MODEL_ENDPOINT = "the model's endpoint"
 # there keep their addresses in the admin's reasons: they are the admin's own services, which the
 # admin tells apart by them. Any other request through the API asks a model.
 ENGINE_PATH_ENDS = ("/audio/transcriptions", "/embeddings")
-# A name written in a text stands on its own where it is not part of a longer name or word: it has
-# no letter, digit, underscore, hyphen or dot before it, and after it no letter, digit, underscore
-# or hyphen, nor a dot with one of those after the dot.
+# A name written in a text stands on its own where it is not part of a longer word: it has no
+# letter, digit, underscore or hyphen before it, and after it none of them, nor a dot with one of
+# them after the dot, as `http://api` begins `http://api.example.test`, another address. A name
+# may end a longer one, as the relay's host ends the names of the hosts below it.
 NAME_PART = r"A-Za-z0-9_\-"
-STANDS_ALONE = (rf"(?<![{NAME_PART}.])", rf"(?![{NAME_PART}]|\.[{NAME_PART}])")
+STANDS_ALONE = (rf"(?<![{NAME_PART}])", rf"(?![{NAME_PART}]|\.[{NAME_PART}])")
 # How a reason of a failed request through OpenAI's API begins: the address the request went to,
 # then what came of it. A reason kept before a model's endpoint was left unnamed may begin so.
 ASKED_HEAD = re.compile(r"(?P<address>https?://\S+) (?:answered \d{3}: |did not answer: )")
@@ -56,11 +57,16 @@ def endpoint_of(error: BaseException) -> httpx2.URL | None:
 
 def address_forms(address: httpx2.URL) -> list[str]:
     # The ways an address may be written, the longest first: whole, without the parts that may
-    # hold a secret, without its last slash, its origin, its host and port, and its host.
+    # hold a secret, without its last slash, its origin with either scheme, its host and port,
+    # and its host. A host of one word, as a name of a local network, goes only with a scheme or
+    # its port, as the same word may stand in what was said: `model` in "The model m does not
+    # exist".
     bare = address.copy_with(userinfo=b"", query=None, fragment=None)
-    origin = str(bare.copy_with(path="/")).rstrip("/")
-    forms = {str(address), str(bare), str(bare).rstrip("/"), origin, address.netloc.decode()}
-    forms.add(address.host)
+    netloc = address.netloc.decode()
+    forms = {str(address), str(bare), str(bare).rstrip("/"), netloc, address.host}
+    forms |= {str(bare.copy_with(path="/")).rstrip("/"), f"http://{netloc}", f"https://{netloc}"}
+    if re.fullmatch(f"[{NAME_PART}]+", address.host):
+        forms.discard(address.host)
     return sorted(forms - {""}, key=len, reverse=True)
 
 
