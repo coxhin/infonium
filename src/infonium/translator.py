@@ -12,7 +12,7 @@ from infonium.document import BlockNumber, Document
 from infonium.language_model import LanguageModel, StructuredCompletion
 from infonium.languages import LANGUAGES_BY_NAME, ReadingLanguage
 from infonium.library import Library, LibraryStore, NotInLibrary, holds_document
-from infonium.reasons import failure_reason, kept_reason
+from infonium.reasons import failure_reason, kept_reason, shown_reason
 from infonium.shelf import (
     Course,
     Halted,
@@ -105,7 +105,8 @@ def progress_of(record: TranslationRecord, document: Document, kept: int) -> Pro
         case Halted() if kept == total:
             return Translated()
         case Halted(reason=reason):
-            return Stopped(model=record.model, translated=kept, total=total, reason=reason)
+            told = shown_reason(reason)
+            return Stopped(model=record.model, translated=kept, total=total, reason=told)
         case course:
             return course
 

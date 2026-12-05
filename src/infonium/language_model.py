@@ -8,6 +8,7 @@ from enum import StrEnum
 from functools import partial
 from typing import Any, Final, Literal
 
+import httpx2
 from openai import (
     APIConnectionError,
     APIError,
@@ -154,7 +155,11 @@ class Side(StrEnum):
 
 
 class UnstructuredCompletion(Exception):
-    pass
+    # A reply that is not of the form asked for, or not whole. One whose endpoint told why in the
+    # reply keeps the endpoint's address, which what the endpoint told may name.
+    def __init__(self, message: str, endpoint: httpx2.URL | None = None) -> None:
+        super().__init__(message)
+        self.endpoint = endpoint
 
 
 class UnmeteredCompletion(Exception):
@@ -642,7 +647,7 @@ class ChatCompletionsLanguageModel(LanguageModel):
         except (APIStatusError, APIConnectionError):
             raise
         except APIError as failed:
-            raise UnstructuredCompletion(failed.message) from failed
+            raise UnstructuredCompletion(failed.message, failed.request.url) from failed
         except json.JSONDecodeError as failed:
             raise UnstructuredCompletion(UNREADABLE_EVENT.format(error=failed)) from failed
         if refusal:
@@ -819,11 +824,11 @@ class ResponsesLanguageModel(LanguageModel):
                         case ResponseRefusalDoneEvent():
                             raise UnstructuredCompletion(event.refusal)
                         case ResponseErrorEvent():
-                            raise UnstructuredCompletion(event.message)
+                            raise UnstructuredCompletion(event.message, client.base_url)
                         case ResponseFailedEvent(
                             response=Response(error=ResponseError(message=reason))
                         ):
-                            raise UnstructuredCompletion(reason)
+                            raise UnstructuredCompletion(reason, client.base_url)
                         case ResponseIncompleteEvent(
                             response=Response(
                                 incomplete_details=IncompleteDetails(reason=str(reason))

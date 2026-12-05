@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { readPageBlocks, type Anchor, type Block, type PageBlocks } from "./client";
 import { OPENING_ORIGINAL, ORIGINAL } from "./commonwords";
+import { useFrameArrival } from "./framearrival";
 import { pageFrame } from "./framehearing";
 import {
   bringIntoFrame,
@@ -343,7 +344,7 @@ export function WebpageView({
   // The frame's document is looked for at every frame the browser draws until it is there, so
   // that it is guarded before it is first drawn.
   useEffect(() => {
-    if (ready === undefined) {
+    if (ready === undefined || failure !== undefined) {
       return;
     }
     let looking = 0;
@@ -354,7 +355,16 @@ export function WebpageView({
     }
     look();
     return () => cancelAnimationFrame(looking);
-  }, [ready]);
+  }, [ready, failure]);
+
+  // Safari's engine tells nothing of a frame whose page did not arrive, so its arrival is watched.
+  useFrameArrival(
+    ready !== undefined && failure === undefined,
+    entry.id,
+    frame,
+    () => settled.current !== undefined || settle(false),
+    () => setFailure(wordsNow(UNREACHED)),
+  );
 
   // Once the frame has its height, so that the window has the room to scroll to it.
   const measured = height !== undefined;
@@ -467,6 +477,9 @@ export function WebpageView({
         marked={unplaced}
         setting={setting}
       />
+      {framed === undefined && (
+        <p className="status webpage-loading webpage-waiting">{say(OPENING_ORIGINAL)}</p>
+      )}
       <iframe
         ref={frame}
         className="webpage-frame"

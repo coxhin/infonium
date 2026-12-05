@@ -13,7 +13,7 @@ from pydantic import BaseModel
 
 from infonium.language_model import WireApi, endable_openai_model
 from infonium.library import LOCAL_OWNER
-from infonium.reasons import failure_reason
+from infonium.reasons import kept_reason
 from infonium.search import IndexFailed
 from tests.conversation import (
     Asking,
@@ -28,6 +28,7 @@ from tests.conversation import (
 )
 from tests.embedding_standin import EMBEDDING_HOST, EmbeddingStandin
 from tests.model_standin import (
+    MODEL_HOST,
     STANDIN_MODEL,
     Asked,
     Call,
@@ -855,9 +856,10 @@ def test_a_failure_of_the_model_leaves_the_question_unanswered_and_keeps_nothing
     if failure in FORM_FAILURES:
         assert reason.strip(), "an answer the model wrote in another form has no reason"
     else:
-        assert reason == failure_reason(expected), (
-            f"Unanswered is not worded as failure_reason words the failure: {reason!r}"
+        assert reason == kept_reason(expected, LOCAL_OWNER), (
+            f"Unanswered is not worded as kept_reason words the failure to the admin: {reason!r}"
         )
+    assert MODEL_HOST not in reason, f"a reply that is {failure} named its endpoint: {reason!r}"
     assert library_turns(app) == [], f"a reply that is {failure} left something kept"
 
 
