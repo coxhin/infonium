@@ -216,7 +216,7 @@ The English of the controls this reference names:
 | 账号, 改密码, 退出登录, 仍然退出 | Account, Change password, Sign out, Sign out anyway |
 | 邀请, 生成邀请码, 复制, 撤销 | Invites, Make a code, Copy, Revoke |
 
-The digest styles' English names stand beside their Chinese in [Digests](#digests). In English the import field's hint names the kinds alone: Article, PDF, video or podcast. In a sidebar 13rem wide the signs of the settings and of the order stand under + Subscribe and + Folder, at the right.
+The digest styles' English names stand beside their Chinese in [Digests](#digests). The import field's hint names the kinds alone, beside the sign of a link: 文章、PDF、视频或播客, Article, PDF, video or podcast. In a sidebar 13rem wide the signs of the settings and of the order stand under + Subscribe and + Folder, at the right.
 
 Words infonium writes into a note follow the interface language of the moment they are written, and stay as written: a source whose title cannot be read is named 原文 or Source, a note made for an excerpt of a source with no title is called 摘录 or Excerpts, and a note saved apart from one changed elsewhere is called by its title with （另存） or (copy), or 无题 or Untitled where it has none.
 
