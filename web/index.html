@@ -7,10 +7,15 @@
     <!-- The app's frames show infonium's own pages alone: a kept page (webpage.tsx) that would
          have another site's page take its place is refused it. -->
     <meta http-equiv="Content-Security-Policy" content="frame-src 'self'" />
-    <!-- The app's mark (brand.tsx). An icon cannot read the stylesheet's variables, so this is
-         the one place that repeats their values: the tile is --accent and its lines --on-accent,
-         of the light theme and, by the rule inside the drawing, of the dark one. -->
-    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cstyle%3Erect{fill:%230b7285}path{fill:none;stroke:%23ffffff;stroke-width:1.6;stroke-linecap:round}@media (prefers-color-scheme:dark){rect{fill:%238b99ff}path{stroke:%230a0e1f}}%3C/style%3E%3Crect width='20' height='20' rx='4.5'/%3E%3Cpath d='M5.5 6.5h9M5.5 10h9M5.5 13.5h5.5'/%3E%3C/svg%3E" />
+    <!-- The app's mark (brand.tsx) as the window's icon. An icon cannot read the stylesheet's
+         variables, so favicon.svg repeats the values of --brand-line, --brand-pages and
+         --brand-spine, of the light theme and, by the rule inside the drawing, of the dark one.
+         The PNG is for a browser that takes no SVG icon: the light theme's drawing on a white
+         tile, which shows on a light or a dark tab strip. apple-touch-icon.png is the logo on
+         white that iOS shows for the page on the home screen and among Safari's favourites. -->
+    <link rel="icon" href="/favicon.png" sizes="32x32" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <title>infonium</title>
   </head>
   <body>

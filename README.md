@@ -1,3 +1,8 @@
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/logo-dark.svg">
+  <img src="docs/logo.svg" alt="" width="150">
+</picture>
+
 # infonium
 
 infonium is a self-hosted app for keeping up with web articles, PDFs, podcasts and videos. It writes digests in your language and links every statement to the passage it rests on. It translates a source in its own layout, and answers questions about one source or your whole library with the same links.

@@ -18,6 +18,14 @@
   background: var(--surface-2);
 }
 
+/* On a phone no rail stands beside the head for the mark to line up with, so the mark keeps the
+   window's margin, as the account's name does at the other end. */
+@media (width <= 40rem) {
+  .welcome-head {
+    padding-left: var(--pad);
+  }
+}
+
 /* The app's name keeps its room, and a long name of the account's is cut short beside it. */
 .welcome-head .brand {
   flex: none;

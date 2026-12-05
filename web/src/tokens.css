@@ -187,11 +187,21 @@
 
   /* What only one part of the interface needs is named under its own heading below. */
 
+  /* The app's mark, a hippo looking over an open book. Its lines, the pages and the spine: by day
+     the logo's own colours; by night the lines are light and the book a softer teal, which show
+     on the dark ground. Its height, and its width, which is the drawing's (brand.tsx) at that
+     height. */
+  --brand-line: light-dark(#28323a, #e6e9f3);
+  --brand-pages: light-dark(#c6f2ef, #1e5a60);
+  --brand-spine: light-dark(#02575c, #7fd6cf);
+  --brand-mark-h: 1.375rem; /* 22px */
+  --brand-mark-w: calc(var(--brand-mark-h) * 954.1 / 624.9); /* 33.6px */
+
   /* The sidebar, the list column and menus. */
 
   /* How far from the window's edge the app's mark stands at the sidebar's head, and in the middle
-     of the rail's. */
-  --brand-left: 0.875rem; /* 14px */
+     of the rail's: half of what the mark leaves of the rail within its rule. */
+  --brand-left: calc((var(--w-rail) - 1px - var(--brand-mark-w)) / 2); /* 6.7px */
   /* The smallest type of all, for what a row says again at its end in a few letters. */
   --fs-tag: 0.625rem; /* 10px */
 

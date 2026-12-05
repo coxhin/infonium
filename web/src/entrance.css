@@ -52,8 +52,13 @@
 }
 
 /* On a phone the card is the width of the window, near the top, where the keyboard leaves it in
-   view, and its presses are as tall as a finger is wide. */
+   view, and its presses are as tall as a finger is wide. No rail stands there for the mark to
+   line up with, so it keeps the window's margin, as the switch beside it does. */
 @media (width <= 40rem) {
+  .entrance-head {
+    padding-left: var(--pad);
+  }
+
   .entrance-main {
     padding: 1.5rem var(--pad) 3rem;
   }
