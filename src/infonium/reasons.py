@@ -18,6 +18,13 @@ CUT_SHORT = "\N{HORIZONTAL ELLIPSIS}"
 # any other, as a program's, whose reason is what the program wrote.
 MODEL_FAILED = "the model gave no usable answer; infonium's log holds why"
 WITHHELD = "something infonium relies on failed; infonium's log holds why"
+# What a reason a reader is told calls a model's endpoint, the admin's reason too, in place of
+# its address: the address may be a relay's, which is not for any page, and the log holds it.
+MODEL_ENDPOINT = "the model's endpoint"
+# How the paths end at which OpenAI's API is asked to transcribe and to embed. The engines asked
+# there keep their addresses in the admin's reasons: they are the admin's own services, which the
+# admin tells apart by them. Any other request through the API asks a model.
+ENGINE_PATH_ENDS = ("/audio/transcriptions", "/embeddings")
 
 logger = logging.getLogger(__name__)
 
@@ -25,6 +32,20 @@ logger = logging.getLogger(__name__)
 def asked_address(error: openai.APIError) -> str:
     # Where a request went, without the parts of an address that may hold a secret.
     return str(error.request.url.copy_with(userinfo=b"", query=None))
+
+
+def unnamed(error: openai.APIError, said: str) -> str:
+    # What is said of a failure of a request through OpenAI's API, with a model's endpoint called
+    # so wherever its address, its host and port, or its host stands, as in what the endpoint
+    # answered.
+    asked = error.request.url
+    if asked.path.rstrip("/").endswith(ENGINE_PATH_ENDS):
+        return said
+    origin = str(asked.copy_with(userinfo=b"", path="/", query=None, fragment=None)).rstrip("/")
+    for written in (str(asked), asked_address(error), origin, asked.netloc.decode(), asked.host):
+        if written != "":
+            said = said.replace(written, MODEL_ENDPOINT)
+    return said
 
 
 def program_name(command: object) -> str:
@@ -93,18 +114,21 @@ def shared_reason(error: BaseException) -> str:
 
 
 def told_reason(error: BaseException, owner: str | None) -> str:
-    # What the reader of an owner is told of a failure: the admin, its whole reason; any other
-    # reader, its shared form, the whole reason going to the log with the owner's id, as a
-    # reason is kept.
+    # What the reader of an owner is told of a failure: the admin, its whole reason, but for the
+    # address of a model's endpoint; any other reader, its shared form. The whole reason goes to
+    # the log with the owner's id, as a reason is kept, wherever a reader is told less.
     said = said_of(error)
-    if is_admin(owner):
+    if not is_admin(owner):
+        told = shared_reason(error)
+    elif isinstance(error, openai.APIError):
+        told = unnamed(error, said)
+    else:
         return said
-    shared = shared_reason(error)
-    if shared != said:
+    if told != said:
         logger.info(
-            "the owner %s is told of a failure only that %s: %s", owner, shared, one_line(said)
+            "the owner %s is told of a failure only that %s: %s", owner, told, one_line(said)
         )
-    return shared
+    return told
 
 
 def kept_reason(error: BaseException, owner: str) -> str:

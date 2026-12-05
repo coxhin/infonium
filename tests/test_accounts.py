@@ -38,10 +38,11 @@ from infonium.accounts.throttle import (
     Throttle,
 )
 from infonium.library import LOCAL_OWNER, timestamp_text
+from infonium.reasons import MODEL_ENDPOINT
 from tests.conversation import answered_turn, asking
 from tests.feed_standin import Clock, FeedStandin
 from tests.library_before_digest_styles import DATA_FOLDER
-from tests.model_standin import MODEL_BASE_URL, MODEL_HOST, Rejection
+from tests.model_standin import MODEL_HOST, Rejection
 from tests.notebook import passage
 from tests.service import OVERVIEW, SITE, App, keep_sources
 from tests.subscribing import served_feed, subscribed
@@ -266,12 +267,14 @@ def test_what_one_account_keeps_and_asks_is_out_of_anothers_reach(
     )
 
 
-# E11: a failure of the model, in a question's lines and in an answer of the service, names the
-# endpoint and what it answered to the admin alone.
+# E11: a failure of the model, in a question's lines and in an answer of the service, tells the
+# admin alone what the endpoint answered, and nobody the endpoint's address.
 MODEL_DOWN = "the model is down behind the relay"
 
 
-def test_a_failure_of_the_model_names_its_endpoint_to_the_admin_alone(served: Served) -> None:
+def test_a_failure_of_the_model_tells_the_admin_alone_what_its_endpoint_answered(
+    served: Served,
+) -> None:
     app = served.app
     admin, theirs = app.client, served.browser(THERE)
     signed_in(admin, ADMIN)
@@ -289,7 +292,7 @@ def test_a_failure_of_the_model_names_its_endpoint_to_the_admin_alone(served: Se
         ), f"a failure of the model was not told to {name}: {asked.events} {digest.text}"
         told[name] = [asked.events[-1]["reason"], digest.json()["detail"]]
     for reason in told[ADMIN]:
-        assert MODEL_BASE_URL in reason and MODEL_DOWN in reason, (
+        assert MODEL_HOST not in reason and MODEL_ENDPOINT in reason and MODEL_DOWN in reason, (
             f"the admin was told a failure of the model as {reason!r}"
         )
     for reason in told["bea"]:

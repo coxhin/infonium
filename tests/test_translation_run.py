@@ -18,7 +18,8 @@ from infonium.document import (
     TimePlace,
 )
 from infonium.language_model import WireApi, openai_model
-from infonium.reasons import failure_reason
+from infonium.library import LOCAL_OWNER
+from infonium.reasons import kept_reason
 from infonium.rendition import FIRST_USE, FIRST_USES
 from tests.model_standin import (
     INPUT_TOKENS,
@@ -114,15 +115,15 @@ def paragraph_numbers(asked: Asked) -> list[int]:
 
 
 def refused_reason(app: App) -> str:
-    # How failure_reason words the failure the model's interface raises for a refused
-    # request.
+    # How kept_reason words to the admin the failure the model's interface raises for a
+    # refused request.
     app.model.reset(lambda asked: REFUSED_REQUEST)
     try:
         openai_model(name=TRANSLATION_MODEL, wire_api=WireApi.RESPONSES).structured(
             "Translate.", "Nothing.", Paragraph
         )
     except Exception as raised:
-        return failure_reason(raised)
+        return kept_reason(raised, LOCAL_OWNER)
     pytest.fail("the model's interface took a refused request for a reply")
 
 
@@ -757,7 +758,7 @@ def test_a_failed_passage_leaves_its_blocks_and_put_goes_on_with_them(app: App) 
         f"{progress}"
     )
     assert progress["reason"] == refused_reason(app), (
-        "the reason of Stopped is not the last failure alone, as failure_reason words it: "
+        "the reason of Stopped is not the last failure alone, as kept_reason words it: "
         f"{progress['reason']!r}"
     )
     app.model.reset(translating())

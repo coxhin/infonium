@@ -11,7 +11,8 @@ from pydantic import BaseModel
 
 from infonium import api
 from infonium.language_model import WireApi, endable_openai_model
-from infonium.reasons import failure_reason
+from infonium.library import LOCAL_OWNER
+from infonium.reasons import kept_reason
 from tests.conversation import (
     answered_turn,
     asking,
@@ -399,9 +400,9 @@ def test_a_failure_of_the_model_ends_the_lines_unanswered_and_keeps_nothing(
     if failure in FORM_FAILURES:
         assert reason.strip(), "an answer the model wrote in another form has no reason"
     else:
-        expected = failure_reason(interface_failure(wire_api, failure))
+        expected = kept_reason(interface_failure(wire_api, failure), LOCAL_OWNER)
         assert reason == expected, (
-            f"Unanswered is not worded as failure_reason words the failure: {reason!r}"
+            f"Unanswered is not worded as kept_reason words the failure to the admin: {reason!r}"
         )
     assert item_turns(app, item_id) == kept, f"a reply that is {failure} left something kept"
     app.model.reset(says(["Kept after."]))

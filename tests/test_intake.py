@@ -25,7 +25,14 @@ from infonium.document import (
     word_count,
 )
 from infonium.library import LOCAL_OWNER
-from infonium.reasons import CUT_SHORT, REASON_LIMIT_CHARACTERS, failure_reason, told_reason
+from infonium.reasons import (
+    CUT_SHORT,
+    MODEL_ENDPOINT,
+    REASON_LIMIT_CHARACTERS,
+    failure_reason,
+    said_of,
+    told_reason,
+)
 from tests.public_sites import PublicSite, moved
 from tests.service import new_owner
 from tests.test_guard import check_addresses
@@ -304,6 +311,79 @@ def test_a_service_that_failed_is_given_without_the_secrets_of_its_address(
             f"a reason does not name the address that was asked: {reason}"
         )
         assert is_one_line(reason) and len(reason) <= REASON_LENGTH, "a reason is not one line"
+
+
+# A model's endpoint as a relay's may be, whose host is for no page, and what it answers when it
+# fails, which may name its host again; an engine behind the same API, whose address the admin
+# is told; and what each of them is asked for, through OpenAI's API.
+RELAY = "relay.example.test"
+RELAY_PORT = "8443"
+ENGINE = "engine.test"
+ECHOED = (
+    f'{{"error": {{"message": "the upstream of https://{RELAY}:{RELAY_PORT}/v1 is busy, '
+    f'as {RELAY}:{RELAY_PORT} says"}}}}'
+)
+ASKED_OF_A_MODEL: dict[str, Callable[[openai.OpenAI], object]] = {
+    "responses": lambda client: client.responses.create(model="m", input="?"),
+    "chat completions": lambda client: client.chat.completions.create(
+        model="m", messages=[{"role": "user", "content": "?"}]
+    ),
+}
+ASKED_OF_AN_ENGINE: dict[str, Callable[[openai.OpenAI], object]] = {
+    "transcriptions": lambda client: client.audio.transcriptions.create(
+        file=("a.wav", b"RIFF", "audio/wav"), model="m"
+    ),
+    "embeddings": lambda client: client.embeddings.create(model="m", input=["?"]),
+}
+
+
+def failures_at(
+    host: str, status: int, asking: Callable[[openai.OpenAI], object]
+) -> list[openai.APIError]:
+    # The failures of a request to an endpoint at a host, one it answers with a status and one
+    # it does not answer.
+    answered = httpx2.MockTransport(lambda request: httpx2.Response(status, text=ECHOED))
+    failures = []
+    for transport in (answered, httpx2.MockTransport(unanswered)):
+        client = openai.OpenAI(
+            base_url=f"https://{host}/v1",
+            api_key="unused",
+            max_retries=0,
+            http_client=httpx2.Client(transport=transport),
+        )
+        with pytest.raises(openai.APIError) as raised:
+            asking(client)
+        failures.append(raised.value)
+    return failures
+
+
+@given(status=st.integers(400, 599))
+def test_a_models_failure_is_told_to_every_reader_without_its_endpoints_address(
+    status: int,
+) -> None:
+    for asked, asking in ASKED_OF_A_MODEL.items():
+        for failure in failures_at(f"{RELAY}:{RELAY_PORT}", status, asking):
+            logged = failure_reason(failure)
+            assert RELAY in logged, f"the log was not given the endpoint's address: {logged}"
+            for reader in (LOCAL_OWNER, new_owner()):
+                told = told_reason(failure, reader)
+                assert RELAY not in told and RELAY_PORT not in told, (
+                    f"the owner {reader} was told the address of an endpoint asked for {asked}: "
+                    f"{told}"
+                )
+            admin = told_reason(failure, LOCAL_OWNER)
+            assert admin.startswith(f"{MODEL_ENDPOINT} "), (
+                f"the admin was not told what failed when {asked} were asked for: {admin}"
+            )
+    for asked, asking in ASKED_OF_AN_ENGINE.items():
+        for failure in failures_at(ENGINE, status, asking):
+            admin = told_reason(failure, LOCAL_OWNER)
+            assert admin == said_of(failure) and ENGINE in admin, (
+                f"the admin was not told the engine asked for {asked} by its address: {admin}"
+            )
+            assert ENGINE not in told_reason(failure, new_owner()), (
+                f"another account was told the address of an engine asked for {asked}"
+            )
 
 
 # Addresses a reader may give that lead off the public internet: one on loopback, by address
