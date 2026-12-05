@@ -28,6 +28,7 @@ from tests.conversation import (
 )
 from tests.embedding_standin import EMBEDDING_HOST, EmbeddingStandin
 from tests.model_standin import (
+    MODEL_HOST,
     STANDIN_MODEL,
     Asked,
     Call,
@@ -858,6 +859,7 @@ def test_a_failure_of_the_model_leaves_the_question_unanswered_and_keeps_nothing
         assert reason == kept_reason(expected, LOCAL_OWNER), (
             f"Unanswered is not worded as kept_reason words the failure to the admin: {reason!r}"
         )
+    assert MODEL_HOST not in reason, f"a reply that is {failure} named its endpoint: {reason!r}"
     assert library_turns(app) == [], f"a reply that is {failure} left something kept"
 
 

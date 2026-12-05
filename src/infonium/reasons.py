@@ -1,13 +1,15 @@
 import logging
+import re
 import subprocess
 import sys
 from pathlib import PurePosixPath
 
+import httpx2
 import openai
 
 from infonium import lineage, recording
 from infonium.document import WORD_GAP, ToldFailure, error_text
-from infonium.language_model import MODEL_FAILURES
+from infonium.language_model import MODEL_FAILURES, UnstructuredCompletion
 from infonium.library import is_admin
 
 # The most that is kept of the reason of a failure, and what stands for the rest.
@@ -18,13 +20,21 @@ CUT_SHORT = "\N{HORIZONTAL ELLIPSIS}"
 # any other, as a program's, whose reason is what the program wrote.
 MODEL_FAILED = "the model gave no usable answer; infonium's log holds why"
 WITHHELD = "something infonium relies on failed; infonium's log holds why"
-# What a reason a reader is told calls a model's endpoint, the admin's reason too, in place of
-# its address: the address may be a relay's, which is not for any page, and the log holds it.
+# What every reason a reader is told, the admin's too, calls a model's endpoint in place of its
+# address. The address may be a relay's, which no page is to show; the service's log holds it.
 MODEL_ENDPOINT = "the model's endpoint"
 # How the paths end at which OpenAI's API is asked to transcribe and to embed. The engines asked
 # there keep their addresses in the admin's reasons: they are the admin's own services, which the
 # admin tells apart by them. Any other request through the API asks a model.
 ENGINE_PATH_ENDS = ("/audio/transcriptions", "/embeddings")
+# A name written in a text stands on its own where it is not part of a longer name or word: it has
+# no letter, digit, underscore, hyphen or dot before it, and after it no letter, digit, underscore
+# or hyphen, nor a dot with one of those after the dot.
+NAME_PART = r"A-Za-z0-9_\-"
+STANDS_ALONE = (rf"(?<![{NAME_PART}.])", rf"(?![{NAME_PART}]|\.[{NAME_PART}])")
+# How a reason of a failed request through OpenAI's API begins: the address the request went to,
+# then what came of it. A reason kept before a model's endpoint was left unnamed may begin so.
+ASKED_HEAD = re.compile(r"(?P<address>https?://\S+) (?:answered \d{3}: |did not answer: )")
 
 logger = logging.getLogger(__name__)
 
@@ -34,18 +44,49 @@ def asked_address(error: openai.APIError) -> str:
     return str(error.request.url.copy_with(userinfo=b"", query=None))
 
 
-def unnamed(error: openai.APIError, said: str) -> str:
-    # What is said of a failure of a request through OpenAI's API, with a model's endpoint called
-    # so wherever its address, its host and port, or its host stands, as in what the endpoint
-    # answered.
-    asked = error.request.url
-    if asked.path.rstrip("/").endswith(ENGINE_PATH_ENDS):
+def endpoint_of(error: BaseException) -> httpx2.URL | None:
+    # The address of the endpoint a failure came from, where it came from one: of a request
+    # through OpenAI's API, as it was sent, or of a reply in which the endpoint told why it failed.
+    if isinstance(error, openai.APIError):
+        return error.request.url
+    if isinstance(error, UnstructuredCompletion):
+        return error.endpoint
+    return None
+
+
+def address_forms(address: httpx2.URL) -> list[str]:
+    # The ways an address may be written, the longest first: whole, without the parts that may
+    # hold a secret, without its last slash, its origin, its host and port, and its host.
+    bare = address.copy_with(userinfo=b"", query=None, fragment=None)
+    origin = str(bare.copy_with(path="/")).rstrip("/")
+    forms = {str(address), str(bare), str(bare).rstrip("/"), origin, address.netloc.decode()}
+    forms.add(address.host)
+    return sorted(forms - {""}, key=len, reverse=True)
+
+
+def with_endpoint_unnamed(said: str, endpoint: httpx2.URL) -> str:
+    # What is said, with a model's endpoint called MODEL_ENDPOINT wherever a form of its address
+    # stands on its own, written in any case. The forms are looked for together, the longest
+    # first, so that nothing put in is looked into again. An engine keeps its address.
+    if endpoint.path.rstrip("/").endswith(ENGINE_PATH_ENDS):
         return said
-    origin = str(asked.copy_with(userinfo=b"", path="/", query=None, fragment=None)).rstrip("/")
-    for written in (str(asked), asked_address(error), origin, asked.netloc.decode(), asked.host):
-        if written != "":
-            said = said.replace(written, MODEL_ENDPOINT)
-    return said
+    forms = "|".join(re.escape(form) for form in address_forms(endpoint))
+    before, after = STANDS_ALONE
+    return re.sub(f"{before}(?:{forms}){after}", MODEL_ENDPOINT, said, flags=re.IGNORECASE)
+
+
+def shown_reason(kept: str) -> str:
+    # A kept reason as a reader is shown it now: one kept before a model's endpoint was left
+    # unnamed, which begins with the address a request went to, calls that endpoint
+    # MODEL_ENDPOINT, as a reason kept since does.
+    head = ASKED_HEAD.match(kept)
+    if head is None:
+        return kept
+    try:
+        asked = httpx2.URL(head["address"])
+    except httpx2.InvalidURL:
+        return kept
+    return with_endpoint_unnamed(kept, asked)
 
 
 def program_name(command: object) -> str:
@@ -118,10 +159,11 @@ def told_reason(error: BaseException, owner: str | None) -> str:
     # address of a model's endpoint; any other reader, its shared form. The whole reason goes to
     # the log with the owner's id, as a reason is kept, wherever a reader is told less.
     said = said_of(error)
+    endpoint = endpoint_of(error)
     if not is_admin(owner):
         told = shared_reason(error)
-    elif isinstance(error, openai.APIError):
-        told = unnamed(error, said)
+    elif endpoint is not None:
+        told = with_endpoint_unnamed(said, endpoint)
     else:
         return said
     if told != said:

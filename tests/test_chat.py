@@ -23,6 +23,7 @@ from tests.conversation import (
     statement_texts,
 )
 from tests.model_standin import (
+    MODEL_HOST,
     STANDIN_MODEL,
     Asked,
     Finish,
@@ -404,6 +405,7 @@ def test_a_failure_of_the_model_ends_the_lines_unanswered_and_keeps_nothing(
         assert reason == expected, (
             f"Unanswered is not worded as kept_reason words the failure to the admin: {reason!r}"
         )
+    assert MODEL_HOST not in reason, f"a reply that is {failure} named its endpoint: {reason!r}"
     assert item_turns(app, item_id) == kept, f"a reply that is {failure} left something kept"
     app.model.reset(says(["Kept after."]))
     assert statement_texts(

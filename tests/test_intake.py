@@ -1,6 +1,7 @@
 import subprocess
 import sys
 from collections.abc import Callable
+from itertools import product
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
@@ -28,9 +29,12 @@ from infonium.library import LOCAL_OWNER
 from infonium.reasons import (
     CUT_SHORT,
     MODEL_ENDPOINT,
+    MODEL_FAILED,
     REASON_LIMIT_CHARACTERS,
     failure_reason,
+    kept_reason,
     said_of,
+    shown_reason,
     told_reason,
 )
 from tests.public_sites import PublicSite, moved
@@ -313,16 +317,11 @@ def test_a_service_that_failed_is_given_without_the_secrets_of_its_address(
         assert is_one_line(reason) and len(reason) <= REASON_LENGTH, "a reason is not one line"
 
 
-# A model's endpoint as a relay's may be, whose host is for no page, and what it answers when it
-# fails, which may name its host again; an engine behind the same API, whose address the admin
-# is told; and what each of them is asked for, through OpenAI's API.
-RELAY = "relay.example.test"
-RELAY_PORT = "8443"
+# Endpoints of models, as a relay's may be: a name of the internet with a port, and names of a
+# local network, one a word of what the admin is told in its place, one inside other words; an
+# engine behind the same API, whose address the admin is told; and what each is asked for.
+RELAYS = ("relay.example.test:8443", "model:8000", "api")
 ENGINE = "engine.test"
-ECHOED = (
-    f'{{"error": {{"message": "the upstream of https://{RELAY}:{RELAY_PORT}/v1 is busy, '
-    f'as {RELAY}:{RELAY_PORT} says"}}}}'
-)
 ASKED_OF_A_MODEL: dict[str, Callable[[openai.OpenAI], object]] = {
     "responses": lambda client: client.responses.create(model="m", input="?"),
     "chat completions": lambda client: client.chat.completions.create(
@@ -337,16 +336,25 @@ ASKED_OF_AN_ENGINE: dict[str, Callable[[openai.OpenAI], object]] = {
 }
 
 
+def echoed(endpoint: str) -> str:
+    # What an endpoint answers when it fails: it names itself again, in capitals too, beside
+    # words that hold its host's name.
+    return (
+        f"the upstream of https://{endpoint}/v1 is busy, as {endpoint.upper()} says; "
+        "rapid retries of models failed"
+    )
+
+
 def failures_at(
-    host: str, status: int, asking: Callable[[openai.OpenAI], object]
+    endpoint: str, status: int, asking: Callable[[openai.OpenAI], object]
 ) -> list[openai.APIError]:
-    # The failures of a request to an endpoint at a host, one it answers with a status and one
-    # it does not answer.
-    answered = httpx2.MockTransport(lambda request: httpx2.Response(status, text=ECHOED))
+    # The failures of a request to an endpoint: one it answers with a status, naming itself,
+    # and one it does not answer.
+    answered = httpx2.MockTransport(lambda request: httpx2.Response(status, text=echoed(endpoint)))
     failures = []
     for transport in (answered, httpx2.MockTransport(unanswered)):
         client = openai.OpenAI(
-            base_url=f"https://{host}/v1",
+            base_url=f"https://{endpoint}/v1",
             api_key="unused",
             max_retries=0,
             http_client=httpx2.Client(transport=transport),
@@ -361,25 +369,37 @@ def failures_at(
 def test_a_models_failure_is_told_to_every_reader_without_its_endpoints_address(
     status: int,
 ) -> None:
-    for asked, asking in ASKED_OF_A_MODEL.items():
-        for failure in failures_at(f"{RELAY}:{RELAY_PORT}", status, asking):
+    told_admin = [
+        f"{MODEL_ENDPOINT} answered {status}: the upstream of {MODEL_ENDPOINT}/v1 is busy, as "
+        f"{MODEL_ENDPOINT} says; rapid retries of models failed",
+        f"{MODEL_ENDPOINT} did not answer: Connection error.",
+    ]
+    for relay, (asked, asking) in product(RELAYS, ASKED_OF_A_MODEL.items()):
+        failures = failures_at(relay, status, asking)
+        for failure, expected in zip(failures, told_admin, strict=True):
             logged = failure_reason(failure)
-            assert RELAY in logged, f"the log was not given the endpoint's address: {logged}"
-            for reader in (LOCAL_OWNER, new_owner()):
-                told = told_reason(failure, reader)
-                assert RELAY not in told and RELAY_PORT not in told, (
-                    f"the owner {reader} was told the address of an endpoint asked for {asked}: "
-                    f"{told}"
-                )
+            assert relay in logged, f"the log was not given the endpoint's address: {logged}"
             admin = told_reason(failure, LOCAL_OWNER)
-            assert admin.startswith(f"{MODEL_ENDPOINT} "), (
-                f"the admin was not told what failed when {asked} were asked for: {admin}"
+            assert admin == expected, (
+                f"the admin was told a failure of {relay}, asked for {asked}, as {admin!r}"
+            )
+            assert told_reason(failure, new_owner()) == MODEL_FAILED, (
+                f"another account was told more of a failure of {relay}, asked for {asked}"
+            )
+            assert (
+                shown_reason(logged) == shown_reason(admin) == kept_reason(failure, LOCAL_OWNER)
+            ), (
+                f"a reason of {relay}, asked for {asked}, kept as the log has it is shown as "
+                f"{shown_reason(logged)!r}"
             )
     for asked, asking in ASKED_OF_AN_ENGINE.items():
         for failure in failures_at(ENGINE, status, asking):
             admin = told_reason(failure, LOCAL_OWNER)
             assert admin == said_of(failure) and ENGINE in admin, (
                 f"the admin was not told the engine asked for {asked} by its address: {admin}"
+            )
+            assert shown_reason(failure_reason(failure)) == failure_reason(failure), (
+                f"a kept reason of the engine asked for {asked} was shown without its address"
             )
             assert ENGINE not in told_reason(failure, new_owner()), (
                 f"another account was told the address of an engine asked for {asked}"

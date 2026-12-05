@@ -19,10 +19,12 @@ from infonium.document import (
 )
 from infonium.language_model import WireApi, openai_model
 from infonium.library import LOCAL_OWNER
-from infonium.reasons import kept_reason
+from infonium.reasons import failure_reason, kept_reason
 from infonium.rendition import FIRST_USE, FIRST_USES
+from infonium.shelf import Halted, TranslationRecord, TranslationShelf, Unsurveyed
 from tests.model_standin import (
     INPUT_TOKENS,
+    MODEL_HOST,
     OUTPUT_TOKENS,
     STANDIN_MODEL,
     TRANSLATION_MODEL,
@@ -114,16 +116,15 @@ def paragraph_numbers(asked: Asked) -> list[int]:
     ]
 
 
-def refused_reason(app: App) -> str:
-    # How kept_reason words to the admin the failure the model's interface raises for a
-    # refused request.
+def refused_failure(app: App) -> Exception:
+    # The failure the model's interface raises for a refused request.
     app.model.reset(lambda asked: REFUSED_REQUEST)
     try:
         openai_model(name=TRANSLATION_MODEL, wire_api=WireApi.RESPONSES).structured(
             "Translate.", "Nothing.", Paragraph
         )
     except Exception as raised:
-        return kept_reason(raised, LOCAL_OWNER)
+        return raised
     pytest.fail("the model's interface took a refused request for a reply")
 
 
@@ -726,6 +727,36 @@ def test_post_discards_what_was_translated_and_ends_the_run_before_it(
     )
 
 
+def test_a_translation_stopped_before_the_endpoint_was_unnamed_is_shown_without_its_address(
+    app: App,
+) -> None:
+    # Its reason was kept as the log has it, with the address of the model's endpoint.
+    document = kept(app, long_paragraphs(3))
+    failure = refused_failure(app)
+    with app.store.transaction(LOCAL_OWNER) as transaction:
+        TranslationShelf(transaction).keep_record(
+            TranslationRecord(
+                document_id=document.document_id,
+                item_id=document.item_id,
+                language=api.settings.language,
+                title=TITLE,
+                survey=Unsurveyed(),
+                run=1,
+                model=TRANSLATION_MODEL,
+                course=Halted(reason=failure_reason(failure)),
+                input_tokens=0,
+                output_tokens=0,
+            )
+        )
+    progress = translation(app, document.item_id)["progress"]
+    assert progress["kind"] == "stopped" and MODEL_HOST not in progress["reason"], (
+        f"a translation stopped before the endpoint was unnamed is shown as {progress}"
+    )
+    assert progress["reason"] == kept_reason(failure, LOCAL_OWNER), (
+        f"its reason is not shown as one kept since: {progress['reason']!r}"
+    )
+
+
 def test_a_failed_passage_leaves_its_blocks_and_put_goes_on_with_them(app: App) -> None:
     def failing(asked: Asked) -> Reply | Rejection:
         if 20 in paragraph_numbers(asked):
@@ -757,7 +788,7 @@ def test_a_failed_passage_leaves_its_blocks_and_put_goes_on_with_them(app: App) 
         f"Stopped does not count the {len(blocks) - missing} of {len(blocks)} blocks kept: "
         f"{progress}"
     )
-    assert progress["reason"] == refused_reason(app), (
+    assert progress["reason"] == kept_reason(refused_failure(app), LOCAL_OWNER), (
         "the reason of Stopped is not the last failure alone, as kept_reason words it: "
         f"{progress['reason']!r}"
     )

@@ -300,7 +300,7 @@ def chat_frames(asked: Asked, reply: Reply) -> list[Frame]:
         frames += [Frame(event=chunk({"tool_calls": [written]}))]
     match reply.finish:
         case Finish.FAILED | Finish.BROKEN_OFF:
-            failure = {"message": "The server had an error while processing your request."}
+            failure = {"message": f"The upstream of {MODEL_HOST} had an error with your request."}
             return [*frames, Frame(event=sse({"error": {**failure, "type": "server_error"}}))]
         case Finish.CUT_SHORT:
             frames += [Frame(event=chunk({}, "length"))]
@@ -450,12 +450,15 @@ class ResponseEvents:
                 return [*frames, Frame(event=self.event("response.incomplete", response=ended))]
             case Finish.FAILED:
                 ended = self.response("failed", reply)
-                ended["error"] = {"code": "server_error", "message": "The model failed."}
+                ended["error"] = {
+                    "code": "server_error",
+                    "message": f"The model behind {MODEL_BASE_URL} failed.",
+                }
                 return [*frames, Frame(event=self.event("response.failed", response=ended))]
             case Finish.BROKEN_OFF:
                 broken = {
                     "code": "server_error",
-                    "message": "The server had an error.",
+                    "message": f"The server {MODEL_HOST} had an error.",
                     "param": None,
                 }
                 return [*frames, Frame(event=self.event("error", **broken))]
