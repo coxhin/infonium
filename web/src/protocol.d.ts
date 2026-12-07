@@ -647,6 +647,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/notes/{note_id}/pinned": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Pin Note */
+        put: operations["pin_note_api_notes__note_id__pinned_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/placements": {
         parameters: {
             query?: never;
@@ -1437,6 +1454,11 @@ export interface components {
              * Format: date-time
              */
             made: string;
+            /**
+             * Pinned
+             * @description When the note was pinned, by which pinned notes can be put the one pinned last first; none where it is not pinned. Pinning a pinned note again keeps this time, and unpinning it and pinning it again gives it a new one.
+             */
+            pinned: string | null;
             /** Title */
             title: string;
         };
@@ -1472,6 +1494,11 @@ export interface components {
             markdown: string;
             /** Passages */
             passages: components["schemas"]["LinkedPassage"][];
+            /**
+             * Pinned
+             * @description When the note was pinned, by which pinned notes can be put the one pinned last first; none where it is not pinned. Pinning a pinned note again keeps this time, and unpinning it and pinning it again gives it a new one.
+             */
+            pinned: string | null;
             /** Title */
             title: string;
         };
@@ -1579,6 +1606,11 @@ export interface components {
             current: string;
             /** New */
             new: string;
+        };
+        /** Pinning */
+        Pinning: {
+            /** Pinned */
+            pinned: boolean;
         };
         /** Placing */
         Placing: {
@@ -4729,6 +4761,59 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountRefusal"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Failure"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    pin_note_api_notes__note_id__pinned_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                note_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Pinning"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NoteEntry"];
+                };
             };
             /** @description Unauthorized */
             401: {

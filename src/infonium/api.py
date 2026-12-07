@@ -143,7 +143,16 @@ from infonium.library_conversation import (
     library_turns,
 )
 from infonium.model_connection import Ending, Pace
-from infonium.note import Edition, NoteDraft, Notes, ShownNote, StaleDraft
+from infonium.note import (
+    Edition,
+    NoteDraft,
+    NoteListing,
+    Notes,
+    Pinning,
+    PinTime,
+    ShownNote,
+    StaleDraft,
+)
 from infonium.passage import Passage, PassageNotHeld, Standing, held_passage
 from infonium.preferences import (
     Defaults,
@@ -772,11 +781,12 @@ class ItemHighlights(BaseModel):
 
 class NoteEntry(BaseModel):
     # A note as a list of notes shows it: what it is called, when it was first written and
-    # last changed, and the items its passages lie in.
+    # last changed, when it was pinned, and the items its passages lie in.
     id: str
     title: str
     made: AwareDatetime
     changed: AwareDatetime
+    pinned: PinTime
     items: list[str]
 
 
@@ -801,6 +811,7 @@ class NoteView(BaseModel):
     passages: list[LinkedPassage]
     made: AwareDatetime
     changed: AwareDatetime
+    pinned: PinTime
 
 
 class SubscriptionView(BaseModel):
@@ -1790,6 +1801,18 @@ def note_view(shown: ShownNote) -> NoteView:
         ],
         made=shown.text.made,
         changed=shown.text.changed,
+        pinned=shown.pinned,
+    )
+
+
+def note_entry(listing: NoteListing) -> NoteEntry:
+    return NoteEntry(
+        id=listing.text.id,
+        title=listing.text.title,
+        made=listing.text.made,
+        changed=listing.text.changed,
+        pinned=listing.pinned,
+        items=listing.items,
     )
 
 
@@ -1851,16 +1874,7 @@ def list_notes(owner: Owner) -> list[NoteEntry]:
     # The notes of the library, the one changed last first.
     with library_store().transaction(owner) as transaction:
         listed = Notes(transaction).listed()
-    return [
-        NoteEntry(
-            id=note.text.id,
-            title=note.text.title,
-            made=note.text.made,
-            changed=note.text.changed,
-            items=note.items,
-        )
-        for note in listed
-    ]
+    return [note_entry(note) for note in listed]
 
 
 @app.post("/api/notes", responses=NOT_IN_LIBRARY | NOT_HELD)
@@ -1887,6 +1901,16 @@ def rewrite_note(note_id: str, draft: NoteDraft, owner: Owner) -> NoteView:
     with library_store().transaction(owner) as transaction:
         shown = Notes(transaction).rewrite(note_id, draft, datetime.now(UTC))
     return note_view(shown)
+
+
+@app.put("/api/notes/{note_id}/pinned", responses=NOT_IN_LIBRARY)
+def pin_note(note_id: str, pinning: Pinning, owner: Owner) -> NoteEntry:
+    # Pins the note, or unpins it. A note pinned already keeps when it was pinned, and one that
+    # is not stays so; neither changes the note's text, its edition or when it was changed.
+    with library_store().write_transaction(owner) as transaction:
+        notes = Notes(transaction)
+        listing = notes.pin(note_id, datetime.now(UTC)) if pinning.pinned else notes.unpin(note_id)
+    return note_entry(listing)
 
 
 @app.delete("/api/notes/{note_id}", responses=NOT_IN_LIBRARY, status_code=HTTPStatus.NO_CONTENT)

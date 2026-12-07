@@ -37,7 +37,7 @@ from tests.model_standin import (
     Reply,
     Responder,
 )
-from tests.notebook import NOWHERE_ITEM, reread
+from tests.notebook import NOWHERE_ITEM, note_before_pins, reread
 from tests.service import (
     LEDGER,
     MADE_UP_QUOTE,
@@ -993,11 +993,11 @@ def test_a_library_kept_before_digest_styles_opens_with_all_else_it_held_as_it_w
     assert answered(app, "/api/highlights") == answers.highlights, (
         "the highlights of a library kept before digest styles are not as they were"
     )
-    assert answered(app, "/api/notes") == answers.notes, (
+    assert [note_before_pins(entry) for entry in answered(app, "/api/notes")] == answers.notes, (
         "the notes of a library kept before digest styles are not listed as they were"
     )
     for note, view in answers.note_views.items():
-        assert answered(app, f"/api/notes/{note}") == view, (
+        assert note_before_pins(answered(app, f"/api/notes/{note}")) == view, (
             "a note of a library kept before digest styles is not as it was"
         )
 

@@ -191,9 +191,13 @@ def test_a_note_is_kept_and_given_back_as_it_was_written(
             "title": title,
             "made": view["made"],
             "changed": view["changed"],
+            "pinned": None,
             "items": items_once(draft, item_of),
         }
-    ], "the notes of the library do not list the note with the items of its passages, each once"
+    ], (
+        "the notes of the library do not list the note, not pinned, with the items of its "
+        "passages, each once"
+    )
 
 
 def test_a_note_at_the_bounds_of_its_draft_is_kept_whole(app: App) -> None:

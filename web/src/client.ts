@@ -677,6 +677,20 @@ export function rewriteNote(noteId: string, draft: NoteDraft, leaving = false): 
   );
 }
 
+// Pins the note, or unpins it, and answers it as the list of notes gives it. A note pinned
+// already keeps when it was pinned; neither changes the note's text, its edition or when it was
+// changed, so a writer of the note goes on from the edition it holds.
+export function pinNote(noteId: string, pinned: boolean): Promise<NoteEntry> {
+  return settled(
+    reached(
+      api.PUT("/api/notes/{note_id}/pinned", {
+        params: { path: { note_id: noteId } },
+        body: { pinned },
+      }),
+    ),
+  );
+}
+
 export function removeNote(noteId: string): Promise<void> {
   return done(
     reached(api.DELETE("/api/notes/{note_id}", { params: { path: { note_id: noteId } } })),

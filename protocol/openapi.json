@@ -1599,6 +1599,19 @@
             "title": "Made",
             "type": "string"
           },
+          "pinned": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When the note was pinned, by which pinned notes can be put the one pinned last first; none where it is not pinned. Pinning a pinned note again keeps this time, and unpinning it and pinning it again gives it a new one.",
+            "title": "Pinned"
+          },
           "title": {
             "title": "Title",
             "type": "string"
@@ -1609,6 +1622,7 @@
           "title",
           "made",
           "changed",
+          "pinned",
           "items"
         ],
         "title": "NoteEntry",
@@ -1666,6 +1680,19 @@
             "title": "Passages",
             "type": "array"
           },
+          "pinned": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When the note was pinned, by which pinned notes can be put the one pinned last first; none where it is not pinned. Pinning a pinned note again keeps this time, and unpinning it and pinning it again gives it a new one.",
+            "title": "Pinned"
+          },
           "title": {
             "title": "Title",
             "type": "string"
@@ -1678,7 +1705,8 @@
           "markdown",
           "passages",
           "made",
-          "changed"
+          "changed",
+          "pinned"
         ],
         "title": "NoteView",
         "type": "object"
@@ -1920,6 +1948,19 @@
           "new"
         ],
         "title": "PasswordChange",
+        "type": "object"
+      },
+      "Pinning": {
+        "properties": {
+          "pinned": {
+            "title": "Pinned",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "pinned"
+        ],
+        "title": "Pinning",
         "type": "object"
       },
       "Placing": {
@@ -6654,6 +6695,75 @@
           }
         },
         "summary": "Rewrite Note"
+      }
+    },
+    "/api/notes/{note_id}/pinned": {
+      "put": {
+        "operationId": "pin_note_api_notes__note_id__pinned_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "note_id",
+            "required": true,
+            "schema": {
+              "title": "Note Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Pinning"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NoteEntry"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountRefusal"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Pin Note"
       }
     },
     "/api/placements": {
