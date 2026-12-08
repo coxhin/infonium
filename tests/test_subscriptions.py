@@ -622,6 +622,100 @@ def test_unseen_counts_the_admitted_items_a_subscription_brought_that_are_read_a
     )
 
 
+def brought_unseen(entry: dict[str, Any], subscription_id: str) -> bool:
+    # Whether an item's entry tells that the subscription given brought it, that it is read and
+    # that it was not seen.
+    told = (entry["origin"]["kind"], entry["origin"].get("subscription"), entry["reading"]["kind"])
+    return told == (SUBSCRIBED, subscription_id, READ) and entry["seen"] is None
+
+
+def unseen_told(app: App, subscription_id: str) -> tuple[int, list[str]]:
+    # How many items a subscription counts as unseen, and the ids of its unseen items, in order.
+    unseen: list[str] = answered(
+        app.client.get(f"{subscription_path(subscription_id)}/unseen"), "listing unseen items"
+    )
+    return viewed(app, subscription_id)["unseen"], sorted(unseen)
+
+
+def test_a_subscription_lists_as_unseen_each_item_it_counts_once_whichever_subscription_brought_it(
+    subscribing_app: App, feeds: FeedStandin
+) -> None:
+    # S-M4 of the subscriptions space's mends: a subscription's unseen items, which its new items
+    # are listed from, are the items its count of unseen counts, each once: those its postings
+    # stand for that a subscription brought, whichever it was, read and not seen. A feed lists
+    # three pages, the first of them twice under two keys, a page read by hand and a posting
+    # whose reading fails. The subscription to it brings their items; a mirror, a feed of the
+    # same postings subscribed to once they are read, brings none.
+    app = subscribing_app
+    by_hand = page_posting(app, "mirrored-by-hand")
+    app.read(f"/page/{by_hand.key}")
+    new = [page_posting(app, f"mirrored-{name}") for name in ("a", "b", "c")]
+    postings = [
+        *new,
+        missing_posting("mirrored-missing"),
+        by_hand,
+        new[0].model_copy(update={"key": "mirrored-a-again"}),
+    ]
+    brought = subscribed(app, served_feed(feeds, "brought", postings), admit=len(postings))
+    shown = admissions_ended(app, brought["id"])
+    assert [admission_of(posting) for posting in shown] == [ADMITTED] * len(postings), (
+        f"S8: the postings were not all admitted: {shown}"
+    )
+    items = {posting["address"]: posting["admission"]["item"] for posting in shown}
+    twice = {
+        posting["admission"]["item"]["id"]
+        for posting in shown
+        if posting["address"] == new[0].address
+    }
+    assert len(twice) == 1, f"S8: two postings of one address stand for {twice}, not one item"
+    counted = sorted(items[posting.address]["id"] for posting in new)
+    assert (
+        sorted(item["id"] for item in items.values() if brought_unseen(item, brought["id"]))
+        == counted
+    ), f"S2: the postings' items are not brought, read and unseen as the test needs: {items}"
+    mirror = subscribed(app, served_feed(feeds, "mirror", postings), admit=0)
+    stood_for = [
+        posting["admission"].get("item", {}).get("id")
+        for posting in admissions_ended(app, mirror["id"])
+    ]
+    assert stood_for == [posting["admission"]["item"]["id"] for posting in shown], (
+        "S22: the mirror's postings do not stand for the items the library holds, as those of "
+        f"the subscription that brought them do: {stood_for}"
+    )
+    subscriptions = {
+        "the mirror": mirror["id"],
+        "the subscription that brought them": brought["id"],
+    }
+    for named, subscription in subscriptions.items():
+        told = unseen_told(app, subscription)
+        assert told == (len(counted), counted), (
+            f"S-M4: {named} does not list as unseen the items it counts, each once: it counts "
+            f"{told[0]} and lists {told[1]}, where {counted} are unseen"
+        )
+    seen = items[new[0].address]["id"]
+    answered(app.client.put(f"/api/items/{seen}/seen"), "seeing an item")
+    left = [item for item in counted if item != seen]
+    for named, subscription in subscriptions.items():
+        told = unseen_told(app, subscription)
+        assert told == (len(left), left), (
+            f"S-M4: an item seen is still counted or listed as unseen by {named}: it counts "
+            f"{told[0]} and lists {told[1]}, where {left} are unseen"
+        )
+    for named, subscription in subscriptions.items():
+        with as_owner(new_owner()):
+            of_another = app.client.get(f"{subscription_path(subscription)}/unseen")
+            of_none = app.client.get(f"{subscription_path(NOWHERE_ITEM)}/unseen")
+        assert of_another.status_code == HTTPStatus.NOT_FOUND, (
+            f"S-M4, S13: another owner asking for the unseen items of {named} was answered "
+            f"{of_another.status_code}: {of_another.text[:300]}"
+        )
+        refused, refused_none = refusal(of_another, subscription), refusal(of_none, NOWHERE_ITEM)
+        assert refused == refused_none, (
+            f"S-M4, S13: another owner asking for the unseen items of {named} is told them apart "
+            f"from those of a subscription that is not there: {refused} against {refused_none}"
+        )
+
+
 # S10: a subscription's postings.
 
 
