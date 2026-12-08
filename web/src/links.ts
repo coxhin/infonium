@@ -307,11 +307,6 @@ export function linkOf(linked: Linked): string {
   return addressLink({ page: "read", place: { kind: "item", ...linked } });
 }
 
-function onLinkChange(notify: () => void): () => void {
-  addEventListener("hashchange", notify);
-  return () => removeEventListener("hashchange", notify);
-}
-
 // The address the window is at, read once for each link it comes to.
 let readLinkNow: string | undefined;
 let readAddressNow: Address = NOTHING_OPEN;
@@ -324,30 +319,54 @@ function currentAddress(): Address {
   return readAddressNow;
 }
 
-// What the address the window is at opens.
-export function useAddress(): Address {
-  return useSyncExternalStore(onLinkChange, currentAddress);
+// The address the app is drawn at: the one the window was at when it last told of a change. The
+// window's own address moves as a link is followed, before it tells of it, and a part drawn
+// between the two would otherwise be drawn at another address than the rest of the app; so every
+// part drawn in one pass is drawn at this one. It is taken again each time the window tells,
+// before any part hears of it, and before the places of the spaces are noted (spaces.ts), as
+// that module reads this one first. Node, which reads this module for its tests, has no window.
+let heard: Address | undefined;
+if (typeof window !== "undefined") {
+  heard = currentAddress();
+  addEventListener("hashchange", () => {
+    heard = currentAddress();
+  });
 }
 
+function heardAddress(): Address {
+  return heard ?? currentAddress();
+}
+
+function onLinkChange(notify: () => void): () => void {
+  addEventListener("hashchange", notify);
+  return () => removeEventListener("hashchange", notify);
+}
+
+// What the address the app is drawn at opens.
+export function useAddress(): Address {
+  return useSyncExternalStore(onLinkChange, heardAddress);
+}
+
+// What the address the window is at now opens, for what acts on it, which may be ahead of the
+// address the app is drawn at.
 export function addressNow(): Address {
   return currentAddress();
 }
 
-function currentLink(): string {
-  const address = currentAddress();
+function linkOfAddress(address: Address): string {
   if (address.page === "settings") {
     return SETTINGS_LINK;
   }
   return address.page === "read" && address.place.kind === "item" ? readLink(address.place) : "";
 }
 
-// The link the window is at, as the app writes it, where it opens an item or the settings page;
+// The link the app is drawn at, as the app writes it, where it opens an item or the settings page;
 // empty where it opens neither.
 export function useLink(): string {
-  return useSyncExternalStore(onLinkChange, currentLink);
+  return useSyncExternalStore(onLinkChange, () => linkOfAddress(heardAddress()));
 }
 
-// The link the window is at, read once.
+// The link the window is at now, read once.
 export function linkNow(): string {
-  return currentLink();
+  return linkOfAddress(currentAddress());
 }
