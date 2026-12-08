@@ -460,13 +460,12 @@ class Notes:
         self.remove_pin(note_id)
         return self.listing(note_id)
 
-    def kept_notes(self, *where: sqlalchemy.ColumnElement[bool]) -> list[KeptNote]:
-        # The owner's notes, each with when it was pinned and its passages, read by one
-        # statement.
+    def kept_note(self, note_id: str) -> KeptNote:
+        # The owner's note, with when it was pinned and its passages, read by one statement: a
+        # row for each of its passages, in their order, or one where it has none.
         passage_body = note_passage_table.c.body.label(PASSAGE_BODY)
         rows = self.connection.execute(
             sqlalchemy.select(
-                note_table.c.id,
                 note_table.c.format,
                 note_table.c.body,
                 note_pin_table.c.pinned,
@@ -488,26 +487,21 @@ class Notes:
                     ),
                 )
             )
-            .where(note_table.c.owner == self.owner, *where)
-            .order_by(note_table.c.id, note_passage_table.c.position)
-        )
-        notes: dict[str, KeptNote] = {}
-        for note_id, note_format, note_body, pinned, item_id, body in rows:
-            if note_id not in notes:
-                notes[note_id] = KeptNote(
-                    text=note_text(note_format, note_body), pinned=kept_time(pinned), passages=[]
-                )
-            if body is not None:
-                notes[note_id].passages.append(
-                    KeptPassage(item_id=item_id, note_passage=NotePassage.model_validate_json(body))
-                )
-        return list(notes.values())
-
-    def kept_note(self, note_id: str) -> KeptNote:
-        found = self.kept_notes(note_table.c.id == note_id)
-        if not found:
+            .where(note_table.c.owner == self.owner, note_table.c.id == note_id)
+            .order_by(note_passage_table.c.position)
+        ).all()
+        if not rows:
             raise missing_note(note_id)
-        return found[0]
+        note_format, note_body, pinned, _, _ = rows[0]
+        return KeptNote(
+            text=note_text(note_format, note_body),
+            pinned=kept_time(pinned),
+            passages=[
+                KeptPassage(item_id=item_id, note_passage=NotePassage.model_validate_json(body))
+                for _, _, _, item_id, body in rows
+                if body is not None
+            ],
+        )
 
     def shown(self, note_id: str) -> ShownNote:
         kept = self.kept_note(note_id)
