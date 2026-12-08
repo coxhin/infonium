@@ -53,11 +53,6 @@
   border-bottom: 1px solid var(--line);
 }
 
-.webpage-loading,
-.webpage-failed {
-  padding: 0 var(--pad);
-}
-
 /* Until the frame shows the page, the line that says it is opening stands where the page will,
    over the veil of a dark room. */
 .webpage-waiting {

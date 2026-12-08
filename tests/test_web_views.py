@@ -1,9 +1,10 @@
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlparse
 
 import pytest
-from playwright.sync_api import Browser, Page, ViewportSize, sync_playwright
+from playwright.sync_api import Browser, Locator, Page, ViewportSize, sync_playwright
 
 from tests.built_app import app_and_service, built_into, listening
 from tests.notebook import marked_view, passage
@@ -15,7 +16,9 @@ from tests.service import App, stand
 # pane at 1600 pixels and the window in one column, and each comes back where the reader left it:
 # 文本 at the same scroll, and 原件 with its page where it was in the frame and, in one column, the
 # window where it was. A passage pointed at while a view is away is shown when it comes back, in
-# place of where it was left. A PDF's pages and its text each keep their place too.
+# place of where it was left. A PDF's pages and its text each keep their place too. On a phone,
+# the line 原件 says in place of a PDF's pages or a web page, while it opens and where it cannot be
+# opened, stands in from the window's edges, as the reader's other notes do.
 APP_PORT = 9862
 WINDOW = ViewportSize(width=1600, height=1000)
 # An iPhone 15 Pro's window.
@@ -60,6 +63,25 @@ UNCOVERED = """(element) => {
   const head = document.querySelector('.reading-head').getBoundingClientRect().bottom;
   const foot = document.querySelector('main > .status-line').getBoundingClientRect().top;
   return place.top >= head && place.bottom <= foot;
+}"""
+# What 原件 says while it opens, and where it cannot be opened.
+OPENING, UNOPENED = "正在打开原件", "原件打不开"
+# How far a line's words stand from either edge of the window, and the pad the reader's notes are
+# set in by.
+FROM_THE_EDGES = """(line) => {
+  const probe = document.createElement('div');
+  probe.style.width = 'var(--pad)';
+  document.body.append(probe);
+  const pad = probe.getBoundingClientRect().width;
+  probe.remove();
+  const words = document.createRange();
+  words.selectNodeContents(line);
+  const boxes = [...words.getClientRects()];
+  return {
+    pad,
+    left: Math.min(...boxes.map((box) => box.left)),
+    right: document.documentElement.clientWidth - Math.max(...boxes.map((box) => box.right)),
+  };
 }"""
 
 
@@ -232,3 +254,103 @@ def test_in_safaris_engine_each_view_comes_back_where_it_was_left(
     essay, pdf = essay_with_a_highlight(app), read_pdf(app, standin_pdf_engine)
     with listening(app_and_service(built), APP_PORT) as base:
         keeps_every_place(webkit, base, essay, pdf)
+
+
+def at(path: str) -> Callable[[str], bool]:
+    return lambda url: urlparse(url).path == path
+
+
+def held(page: Page, path: str) -> None:
+    # What the page asks for at the path waits for its answer as long as the page is open.
+    page.route(at(path), lambda route: None)
+
+
+def pdf_opening(page: Page, base: str, essay: str, pdf: str) -> Locator:
+    held(page, f"/api/items/{pdf}/source")
+    page.goto(f"{base}/#/items/{pdf}")
+    return page.locator("main").get_by_text(OPENING)
+
+
+def pdf_unopened(page: Page, base: str, essay: str, pdf: str) -> Locator:
+    page.route(at(f"/api/items/{pdf}/source"), lambda route: route.fulfill(status=404))
+    page.goto(f"{base}/#/items/{pdf}")
+    return page.locator("main").get_by_text(UNOPENED)
+
+
+def original_pressed(page: Page, base: str, item: str) -> None:
+    page.goto(f"{base}/#/items/{item}")
+    page.get_by_role("tab", name=ORIGINAL, exact=True).click()
+
+
+def webpage_opening(page: Page, base: str, essay: str, pdf: str) -> Locator:
+    # Where the article's blocks stand in its kept page is asked for first.
+    held(page, f"/api/items/{essay}/page/blocks")
+    original_pressed(page, base, essay)
+    return page.locator("main").get_by_text(OPENING)
+
+
+def webpage_unopened(page: Page, base: str, essay: str, pdf: str) -> Locator:
+    page.route(at(f"/api/items/{essay}/page/blocks"), lambda route: route.fulfill(status=500))
+    original_pressed(page, base, essay)
+    return page.locator("main").get_by_text(UNOPENED)
+
+
+def webpage_framing(page: Page, base: str, essay: str, pdf: str) -> Locator:
+    # The kept page itself, which the frame asks for once the blocks have come: from then on the
+    # line stands over the frame, which shows nothing yet, in place of the line the view said
+    # while the blocks were on their way.
+    held(page, f"/api/items/{essay}/page")
+    original_pressed(page, base, essay)
+    page.locator("main iframe").wait_for(state="attached")
+    return page.locator("main").get_by_text(OPENING)
+
+
+LINES = {
+    "a PDF's, while it opens": pdf_opening,
+    "a PDF's, where it cannot be opened": pdf_unopened,
+    "a web page's, while it opens": webpage_opening,
+    "a web page's, where it cannot be opened": webpage_unopened,
+    "a web page's, until the frame shows the page": webpage_framing,
+}
+
+
+def lines_stand_in_from_the_edges(browser: Browser, base: str, essay: str, pdf: str) -> None:
+    measured: dict[str, dict[str, float]] = {}
+    for name, line_of in LINES.items():
+        page = browser.new_page(viewport=PHONE)
+        line = line_of(page, base, essay, pdf)
+        line.wait_for()
+        measured[name] = line.evaluate(FROM_THE_EDGES)
+        page.close()
+    near = {
+        name: edges
+        for name, edges in measured.items()
+        if min(edges["left"], edges["right"]) < edges["pad"]
+    }
+    assert not near, f"at {PHONE}, lines nearer an edge of the window than the pad: {near}"
+
+
+@pytest.mark.chrome
+@pytest.mark.enable_socket
+def test_in_chrome_each_line_of_the_original_stands_in_from_a_phones_edges(
+    app: App, built: Path, chrome: Path, standin_pdf_engine: Callable[..., Path]
+) -> None:
+    essay = app.read_page("views-essay", ESSAY_PAGE.encode())
+    pdf = read_pdf(app, standin_pdf_engine)
+    with listening(app_and_service(built), APP_PORT) as base, sync_playwright() as playwright:
+        browser = playwright.chromium.launch(executable_path=chrome, chromium_sandbox=True)
+        try:
+            lines_stand_in_from_the_edges(browser, base, essay, pdf)
+        finally:
+            browser.close()
+
+
+@pytest.mark.webkit
+@pytest.mark.enable_socket
+def test_in_safaris_engine_each_line_of_the_original_stands_in_from_a_phones_edges(
+    app: App, built: Path, webkit: Browser, standin_pdf_engine: Callable[..., Path]
+) -> None:
+    essay = app.read_page("views-essay", ESSAY_PAGE.encode())
+    pdf = read_pdf(app, standin_pdf_engine)
+    with listening(app_and_service(built), APP_PORT) as base:
+        lines_stand_in_from_the_edges(webkit, base, essay, pdf)

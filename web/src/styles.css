@@ -111,6 +111,13 @@ main > .status:not(.failed) {
   color: var(--ink-3);
 }
 
+/* What a view says in place of what it shows, set in from the reader's edges as the reader's
+   other notes are: that its original is opening, or why it cannot be opened. The web page's says
+   so as well from where its page will stand, until the frame shows the page (webpage.css). */
+:is(main > .view, .webpage) > .status {
+  padding: 0 var(--pad);
+}
+
 /* The text being read, as wide as a line reads well, with room at its sides. */
 .reader {
   max-width: calc(var(--measure) + 4rem);
