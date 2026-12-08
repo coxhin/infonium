@@ -27,9 +27,16 @@ const NOT_FOUND = 404;
 // in api.py).
 const OPENING_CHARACTERS = 240;
 
+// A change this tab makes to the list of notes.
+type Change = (entries: NoteEntry[]) => NoteEntry[];
+
 const listeners = new Set<() => void>();
 let notes: Loaded<NoteEntry[]> = LOADING;
 let listReadings = 0;
+// The reading of the list that was answered last, or failed: a later one is on its way.
+let listAnswered = 0;
+// The changes this tab made to the list since the reading on its way began.
+let madeSince: Change[] = [];
 const KEPT_OPEN_NOTE = kept("openNote");
 let opened: string | undefined;
 let openings = 0;
@@ -56,28 +63,43 @@ export function noteName(title: string, markdown: string, say: Say): string {
   return title.trim() || firstWords(markdown) || say(EMPTY_NOTE);
 }
 
-// The note as a list shows it, after it was kept. Its pin is the one the list holds, where it
-// holds the note: a pin made here meanwhile is later than one a text kept on its way says.
-function listed(note: Note): void {
-  if (notes.state !== "ready") {
-    return;
+function latestFirst(one: NoteEntry, other: NoteEntry): number {
+  return other.changed.localeCompare(one.changed);
+}
+
+// A change this tab made to the list, once the service took it: made on the list on show at once,
+// and again on what the reading of the list on its way answers, which the service may have given
+// before it took the change.
+function change(made: Change): void {
+  if (listAnswered < listReadings) {
+    madeSince.push(made);
   }
-  const held = notes.value.find((one) => one.id === note.id);
-  const entry: NoteEntry = {
-    id: note.id,
-    title: note.title,
-    opening: [...note.markdown].slice(0, OPENING_CHARACTERS).join(""),
-    made: note.made,
-    changed: note.changed,
-    pinned: held === undefined ? note.pinned : held.pinned,
-    items: [...new Set(note.passages.map((passage) => passage.item))],
-  };
-  const others = notes.value.filter((held) => held.id !== note.id);
-  notes = {
-    state: "ready",
-    value: [entry, ...others].sort((one, other) => other.changed.localeCompare(one.changed)),
-  };
-  tell();
+  if (notes.state === "ready") {
+    notes = { state: "ready", value: made(notes.value) };
+    tell();
+  }
+}
+
+// The note as a list shows it, after it was kept. Its pin is the one the list holds, where it
+// holds the note: a pin made here meanwhile is later than one a text kept on its way says. A list
+// read since that holds a later change of the note, made elsewhere, keeps it.
+function listed(note: Note): void {
+  change((entries) => {
+    const held = entries.find((one) => one.id === note.id);
+    if (held !== undefined && Date.parse(held.changed) > Date.parse(note.changed)) {
+      return entries;
+    }
+    const entry: NoteEntry = {
+      id: note.id,
+      title: note.title,
+      opening: [...note.markdown].slice(0, OPENING_CHARACTERS).join(""),
+      made: note.made,
+      changed: note.changed,
+      pinned: held === undefined ? note.pinned : held.pinned,
+      items: [...new Set(note.passages.map((passage) => passage.item))],
+    };
+    return [entry, ...entries.filter((other) => other.id !== note.id)].sort(latestFirst);
+  });
 }
 
 onKept(listed);
@@ -152,9 +174,13 @@ export function takeJustMade(noteId: string): boolean {
   return made;
 }
 
+// Reads the list of notes. A reading begun now is answered with every change this tab made before
+// it; the changes made while it is on its way are made again on its answer, so that none is undone
+// by a list the service gave before it took them.
 export function rereadNotes(): void {
   listReadings += 1;
   const reading = listReadings;
+  madeSince = [];
   if (notes.state === "failed") {
     notes = LOADING;
     tell();
@@ -162,13 +188,23 @@ export function rereadNotes(): void {
   listNotes().then(
     (value) => {
       if (reading === listReadings) {
-        notes = { state: "ready", value };
+        listAnswered = reading;
+        notes = {
+          state: "ready",
+          value: madeSince.reduce((entries, made) => made(entries), value),
+        };
+        madeSince = [];
         tell();
       }
     },
     (error: unknown) => {
+      if (reading !== listReadings) {
+        return;
+      }
+      listAnswered = reading;
+      madeSince = [];
       // A list on show stays when it cannot be read again.
-      if (reading === listReadings && notes.state !== "ready") {
+      if (notes.state !== "ready") {
         notes = { state: "failed", reason: failureText(error) };
         tell();
       }
@@ -194,17 +230,11 @@ export function useNoteEntries(): Loaded<NoteEntry[]> {
 // list was read, comes into it as the service answers.
 export async function pinNoteNow(noteId: string, pinned: boolean): Promise<void> {
   const entry = await pinNote(noteId, pinned);
-  if (notes.state === "ready") {
-    notes = {
-      state: "ready",
-      value: notes.value.some((held) => held.id === entry.id)
-        ? notes.value.map((held) =>
-            held.id === entry.id ? { ...held, pinned: entry.pinned } : held,
-          )
-        : [entry, ...notes.value].sort((one, other) => other.changed.localeCompare(one.changed)),
-    };
-    tell();
-  }
+  change((entries) =>
+    entries.some((held) => held.id === entry.id)
+      ? entries.map((held) => (held.id === entry.id ? { ...held, pinned: entry.pinned } : held))
+      : [entry, ...entries].sort(latestFirst),
+  );
 }
 
 function heldMarkdown(noteId: string): string | undefined {
@@ -243,9 +273,7 @@ export async function dropNote(noteId: string): Promise<void> {
     }
   }
   noteGone(noteId);
-  if (notes.state === "ready") {
-    notes = { state: "ready", value: notes.value.filter((entry) => entry.id !== noteId) };
-  }
+  change((entries) => entries.filter((entry) => entry.id !== noteId));
   if (opened === noteId) {
     opened = undefined;
     remember();
