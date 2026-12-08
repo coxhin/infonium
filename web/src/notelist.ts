@@ -1,13 +1,13 @@
 import { useEffect, useSyncExternalStore } from "react";
 import { kept } from "./browserkeeping";
-import { listNotes, Refused, removeNote, type Note, type NoteEntry } from "./client";
+import { listNotes, pinNote, Refused, removeNote, type Note, type NoteEntry } from "./client";
 import type { Loaded } from "./loading";
 import { firstWords } from "./notemarkdown";
 import {
   blankAndUnborn,
   currentId,
   failureText,
-  flushWriter,
+  flushWriters,
   forget,
   onBorn,
   onKept,
@@ -55,18 +55,20 @@ export function noteName(title: string, markdown: string, say: Say): string {
   return title.trim() || firstWords(markdown) || say(EMPTY_NOTE);
 }
 
-// The note as a list shows it, after it was kept.
+// The note as a list shows it, after it was kept. Its pin is the one the list holds, where it
+// holds the note: a pin made here meanwhile is later than one a text kept on its way says.
 function listed(note: Note): void {
   if (notes.state !== "ready") {
     return;
   }
+  const held = notes.value.find((one) => one.id === note.id);
   const entry: NoteEntry = {
     id: note.id,
     title: note.title,
     opening: [...note.markdown].slice(0, OPENING_CHARACTERS).join(""),
     made: note.made,
     changed: note.changed,
-    pinned: note.pinned,
+    pinned: held === undefined ? note.pinned : held.pinned,
     items: [...new Set(note.passages.map((passage) => passage.item))],
   };
   const others = notes.value.filter((held) => held.id !== note.id);
@@ -99,7 +101,7 @@ export function openKeptNote(): void {
 // Opens a note, or the list when none is given. The note open already stays open in its editor,
 // with its undo history, its cursor and its scroll; an editor is made only for another note.
 export function openNote(given: string | undefined): void {
-  flushWriter();
+  flushWriters();
   const noteId = given === undefined ? undefined : currentId(given);
   if (noteId === opened) {
     return;
@@ -179,6 +181,28 @@ export function useNotes(): Loaded<NoteEntry[]> {
   return useSyncExternalStore(onChange, () => notes);
 }
 
+// The notes of the library as they were read last, for what follows them without listing them
+// anew, as the reader's head and the notes space's sidebar do.
+export function useNoteEntries(): Loaded<NoteEntry[]> {
+  return useSyncExternalStore(onChange, () => notes);
+}
+
+// Pins a note, or unpins it, and the list says so at once, the note where it stands in it. The
+// pin changes nothing else of the note, whose entry here may be later than the service's, as
+// while its text is on its way.
+export async function pinNoteNow(noteId: string, pinned: boolean): Promise<void> {
+  const entry = await pinNote(noteId, pinned);
+  if (notes.state === "ready") {
+    notes = {
+      state: "ready",
+      value: notes.value.map((held) =>
+        held.id === entry.id ? { ...held, pinned: entry.pinned } : held,
+      ),
+    };
+    tell();
+  }
+}
+
 function heldMarkdown(noteId: string): string | undefined {
   const session = sessionOf(noteId);
   return session?.state === "ready" ? textOf(session).markdown : undefined;
@@ -191,13 +215,17 @@ export function useFirstWords(entry: NoteEntry): string {
   return firstWords(held ?? entry.opening);
 }
 
-// Makes an empty note, at the first edition, and opens it.
-// Opens a new note, to be written in; it comes to be in the library when it first holds a title
-// or text.
-export function makeNote(): void {
+// Starts a note to be written in, whose title takes the keyboard as its editor is made; it comes
+// to be in the library when it first holds a title or text.
+export function startWriting(): string {
   const noteId = startNote();
   justMade = noteId;
-  openNote(noteId);
+  return noteId;
+}
+
+// Opens a new note in the column beside the reader, to be written in.
+export function makeNote(): void {
+  openNote(startWriting());
 }
 
 // Removes a note. One that was removed elsewhere already is gone as asked.

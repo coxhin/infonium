@@ -58,6 +58,15 @@ const BLANK_LINES = /\n(?:[^\S\n]*\n)+/;
 const HARD_BREAK = "  \n";
 const SPACE_REFERENCES: Record<string, string> = { " ": "&#32;", "\t": "&#9;" };
 const FIRST_WORDS = 24;
+// How long a note's first sentence is at most, as a list shows it under the note's title.
+const SENTENCE_CHARACTERS = 120;
+// What ends a sentence: a full stop of Chinese, a question or an exclamation mark, or a full stop
+// before a space or the end.
+const SENTENCE_END = /[。！？!?]|\.(?=\s|$)/;
+// A line that says nothing of the note's own: a fence of code, a rule, an empty paragraph.
+const SAYS_NOTHING = /^(?:```|---|&nbsp;)/;
+// A link the start of a note's Markdown ends inside, its words or its address cut off.
+const CUT_LINK = /!?\[[^\]\n]*(?:\]\([^)\n]*)?$/;
 const LINK = /!?\[([^\]]*)\]\([^)]*\)/g;
 const BLOCK_MARKERS = /^\s*(?:#{1,6}\s+|>\s*|[-+*]\s+|\d{1,9}[.)]\s+)*/;
 const MARKS = /\\(.)|[`*_~]/g;
@@ -258,21 +267,48 @@ export function appended(markdown: string, addition: string): string {
   return held === "" ? addition : `${held}\n\n${addition}`;
 }
 
+// The words of a line of a note's Markdown, without its marks; nothing for a line that says
+// nothing.
+function lineWords(line: string): string {
+  if (SAYS_NOTHING.test(line.trim())) {
+    return "";
+  }
+  return line
+    .replace(LINK, "$1")
+    .replace(BLOCK_MARKERS, "")
+    .replace(MARKS, (_, escaped: string | undefined) => escaped ?? "")
+    .replace(ENTITY, (entity) => ENTITIES[entity] ?? entity)
+    .trim();
+}
+
+function cutShort(words: string, most: number): string {
+  const characters = [...words];
+  return characters.length > most ? `${characters.slice(0, most).join("")}…` : words;
+}
+
 // What a note is called in a list when it has no title: the start of its first line that says
 // something, without the marks of Markdown; nothing when it says nothing.
 export function firstWords(markdown: string): string {
   for (const line of markdown.split("\n")) {
-    const words = line
-      .replace(LINK, "$1")
-      .replace(BLOCK_MARKERS, "")
-      .replace(MARKS, (_, escaped: string | undefined) => escaped ?? "")
-      .replace(ENTITY, (entity) => ENTITIES[entity] ?? entity)
-      .trim();
-    if (words !== "" && !/^(?:```|---|&nbsp;)/.test(line.trim())) {
-      return [...words].length > FIRST_WORDS
-        ? `${[...words].slice(0, FIRST_WORDS).join("")}…`
-        : words;
+    const words = lineWords(line);
+    if (words !== "") {
+      return cutShort(words, FIRST_WORDS);
     }
   }
   return "";
+}
+
+// The first sentence of a note, as a list shows it under the title: the words of its lines that
+// say something, without the marks of Markdown, up to the end of the first sentence, cut short
+// where that is long. Given the start of the Markdown alone, a link cut off at its end is left
+// out. Nothing where the note says nothing.
+export function firstSentence(markdown: string): string {
+  const words = markdown
+    .replace(CUT_LINK, "")
+    .split("\n")
+    .map(lineWords)
+    .filter((line) => line !== "")
+    .join(" ");
+  const end = words.search(SENTENCE_END);
+  return cutShort(end < 0 ? words : words.slice(0, end + 1), SENTENCE_CHARACTERS);
 }

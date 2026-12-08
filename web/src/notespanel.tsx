@@ -12,8 +12,9 @@ import type { Opener } from "./chat";
 import type { Citing } from "./citing";
 import type { NoteEntry } from "./client";
 import { ADD_TO_NOTE, RETRY } from "./commonwords";
+import { useAddress } from "./links";
 import { reasonOf } from "./loading";
-import { failureText, onSessions, strandedNotes } from "./notekeeping";
+import { failureText, onSessions, strandedNotes, useHeld } from "./notekeeping";
 import {
   dropNote,
   EMPTY_NOTE,
@@ -28,6 +29,7 @@ import {
   useOpenings,
 } from "./notelist";
 import type { Seat } from "./seat";
+import { spaceShown } from "./spaces";
 import { CLOCK, DAY_OF_ANOTHER_YEAR, DAY_OF_THIS_YEAR } from "./when";
 import { FORMAT_LANGUAGES, useWords, type Say, type Words } from "./words";
 import "./notes.css";
@@ -91,6 +93,10 @@ const NOTES: Words = { zh: "笔记", en: "Notes" };
 const BACK_TO_LIST: Words = { zh: "← 笔记列表", en: "← Notes" };
 const EDITOR_FAILED: Words = { zh: "编辑器出错：", en: "The editor failed: " };
 const LOADING_EDITOR: Words = { zh: "正在载入编辑器…", en: "Loading the editor…" };
+const WRITTEN_IN_SPACE: Words = {
+  zh: "这篇笔记正在笔记空间里写。",
+  en: "This note is being written in the notes space.",
+};
 
 type Doing = { state: "idle" } | { state: "underway" } | { state: "failed"; reason: string };
 const IDLE: Doing = { state: "idle" };
@@ -257,7 +263,9 @@ class EditorBoundary extends Component<{ children: ReactNode }, { reason: string
 
 // The notes of the library, in the notebook: a list of them, and the one that is open, in its
 // editor. A link of a note that leads to a passage is shown through the column's citing where
-// the passage lies in the item on show, and by opening its item otherwise.
+// the passage lies in the item on show, and by opening its item otherwise. A note open here and in
+// the notes space is written in one of the two: here while the reading space is on show, or while
+// the notes space has not taken it.
 export function NotesPanel({
   seat,
   citing,
@@ -270,13 +278,17 @@ export function NotesPanel({
   const say = useWords();
   const opened = useOpenedNote();
   const openings = useOpenings();
+  const held = useHeld("side", opened, spaceShown(useAddress()) === "read");
   if (opened === undefined) {
     return <NoteList seat={seat} />;
+  }
+  if (!held) {
+    return <p className="status notes-waiting">{say(WRITTEN_IN_SPACE)}</p>;
   }
   return (
     <EditorBoundary key={openings}>
       <Suspense fallback={<p className="status notes-waiting">{say(LOADING_EDITOR)}</p>}>
-        <NoteEditor noteId={opened} seat={seat} citing={citing} onOpen={onOpen} />
+        <NoteEditor noteId={opened} place={{ kind: "side", seat, citing, onOpen }} />
       </Suspense>
     </EditorBoundary>
   );

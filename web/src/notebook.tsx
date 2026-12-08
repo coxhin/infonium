@@ -3,7 +3,7 @@ import type { Opener } from "./chat";
 import type { Citing } from "./citing";
 import { ItemHighlights, LibraryHighlights } from "./highlightlists";
 import { useOpenedHighlight } from "./highlights";
-import { useShownNote } from "./notes";
+import { useShownNote, useTurn } from "./notes";
 import { NotesPanel } from "./notespanel";
 import type { Seat } from "./seat";
 import { useWords, type Words } from "./words";
@@ -38,7 +38,8 @@ export function useNotebookAsked(onAsked: () => void): void {
 
 // The notebook beside the reader: the reader's highlights, of the item on show or of every
 // item, and the notes. It lives as long as the column, so the part chosen stays while items
-// come and go.
+// come and go. A turn from the notes space to a passage of a note brings the notes on show, the
+// note open in them, whether the column was drawn before or is drawn for the turn.
 export function NotebookPanel({
   selected,
   seat,
@@ -58,6 +59,12 @@ export function NotebookPanel({
   const shownNote = useShownNote();
   useChanged(opened, (next) => next !== undefined && setPart("highlights"));
   useChanged(shownNote, (next) => next !== undefined && setPart("notes"));
+  const turned = useTurn();
+  useLayoutEffect(() => {
+    if (turned !== undefined) {
+      setPart("notes");
+    }
+  }, [turned]);
   const highlightsShown = shown && part === "highlights";
 
   return (

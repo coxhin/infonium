@@ -1,6 +1,15 @@
 import { Selection } from "@tiptap/pm/state";
-import { EditorContent, useEditor, useEditorState } from "@tiptap/react";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type Ref } from "react";
+import { EditorContent, useEditor, useEditorState, type Editor } from "@tiptap/react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type FormEvent,
+  type ReactNode,
+  type Ref,
+} from "react";
 import type { Opener } from "./chat";
 import type { Citing } from "./citing";
 import { CANCEL, RETRY, SAVING } from "./commonwords";
@@ -17,6 +26,7 @@ import {
   newPassageId,
   OVERTAKEN,
   passagesOf,
+  placeInText,
   putInPlace,
   REMOVED,
   refusedWords,
@@ -26,6 +36,7 @@ import {
   useSession,
   type Keeping,
   type Linked,
+  type PlaceInText,
   type Ready,
   type Text,
   type Writer,
@@ -50,7 +61,25 @@ import "./noteeditor.css";
 // The editor a note is written in. It is fetched when a note is first opened, so that the
 // reader's first load does not carry it.
 
-type Shown = { noteId: string; seat: Seat | undefined; citing: Citing; onOpen: Opener };
+// Where the editor stands, and what a press of a citation in it does there. Beside the reader it
+// shows the passage in the reader, opening its item where another is on show, and a citation is
+// pressed while the reader shows its passage. In the notes space the passage is shown beside the
+// note first, and the citation shown there is the one pressed; the space gives what stands in
+// the head beside where the note is: the way back to the list, where there is one, and the
+// presses that act on the note.
+export type EditorPlace =
+  | { kind: "side"; seat: Seat | undefined; citing: Citing; onOpen: Opener }
+  | {
+      kind: "space";
+      pressed: string | undefined;
+      onPress: (passageId: string) => void;
+      back: ReactNode;
+      controls: ReactNode;
+      // Opens another note in the space, as one the text was kept apart in.
+      open: (noteId: string) => void;
+    };
+
+type Shown = { noteId: string; place: EditorPlace };
 
 // How long after the last key a change is kept.
 const MOMENT_MS = 800;
@@ -114,14 +143,44 @@ function chipTitle(linked: Linked, say: Say): string {
   return lines.join("\n");
 }
 
-function lookOf(linked: Linked, citing: Citing, say: Say): ChipLook {
+function isPressed(passageId: string, linked: Linked, place: EditorPlace): boolean {
+  const { whereabouts } = linked;
+  return place.kind === "space"
+    ? place.pressed === passageId
+    : whereabouts.kind === "found" && place.citing.isPressed(whereabouts.anchors[0]);
+}
+
+function lookOf(passageId: string, linked: Linked, place: EditorPlace, say: Say): ChipLook {
   const { whereabouts } = linked;
   return {
     title: chipTitle(linked, say),
     standing: whereabouts.kind === "lost" ? "lost" : whereabouts.exact ? "found" : "moved",
     revision: whereabouts.kind === "lost" ? say(REVISION)(whereabouts.revision) : undefined,
-    pressed: whereabouts.kind === "found" && citing.isPressed(whereabouts.anchors[0]),
+    pressed: isPressed(passageId, linked, place),
   };
+}
+
+// What scrolls the text: the nearest pane around it that scrolls, or the window.
+function scrollerOf(element: HTMLElement): HTMLElement {
+  for (let around = element.parentElement; around !== null; around = around.parentElement) {
+    const { overflowY } = getComputedStyle(around);
+    const scrolls = overflowY === "auto" || overflowY === "scroll";
+    if (scrolls && around.scrollHeight > around.clientHeight) {
+      return around;
+    }
+  }
+  return document.documentElement;
+}
+
+// Where the text begins to be seen, from the top of the window: under the top of what scrolls it
+// and under the head and controls that stand over the text as it scrolls.
+function shownTop(editorRoot: HTMLElement, scroller: HTMLElement): number {
+  const scrollerTop =
+    scroller === document.documentElement ? 0 : scroller.getBoundingClientRect().top;
+  const over = [...editorRoot.querySelectorAll<HTMLElement>(STANDS_OVER)].map(
+    (part) => part.getBoundingClientRect().bottom,
+  );
+  return Math.max(scrollerTop, ...over);
 }
 
 function openAddress(address: string): void {
@@ -183,6 +242,20 @@ const LET_GO: Words = {
 const SAVED: Words = { zh: "已保存", en: "Saved" };
 const BACK_TO_LIST: Words = { zh: "回到笔记列表", en: "Back to the list of notes" };
 const NOTE_LIST: Words = { zh: "笔记列表", en: "Notes" };
+// Where a note open in the notes space is: among the notes, under its title.
+const NOTES: Words = { zh: "笔记", en: "Notes" };
+const UNTITLED_NOTE: Words = { zh: "无题笔记", en: "Untitled note" };
+// The parts of an editor that stand over its text as the text scrolls under them.
+const STANDS_OVER = ":scope > header, :scope > .note-head, .note-page > .note-controls";
+// A pointer that is a finger, where a text taking the keyboard brings up the screen's keyboard.
+const COARSE = "(pointer: coarse)";
+
+// Whether nothing holds the keyboard: nothing at all, or what pressed the way here, in a space
+// gone from sight, which the browser takes the keyboard from once it draws the page again.
+function keyboardFree(): boolean {
+  const held = document.activeElement;
+  return held === null || held === document.body || held.closest("[inert]") !== null;
+}
 
 function KeepingNote({
   noteId,
@@ -290,7 +363,42 @@ const OPEN_IN_TAB: Words = { zh: "在新标签页打开", en: "Open in a new tab
 const CHANGE_LINK: Words = { zh: "修改", en: "Edit" };
 const OPENING_NOTE: Words = { zh: "正在打开笔记…", en: "Opening the note…" };
 
-function Writing({ noteId, seat, citing, onOpen, ready }: Shown & { ready: Ready }) {
+// Where the reader is in the text, as an editor of the note in another place goes on from it: the
+// selection, and the place in the text at the top of what is in view.
+function placeOf(editor: Editor, editorRoot: HTMLElement | null): PlaceInText {
+  const { anchor, head } = editor.state.selection;
+  const text = editor.view.dom;
+  if (editorRoot === null || !text.isConnected) {
+    return { anchor, head, top: undefined };
+  }
+  const box = text.getBoundingClientRect();
+  const top = Math.max(box.top, shownTop(editorRoot, scrollerOf(text)));
+  const at =
+    top < box.bottom
+      ? editor.view.posAtCoords({ left: box.left + box.width / 2, top: top + 1 })
+      : null;
+  return { anchor, head, top: at?.pos };
+}
+
+// Goes on from where the reader was in the text in another editor of the note: the selection, and
+// the text scrolled so that the place at the top of the view is there again.
+function goOnFrom(editor: Editor, editorRoot: HTMLElement | null, place: PlaceInText): void {
+  const size = editor.state.doc.content.size;
+  const within = (position: number) => Math.max(0, Math.min(position, size));
+  editor.commands.setTextSelection({ from: within(place.anchor), to: within(place.head) });
+  if (place.top === undefined || editorRoot === null) {
+    return;
+  }
+  const scroller = scrollerOf(editor.view.dom);
+  const away = editor.view.coordsAtPos(within(place.top)).top - shownTop(editorRoot, scroller);
+  if (scroller === document.documentElement) {
+    scrollBy({ top: away, behavior: "instant" });
+  } else {
+    scroller.scrollTop += away;
+  }
+}
+
+function Writing({ noteId, place, ready }: Shown & { ready: Ready }) {
   const say = useWords();
   const start = textOf(ready);
   const [title, setTitle] = useState(start.title);
@@ -306,20 +414,14 @@ function Writing({ noteId, seat, citing, onOpen, ready }: Shown & { ready: Ready
   const addressField = useRef<HTMLInputElement>(null);
   const titleField = useRef<HTMLInputElement>(null);
   const back = useRef<HTMLButtonElement>(null);
-  const near = useRef({ seat, citing, onOpen });
+  const root = useRef<HTMLDivElement>(null);
+  // Whether the reader has put the cursor in the text, where an excerpt put at the cursor goes;
+  // until then it goes at the end.
+  const cursorPut = useRef(false);
+  const near = useRef(place);
   useLayoutEffect(() => {
-    near.current = { seat, citing, onOpen };
+    near.current = place;
   });
-  // A note just made is to be written in, so its title takes the keyboard. A note opened from
-  // a control that has gone with the list gives the keyboard to the way back, which brings up
-  // no screen keyboard.
-  useEffect(() => {
-    if (takeJustMade(noteId)) {
-      titleField.current?.focus();
-    } else if (document.activeElement === document.body) {
-      back.current?.focus();
-    }
-  }, []);
 
   // What the editor asks of the note, and what the note asks of the editor, reach both as they
   // are at the latest render: React may make the editor anew, as it does while it checks a
@@ -347,8 +449,33 @@ function Writing({ noteId, seat, citing, onOpen, ready }: Shown & { ready: Ready
     shouldRerenderOnTransaction: false,
     editorProps: say(EDITOR_PROPS),
     onUpdate: () => changed(),
+    onFocus: () => {
+      cursorPut.current = true;
+    },
     onBlur: () => handInTyped(false),
   });
+
+  // A note just made is to be written in, so its title takes the keyboard. Beside the reader, a
+  // note opened from a control that has gone with the list gives the keyboard to the way back,
+  // which brings up no screen keyboard. An editor that goes on from where the reader was in another
+  // place's is there in the text, and takes the keyboard there where nothing else holds it and no
+  // screen keyboard would come up.
+  useLayoutEffect(() => {
+    const goneOn = placeInText(noteId);
+    if (goneOn !== undefined) {
+      goOnFrom(editor, root.current, goneOn);
+      cursorPut.current = true;
+    }
+    if (takeJustMade(noteId)) {
+      titleField.current?.focus();
+    } else if (keyboardFree()) {
+      if (goneOn !== undefined && !matchMedia(COARSE).matches) {
+        editor.view.focus();
+      } else if (place.kind === "side") {
+        back.current?.focus();
+      }
+    }
+  }, []);
 
   function text(): Text {
     return {
@@ -389,7 +516,12 @@ function Writing({ noteId, seat, citing, onOpen, ready }: Shown & { ready: Ready
       return;
     }
     const { whereabouts, itemId } = linked;
-    const { seat: seated, citing: pointing, onOpen: opening } = near.current;
+    const at = near.current;
+    if (at.kind === "space") {
+      at.onPress(passageId);
+      return;
+    }
+    const { seat: seated, citing: pointing, onOpen: opening } = at;
     if (whereabouts.kind === "lost") {
       pointing.openInRevision(whereabouts.anchors, itemId, whereabouts.revision);
     } else if (seated?.itemId === itemId) {
@@ -445,28 +577,47 @@ function Writing({ noteId, seat, citing, onOpen, ready }: Shown & { ready: Ready
     adopt: adoptPasted,
   };
 
+  function append(markdown: string) {
+    // The excerpt takes the place of the empty paragraphs at the end, which the editor keeps
+    // there for the cursor and which are not the note's.
+    const { doc } = editor.state;
+    const end = doc.content.size;
+    let from = end;
+    for (let index = doc.childCount - 1; index >= 0; index -= 1) {
+      const block = doc.child(index);
+      if (block.type.name !== "paragraph" || block.content.size > 0) {
+        break;
+      }
+      from -= block.nodeSize;
+    }
+    editor.commands.insertContentAt(from === end ? end : { from, to: end }, markdown, {
+      contentType: "markdown",
+      updateSelection: false,
+    });
+    changed();
+  }
+
   writing.current = {
     text,
-    append(markdown) {
-      // The excerpt takes the place of the empty paragraphs at the end, which the editor keeps
-      // there for the cursor and which are not the note's.
-      const { doc } = editor.state;
-      const end = doc.content.size;
-      let from = end;
-      for (let index = doc.childCount - 1; index >= 0; index -= 1) {
-        const block = doc.child(index);
-        if (block.type.name !== "paragraph" || block.content.size > 0) {
-          break;
-        }
-        from -= block.nodeSize;
+    append,
+    // Where the cursor is, after what is selected, and the cursor after it, so that the next one
+    // follows it; at the end while the reader has not put the cursor in the text. It is brought
+    // into view.
+    insert(markdown) {
+      if (!cursorPut.current) {
+        append(markdown);
+        return;
       }
-      editor.commands.insertContentAt(from === end ? end : { from, to: end }, markdown, {
-        contentType: "markdown",
-        updateSelection: false,
-      });
+      const { to } = editor.state.selection;
+      editor
+        .chain()
+        .insertContentAt(to, markdown, { contentType: "markdown" })
+        .scrollIntoView()
+        .run();
       changed();
     },
     flush: handInTyped,
+    place: () => placeOf(editor, root.current),
   };
 
   useEffect(
@@ -474,12 +625,15 @@ function Writing({ noteId, seat, citing, onOpen, ready }: Shown & { ready: Ready
       attachWriter(noteId, {
         text: () => writing.current?.text() ?? start,
         append: (markdown) => writing.current?.append(markdown),
+        insert: (markdown) => writing.current?.insert(markdown),
         flush: (leaving) => writing.current?.flush(leaving) ?? false,
+        place: () => writing.current?.place() ?? { anchor: 0, head: 0, top: undefined },
       }),
     [],
   );
   // What was typed is handed in when the note is left, and when another item comes on show.
-  useEffect(() => () => void writing.current?.flush(false), [seat?.itemId]);
+  const seatedItem = place.kind === "side" ? place.seat?.itemId : undefined;
+  useEffect(() => () => void writing.current?.flush(false), [seatedItem]);
   useEffect(() => {
     if (linking !== undefined) {
       addressField.current?.focus();
@@ -489,7 +643,7 @@ function Writing({ noteId, seat, citing, onOpen, ready }: Shown & { ready: Ready
   const looks = new Map(
     [...ready.linked]
       .filter(([passageId]) => !ready.refused.has(passageId))
-      .map(([passageId, linked]) => [passageId, lookOf(linked, citing, say)]),
+      .map(([passageId, linked]) => [passageId, lookOf(passageId, linked, place, say)]),
   );
   const lookKey = JSON.stringify([...looks]);
   useEffect(() => showChips(editor, looks), [lookKey, editor]);
@@ -532,7 +686,11 @@ function Writing({ noteId, seat, citing, onOpen, ready }: Shown & { ready: Ready
     keepAsNew: () =>
       void offer(async () => {
         const note = await keepAsNew(noteId);
-        openNote(note.id);
+        if (place.kind === "space") {
+          place.open(note.id);
+        } else {
+          openNote(note.id);
+        }
       }),
     letGo: () => void offer(() => letGo(noteId)),
     offering,
@@ -571,90 +729,90 @@ function Writing({ noteId, seat, citing, onOpen, ready }: Shown & { ready: Ready
   const chipLinked = here.chip === undefined ? undefined : ready.linked.get(here.chip);
   const [strange] = useState(() => unheld(editor, start.markdown));
 
-  return (
-    <div className="note-editor">
-      <header>
-        <Back ref={back} />
-        <KeepingNote
-          noteId={noteId}
-          keeping={ready.keeping}
-          typing={typing}
-          offers={offers}
-        />
-        {refusals.length > 0 && (
-          <p className="keeping failed refused-passages" role="alert">
-            {say(REFUSED_PASSAGES)(refusals)}
-          </p>
-        )}
-        <NoteTools
-          ref={toolbar}
-          editor={editor}
-          linking={here.address !== undefined}
-          onLink={() => acts.current?.askLink()}
-        />
-        {linking !== undefined && (
-          <form className="note-linking" onSubmit={link}>
-            <input
-              ref={addressField}
-              type="url"
-              aria-label={say(LINK_ADDRESS)}
-              placeholder="https://"
-              value={linking.address}
-              onChange={(event) => setLinking({ address: event.target.value, refused: false })}
-              onKeyDown={(event) => {
-                if (event.key === "Escape") {
-                  setLinking(undefined);
-                  editor.commands.focus();
-                }
-              }}
-            />
-            <button className="primary">{say(CONFIRM)}</button>
-            {here.address !== undefined && (
-              <button type="button" onClick={unlink}>
-                {say(UNLINK)}
-              </button>
-            )}
-            <button
-              type="button"
-              className="quiet"
-              onClick={() => {
+  const keepingNote = (
+    <KeepingNote noteId={noteId} keeping={ready.keeping} typing={typing} offers={offers} />
+  );
+  const refusedNote = refusals.length > 0 && (
+    <p className="keeping failed refused-passages" role="alert">
+      {say(REFUSED_PASSAGES)(refusals)}
+    </p>
+  );
+  const controls = (
+    <>
+      <NoteTools
+        ref={toolbar}
+        editor={editor}
+        linking={here.address !== undefined}
+        onLink={() => acts.current?.askLink()}
+      />
+      {linking !== undefined && (
+        <form className="note-linking" onSubmit={link}>
+          <input
+            ref={addressField}
+            type="url"
+            aria-label={say(LINK_ADDRESS)}
+            placeholder="https://"
+            value={linking.address}
+            onChange={(event) => setLinking({ address: event.target.value, refused: false })}
+            onKeyDown={(event) => {
+              if (event.key === "Escape") {
                 setLinking(undefined);
                 editor.commands.focus();
-              }}
-            >
-              {say(CANCEL)}
+              }
+            }}
+          />
+          <button className="primary">{say(CONFIRM)}</button>
+          {here.address !== undefined && (
+            <button type="button" onClick={unlink}>
+              {say(UNLINK)}
             </button>
-            {linking.refused && (
-              <p className="status failed" role="alert">
-                {say(NO_WEB_ADDRESS)}
-              </p>
-            )}
-          </form>
-        )}
-      </header>
-      {strange.length > 0 && (
-        <p className="status note-unheld">{say(UNHELD)(strange.map((kind) => say(kind)))}</p>
+          )}
+          <button
+            type="button"
+            className="quiet"
+            onClick={() => {
+              setLinking(undefined);
+              editor.commands.focus();
+            }}
+          >
+            {say(CANCEL)}
+          </button>
+          {linking.refused && (
+            <p className="status failed" role="alert">
+              {say(NO_WEB_ADDRESS)}
+            </p>
+          )}
+        </form>
       )}
-      <input
-        ref={titleField}
-        className="note-title"
-        aria-label={say(TITLE)}
-        placeholder={say(TITLE)}
-        maxLength={TITLE_CHARACTERS}
-        value={title}
-        onChange={(event) => retitle(event.target.value)}
-        onKeyDown={(event) => {
-          // Enter ends the title, as Tab does, unless it ends a word an input method composes.
-          if (event.key === "Enter" && !event.nativeEvent.isComposing) {
-            event.preventDefault();
-            // Focused at once, so that the keys that follow go into the text, not the title.
-            editor.view.focus();
-            editor.commands.setTextSelection(Selection.atStart(editor.state.doc).from);
-          }
-        }}
-        onBlur={() => handInTyped(false)}
-      />
-      <EditorContent editor={editor} className="note-body" />
+    </>
+  );
+  const unheldNote = strange.length > 0 && (
+    <p className="status note-unheld">{say(UNHELD)(strange.map((kind) => say(kind)))}</p>
+  );
+  const titleInput = (
+    <input
+      ref={titleField}
+      className="note-title"
+      aria-label={say(TITLE)}
+      placeholder={say(TITLE)}
+      maxLength={TITLE_CHARACTERS}
+      value={title}
+      onChange={(event) => retitle(event.target.value)}
+      onKeyDown={(event) => {
+        // Enter ends the title, as Tab does, unless it ends a word an input method composes.
+        if (event.key === "Enter" && !event.nativeEvent.isComposing) {
+          event.preventDefault();
+          // Focused at once, so that the keys that follow go into the text, not the title.
+          editor.view.focus();
+          editor.commands.setTextSelection(Selection.atStart(editor.state.doc).from);
+        }
+      }}
+      onBlur={() => handInTyped(false)}
+    />
+  );
+  const body = <EditorContent editor={editor} className="note-body" />;
+  const hereNote = (
+    <>
       {chipLinked !== undefined && here.chip !== undefined && (
         <p className="note-here">
           <span>
@@ -680,20 +838,80 @@ function Writing({ noteId, seat, citing, onOpen, ready }: Shown & { ready: Ready
           <button onClick={() => acts.current?.askLink()}>{say(CHANGE_LINK)}</button>
         </p>
       )}
+    </>
+  );
+
+  if (place.kind === "side") {
+    return (
+      <div className="note-editor" ref={root}>
+        <header>
+          <Back ref={back} />
+          {keepingNote}
+          {refusedNote}
+          {controls}
+        </header>
+        {unheldNote}
+        {titleInput}
+        {body}
+        {hereNote}
+      </div>
+    );
+  }
+  // In the notes space the head says where the note is, how it is kept and what acts on it; the
+  // title, the controls of the text and the text stand under it at the width the reader's text
+  // is set at, the controls held under the head while the text scrolls.
+  return (
+    <div className="note-editor" data-place="space" ref={root}>
+      <div className="note-head">
+        {place.back}
+        <p className="note-where">
+          <span>{say(NOTES)}</span>
+          <span aria-hidden="true">/</span>
+          <span className="note-where-title">{title.trim() || say(UNTITLED_NOTE)}</span>
+        </p>
+        {keepingNote}
+        {place.controls}
+      </div>
+      {refusedNote}
+      {unheldNote}
+      <div className="note-page">
+        {titleInput}
+        <div className="note-controls">{controls}</div>
+        {body}
+      </div>
+      {hereNote}
     </div>
   );
 }
 
-export default function NoteEditor({ noteId, seat, citing, onOpen }: Shown) {
+// The head an editor has before its note is read, or where it cannot be: the way back beside
+// the reader, and in the notes space where the note is.
+function Head({ place }: { place: EditorPlace }) {
+  const say = useWords();
+  if (place.kind === "side") {
+    return (
+      <header>
+        <Back />
+      </header>
+    );
+  }
+  return (
+    <div className="note-head">
+      {place.back}
+      <p className="note-where">{say(NOTES)}</p>
+    </div>
+  );
+}
+
+export default function NoteEditor({ noteId, place }: Shown) {
   const say = useWords();
   useOpening(noteId);
   const session = useSession(noteId);
+  const spaced = place.kind === "space" ? "space" : undefined;
   if (session?.state === "failed") {
     return (
-      <div className="note-editor">
-        <header>
-          <Back />
-        </header>
+      <div className="note-editor" data-place={spaced}>
+        <Head place={place} />
         <p className="status failed">
           {session.reason}
           {!session.gone && (
@@ -707,23 +925,14 @@ export default function NoteEditor({ noteId, seat, citing, onOpen }: Shown) {
   }
   if (session?.state !== "ready") {
     return (
-      <div className="note-editor">
-        <header>
-          <Back />
-        </header>
+      <div className="note-editor" data-place={spaced}>
+        <Head place={place} />
         <p className="status">{say(OPENING_NOTE)}</p>
       </div>
     );
   }
   // Each reading of the note is written in an editor of its own.
   return (
-    <Writing
-      key={session.reading}
-      noteId={noteId}
-      seat={seat}
-      citing={citing}
-      onOpen={onOpen}
-      ready={session}
-    />
+    <Writing key={session.reading} noteId={noteId} place={place} ready={session} />
   );
 }

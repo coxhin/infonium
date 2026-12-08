@@ -782,7 +782,7 @@ function Spaces({
           links,
           drawn,
           navs: {
-            notes: <NotesNav state={notesState} folders={browsing.folders} />,
+            notes: <NotesNav state={notesState} folders={browsing.folders} entries={entries} />,
             subscriptions: (
               <SubscriptionsNav
                 state={subscriptionsState}

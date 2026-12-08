@@ -16,10 +16,13 @@ import { DigestPanel } from "./digest";
 import { Announcer } from "./announce";
 import { openedFrom } from "./menu";
 import { MODEL_WORDS, ModelMenu, useModelChoice } from "./modelchoice";
+import { useAddress } from "./links";
 import { NotebookPanel, useNotebookAsked } from "./notebook";
+import { tookTurn, useTurn } from "./notes";
 import { isOneColumn, useOneColumn, useWidthPassed } from "./windowwidth";
 import type { Seat, Unshown } from "./seat";
 import { SIDE_COLUMN_ID, SIDE_FOLD_CONTROL, useSideFold } from "./sidefold";
+import { spaceShown } from "./spaces";
 import { useWords, wordsNow, type Words } from "./words";
 import "./side.css";
 
@@ -242,6 +245,27 @@ export function SideColumn({
       column.unfoldAsked();
     }
   });
+
+  // A turn from the notes space to a passage of a note (jump ②) is taken once the reading space is
+  // on show: the 笔记 tab comes on show, unfolded, with the note open in it, and the passage glows
+  // once the reader shows the item at the link the turn went to.
+  const turned = useTurn();
+  const reading = spaceShown(useAddress()) === "read";
+  useEffect(() => {
+    if (turned === undefined || !reading) {
+      return;
+    }
+    setChosen("notes");
+    if (oneColumn) {
+      setFolded(false);
+    } else {
+      column.unfoldAsked();
+    }
+    if (turned.anchors !== undefined) {
+      citing.awaitOpening(turned.anchors, turned.itemId);
+    }
+    tookTurn(turned);
+  }, [turned, reading]);
 
   // A window made narrower or wider takes the column from no reader who has the keyboard in it or in
   // a popup of it, as in a question half asked: where its other layout would have it folded, it is
