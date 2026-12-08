@@ -905,7 +905,7 @@ function Head({ place }: { place: EditorPlace }) {
 
 export default function NoteEditor({ noteId, place }: Shown) {
   const say = useWords();
-  useOpening(noteId);
+  useOpening(noteId, place.kind);
   const session = useSession(noteId);
   const spaced = place.kind === "space" ? "space" : undefined;
   if (session?.state === "failed") {

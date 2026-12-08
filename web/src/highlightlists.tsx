@@ -274,19 +274,21 @@ function LibraryHighlightsBody({
   }
 }
 
-// Every item's highlights, by item, read again each time the list comes on show; an entry does
-// what the list it stands in has it do.
+// Every item's highlights, by item, read again each time the list is chosen, which is each time
+// it comes on show unless said otherwise; an entry does what the list it stands in has it do.
 function LibraryList({
   shown,
+  chosen = shown,
   list,
   actions,
 }: {
   shown: boolean;
+  chosen?: boolean;
   list: RefObject<HTMLDivElement | null>;
   actions: EntryActions;
 }) {
   const say = useWords();
-  const library = useLibraryHighlights(shown);
+  const library = useLibraryHighlights(chosen, shown);
   const behind = useHighlightsBehind(undefined);
   const opened = useOpenedHighlight();
   return (
@@ -332,14 +334,17 @@ export function LibraryHighlights({
   return <LibraryList shown={shown} list={list} actions={actions} />;
 }
 
-// Every item's highlights, by item, in the notes space. Pressing a highlight turns to the reading
-// space at it, as a highlight marked in a revision that the item has lost turns to that revision;
-// 记到笔记 puts it as the space puts excerpts, at the cursor of the note on show.
+// Every item's highlights, by item, in the notes space, read as the list is chosen, and not again
+// as the space comes on show. Pressing a highlight turns to the reading space at it, as a
+// highlight marked in a revision that the item has lost turns to that revision; 记到笔记 puts it as
+// the space puts excerpts, at the cursor of the note on show.
 export function SpaceHighlights({
+  chosen,
   shown,
   onTurn,
   put,
 }: {
+  chosen: boolean;
   shown: boolean;
   onTurn: (itemId: string, anchors: Anchors, link: string) => void;
   put: PutDown | undefined;
@@ -374,5 +379,5 @@ export function SpaceHighlights({
     }),
     [],
   );
-  return <LibraryList shown={shown} list={list} actions={actions} />;
+  return <LibraryList shown={shown} chosen={chosen} list={list} actions={actions} />;
 }

@@ -170,6 +170,9 @@ const writers = new Map<string, Writer>();
 // it, so that never two write one note at once (useHeld).
 const holders = new Map<string, NotePlace>();
 const holdingListeners = new Set<() => void>();
+// The place each note was last handed to by an editor of it in the other place, while it holds
+// it: its editor starts from what was handed in, and reads nothing of the service for it.
+const handedTo = new Map<string, NotePlace>();
 // Where the reader was in each note's text as an editor of it was last left for another.
 const placesInText = new Map<string, PlaceInText>();
 let watching = false;
@@ -502,7 +505,7 @@ function bornAndKept(unbornId: string, sent: OnItsWay, note: Note): void {
   sessions.delete(unbornId);
   sessions.set(note.id, { ...ready, unborn: false });
   born.set(unbornId, note.id);
-  for (const held of [writers, holders, placesInText] as Map<string, unknown>[]) {
+  for (const held of [writers, holders, handedTo, placesInText] as Map<string, unknown>[]) {
     if (held.has(unbornId)) {
       held.set(note.id, held.get(unbornId));
       held.delete(unbornId);
@@ -936,6 +939,7 @@ function take(place: NotePlace, given: string): void {
   if (other !== undefined) {
     placesInText.set(noteId, other.place());
     other.flush(true);
+    handedTo.set(noteId, place);
   }
   holders.set(noteId, place);
   holdingListeners.forEach((notify) => notify());
@@ -943,6 +947,9 @@ function take(place: NotePlace, given: string): void {
 
 function letGoOf(place: NotePlace, given: string): void {
   const noteId = currentId(given);
+  if (handedTo.get(noteId) === place) {
+    handedTo.delete(noteId);
+  }
   if (holders.get(noteId) === place) {
     holders.delete(noteId);
     holdingListeners.forEach((notify) => notify());
@@ -1099,9 +1106,13 @@ function watchLeaving(): void {
   }
 }
 
-// Reads the note when it is opened unless this visit holds text of it not kept yet.
-export function useOpening(noteId: string): void {
+// Reads the note when it is opened unless this visit holds text of it not kept yet, or the place
+// was handed it by the editor of it in the other place, whose text is all this one starts from: a
+// space coming on show again asks nothing of the service for the note it takes.
+export function useOpening(noteId: string, place: NotePlace): void {
   useEffect(() => {
-    freshen(noteId).catch(() => undefined);
+    if (handedTo.get(currentId(noteId)) !== place) {
+      freshen(noteId).catch(() => undefined);
+    }
   }, [noteId]);
 }

@@ -481,12 +481,10 @@ export function NotesSpace({
   );
   const scopeTitle = scopeName(state.scope, foldersOf(folders), say);
 
-  // The notes are read again as the space comes on show, for what another tab changed.
-  useEffect(() => {
-    if (state.shown) {
-      rereadNotes();
-    }
-  }, [state.shown]);
+  // The notes are read as the space is drawn, the first time it is shown. Shown again, it asks
+  // nothing of the service: a note written or pinned in this page, beside the reader as here, is
+  // in the list as it is kept or pinned (notelist.ts).
+  useEffect(rereadNotes, []);
 
   // A note made by ＋ 新建 that the library keeps takes its address, as one opened from the list.
   useEffect(
@@ -664,6 +662,7 @@ export function NotesSpace({
               hidden={tab !== "highlights"}
             >
               <SpaceHighlights
+                chosen={tab === "highlights"}
                 shown={state.shown && tab === "highlights"}
                 onTurn={(itemId, anchors, link) => turn({ itemId, anchors, link })}
                 put={put}
