@@ -1,7 +1,6 @@
 import { SPACES, type Space } from "./links";
 import { NEW_ITEMS } from "./sidebarselection";
 import { useWords, type Say, type Words } from "./words";
-import "./heard.css";
 import "./spaceswitch.css";
 
 // The spaces as the switch names them. A part is a third of the sidebar, 54 pixels for its words,
@@ -72,9 +71,10 @@ export function SpaceMarks({
 
 // The switch at the top of the sidebar: a link to each space, where it was last, the space on show
 // marked as the page on show is. Beside the names stands what the spaces tell: the reading space
-// its count of new items while another space or the settings page is on show, where its sidebar
-// does not show it, and the subscriptions space a red dot while the last check of one of them
-// failed.
+// its count of new items while another space is on show, where its sidebar does not show it, and
+// the subscriptions space a red dot while the last check of one of them failed. A part that tells
+// something is named with it, as one phrase, which its words and marks, laid out apart, would not
+// be heard as.
 export function SpaceSwitch({
   shown,
   links,
@@ -88,16 +88,21 @@ export function SpaceSwitch({
   const counted = shown !== "read";
   return (
     <nav className="space-switch seg" aria-label={say(SPACES_NAME)}>
-      {SPACES.map((space) => {
-        const beside = told(space, status, counted, say);
-        return (
-          <a key={space} href={links[space]} aria-current={space === shown ? "page" : undefined}>
-            {say(SPACE_NAMES[space])}
-            <SpaceMarks space={space} status={status} counted={counted} />
-            {beside !== undefined && <span className="heard">{say(HEARD_AFTER)(beside)}</span>}
-          </a>
-        );
-      })}
+      {SPACES.map((space) => (
+        <a
+          key={space}
+          href={links[space]}
+          aria-current={space === shown ? "page" : undefined}
+          aria-label={
+            told(space, status, counted, say) === undefined
+              ? undefined
+              : spaceHeardAs(space, status, counted, say)
+          }
+        >
+          {say(SPACE_NAMES[space])}
+          <SpaceMarks space={space} status={status} counted={counted} />
+        </a>
+      ))}
     </nav>
   );
 }
