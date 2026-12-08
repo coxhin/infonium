@@ -2303,7 +2303,7 @@ APP_FRAME = """<!DOCTYPE html><html><head>{policy}</head><body><script type="mod
 </script></body></html>"""
 CHOSEN_BY_THE_APP = 'pageFrame("{line}")'
 WITHOUT_SCRIPTS = f'{{{{ src: "/{{line}}", sandbox: "{OWN_ORIGIN}" }}}}'
-APP_MODULES = ("framehearing", "pagewriter", "blocktext", "framewords", "glowing")
+APP_MODULES = ("framehearing", "pagewriter", "blocktext", "framewords", "glowing", "scrolling")
 STAND_INS = {
     "client": "export const pageLink = (line, heard) => `/${line}?heard=${heard}`;",
     "formula": 'export const FORMULA_ATTRIBUTE = "data-formula";',
