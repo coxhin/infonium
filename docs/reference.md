@@ -199,6 +199,8 @@ Each space keeps its place. The browser remembers each space's scope, as it reme
 
 Choosing a scope in a sidebar replaces the address where it names a scope, so that Back does not step through the scopes chosen; where an item, a note or a subscription is open, the address stays on it. Opening an item, a note or a subscription adds a step, and so does a press on the switch. Back returns to the address before, in whichever space it lies, and shows that space as it was left; Forward goes again.
 
+An import that ends while another space is on show leaves the window and the keyboard there, and opens its item in the reading space for when that is shown again; while the reading space is on show, the item opens at once, a step of its own.
+
 ### The notes space
 
 The notes space gathers the library's notes. Its sidebar holds its scopes, each with how many notes it holds: 全部笔记, every note; 置顶, the notes pinned; 最近, the notes changed in the last seven days; and under 按引用的分类 each folder, for the notes that cite an item in it, then 未分类, for the notes that cite an item in no folder, and 没有引用, for the notes that cite nothing. A note that cites items in two folders counts in both.

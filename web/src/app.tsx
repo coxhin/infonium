@@ -897,10 +897,16 @@ function Shell() {
     location.hash = itemLink(itemId);
   }
 
+  // An import opens its item in the reading space: in the window, while that space is on show,
+  // and else where the space is kept, for when it is shown again, so that an import that ends
+  // after the reader went to another space leaves the window and the keyboard there.
   function openImported(entry: ItemEntry) {
     setImports(imports + 1);
     entries.readNow();
-    location.hash = itemLink(entry.id);
+    moveSpace(
+      { page: "read", place: { kind: "item", itemId: entry.id, revision: undefined } },
+      "push",
+    );
   }
 
   const reader =
