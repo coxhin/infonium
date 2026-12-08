@@ -778,7 +778,7 @@ Many routes write a part of theirs into the host of their site's address (`https
 ### The settings page
 
 - Another browser follows a choice when its page comes into view again, not while it stays in view.
-- A group comes into view as far as the page scrolls: the last groups, which the page's end follows closely, stand lower than its bar in a tall window, as 模型 does halfway down a window 1,000 pixels high.
+- A group comes into view as far as the page scrolls: the last groups, which the page's end follows closely, stand lower than its bar, 模型 56 pixels lower in a window 600 pixels high and halfway down one 1,000 pixels high.
 - 去设置 knows a model's failure by infonium's own English words for it, which reach the page as they are in either language. The admin is told in full of a reply the model gave in the wrong form, which names no such cause, so it has no 去设置; another account is told a failure of the speech recogniser or the embedding engine as the model's, so where one is said, it has 去设置.
 - A page opens in the interface language its browser last knew, and turns to one chosen elsewhere once infonium has told it.
 - The page was tried in Chrome 1600, 1280 and 1024 pixels wide and in WebKit as an iPhone 15 Pro, light and dark, in both interface languages, touch only in emulation and with no screen reader.
