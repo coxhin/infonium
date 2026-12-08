@@ -17,6 +17,10 @@ function isShortcut(event: KeyboardEvent): boolean {
 // back, or to the one that opened it.
 const UNFOLD_CONTROL = ".rail-unfold";
 const FOLD_CONTROL = ".sidebar-fold";
+// The press that opens the sidebar of what is on show: the rail's lit sign, or in one column ☰ at
+// the head of the space on show.
+const OPENER_NOW =
+  '.rail [aria-current="page"][aria-expanded], .space[data-shown="true"] .sidebar-opener';
 
 export type SidebarLayout = {
   width: Width;
@@ -69,9 +73,14 @@ export function useSidebarLayout(): SidebarLayout {
     setOverlaid(false);
     const back = opener.current;
     opener.current = undefined;
-    // The keyboard was in the sidebar, which goes: it goes back to what opened it.
-    if (back?.isConnected === true && holdsKeyboard(".sidebar")) {
-      back.focus({ preventScroll: true });
+    // The keyboard was in the sidebar, which goes: it goes back to what opened it, or, where a
+    // switch made in the sidebar has taken that away or out of reach with its space, to the press
+    // that opens the sidebar of what is on show now.
+    if (holdsKeyboard(".sidebar")) {
+      const reachable = back?.isConnected === true && back.closest("[inert]") === null;
+      (reachable ? back : document.querySelector<HTMLElement>(OPENER_NOW))?.focus({
+        preventScroll: true,
+      });
     }
   }, []);
 
