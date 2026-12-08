@@ -24,17 +24,23 @@ POLL_SECONDS = 0.01
 
 def built_into(folder: Path, port: int) -> Path:
     # The app as `vite build` makes it; the bundler is told the port it would ask the service on.
+    # A build that fails fails the test with what vite said.
     node = shutil.which("node")
     vite = WEB / "node_modules" / "vite" / "bin" / "vite.js"
     if node is None or not vite.exists():
         pytest.skip("node or the app's own packages not found: run make install")
-    subprocess.run(
+    built = subprocess.run(
         [node, str(vite), "build", "--outDir", str(folder), "--emptyOutDir", "--logLevel", "warn"],
         cwd=WEB,
         env={**os.environ, "API_PORT": str(port)},
-        check=True,
         capture_output=True,
+        text=True,
     )
+    if built.returncode != 0:
+        pytest.fail(
+            f"vite build ended with {built.returncode}:\n{built.stdout}{built.stderr}",
+            pytrace=False,
+        )
     return folder
 
 
