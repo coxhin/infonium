@@ -1,0 +1,75 @@
+/* The spaces right of the sidebar. Each space drawn so far stands in the app's grid, the reading
+   space as its three panes, the list column, the reader and the column beside the reader, each in
+   its column, and another space as one pane over all three. The space on show is the one in
+   sight; the others stay laid out where they stand, hidden and out of reach, so that what they
+   hold keeps its size and where it was scrolled. */
+.app > :is(.sidebar, .sidebar-place) {
+  grid-area: 1 / 1;
+}
+
+.app > .space {
+  display: contents;
+}
+
+.app > .space > * {
+  grid-row: 1;
+}
+
+.app > .space[data-space="read"] > .library {
+  grid-column: 2;
+}
+
+.app > .space[data-space="read"] > main {
+  grid-column: 3;
+}
+
+.app > .space[data-space="read"] > .side {
+  grid-column: 4;
+}
+
+.app > .space:not([data-space="read"]) > * {
+  grid-column: 2 / -1;
+}
+
+.app > .space[data-shown="false"] {
+  visibility: hidden;
+}
+
+/* The bar a space other than the reading space has at its head in one column, where no sidebar
+   stands beside it: the press that opens the sidebar, and the app's mark and name. */
+.space-bar {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  min-height: var(--bar-h);
+  padding: 1px var(--pad) 0;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface-2);
+}
+
+.space-bar h1 {
+  display: flex;
+  margin: 0;
+}
+
+.space-bar .sidebar-opener {
+  margin-left: -0.375rem;
+}
+
+/* In one column the spaces follow one another in the page, and a space hidden takes no room of
+   it: it is cut to nothing, laid out as it was inside. What the reading space covers of the
+   window's head and foot, which it sets aside room for (reading.css), covers nothing then. */
+@media (width <= 64rem) {
+  .app > .space {
+    display: block;
+  }
+
+  .app > .space[data-shown="false"] {
+    height: 0;
+    overflow: hidden;
+  }
+
+  html:has(.app > .space[data-space="read"][data-shown="false"]) {
+    scroll-padding-block: 0;
+  }
+}

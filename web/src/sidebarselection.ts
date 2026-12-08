@@ -1,4 +1,4 @@
-import type { Folder, ItemEntry, Media } from "./client";
+import type { Folder, ItemEntry, Media, Subscription } from "./client";
 import { isNew } from "./entry";
 import { byName } from "./nameorder";
 import type { Say, Words } from "./words";
@@ -309,6 +309,55 @@ export function ordered<Named>(
     (one, other) =>
       (order === "new" ? count(other) - count(one) : 0) || byName(name(one), name(other)),
   );
+}
+
+// The folders shown, each with the subscriptions shown in it, and the subscriptions shown that are
+// in no folder there is, each in the order chosen: as the sidebar's tree stands them, and as the
+// subscriptions space lists them. A subscription in a folder that is not shown is not shown
+// either.
+export type Grouped = {
+  branches: { folder: Folder; subscriptions: Subscription[] }[];
+  unfiled: Subscription[];
+};
+
+export type Showing = {
+  folder: (folder: Folder) => boolean;
+  subscription: (subscription: Subscription) => boolean;
+};
+
+export function grouped(
+  folders: Folder[],
+  subscriptions: Subscription[],
+  tally: Tally,
+  order: Order,
+  showing: Showing,
+): Grouped {
+  const known = new Set(folders.map((folder) => folder.id));
+  const inFolder = new Map<string | null, Subscription[]>();
+  for (const subscription of subscriptions) {
+    const folder =
+      subscription.folder !== null && known.has(subscription.folder) ? subscription.folder : null;
+    inFolder.set(folder, [...(inFolder.get(folder) ?? []), subscription]);
+  }
+  const orderedSubscriptions = (listed: Subscription[]) =>
+    ordered(
+      listed.filter(showing.subscription),
+      (subscription) => subscription.title,
+      (subscription) => tally.freshOfSubscription.get(subscription.id) ?? 0,
+      order,
+    );
+  return {
+    branches: ordered(
+      folders.filter(showing.folder),
+      (folder) => folder.name,
+      (folder) => tally.freshInFolder.get(folder.id) ?? 0,
+      order,
+    ).map((folder) => ({
+      folder,
+      subscriptions: orderedSubscriptions(inFolder.get(folder.id) ?? []),
+    })),
+    unfiled: orderedSubscriptions(inFolder.get(null) ?? []),
+  };
 }
 
 // What the list column's head calls the selection: a subscription's panel names it below.

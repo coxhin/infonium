@@ -5,7 +5,7 @@ from enum import StrEnum
 from typing import Annotated, Any, Literal
 
 import sqlalchemy
-from pydantic import AwareDatetime, BaseModel, Field, StringConstraints
+from pydantic import AwareDatetime, BaseModel, Field, StrictBool, StringConstraints
 from sqlalchemy.dialects import sqlite
 
 from infonium.announcement import Announcement
@@ -52,6 +52,7 @@ ADMITTED_AT_FIRST = 3
 # Stored with every body, as the library's tables do.
 SUBSCRIPTION_FORMAT = 1
 POSTING_FORMAT = 1
+RESUMPTION_FORMAT = 1
 # The longest a feed whose polls fail waits for its next poll, however many failed in a row.
 LONGEST_WAIT_AFTER_FAILURES = timedelta(days=1)
 # What browsers and sites write before a feed's address: feed://host/path, or feed: and the
@@ -99,6 +100,13 @@ class Follows(StrEnum):
     PAUSED = "paused"
 
 
+class Way(StrEnum):
+    # The ways a subscription follows its feed while it is not paused, one of which a paused
+    # subscription resumes with.
+    READS = Follows.READS.value
+    LISTS = Follows.LISTS.value
+
+
 class SubscriptionDraft(BaseModel):
     # What a reader subscribes to: an address, of a feed, of a page, a show or a channel that
     # leads to one, or of a route of RSSHub (rsshub://), and how many of the newest postings
@@ -111,6 +119,15 @@ class SubscriptionDraft(BaseModel):
 
 class FollowsChoice(BaseModel):
     follows: Follows
+
+
+class PauseChoice(BaseModel):
+    # Pauses a subscription, or resumes it.
+    paused: StrictBool
+
+
+class WayChoice(BaseModel):
+    way: Way
 
 
 class PollKind(StrEnum):
@@ -213,6 +230,27 @@ posting_table = sqlalchemy.Table(
 )
 # The postings that wait, in the order they are admitted.
 sqlalchemy.Index("posting_awaited", posting_table.c.awaited, posting_table.c.number.desc())
+# The way a paused subscription resumes with, in a row beside its own: written as it is paused,
+# with the way it had, changed as a way is chosen while it is paused, and gone as it resumes or
+# is removed. Its own row keeps that it is paused, so that a service before this row still reads
+# it as paused. A subscription paused before ways were kept has none, and resumes listing what is
+# new, which reads nothing by itself. The library's file refuses a row of a subscription it does
+# not hold, and the removal of a subscription that has its row.
+resumption_table = sqlalchemy.Table(
+    "resumption",
+    metadata,
+    sqlalchemy.Column(
+        "subscription_id",
+        sqlalchemy.String,
+        sqlalchemy.ForeignKey(subscription_table.c.id),
+        primary_key=True,
+    ),
+    sqlalchemy.Column("owner", sqlalchemy.String, nullable=False),
+    sqlalchemy.Column("way", sqlalchemy.String, nullable=False),
+    sqlalchemy.Column("format", sqlalchemy.Integer, nullable=False),
+)
+# The way a paused subscription resumes with where none was kept.
+UNKEPT_WAY = Way.LISTS
 
 
 class Subscription(BaseModel):
@@ -231,11 +269,13 @@ class Subscription(BaseModel):
 
 
 class CountedSubscription(BaseModel):
-    # A subscription, with how many postings it lists and how many of them are items that a
-    # subscription brought, that are read, and that their reader has not seen.
+    # A subscription, with how many postings it lists and how many items they stand for that a
+    # subscription brought, whichever it was, that are read, and that their reader has not seen;
+    # and, while it is paused, the way it resumes with.
     subscription: Subscription
     postings: int
     unseen: int
+    resumes: Way | None
 
 
 class ListedPosting(BaseModel):
@@ -386,6 +426,14 @@ def followed(subscription: Subscription, follows: Follows, now: datetime) -> Sub
             return subscription.model_copy(update={"follows": follows})
 
 
+def resuming_way(subscription: Subscription, kept: str | None) -> Way | None:
+    # The way a subscription resumes with, by the way kept for it: none while it is not paused,
+    # and where none was kept, listing what is new.
+    if subscription.follows is not Follows.PAUSED:
+        return None
+    return UNKEPT_WAY if kept is None else Way(kept)
+
+
 def scheduled(subscription: Subscription) -> int | None:
     # When the schedule is to poll the subscription next: when its next poll is due, unless it
     # is paused or a poll of it is under way.
@@ -478,9 +526,66 @@ class Subscriptions:
             replacing_insert(subscription_table, subscription_row(subscription, self.owner))
         )
 
+    def kept_way(self, subscription_id: str) -> str | None:
+        return self.connection.execute(
+            sqlalchemy.select(resumption_table.c.way).where(
+                resumption_table.c.owner == self.owner,
+                resumption_table.c.subscription_id == subscription_id,
+            )
+        ).scalar_one_or_none()
+
+    def keep_resumption(self, subscription_id: str, way: Way) -> None:
+        self.connection.execute(
+            replacing_insert(
+                resumption_table,
+                {
+                    resumption_table.c.subscription_id: subscription_id,
+                    resumption_table.c.owner: self.owner,
+                    resumption_table.c.way: way.value,
+                    resumption_table.c.format: RESUMPTION_FORMAT,
+                },
+            )
+        )
+
+    def remove_resumption(self, subscription_id: str) -> None:
+        self.connection.execute(
+            sqlalchemy.delete(resumption_table).where(
+                resumption_table.c.owner == self.owner,
+                resumption_table.c.subscription_id == subscription_id,
+            )
+        )
+
+    def follow(self, subscription: Subscription, follows: Follows, now: datetime) -> None:
+        # The subscription follows its feed as given from now on. Pausing it keeps the way it
+        # had, which it resumes with, and pausing a paused one keeps the way kept; a way resumes
+        # a paused one with that way, and the way kept goes.
+        if follows is not Follows.PAUSED:
+            self.remove_resumption(subscription.id)
+        elif subscription.follows is not Follows.PAUSED:
+            self.keep_resumption(subscription.id, Way(subscription.follows))
+        self.keep(followed(subscription, follows, now))
+
+    def pause(self, subscription: Subscription, paused: bool, now: datetime) -> None:
+        # The subscription is paused, keeping the way it had, or resumed with the way kept. One
+        # paused already, or following its feed already, stays as it is.
+        if paused:
+            self.follow(subscription, Follows.PAUSED, now)
+            return
+        resumes = resuming_way(subscription, self.kept_way(subscription.id))
+        if resumes is not None:
+            self.follow(subscription, Follows(resumes), now)
+
+    def choose_way(self, subscription: Subscription, way: Way, now: datetime) -> None:
+        # A paused subscription stays paused and resumes with the way chosen; any other follows
+        # its feed in that way from now on.
+        if subscription.follows is Follows.PAUSED:
+            self.keep_resumption(subscription.id, way)
+        else:
+            self.follow(subscription, Follows(way), now)
+
     def every_counted(self, *where: sqlalchemy.ColumnElement[bool]) -> list[CountedSubscription]:
-        # The owner's subscriptions, or those that the conditions hold of, with their counts,
-        # the one added last first, in one query.
+        # The owner's subscriptions, or those that the conditions hold of, with their counts and
+        # the way each paused one resumes with, the one added last first, in one query.
         listed = (
             sqlalchemy.select(sqlalchemy.func.count())
             .where(
@@ -489,34 +594,70 @@ class Subscriptions:
             )
             .scalar_subquery()
         )
-        unseen = (
-            sqlalchemy.select(sqlalchemy.func.count())
+        unseen = self.unseen_of(
+            subscription_table.c.id,
+            sqlalchemy.func.count(sqlalchemy.distinct(posting_table.c.item_id)),
+        ).scalar_subquery()
+        rows = self.connection.execute(
+            sqlalchemy.select(subscription_table.c.body, listed, unseen, resumption_table.c.way)
+            .select_from(
+                subscription_table.outerjoin(
+                    resumption_table,
+                    sqlalchemy.and_(
+                        resumption_table.c.subscription_id == subscription_table.c.id,
+                        resumption_table.c.owner == self.owner,
+                    ),
+                )
+            )
+            .where(subscription_table.c.owner == self.owner, *where)
+        ).all()
+        counted = []
+        for body, postings, new, kept in rows:
+            subscription = Subscription.model_validate_json(body)
+            counted.append(
+                CountedSubscription(
+                    subscription=subscription,
+                    postings=postings,
+                    unseen=new,
+                    resumes=resuming_way(subscription, kept),
+                )
+            )
+        return sorted(counted, key=lambda each: each.subscription.added, reverse=True)
+
+    def unseen_of(
+        self,
+        subscription_id: sqlalchemy.ColumnElement[str] | str,
+        column: sqlalchemy.ColumnElement[Any],
+    ) -> sqlalchemy.Select[tuple[Any]]:
+        # Of the items a subscription's postings stand for, those that a subscription brought,
+        # whichever it was, that are read and that the reader has not seen: what its count of
+        # unseen counts, and what its unseen items are.
+        return (
+            sqlalchemy.select(column)
             .select_from(posting_table)
             .join(item_table, item_table.c.id == posting_table.c.item_id)
             .outerjoin(seen_table, seen_table.c.item_id == posting_table.c.item_id)
             .where(
                 posting_table.c.owner == self.owner,
-                posting_table.c.subscription_id == subscription_table.c.id,
+                posting_table.c.subscription_id == subscription_id,
                 posting_table.c.item_id.is_not(None),
                 item_table.c.owner == self.owner,
                 origin_kind == OriginKind.SUBSCRIBED,
                 reading_kind == ReadingKind.READ,
                 seen_table.c.item_id.is_(None),
             )
-            .scalar_subquery()
         )
-        rows = self.connection.execute(
-            sqlalchemy.select(subscription_table.c.body, listed, unseen).where(
-                subscription_table.c.owner == self.owner, *where
-            )
-        ).all()
-        counted = [
-            CountedSubscription(
-                subscription=Subscription.model_validate_json(body), postings=postings, unseen=new
-            )
-            for body, postings, new in rows
-        ]
-        return sorted(counted, key=lambda each: each.subscription.added, reverse=True)
+
+    def unseen_items(self, subscription_id: str) -> list[str]:
+        # The ids of the items the subscription's count of unseen counts, each once.
+        self.subscription(subscription_id)
+        return list(
+            self.connection.execute(
+                self.unseen_of(subscription_id, posting_table.c.item_id)
+                .distinct()
+                .order_by(posting_table.c.item_id)
+            ).scalars()
+        )
 
     def counted(self, subscription_id: str) -> CountedSubscription:
         found = self.every_counted(subscription_table.c.id == subscription_id)
@@ -683,13 +824,15 @@ class Subscriptions:
         )
 
     def remove(self, subscription_id: str) -> None:
-        # The subscription goes with the postings it lists; the items they brought stay. It is
-        # removed only after `Folders.release`, in the same transaction: the library's file
-        # refuses to remove a subscription that has its placement, and only `release` takes the
-        # placements of their own from the items it brought where it is in no folder.
+        # The subscription goes with the postings it lists and the way it resumes with; the items
+        # they brought stay. It is removed only after `Folders.release`, in the same transaction:
+        # the library's file refuses to remove a subscription that has its placement, and only
+        # `release` takes the placements of their own from the items it brought where it is in no
+        # folder.
         self.connection.execute(
             sqlalchemy.delete(posting_table).where(*self.of_subscription(subscription_id))
         )
+        self.remove_resumption(subscription_id)
         removed = self.connection.execute(
             sqlalchemy.delete(subscription_table).where(
                 subscription_table.c.owner == self.owner,

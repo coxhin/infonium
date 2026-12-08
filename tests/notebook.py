@@ -20,6 +20,10 @@ from tests.service import App, stand
 NOWHERE_DOCUMENT = "f" * 64
 NOWHERE_ITEM = "e" * 64
 LOST: dict[str, Any] = {"kind": "lost"}
+# What a note's entry and view say of when it was pinned, since notes could be pinned.
+PINNED = "pinned"
+# What a note's entry says of how its Markdown begins, since the notes space lists notes.
+OPENING = "opening"
 # Where an id stands in what a refusal says, so that refusals of two ids can be compared.
 SOME_ID = "<id>"
 # Text in several scripts, and characters outside the Basic Multilingual Plane.
@@ -144,6 +148,13 @@ def refusal(response: httpx2.Response, asked: str) -> tuple[int, str]:
 
 def instant(text: str) -> datetime:
     return datetime.fromisoformat(text)
+
+
+def note_before_pins(note: dict[str, Any]) -> dict[str, Any]:
+    # A note's entry or view, of a note that is not pinned, as it was answered before notes
+    # could be pinned: without when it was pinned, and an entry without how the note begins.
+    assert note[PINNED] is None, f"a note of a library kept before pins is pinned: {note}"
+    return {field: value for field, value in note.items() if field not in (PINNED, OPENING)}
 
 
 def better_search(sought: Passage, marked_in: Document, document: Document) -> Standing:

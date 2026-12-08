@@ -21,6 +21,8 @@ export const PASSWORD: Words = { zh: "密码", en: "Password" };
 export const EVERY_FIELD: Words = { zh: "每一项都要填。", en: "Fill in every field." };
 // The settings page, as the press that opens it and its title name it.
 export const SETTINGS_PAGE: Words = { zh: "设置", en: "Settings" };
+// The press that opens the sidebar over the page in one column, at the head of every space.
+export const OPEN_SIDEBAR: Words = { zh: "打开侧栏", en: "Open sidebar" };
 // The reader's view of the kept page or of the PDF's pages, as the view and its frame name it.
 export const ORIGINAL: Words = { zh: "原件", en: "Original" };
 

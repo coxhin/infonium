@@ -1,4 +1,4 @@
-import { useEffect, useSyncExternalStore } from "react";
+import { useEffect, useLayoutEffect, useSyncExternalStore } from "react";
 import {
   anchorsOf,
   isSending,
@@ -87,14 +87,25 @@ export type Session =
   | { state: "failed"; reason: string; gone: boolean }
   | Ready;
 
-// The editor of the open note: what is written in it now, and the excerpt put at its end once
-// the service has kept it. It hands in what was typed since it last did.
+// The editor of an open note: what is written in it now, the excerpt put at its end once the
+// service has kept it, and one put where its cursor is; where the reader is in its text. It hands
+// in what was typed since it last did.
 export type Writer = {
   text: () => Text;
   append: (markdown: string) => void;
+  insert: (markdown: string) => void;
   // Answers whether it still holds text not handed in, as a word an input method composes.
   flush: (leaving: boolean) => boolean;
+  place: () => PlaceInText;
 };
+
+// Where the reader is in a note's text: the selection, by its two ends, and whether the reader put
+// it in the text; the place at the top of what is in view, none where the text is in view from its
+// start, or not in view.
+export type PlaceInText = { anchor: number; head: number; put: boolean; top: number | undefined };
+
+// Where an editor of a note stands: in the column beside the reader, or in the notes space.
+export type NotePlace = "side" | "space";
 
 const NOT_FOUND = 404;
 const CONFLICT = 409;
@@ -154,7 +165,18 @@ export class NotSent extends Error {}
 const sessions = new Map<string, Session>();
 const listeners = new Set<() => void>();
 const keptListeners = new Set<(note: Note) => void>();
-let writer: { noteId: string; writer: Writer } | undefined;
+// The editors drawn, one at most for each note, each of which hands in what is typed in it.
+const writers = new Map<string, Writer>();
+// The place each note is written in: an editor of a note is drawn only in the place that holds
+// it, so that never two write one note at once (useHeld).
+const holders = new Map<string, NotePlace>();
+const holdingListeners = new Set<() => void>();
+// The place each note was last handed to by an editor of it in the other place, while it holds
+// it: its editor starts from what was handed in, and reads nothing of the service for it.
+const handedTo = new Map<string, NotePlace>();
+// Where the reader was in each note's text as an editor of it was left for the other place's,
+// until the editor drawn there takes it.
+const placesInText = new Map<string, PlaceInText>();
 let watching = false;
 // The reader leaves the page knowing that what was not kept is lost.
 let givenUp = false;
@@ -306,11 +328,13 @@ function readyFrom(note: Note, reading: number): Ready {
   };
 }
 
-// A note made just now, which this visit holds as read.
+// A note made just now, which this visit holds as read, and which every list of the notes holds
+// from now on, as one kept.
 export function adopt(note: Note): void {
   readCount += 1;
   sessions.set(note.id, readyFrom(note, readCount));
   tell();
+  keptListeners.forEach((notify) => notify(note));
 }
 
 // An id for a note started here, which no id of the service's, hexadecimal, can be.
@@ -326,7 +350,16 @@ export function startNote(): string {
   readCount += 1;
   sessions.set(noteId, {
     ...readyFrom(
-      { id: noteId, title: "", markdown: "", passages: [], made: now, changed: now, edition: 0 },
+      {
+        id: noteId,
+        title: "",
+        markdown: "",
+        passages: [],
+        made: now,
+        changed: now,
+        edition: 0,
+        pinned: null,
+      },
       readCount,
     ),
     unborn: true,
@@ -350,15 +383,30 @@ export function currentId(noteId: string): string {
   return born.get(noteId) ?? noteId;
 }
 
-// Called with the id of this visit's own and the note's own id when a note started here is kept.
-export function onBorn(notify: (unborn: string, noteId: string) => void): void {
+// Called with the id of this visit's own and the note's own id when a note started here is kept,
+// until what is answered is called.
+export function onBorn(notify: (unborn: string, noteId: string) => void): () => void {
   bornListeners.add(notify);
+  return () => {
+    bornListeners.delete(notify);
+  };
 }
 
 export function forget(given: string): void {
   const noteId = currentId(given);
   clearTimeout(readyOf(noteId)?.retry.timer);
   sessions.delete(noteId);
+  tell();
+}
+
+// A note removed from the library: what this visit holds of it is given up, an editor of it still
+// drawn, as in the place not on show, says that it is gone, as it would on opening it, and
+// whatever waits for a text of it to be kept is told so.
+export function noteGone(given: string): void {
+  const noteId = currentId(given);
+  settle(noteId, Infinity, new Error(wordsNow(GONE)));
+  clearTimeout(readyOf(noteId)?.retry.timer);
+  sessions.set(noteId, { state: "failed", reason: wordsNow(GONE), gone: true });
   tell();
 }
 
@@ -472,10 +520,14 @@ function bornAndKept(unbornId: string, sent: OnItsWay, note: Note): void {
   sessions.delete(unbornId);
   sessions.set(note.id, { ...ready, unborn: false });
   born.set(unbornId, note.id);
-  if (writer?.noteId === unbornId) {
-    writer = { noteId: note.id, writer: writer.writer };
+  for (const held of [writers, holders, handedTo, placesInText] as Map<string, unknown>[]) {
+    if (held.has(unbornId)) {
+      held.set(note.id, held.get(unbornId));
+      held.delete(unbornId);
+    }
   }
   bornListeners.forEach((notify) => notify(unbornId, note.id));
+  holdingListeners.forEach((notify) => notify());
   sentAndKept(note.id, sent, note);
 }
 
@@ -808,7 +860,6 @@ export async function keepAsNew(noteId: string): Promise<Note> {
   const title = [...(text.title || wordsNow(UNTITLED))].slice(0, TITLE_CHARACTERS - apart.length);
   const note = await writeNote({ ...text, title: `${title.join("")}${apart}`, edition: 1 });
   adopt(note);
-  keptListeners.forEach((notify) => notify(note));
   void letGo(noteId);
   return note;
 }
@@ -858,21 +909,104 @@ export function linkedPassage(noteId: string, passageId: string): Linked | undef
 
 export function attachWriter(noteId: string, attached: Writer): () => void {
   watchLeaving();
-  writer = { noteId, writer: attached };
+  writers.set(currentId(noteId), attached);
   return () => {
-    if (writer?.writer === attached) {
-      writer = undefined;
+    for (const [held, holding] of writers) {
+      if (holding === attached) {
+        writers.delete(held);
+      }
     }
   };
 }
 
 export function writerOf(noteId: string): Writer | undefined {
-  return writer?.noteId === currentId(noteId) ? writer.writer : undefined;
+  return writers.get(currentId(noteId));
 }
 
-// What was typed in the open note is handed in now.
-export function flushWriter(): void {
-  writer?.writer.flush(false);
+// What was typed in every open note is handed in now.
+export function flushWriters(): void {
+  writers.forEach((held) => held.flush(false));
+}
+
+// The window goes to another address, as a space is switched or a jump taken, only once what was
+// typed in every open note is handed in: what the page draws there, an editor of a note among
+// it, is drawn from what is handed in. The app's own hearing of the address is later, as the
+// app is drawn after this module is read.
+addEventListener("hashchange", flushWriters);
+
+function onHolding(notify: () => void): () => void {
+  holdingListeners.add(notify);
+  return () => {
+    holdingListeners.delete(notify);
+  };
+}
+
+// The place takes the note: the editor of it in the other place, if one is drawn, hands in what
+// was typed as it stands and says where the reader was in the text, and is taken away, so that
+// the editor drawn here starts from all that was written, at that place. Where none is drawn, the
+// note is opened anew, and its editor starts at its top.
+function take(place: NotePlace, given: string): void {
+  const noteId = currentId(given);
+  if (holders.get(noteId) === place) {
+    return;
+  }
+  const other = writers.get(noteId);
+  if (other !== undefined) {
+    placesInText.set(noteId, other.place());
+    other.flush(true);
+    handedTo.set(noteId, place);
+  } else {
+    placesInText.delete(noteId);
+  }
+  holders.set(noteId, place);
+  holdingListeners.forEach((notify) => notify());
+}
+
+function letGoOf(place: NotePlace, given: string): void {
+  const noteId = currentId(given);
+  if (handedTo.get(noteId) === place) {
+    handedTo.delete(noteId);
+  }
+  if (holders.get(noteId) === place) {
+    holders.delete(noteId);
+    holdingListeners.forEach((notify) => notify());
+  }
+}
+
+// Whether the place draws the editor of the note it has open: one place at a time holds a note,
+// the one on show where it has the note open, or else the first that opened it. The place on show
+// takes the note before the window is painted. Both places are told whether they are on show by
+// the app's one drawing of the address: a place that read the address from the window itself, as
+// it is drawn again before the window says the address changed (the column is, for the note a
+// turn to the reading space opens there), would be on show while the other still was, and each
+// would take the note from the other.
+export function useHeld(place: NotePlace, noteId: string | undefined, shown: boolean): boolean {
+  const holder = useSyncExternalStore(onHolding, () =>
+    noteId === undefined ? undefined : holders.get(currentId(noteId)),
+  );
+  useLayoutEffect(() => {
+    if (noteId !== undefined && (shown || !holders.has(currentId(noteId)))) {
+      take(place, noteId);
+    }
+  }, [noteId, shown, holder]);
+  useLayoutEffect(
+    () => () => {
+      if (noteId !== undefined) {
+        letGoOf(place, noteId);
+      }
+    },
+    [noteId],
+  );
+  return holder === place;
+}
+
+// Where the reader was in the note's text as an editor of it was left for one in the other place,
+// taken once, by the editor drawn there: an editor of the note made later, in either place,
+// starts at its top.
+export function takePlaceInText(noteId: string): PlaceInText | undefined {
+  const place = placesInText.get(currentId(noteId));
+  placesInText.delete(currentId(noteId));
+  return place;
 }
 
 // Waits until what was typed is handed in and every text of this visit is kept, before the visit
@@ -880,7 +1014,7 @@ export function flushWriter(): void {
 // refused, and one overtaken or removed elsewhere, which waits for the reader to say what to do,
 // is not kept: the wait fails at once, with why.
 export function everyTextKept(): Promise<void> {
-  flushWriter();
+  flushWriters();
   return Promise.all(
     [...sessions].flatMap(([noteId, session]) => {
       if (session.state !== "ready" || !unkept(session)) {
@@ -903,15 +1037,18 @@ export function everyTextKept(): Promise<void> {
 }
 
 // The note that holds text this visit that the service is not known to keep, once what was typed
-// is handed in: the one open in the editor first; none where every text is kept.
+// is handed in: one open in an editor first; none where every text is kept.
 export function noteNotKept(): string | undefined {
-  const composing = writer?.writer.flush(false) ?? false;
-  const open = writer?.noteId;
-  const openSession = open === undefined ? undefined : sessions.get(open);
-  if (open !== undefined && (composing || (openSession?.state === "ready" && unkept(openSession)))) {
-    return open;
-  }
-  return [...sessions].find(([, session]) => session.state === "ready" && unkept(session))?.[0];
+  const composing = [...writers].filter(([, held]) => held.flush(false)).map(([noteId]) => noteId);
+  const isUnkept = (noteId: string) => {
+    const session = sessions.get(noteId);
+    return session?.state === "ready" && unkept(session);
+  };
+  return (
+    composing[0] ??
+    [...writers.keys()].find(isUnkept) ??
+    [...sessions.keys()].find(isUnkept)
+  );
 }
 
 // Gives up the texts of this visit that are not kept, as the reader leaves the page told that they
@@ -931,7 +1068,7 @@ function unkeptDrafts(): Text[] {
 // As the page is hidden or left, what was typed is handed in at once, and every text not kept
 // is sent.
 function leaving(): void {
-  writer?.writer.flush(true);
+  writers.forEach((held) => held.flush(true));
   for (const [noteId, session] of sessions) {
     if (
       session.state === "ready" &&
@@ -989,9 +1126,13 @@ function watchLeaving(): void {
   }
 }
 
-// Reads the note when it is opened unless this visit holds text of it not kept yet.
-export function useOpening(noteId: string): void {
+// Reads the note when it is opened unless this visit holds text of it not kept yet, or the place
+// was handed it by the editor of it in the other place, whose text is all this one starts from: a
+// space coming on show again asks nothing of the service for the note it takes.
+export function useOpening(noteId: string, place: NotePlace): void {
   useEffect(() => {
-    freshen(noteId).catch(() => undefined);
+    if (handedTo.get(currentId(noteId)) !== place) {
+      freshen(noteId).catch(() => undefined);
+    }
   }, [noteId]);
 }

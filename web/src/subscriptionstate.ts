@@ -22,6 +22,12 @@ const MOST_AT_ONCE = 200;
 const SOUGHT_AMONG = 1000;
 const NOT_FOUND = 404;
 
+// Whether the service refused a request on a subscription because it is not in the library: it was
+// removed, as in another window.
+export function isGone(error: unknown): boolean {
+  return error instanceof Refused && error.status === NOT_FOUND;
+}
+
 // The state of the subscription open in the list column: the subscription, and the postings
 // read of it so far, the newest first, which run without a gap from the newest to the oldest
 // read; or that it is gone, removed elsewhere.
@@ -112,6 +118,18 @@ function withPosting(state: SubscriptionState, posting: Posting): SubscriptionSt
     : state;
 }
 
+// A subscription's check, and how it follows its feed, as the list of subscriptions and an open
+// subscription each read them, for the open one to be read again when the list sees either change,
+// as by a pause made in the subscriptions space.
+export function checkKey(subscription: Subscription | undefined): string {
+  if (subscription === undefined) {
+    return "";
+  }
+  const { poll } = subscription;
+  const at = poll.kind === "underway" ? "" : poll.at;
+  return `${poll.kind}|${at}|${subscription.postings}|${subscription.follows}`;
+}
+
 export type SubscriptionWatch = Watched<SubscriptionState> & {
   older: OlderReading;
   readOlder: () => void;
@@ -122,13 +140,16 @@ export type SubscriptionWatch = Watched<SubscriptionState> & {
 };
 
 // The open subscription's state, read again every 1.5 seconds while something on it is under
-// way and every minute otherwise; it is open only while it is on show. A reading again keeps the
-// place the reader went down to: it reads every posting from the newest down to the oldest held,
-// and puts them above the older ones read meanwhile. The first reading, of a subscription opened
-// at an item, reads on until that item's posting is among those read.
+// way and every minute otherwise; it is open only while it is on show, and is not read while it
+// rests, out of sight in a space another is shown over, nor at once as it wakes, so that showing
+// the space again asks nothing of the service at once. A reading again keeps the place the
+// reader went down to: it reads every posting from the newest down to the oldest held, and puts
+// them above the older ones read meanwhile. The first reading, of a subscription opened at an
+// item, reads on until that item's posting is among those read.
 export function useSubscriptionState(
   subscriptionId: string,
   sought: string | undefined,
+  resting: boolean,
 ): SubscriptionWatch {
   // The postings on show, as far as this page knows them; a page of older ones is held at once,
   // before it is drawn, for a reading that arrives meanwhile to keep it.
@@ -148,7 +169,7 @@ export function useSubscriptionState(
       const postings = floor === undefined ? fresh : withOlder(fresh, held.current ?? [], floor);
       return { kind: "present", subscription, postings };
     } catch (error) {
-      if (error instanceof Refused && error.status === NOT_FOUND) {
+      if (isGone(error)) {
         return { kind: "gone" };
       }
       throw error;
@@ -158,6 +179,7 @@ export function useSubscriptionState(
     interval: (state) =>
       state.kind === "present" ? untilNextPoll([state.subscription], Date.now()) : LIST_INTERVAL_MS,
     unanswered: isUnanswered,
+    resting,
   });
   held.current =
     watched.loaded.state === "ready" && watched.loaded.value.kind === "present"

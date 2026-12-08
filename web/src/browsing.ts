@@ -65,6 +65,9 @@ export type Browsing = {
   // How the panel of the subscription the list column shows opened.
   pane: PaneOpening | undefined;
   select: (selection: Selection) => void;
+  // Selects a subscription at one of its items, as a link from another space opens the item:
+  // its list looks for the item's entry.
+  selectAt: (subscriptionId: string, itemId: string) => void;
   media: MediaChoice;
   chooseMedia: (media: MediaChoice) => void;
   order: Order;
@@ -102,14 +105,17 @@ function listedOf<Value>(watched: Watched<Value[]>): Value[] {
 
 const NOTHING_READ: OpeningLists = { entries: undefined, folders: undefined, present: undefined };
 
+// The state of browsing, from the item open as the page opens, if any, and the selection its
+// address names, if it names one, which is chosen in place of the one remembered.
 export function useBrowsing(
   entries: Watched<ItemEntry[]>,
   seen: ReadonlySet<string>,
   openedAtStart: string | undefined,
+  namedAtStart: Selection | undefined,
 ): Browsing {
   const subscriptions = useSubscriptions(entries.loaded, seen, entries.readNow);
   const folders = useFolders();
-  const [selection, keepSelection] = useRememberedSelection();
+  const [selection, keepSelection] = useRememberedSelection(namedAtStart);
   const [media, chooseMedia] = useRememberedMedia();
   const [order, chooseOrder] = useRememberedOrder();
   const [folded, fold] = useFoldedFolders();
@@ -172,6 +178,14 @@ export function useBrowsing(
       );
     },
     [keepSelection],
+  );
+
+  const selectAt = useCallback(
+    (subscriptionId: string, itemId: string) => {
+      select({ kind: "subscription", subscriptionId });
+      setPane({ subscriptionId, sought: itemId, again: false });
+    },
+    [select],
   );
 
   // The selection a page opens with is decided in this one place, as soon as the lists read so
@@ -405,6 +419,7 @@ export function useBrowsing(
           : { subscriptionId: selection.subscriptionId, sought: undefined, again: false }
         : undefined,
     select,
+    selectAt,
     media,
     chooseMedia,
     order,

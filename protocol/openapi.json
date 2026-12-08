@@ -1599,6 +1599,25 @@
             "title": "Made",
             "type": "string"
           },
+          "opening": {
+            "description": "The first 240 characters of the note's Markdown, or all of it where it is shorter, cut wherever that falls.",
+            "maxLength": 240,
+            "title": "Opening",
+            "type": "string"
+          },
+          "pinned": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When the note was pinned, by which pinned notes can be put the one pinned last first; none where it is not pinned. Pinning a pinned note again keeps this time, and unpinning it and pinning it again gives it a new one.",
+            "title": "Pinned"
+          },
           "title": {
             "title": "Title",
             "type": "string"
@@ -1607,8 +1626,10 @@
         "required": [
           "id",
           "title",
+          "opening",
           "made",
           "changed",
+          "pinned",
           "items"
         ],
         "title": "NoteEntry",
@@ -1666,6 +1687,19 @@
             "title": "Passages",
             "type": "array"
           },
+          "pinned": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When the note was pinned, by which pinned notes can be put the one pinned last first; none where it is not pinned. Pinning a pinned note again keeps this time, and unpinning it and pinning it again gives it a new one.",
+            "title": "Pinned"
+          },
           "title": {
             "title": "Title",
             "type": "string"
@@ -1678,7 +1712,8 @@
           "markdown",
           "passages",
           "made",
-          "changed"
+          "changed",
+          "pinned"
         ],
         "title": "NoteView",
         "type": "object"
@@ -1920,6 +1955,32 @@
           "new"
         ],
         "title": "PasswordChange",
+        "type": "object"
+      },
+      "PauseChoice": {
+        "properties": {
+          "paused": {
+            "title": "Paused",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "paused"
+        ],
+        "title": "PauseChoice",
+        "type": "object"
+      },
+      "Pinning": {
+        "properties": {
+          "pinned": {
+            "title": "Pinned",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "pinned"
+        ],
+        "title": "Pinning",
         "type": "object"
       },
       "Placing": {
@@ -2923,6 +2984,17 @@
             "title": "Postings",
             "type": "integer"
           },
+          "resumes": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Way"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The way a paused subscription resumes with: the way it had when it was paused, or the one chosen since; listing what is new where it was paused before ways were kept. None while it is not paused."
+          },
           "site": {
             "anyOf": [
               {
@@ -2951,6 +3023,7 @@
           "site",
           "added",
           "follows",
+          "resumes",
           "poll",
           "postings",
           "unseen",
@@ -3432,6 +3505,26 @@
           "type"
         ],
         "title": "ValidationError",
+        "type": "object"
+      },
+      "Way": {
+        "enum": [
+          "reads",
+          "lists"
+        ],
+        "title": "Way",
+        "type": "string"
+      },
+      "WayChoice": {
+        "properties": {
+          "way": {
+            "$ref": "#/components/schemas/Way"
+          }
+        },
+        "required": [
+          "way"
+        ],
+        "title": "WayChoice",
         "type": "object"
       },
       "Words": {
@@ -6656,6 +6749,75 @@
         "summary": "Rewrite Note"
       }
     },
+    "/api/notes/{note_id}/pinned": {
+      "put": {
+        "operationId": "pin_note_api_notes__note_id__pinned_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "note_id",
+            "required": true,
+            "schema": {
+              "title": "Note Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Pinning"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NoteEntry"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountRefusal"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Pin Note"
+      }
+    },
     "/api/placements": {
       "put": {
         "operationId": "place_api_placements_put",
@@ -7249,6 +7411,85 @@
         "summary": "Choose Follows"
       }
     },
+    "/api/subscriptions/{subscription_id}/paused": {
+      "put": {
+        "operationId": "pause_subscription_api_subscriptions__subscription_id__paused_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "subscription_id",
+            "required": true,
+            "schema": {
+              "title": "Subscription Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PauseChoice"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SubscriptionView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountRefusal"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Pause Subscription"
+      }
+    },
     "/api/subscriptions/{subscription_id}/poll": {
       "post": {
         "operationId": "poll_subscription_api_subscriptions__subscription_id__poll_post",
@@ -7571,6 +7812,158 @@
           }
         },
         "summary": "See Subscription"
+      }
+    },
+    "/api/subscriptions/{subscription_id}/unseen": {
+      "get": {
+        "operationId": "unseen_items_api_subscriptions__subscription_id__unseen_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "subscription_id",
+            "required": true,
+            "schema": {
+              "title": "Subscription Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "title": "Response Unseen Items Api Subscriptions  Subscription Id  Unseen Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountRefusal"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Unseen Items"
+      }
+    },
+    "/api/subscriptions/{subscription_id}/way": {
+      "put": {
+        "operationId": "choose_way_api_subscriptions__subscription_id__way_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "subscription_id",
+            "required": true,
+            "schema": {
+              "title": "Subscription Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WayChoice"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SubscriptionView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountRefusal"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Choose Way"
       }
     }
   }

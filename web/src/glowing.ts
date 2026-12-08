@@ -1,4 +1,5 @@
 import { FORMULA_ATTRIBUTE } from "./formula";
+import { READER } from "./scrolling";
 
 // How a passage pointed at is shown where it stands: a glow is drawn over it in the order it is
 // read, as a highlighter is drawn along a line, stays for a moment and fades away, so that the
@@ -49,11 +50,17 @@ function levelName(prefix: string, level: number): string {
 }
 
 // The rules that draw a glow's highlights, named after the prefix, with the declarations of
-// each for its strength, from more than none to whole.
-export function levelRules(prefix: string, declarations: (strength: number) => string): string {
+// each for its strength, from more than none to whole, over the words within what the scope
+// selects, or over any words without one.
+export function levelRules(
+  prefix: string,
+  declarations: (strength: number) => string,
+  scope?: string,
+): string {
+  const within = scope === undefined ? "" : `${scope} `;
   return Array.from({ length: LEVELS }, (_, index) => {
     const level = index + 1;
-    return `::highlight(${levelName(prefix, level)}) { ${declarations(level / LEVELS)} }`;
+    return `${within}::highlight(${levelName(prefix, level)}) { ${declarations(level / LEVELS)} }`;
   }).join("\n");
 }
 
@@ -310,7 +317,7 @@ export class Glow {
 }
 
 // The reader's own glow, drawn in its window in --glow, which tokens.css names among the
-// reader's colours.
+// reader's colours, and over the reader's words alone, as its highlights are (textmarks.css).
 const GLOW_PREFIX = "anchor";
 const readerGlow = new Glow({ registry: CSS.highlights, Highlight });
 const rules = new CSSStyleSheet();
@@ -318,6 +325,7 @@ rules.replaceSync(
   levelRules(
     GLOW_PREFIX,
     (strength) => `background-color: ${glowColour("var(--glow)", strength)}; color: inherit;`,
+    READER,
   ),
 );
 document.adoptedStyleSheets = [...document.adoptedStyleSheets, rules];

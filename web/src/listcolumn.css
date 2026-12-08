@@ -2,7 +2,7 @@
    sidebar stands beside it, over the head a bar with the app's mark and name, which stay in place
    while the view under them scrolls by itself; and the items listed. The column is as tall as the
    window, or in one column as tall as the room it is given. */
-.app > .library {
+.space > .library {
   display: flex;
   flex-direction: column;
   overflow: hidden;

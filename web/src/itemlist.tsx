@@ -11,7 +11,7 @@ import type { Loaded } from "./loading";
 import type { Opening } from "./menu";
 import { PlaceMenu } from "./placemenu";
 import { followed } from "./sidebarselection";
-import { useWords, type Words } from "./words";
+import { useWords, type Say, type Words } from "./words";
 
 // Of an item a subscription brought, while the subscriptions are not read: whether it still
 // follows its subscription, and so whether the service would take a move of it, is not known.
@@ -30,6 +30,11 @@ const FOLLOWING_IN_FOLDER: Words<(title: string, folder: string) => string> = {
   en: (title, folder) =>
     `It follows the subscription “${title}” in the folder “${folder}”; to move it, move the subscription.`,
 };
+// Of an item that follows its subscription: where it is, and how it moves.
+export function followingSaid(say: Say, title: string, folder: string | undefined): string {
+  return folder === undefined ? say(FOLLOWING)(title) : say(FOLLOWING_IN_FOLDER)(title, folder);
+}
+
 // The rows of the list not drawn yet.
 const MORE: Words<(count: number) => string> = {
   zh: (count) => `还有 ${count} 篇…`,
@@ -172,13 +177,12 @@ export function ItemList({
       : originLabel(entry.origin);
   }
 
-  // Of an item that follows its subscription: where it is, and how it moves.
   function followingText(subscription: string): string {
-    const title = subscriptionTitles.get(subscription) ?? "";
-    const folder = subscriptionFolders.get(subscription);
-    return folder === undefined
-      ? say(FOLLOWING)(title)
-      : say(FOLLOWING_IN_FOLDER)(title, folder);
+    return followingSaid(
+      say,
+      subscriptionTitles.get(subscription) ?? "",
+      subscriptionFolders.get(subscription),
+    );
   }
 
   // Why an item does not move by itself, where it does not: it follows its subscription, or a

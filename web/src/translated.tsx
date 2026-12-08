@@ -14,6 +14,7 @@ import { CANCEL, TRY_AGAIN } from "./commonwords";
 import { TRANSLATION_ARRIVING, useComingIn } from "./comingin";
 import type { Setting } from "./setting";
 import { Figure } from "./statusline";
+import { ToSettings } from "./tosettings";
 import type { Again, TranslationState } from "./translation";
 import { FORMAT_LANGUAGES, useWords, type Say, type Words } from "./words";
 import "./translated.css";
@@ -206,6 +207,7 @@ export function AgainControl({
         <p className="again-note failed">
           {say(AGAIN_FAILED)}
           {again.reason}
+          <ToSettings reason={again.reason} />
         </p>
       )}
     </>
@@ -367,6 +369,7 @@ function StoppedNote({
         {say(REASON)}
         {progress.reason}
       </span>
+      <ToSettings reason={progress.reason} />
     </p>
   );
 }
@@ -403,6 +406,7 @@ export function TranslationNote({ translation }: { translation: TranslationState
       <p className="translation-note failed">
         {say(UNLOADED)}
         {loaded.reason}
+        <ToSettings reason={loaded.reason} />
         <button className="bare" onClick={translation.readAgain}>
           {say(TRY_AGAIN)}
         </button>

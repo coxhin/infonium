@@ -1,5 +1,13 @@
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { kept, type Kept } from "./browserkeeping";
+import {
+  addressLink,
+  addressOf,
+  notesScopeAddress,
+  subscriptionsScopeAddress,
+  type NotesScope,
+  type SubscriptionsScope,
+} from "./links";
 import {
   ALL,
   MEDIA_CHOICES,
@@ -11,11 +19,14 @@ import {
 } from "./sidebarselection";
 
 // What the browser remembers of the panes: of the sidebar the selection, the media, the order, the
-// folders folded and whether it is folded, and whether the column beside the reader is. Each is
-// read once, when the app opens, and kept again whenever it changes. The windows of one browser
-// share what it keeps: a window opened or loaded again starts from the choices made last in any of
-// them, while a window that stays open is not moved by a choice made in another.
+// folders folded and whether it is folded, the scope of the notes space and of the subscriptions
+// space, and whether the column beside the reader is folded. Each is read once, when the app
+// opens, and kept again whenever it changes. The windows of one browser share what it keeps: a
+// window opened or loaded again starts from the choices made last in any of them, while a window
+// that stays open is not moved by a choice made in another.
 const SELECTION = kept("selection");
+const NOTES_SCOPE = kept("notesScope");
+const SUBSCRIPTIONS_SCOPE = kept("subscriptionsScope");
 const MEDIA = kept("media");
 const ORDER = kept("sidebarOrder");
 const FOLDED_FOLDERS = kept("foldedFolders");
@@ -30,21 +41,38 @@ const ORDERS: Order[] = ["name", "new"];
 export type Folding = "folded" | "unfolded" | undefined;
 const FOLDINGS: Folding[] = ["folded", "unfolded"];
 
+function keepIn<Value>(
+  remembered: Kept,
+  write: (value: Value) => string | undefined,
+  chosen: Value,
+): void {
+  const written = write(chosen);
+  if (written === undefined) {
+    remembered.forget();
+  } else {
+    remembered.keep(written);
+  }
+}
+
+// A value the browser remembers. One named where the app opens, as by its address, is chosen as
+// it opens, in place of the one remembered, and kept once it is drawn: nothing is written to the
+// browser while the app is drawn, which React may do more than once, or not use.
 function useRemembered<Value>(
   remembered: Kept,
   read: (stored: string | null) => Value,
   write: (value: Value) => string | undefined,
+  named?: Value,
 ): [Value, (value: Value) => void] {
-  const [value, setValue] = useState(() => read(remembered.read()));
+  const [value, setValue] = useState(() => named ?? read(remembered.read()));
+  useEffect(() => {
+    if (named !== undefined) {
+      keepIn(remembered, write, named);
+    }
+  }, []);
   const keep = useCallback(
     (chosen: Value) => {
       setValue(chosen);
-      const written = write(chosen);
-      if (written === undefined) {
-        remembered.forget();
-      } else {
-        remembered.keep(written);
-      }
+      keepIn(remembered, write, chosen);
     },
     [remembered],
   );
@@ -70,8 +98,47 @@ function foldedOf(stored: string | null): ReadonlySet<string> {
   }
 }
 
-export function useRememberedSelection(): [Selection, (selection: Selection) => void] {
-  return useRemembered(SELECTION, (stored) => selectionOfKey(stored ?? "") ?? ALL, keyOf);
+export function useRememberedSelection(
+  named?: Selection,
+): [Selection, (selection: Selection) => void] {
+  return useRemembered(SELECTION, (stored) => selectionOfKey(stored ?? "") ?? ALL, keyOf, named);
+}
+
+// The scope of the notes space and of the subscriptions space are kept as their addresses.
+function notesScopeOf(stored: string | null): NotesScope {
+  const address = addressOf(stored ?? "");
+  return address.page === "notes" && address.place.kind === "scope"
+    ? address.place.scope
+    : { kind: "all" };
+}
+
+function subscriptionsScopeOf(stored: string | null): SubscriptionsScope {
+  const address = addressOf(stored ?? "");
+  return address.page === "subscriptions" && address.place.kind === "scope"
+    ? address.place.scope
+    : { kind: "all" };
+}
+
+export function useRememberedNotesScope(
+  named?: NotesScope,
+): [NotesScope, (scope: NotesScope) => void] {
+  return useRemembered(
+    NOTES_SCOPE,
+    notesScopeOf,
+    (scope) => addressLink(notesScopeAddress(scope)),
+    named,
+  );
+}
+
+export function useRememberedSubscriptionsScope(
+  named?: SubscriptionsScope,
+): [SubscriptionsScope, (scope: SubscriptionsScope) => void] {
+  return useRemembered(
+    SUBSCRIPTIONS_SCOPE,
+    subscriptionsScopeOf,
+    (scope) => addressLink(subscriptionsScopeAddress(scope)),
+    named,
+  );
 }
 
 export function useRememberedMedia(): [MediaChoice, (media: MediaChoice) => void] {

@@ -1,5 +1,6 @@
 import { useCallback, useMemo, useState, type ReactNode } from "react";
 import { sourceLink, type ItemDocument, type ItemEntry, type TimePlace } from "./client";
+import { CitedBy } from "./citedby";
 import type { Pointer } from "./citing";
 import { DisplayControl } from "./display";
 import { markedOf, openHighlight, useHighlights, useOpenedHighlight } from "./highlights";
@@ -15,6 +16,7 @@ import { isRereading, RevisionLines, toldOfRevision, type Revising } from "./rev
 import { SettingSwitch, useSetting } from "./setting";
 import { SidePanel, useLosing } from "./side";
 import { Extent } from "./statusline";
+import { TabRow } from "./tabrow";
 import { TranslationNote, translationCost } from "./translated";
 import { useTranslation } from "./translation";
 import { viewsOf, type Pointed, type ViewContext, type ViewName } from "./views";
@@ -64,6 +66,15 @@ function RereadingNote({ entry, earlier }: { entry: ReadEntry; earlier: boolean 
     case "settled":
       return null;
   }
+}
+
+// The ids of a view's tab and of the panel it is drawn in.
+function viewTabId(name: ViewName): string {
+  return `view-tab-${name}`;
+}
+
+function viewPanelId(name: ViewName): string {
+  return `view-panel-${name}`;
 }
 
 // An item that has been read: its source in the reader, and beside it what infonium wrote
@@ -182,24 +193,24 @@ export function ReadItem({
         bar={
           <>
             <div className="reading-choices">
-              {views.length > 1 && (
-                <div className="views seg" role="tablist">
-                  {views.map((view) => (
-                    <button
-                      key={view.name}
-                      role="tab"
-                      aria-selected={view === shown}
-                      onClick={() => showView(view.name)}
-                    >
-                      {say(view.label)}
-                    </button>
-                  ))}
-                </div>
+              {views.length > 1 && shown !== undefined && (
+                <TabRow
+                  className="views seg"
+                  tabs={views.map((view) => ({
+                    name: view.name,
+                    tabId: viewTabId(view.name),
+                    panelId: made.has(view.name) ? viewPanelId(view.name) : undefined,
+                    label: say(view.label),
+                  }))}
+                  chosen={shown.name}
+                  onChoose={showView}
+                />
               )}
               {!earlier && (
                 <SettingSwitch setting={setting} onTranslationAsked={translation.ask} />
               )}
             </div>
+            <CitedBy itemId={entry.id} />
             <DisplayControl
               size={size}
               models={earlier ? undefined : translationChoice}
@@ -238,7 +249,14 @@ export function ReadItem({
         {views
           .filter((view) => made.has(view.name))
           .map((view) => (
-            <div key={view.name} className="view" hidden={view !== shown}>
+            <div
+              key={view.name}
+              id={views.length > 1 ? viewPanelId(view.name) : undefined}
+              role={views.length > 1 ? "tabpanel" : undefined}
+              aria-labelledby={views.length > 1 ? viewTabId(view.name) : undefined}
+              className="view"
+              hidden={view !== shown}
+            >
               <view.Draw {...context} onShow={view === shown} />
             </div>
           ))}

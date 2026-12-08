@@ -28,9 +28,11 @@ import {
   type Place,
   type Scope,
 } from "./conversations";
+import { useClosedOutOfSight } from "./menu";
 import { NOTE_GUTTER, NoteDown, statementTaking } from "./notedown";
 import { plainWords } from "./statementwords";
 import type { Seat } from "./seat";
+import { ToSettings } from "./tosettings";
 import { useWords, type Words } from "./words";
 import "./chat.css";
 import "./heard.css";
@@ -477,6 +479,7 @@ function Composer({
       {chat.problem !== undefined && (
         <p className="status failed" role="alert">
           {chat.problem(say)}
+          <ToSettings reason={chat.problem(say)} />
         </p>
       )}
       <textarea
@@ -583,6 +586,9 @@ export function ChatPanel({
   const say = useWords();
   const conversations = useConversations(model);
   const kind: ScopeKind = itemId === undefined ? "library" : scope;
+  // The question whether to clear goes in every conversation, also in that of an item no longer
+  // open, which would otherwise ask it again as the item is opened.
+  useClosedOutOfSight(conversations.cancelForgetting);
 
   return (
     <div className="chat">
