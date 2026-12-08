@@ -391,16 +391,22 @@ export function SubscriptionsSpace({
     }
   }
 
+  // A subscription removed leaves, and its panel, where it is open, closes at once, the address
+  // going back to the scope's in place of the panel's.
+  function leave(subscriptionId: string) {
+    left(subscriptionId);
+    if (open === subscriptionId) {
+      moveSpace(subscriptionsScopeAddress(state.scope), "replace");
+    }
+  }
+
   // The subscription the panel showed is gone: it leaves, and the panel closes, the keyboard going
   // to the row that stood after it, or before it at the end.
   function gone(subscriptionId: string) {
     const at = shown.findIndex((subscription) => subscription.id === subscriptionId);
     const neighbour = shown[at + 1] ?? shown[at - 1];
-    left(subscriptionId);
+    leave(subscriptionId);
     backTo.current = neighbour?.id ?? "";
-    if (open === subscriptionId) {
-      moveSpace(subscriptionsScopeAddress(state.scope), "replace");
-    }
   }
 
   // Escape closes the panel wherever the keyboard is in the window, while the space is on show, but
@@ -515,7 +521,7 @@ export function SubscriptionsSpace({
               folders={listedFolders}
               placer={placer}
               onAnswer={answer}
-              onLeft={left}
+              onLeft={leave}
               onDone={untick}
               onSaid={setSaid}
             />
