@@ -167,7 +167,7 @@ A press on a row, but on its tick or its count of new items, opens the subscript
 | 分类 | Moves the subscription, with the items it brought, into a folder or out of folders. |
 | 取消订阅 | Asks once, then removes the subscription and the list of its postings. The items it read stay in the library. |
 
-＋ 订阅 opens the form that subscribes, as in the reading space, in the panel's place. A subscription made while a folder is the scope goes into it, and its panel opens; one subscribed to already opens with a line that says so.
+＋ 订阅 opens the form that subscribes, as in the reading space, in the panel's place. A subscription made while a folder is the scope goes into it, and its panel opens; one subscribed to already opens with a line that says so. Where the window has gone to another space by the time infonium answers, it stays there, with the keyboard where it was, and the panel is open when 订阅 is shown again.
 
 For the keyboard, Tab reaches the scopes, ＋ 订阅, the field, the ticks, each row's name and its count of new items. Enter on a name opens the panel with the keyboard on its head, and Space on a name or a tick ticks the row. Escape closes the panel wherever the keyboard is in the space, but in a menu or a question, which it closes, and in the field while it holds words, which it empties; the keyboard goes back to the row. A panel opened from the reading space by 订阅设置… or 在订阅空间查看 takes the keyboard on its head.
 

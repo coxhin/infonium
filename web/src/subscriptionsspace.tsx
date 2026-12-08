@@ -4,7 +4,7 @@ import { RETRY } from "./commonwords";
 import type { Placer } from "./folders";
 import { Interruption } from "./interruption";
 import { keyboardIsNowhere, useKeyboardHolder } from "./keyboarding";
-import { subscriptionLink, subscriptionsScopeAddress, type SubscriptionsScope } from "./links";
+import { subscriptionsScopeAddress, type SubscriptionsScope } from "./links";
 import type { Watched } from "./loading";
 import type { Order, Tally } from "./sidebarselection";
 import { moveSpace, type SubscriptionsState } from "./spaces";
@@ -438,7 +438,8 @@ export function SubscriptionsSpace({
 
   // A subscription made from the form is put in the folder selected, if one is, and then opens in
   // the panel, which says where putting it failed; one subscribed to already opens as it is, and
-  // the panel says so.
+  // the panel says so. One answered after the window left for another space opens in the panel
+  // kept for when this space is shown again, and the window stays where it is.
   function subscribed(subscription: Subscription) {
     const isAgain = listed.some((held) => held.id === subscription.id);
     const folderId = !isAgain && state.scope.kind === "folder" ? state.scope.folderId : undefined;
@@ -453,7 +454,10 @@ export function SubscriptionsSpace({
       onChanged();
       setAgain(isAgain ? made.id : undefined);
       setAdding(false);
-      location.hash = subscriptionLink(made.id);
+      moveSpace(
+        { page: "subscriptions", place: { kind: "subscription", subscriptionId: made.id } },
+        "push",
+      );
     }
 
     if (folderId === undefined) {
