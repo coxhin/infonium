@@ -115,33 +115,39 @@ function failure(read: Read): string {
   return read.loaded.state === "failed" ? read.loaded.reason : "";
 }
 
-// Whether the list of the subscription selected holds its new items alone: from when the reading
-// space's address asks for them (#/read/subscriptions/{id}/new) until the reader lists all of
-// them, the address names the subscription without asking for them, or another is selected. An
-// item opened meanwhile leaves the list as it is. Listing all of them puts the subscription's
-// address in place of one that asks for its new items, without a step of its own.
+// Whether the list of the subscription selected holds its new items alone: while the reading
+// space's address asks for them (#/read/subscriptions/{id}/new), and after, while an item opened
+// from them is open, until the reader lists all of them, the address names a scope, as the
+// subscription's own, or the selection leaves the subscription. The address asks for them however
+// late the selection follows it, as on the reading space's first drawing. Listing all of them puts
+// the subscription's address in place of one that asks for its new items, without a step of its
+// own.
 function useFreshOnly(selection: Selection): { freshOnly: boolean; listAll: () => void } {
   const place = readingPlace(useAddress(), useKeptPlaces());
   const subscriptionId = selection.kind === "subscription" ? selection.subscriptionId : undefined;
-  const [asked, setAsked] = useState(() =>
-    place.kind === "fresh" ? place.subscriptionId : undefined,
-  );
+  // The subscription whose new items the address last asked for, kept for when it asks no more.
+  const [kept, setKept] = useState<string>();
   const placeKey = addressLink({ page: "read", place });
   useEffect(() => {
     if (place.kind === "fresh") {
-      setAsked(place.subscriptionId);
+      setKept(place.subscriptionId);
     } else if (place.kind === "scope") {
-      setAsked(undefined);
+      setKept(undefined);
     }
   }, [placeKey]);
+  const selected = useRef(subscriptionId);
   useEffect(() => {
-    if (asked !== undefined && asked !== subscriptionId) {
-      setAsked(undefined);
+    const before = selected.current;
+    selected.current = subscriptionId;
+    if (before === kept && before !== subscriptionId) {
+      setKept(undefined);
     }
   }, [subscriptionId]);
+  const asked =
+    place.kind === "fresh" ? place.subscriptionId : place.kind === "scope" ? undefined : kept;
 
   function listAll() {
-    setAsked(undefined);
+    setKept(undefined);
     const now = addressNow();
     if (now.page === "read" && now.place.kind === "fresh" && subscriptionId !== undefined) {
       moveSpace(readScopeAddress({ kind: "subscription", subscriptionId }), "replace");
