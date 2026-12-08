@@ -112,8 +112,8 @@ const ITEMS: Words<(count: number) => string> = {
   en: (count) => (count === 1 ? "1 item" : `${count} items`),
 };
 const NO_FRESH: Words = {
-  zh: "这个订阅没有新来源：它带来的文章都打开看过了。",
-  en: "This subscription has no new items: everything it brought has been opened.",
+  zh: "这个订阅没有新来源：它列出的文章都打开看过了。",
+  en: "This subscription has no new items: everything it lists has been opened.",
 };
 type Read = { loaded: Loaded<unknown>; readNow: () => void };
 
