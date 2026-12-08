@@ -32,8 +32,15 @@ const NOT_DELETED: Words = { zh: "没有删除：", en: "Not deleted: " };
 const MORE_SIGN = "⋯";
 
 // 置顶: pins the note, or unpins it, through the service; the list and the sidebar follow at
-// once. A note not kept yet, as one just made, cannot be pinned until it is.
-export function PinPress({ noteId, pinned }: { noteId: string | undefined; pinned: boolean }) {
+// once. A note not kept yet, as one just made, cannot be pinned until it is, nor one whose pin is
+// not known yet, as while the notes are read: a press sends nothing on a guess.
+export function PinPress({
+  noteId,
+  pinned,
+}: {
+  noteId: string | undefined;
+  pinned: boolean | undefined;
+}) {
   const say = useWords();
   const { press, ask } = usePress();
   const waiting = press.state === "asking";
@@ -41,10 +48,12 @@ export function PinPress({ noteId, pinned }: { noteId: string | undefined; pinne
     <>
       <button
         className="quiet note-pin"
-        aria-pressed={pinned}
-        aria-disabled={noteId === undefined || waiting}
+        aria-pressed={pinned === true}
+        aria-disabled={noteId === undefined || pinned === undefined || waiting}
         onClick={() =>
-          noteId !== undefined && ask(() => pinNoteNow(noteId, !pinned), () => undefined)
+          noteId !== undefined &&
+          pinned !== undefined &&
+          ask(() => pinNoteNow(noteId, !pinned), () => undefined)
         }
       >
         {say(PIN)}

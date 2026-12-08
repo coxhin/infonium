@@ -563,6 +563,16 @@ export function NotesSpace({
 
   const entry =
     notes.state === "ready" ? notes.value.find((one) => one.id === shownId) : undefined;
+  // Whether the note is pinned: as the list says, or, where the list does not hold it, as the
+  // service said as the note was read; not known while the notes are read.
+  const pinned =
+    notes.state !== "ready"
+      ? undefined
+      : entry !== undefined
+        ? entry.pinned !== null
+        : session?.state === "ready"
+          ? session.note.pinned !== null
+          : undefined;
   const text = session?.state === "ready" ? textOf(session) : undefined;
   const name = text === undefined ? say(UNTITLED) : noteName(text.title, text.markdown, say);
   const born = shown !== undefined && currentId(shown) !== draft;
@@ -582,7 +592,7 @@ export function NotesSpace({
     ) : null,
     controls: (
       <>
-        <PinPress noteId={born ? shownId : undefined} pinned={(entry?.pinned ?? null) !== null} />
+        <PinPress noteId={born ? shownId : undefined} pinned={pinned} />
         <NoteMenu name={name} onDelete={remove} />
       </>
     ),

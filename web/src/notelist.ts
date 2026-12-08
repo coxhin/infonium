@@ -190,15 +190,18 @@ export function useNoteEntries(): Loaded<NoteEntry[]> {
 
 // Pins a note, or unpins it, and the list says so at once, the note where it stands in it. The
 // pin changes nothing else of the note, whose entry here may be later than the service's, as
-// while its text is on its way.
+// while its text is on its way. A note the list does not hold, as one made elsewhere since the
+// list was read, comes into it as the service answers.
 export async function pinNoteNow(noteId: string, pinned: boolean): Promise<void> {
   const entry = await pinNote(noteId, pinned);
   if (notes.state === "ready") {
     notes = {
       state: "ready",
-      value: notes.value.map((held) =>
-        held.id === entry.id ? { ...held, pinned: entry.pinned } : held,
-      ),
+      value: notes.value.some((held) => held.id === entry.id)
+        ? notes.value.map((held) =>
+            held.id === entry.id ? { ...held, pinned: entry.pinned } : held,
+          )
+        : [entry, ...notes.value].sort((one, other) => other.changed.localeCompare(one.changed)),
     };
     tell();
   }
