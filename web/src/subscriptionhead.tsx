@@ -15,12 +15,18 @@ const ENTRIES: Words<(entries: number, fresh: number) => string> = {
   en: (entries, fresh) =>
     (entries === 1 ? "1 item" : `${entries} items`) + (fresh > 0 ? ` · ${fresh} new` : ""),
 };
-// How many new items are listed, where the list holds them alone.
+// How many new items are listed, where the list holds them alone; that they are being read; or
+// nothing of them, where they could not be read.
 const FRESH_LISTED: Words<(count: number) => string> = {
   zh: (count) => `只列新来源 · ${count} 篇`,
   en: (count) => `New items only · ${count}`,
 };
+const FRESH_READING: Words = { zh: "只列新来源 · 正在读取…", en: "New items only · Reading…" };
+const FRESH_UNREAD: Words = { zh: "只列新来源", en: "New items only" };
 const LIST_ALL: Words = { zh: "列出全部", en: "List all" };
+
+// How many new items a list of them alone holds; or that they are being read, or could not be.
+export type FreshListed = number | "reading" | "unread";
 const MORE: Words<(title: string) => string> = {
   zh: (title) => `“${title}”的更多操作`,
   en: (title) => `More for “${title}”`,
@@ -177,8 +183,8 @@ export function SubscriptionHead({
   now: Date;
   // The last check asked for from the head's ⋯.
   checkPress: Press;
-  // How many new items the list holds, where it holds them alone.
-  freshListed: number | undefined;
+  // How many new items the list holds, where it holds them alone, once they are read.
+  freshListed: FreshListed | undefined;
   onListAll: () => void;
   onSeenAll: (subscription: Subscription) => void;
   // The press is gone once nothing is new: where the keyboard goes then.
@@ -205,7 +211,11 @@ export function SubscriptionHead({
         <span className="subscription-counts">
           {freshListed === undefined
             ? say(ENTRIES)(subscription.postings, subscription.unseen)
-            : say(FRESH_LISTED)(freshListed)}
+            : freshListed === "reading"
+              ? say(FRESH_READING)
+              : freshListed === "unread"
+                ? say(FRESH_UNREAD)
+                : say(FRESH_LISTED)(freshListed)}
         </span>
         {freshListed !== undefined && (
           <button className="bare" onClick={onListAll}>

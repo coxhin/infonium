@@ -430,7 +430,12 @@ export function ListColumn({
           freshOnly={
             freshOnly
               ? {
-                  count: freshEntries.length,
+                  count:
+                    freshLoaded.state === "ready"
+                      ? freshEntries.length
+                      : freshLoaded.state === "loading"
+                        ? "reading"
+                        : "unread",
                   list: (
                     <ItemList
                       entries={freshLoaded}

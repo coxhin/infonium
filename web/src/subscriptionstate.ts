@@ -22,6 +22,12 @@ const MOST_AT_ONCE = 200;
 const SOUGHT_AMONG = 1000;
 const NOT_FOUND = 404;
 
+// Whether the service refused a request on a subscription because it is not in the library: it was
+// removed, as in another window.
+export function isGone(error: unknown): boolean {
+  return error instanceof Refused && error.status === NOT_FOUND;
+}
+
 // The state of the subscription open in the list column: the subscription, and the postings
 // read of it so far, the newest first, which run without a gap from the newest to the oldest
 // read; or that it is gone, removed elsewhere.
@@ -112,14 +118,16 @@ function withPosting(state: SubscriptionState, posting: Posting): SubscriptionSt
     : state;
 }
 
-// A subscription's check, as the list of subscriptions and an open subscription each read it, for
-// the open one to be read again when the list sees the check change.
+// A subscription's check, and how it follows its feed, as the list of subscriptions and an open
+// subscription each read them, for the open one to be read again when the list sees either change,
+// as by a pause made in the subscriptions space.
 export function checkKey(subscription: Subscription | undefined): string {
   if (subscription === undefined) {
     return "";
   }
   const { poll } = subscription;
-  return `${poll.kind}|${poll.kind === "underway" ? "" : poll.at}|${subscription.postings}`;
+  const at = poll.kind === "underway" ? "" : poll.at;
+  return `${poll.kind}|${at}|${subscription.postings}|${subscription.follows}`;
 }
 
 export type SubscriptionWatch = Watched<SubscriptionState> & {
@@ -161,7 +169,7 @@ export function useSubscriptionState(
       const postings = floor === undefined ? fresh : withOlder(fresh, held.current ?? [], floor);
       return { kind: "present", subscription, postings };
     } catch (error) {
-      if (error instanceof Refused && error.status === NOT_FOUND) {
+      if (isGone(error)) {
         return { kind: "gone" };
       }
       throw error;

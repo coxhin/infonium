@@ -4,7 +4,7 @@ import { OPENING, RETRY } from "./commonwords";
 import type { Placer } from "./folders";
 import { Interruption } from "./interruption";
 import { usePress } from "./pressing";
-import { SubscriptionBar, SubscriptionHead } from "./subscriptionhead";
+import { SubscriptionBar, SubscriptionHead, type FreshListed } from "./subscriptionhead";
 import { SubscriptionItems } from "./subscriptionitems";
 import { checkKey, useSubscriptionState } from "./subscriptionstate";
 import { useNow } from "./when";
@@ -21,8 +21,8 @@ const UNOPENED: Words = {
 const SUBSCRIPTION: Words = { zh: "订阅", en: "Subscription" };
 
 // The list of a subscription's new items alone, where the list column shows it in place of all
-// that the subscription brought: how many it holds, and the list.
-export type FreshOnly = { count: number; list: ReactNode };
+// that the subscription brought: how many it holds, once they are read, and the list.
+export type FreshOnly = { count: FreshListed; list: ReactNode };
 
 // One subscription, selected in the reading space: its head, which names it and stays in place,
 // what is said of it, and under that how its checks stand and what it brought, which scroll, read

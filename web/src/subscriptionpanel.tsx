@@ -29,7 +29,7 @@ import {
   useFollowsChoice,
   wayOf,
 } from "./subscriptioncontrols";
-import { SubscribeForm, SubscribingHint } from "./subscriptions";
+import { SubscribeForm, SubscribingHint, type KeptAddress } from "./subscriptions";
 import { shownAddress } from "./subscriptionscope";
 import { checkKey, useSubscriptionState } from "./subscriptionstate";
 import { Moment, toldAhead, toldPast, useNow } from "./when";
@@ -428,17 +428,19 @@ export function SubscriptionPanel({
   );
 }
 
-// The form that subscribes, in the panel's place: an address, and how many of its newest entries
-// are read at once. What it made is handed on.
+// The form that subscribes, in the panel's place: an address, kept by the space while the form is
+// closed, and how many of its newest entries are read at once. What it made is handed on.
 export function AddingPanel({
   heading,
   none,
+  kept,
   onSubscribed,
   onClose,
 }: {
   heading: RefObject<HTMLHeadingElement | null>;
   // Whether there are no subscriptions yet.
   none: boolean;
+  kept: KeptAddress;
   onSubscribed: (subscription: Subscription) => void;
   onClose: () => void;
 }) {
@@ -453,7 +455,7 @@ export function AddingPanel({
         <Close onClose={onClose} />
       </div>
       <div className="panel-form">
-        <SubscribeForm onSubscribed={onSubscribed} />
+        <SubscribeForm onSubscribed={onSubscribed} kept={kept} />
         {none && <SubscribingHint />}
       </div>
     </section>

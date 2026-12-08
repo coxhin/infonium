@@ -1,4 +1,4 @@
-import { useCallback, useId, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ItemEntry, Posting, Subscription } from "./client";
 import { isNew, itemTitle, originLabel } from "./entry";
 import type { Placer } from "./folders";
@@ -85,6 +85,25 @@ export function SubscriptionItems({
     [],
   );
 
+  // When each entry came out, as its row tells it: the same from one drawing to the next while what
+  // it tells stays the same, so that a row is drawn again only where its own values change.
+  const toldDays = postings.map((posting) =>
+    posting.published === null ? undefined : toldDay(posting.published, now, say),
+  );
+  const toldKey = toldDays.join("|");
+  const published = useMemo(
+    () =>
+      new Map(
+        postings.flatMap((posting, at) => {
+          const told = toldDays[at];
+          return posting.published === null || told === undefined
+            ? []
+            : [[posting.number, { at: posting.published, told }] as const];
+        }),
+      ),
+    [postings, toldKey],
+  );
+
   if (postings.length === 0) {
     return <p className="status">{say(NO_POSTINGS)}</p>;
   }
@@ -136,11 +155,7 @@ export function SubscriptionItems({
               describedId={`${describedPrefix}${posting.number}`}
               menuOpen={menu?.entry.id === item.id}
               onMenu={openMenu}
-              published={
-                posting.published === null
-                  ? undefined
-                  : { at: posting.published, told: toldDay(posting.published, now, say) }
-              }
+              published={published.get(posting.number)}
               posting={posting.number}
             />
           );
