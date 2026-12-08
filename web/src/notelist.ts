@@ -212,6 +212,22 @@ export function rereadNotes(): void {
   );
 }
 
+// Reads the list of notes where the page has not read it yet, as for what follows them without
+// listing them, as 被 N 篇笔记引用 does.
+export function readNotesOnce(): void {
+  if (listReadings === 0) {
+    rereadNotes();
+  }
+}
+
+// The page coming back into view after it was hidden reads the list again, where it read it
+// before, for what another tab or device changed meanwhile.
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible" && listReadings > 0) {
+    rereadNotes();
+  }
+});
+
 // The notes of the library, read again whenever a list of them comes on show.
 export function useNotes(): Loaded<NoteEntry[]> {
   useEffect(rereadNotes, []);

@@ -1,7 +1,7 @@
 import { useEffect } from "react";
 import type { NoteEntry } from "./client";
 import { MenuItem, Popup, useToggled } from "./menu";
-import { noteName, rereadNotes, useNoteEntries } from "./notelist";
+import { noteName, readNotesOnce, useNoteEntries } from "./notelist";
 import { showNote } from "./notes";
 import { Chevron } from "./signs";
 import { useWords, type Words } from "./words";
@@ -9,8 +9,9 @@ import "./citedby.css";
 
 // 被 N 篇笔记引用, in the reader's head, where notes cite the item on show: a press opens the note
 // beside the reader, in the 笔记 tab, and where more than one cites it a short menu chooses which,
-// the one changed last first. Nothing is shown where no note cites it. The notes are read again
-// as another item is opened, for what another tab changed.
+// the one changed last first. Nothing is shown where no note cites it. It counts from the list of
+// notes the page holds, which opening an item does not read again: the page reads it as it first
+// needs it, and again as it comes back into view (notelist.ts).
 
 const CITED_BY: Words<(count: number) => string> = {
   zh: (count) => `被 ${count} 篇笔记引用`,
@@ -37,7 +38,7 @@ export function CitedBy({ itemId }: { itemId: string }) {
   const say = useWords();
   const notes = useNoteEntries();
   const toggled = useToggled("right");
-  useEffect(rereadNotes, [itemId]);
+  useEffect(readNotesOnce, []);
   const citing = notes.state === "ready" ? citingNotes(notes.value, itemId) : [];
   const [first] = citing;
   if (first === undefined) {
