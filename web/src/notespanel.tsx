@@ -12,7 +12,6 @@ import type { Opener } from "./chat";
 import type { Citing } from "./citing";
 import type { NoteEntry } from "./client";
 import { ADD_TO_NOTE, RETRY } from "./commonwords";
-import { useAddress } from "./links";
 import { reasonOf } from "./loading";
 import { failureText, onSessions, strandedNotes, useHeld } from "./notekeeping";
 import {
@@ -29,13 +28,16 @@ import {
   useOpenings,
 } from "./notelist";
 import type { Seat } from "./seat";
-import { spaceShown } from "./spaces";
 import { CLOCK, DAY_OF_ANOTHER_YEAR, DAY_OF_THIS_YEAR } from "./when";
 import { FORMAT_LANGUAGES, useWords, type Say, type Words } from "./words";
 import "./notes.css";
 
-// The editor is fetched when a note is first opened.
-const NoteEditor = lazy(() => import("./noteeditor"));
+// The editor is fetched when a note is first opened, here or in the notes space, by one loader
+// for both: once fetched it is drawn at once in either. A place with a loader of its own would
+// wait for it a moment as it first takes a note from the other, and React would draw the editor
+// a while before it puts it on the page, which TipTap takes for an editor never put there: it
+// ends that editor, and what the place does with it as it is put on the page fails.
+export const NoteEditor = lazy(() => import("./noteeditor"));
 
 // When a note was changed: the day and the time in this year, the date in another. Chinese
 // writes the day in figures, 12/3 13:05, and English as the app's other times are told
@@ -268,17 +270,19 @@ class EditorBoundary extends Component<{ children: ReactNode }, { reason: string
 // the notes space has not taken it.
 export function NotesPanel({
   seat,
+  reading,
   citing,
   onOpen,
 }: {
   seat: Seat | undefined;
+  reading: boolean;
   citing: Citing;
   onOpen: Opener;
 }) {
   const say = useWords();
   const opened = useOpenedNote();
   const openings = useOpenings();
-  const held = useHeld("side", opened, spaceShown(useAddress()) === "read");
+  const held = useHeld("side", opened, reading);
   if (opened === undefined) {
     return <NoteList seat={seat} />;
   }

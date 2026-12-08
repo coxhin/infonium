@@ -951,7 +951,11 @@ function letGoOf(place: NotePlace, given: string): void {
 
 // Whether the place draws the editor of the note it has open: one place at a time holds a note,
 // the one on show where it has the note open, or else the first that opened it. The place on show
-// takes the note before the window is painted.
+// takes the note before the window is painted. Both places are told whether they are on show by
+// the app's one drawing of the address: a place that read the address from the window itself, as
+// it is drawn again before the window says the address changed (the column is, for the note a
+// turn to the reading space opens there), would be on show while the other still was, and each
+// would take the note from the other.
 export function useHeld(place: NotePlace, noteId: string | undefined, shown: boolean): boolean {
   const holder = useSyncExternalStore(onHolding, () =>
     noteId === undefined ? undefined : holders.get(currentId(noteId)),

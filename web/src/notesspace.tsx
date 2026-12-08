@@ -1,6 +1,5 @@
 import {
   Component,
-  lazy,
   Suspense,
   useEffect,
   useMemo,
@@ -38,6 +37,7 @@ import {
   type FolderOf,
 } from "./notescopes";
 import { CitedSources, citedItems, type Opening } from "./notesources";
+import { NoteEditor } from "./notespanel";
 import { moveSpace, type NotesState } from "./spaces";
 import { Moment, toldDay, useNow } from "./when";
 import { useOneColumn } from "./windowwidth";
@@ -50,9 +50,6 @@ import "./notesspace.css";
 // in the note is looked at beside it first; its item is opened in the reading space from there
 // (jump ②). In one column the list stands alone until a note is opened, and the note with what
 // stands beside it after.
-
-// The editor is fetched when a note is first opened, as beside the reader.
-const NoteEditor = lazy(() => import("./noteeditor"));
 
 const SCOPE_NAMES: Record<Exclude<NotesScope["kind"], "folder">, Words> = {
   all: { zh: "全部笔记", en: "All notes" },

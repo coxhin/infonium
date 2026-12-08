@@ -16,13 +16,11 @@ import { DigestPanel } from "./digest";
 import { Announcer } from "./announce";
 import { openedFrom } from "./menu";
 import { MODEL_WORDS, ModelMenu, useModelChoice } from "./modelchoice";
-import { useAddress } from "./links";
 import { NotebookPanel, useNotebookAsked } from "./notebook";
 import { tookTurn, useTurn } from "./notes";
 import { isOneColumn, useOneColumn, useWidthPassed } from "./windowwidth";
 import type { Seat, Unshown } from "./seat";
 import { SIDE_COLUMN_ID, SIDE_FOLD_CONTROL, useSideFold } from "./sidefold";
-import { spaceShown } from "./spaces";
 import { useWords, wordsNow, type Words } from "./words";
 import "./side.css";
 
@@ -179,12 +177,15 @@ export function SideColumn({
   seated,
   unshown,
   pointer,
+  reading,
   onOpen,
 }: {
   selected: string | undefined;
   seated: Seat | undefined;
   unshown: Unshown | undefined;
   pointer: Pointer;
+  // Whether the reading space is on show, as the app draws the address.
+  reading: boolean;
   onOpen: (itemId: string) => void;
 }) {
   const say = useWords();
@@ -250,7 +251,6 @@ export function SideColumn({
   // on show: the 笔记 tab comes on show, unfolded, with the note open in it, and the passage glows
   // once the reader shows the item at the link the turn went to.
   const turned = useTurn();
-  const reading = spaceShown(useAddress()) === "read";
   useEffect(() => {
     if (turned === undefined || !reading) {
       return;
@@ -382,6 +382,7 @@ export function SideColumn({
             selected={selected}
             seat={seat}
             shown={tab === "notes"}
+            reading={reading}
             citing={citing}
             onOpen={openAt}
           />

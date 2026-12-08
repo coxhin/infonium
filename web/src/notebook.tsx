@@ -46,12 +46,15 @@ export function NotebookPanel({
   selected,
   seat,
   shown,
+  reading,
   citing,
   onOpen,
 }: {
   selected: string | undefined;
   seat: Seat | undefined;
   shown: boolean;
+  // Whether the reading space is on show, as the app draws the address.
+  reading: boolean;
   citing: Citing;
   onOpen: Opener;
 }) {
@@ -93,7 +96,7 @@ export function NotebookPanel({
         )}
       </div>
       <div className="notebook-part" hidden={part !== "notes"}>
-        <NotesPanel seat={seat} citing={citing} onOpen={onOpen} />
+        <NotesPanel seat={seat} reading={reading} citing={citing} onOpen={onOpen} />
       </div>
       <NotedFoot />
     </div>

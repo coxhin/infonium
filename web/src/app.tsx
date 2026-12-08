@@ -891,6 +891,7 @@ function Shell() {
       seated={seated}
       unshown={unshown}
       pointer={pointer}
+      reading={shown === "read"}
       onOpen={openItem}
     />
   );
