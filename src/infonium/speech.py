@@ -103,8 +103,8 @@ def cut_sliver(loudness: list[float]) -> int:
 
 
 def decoded(audio: AudioTrack) -> Generator[bytes]:
-    # The kept sound of a recording as the decoder gives it, a sliver at a time; the last
-    # may be a short one. Nothing here sets the sound on its timeline: kept sound is on it.
+    # The heard sound of a recording as the decoder gives it, a sliver at a time; the last
+    # may be a short one. Nothing here sets the sound on its timeline: heard sound is on it.
     command = [
         *FFMPEG,
         "-ac",
@@ -224,7 +224,7 @@ def utterances_of(recognition: Recognition, piece: Piece) -> list[Utterance]:
 
 
 def transcribe(audio: AudioTrack, recogniser: Recogniser, changes: Sequence[Seconds]) -> Transcript:
-    # What is spoken in the kept sound of a recording, as a recogniser behind OpenAI's
+    # What is spoken in the heard sound of a recording, as a recogniser behind OpenAI's
     # transcription API hears it, in which the speakers change at the moments given. The
     # recogniser detects the language, piece by piece. A recording without speech has no
     # utterances.

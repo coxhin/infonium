@@ -174,7 +174,7 @@ NATIVE_DOWNLOADS = {"default": "native"}
 FFMPEG_HELD = {"ffmpeg_i": [PROTOCOL_WHITELIST, "file,crypto,data"]}
 NATIVE_PROTOCOLS = "^(?:https?|m3u8_native|m3u8|http_dash_segments|http_dash_segments_generator)$"
 # A format without a picture before any with one, of those with a picture the smallest, and
-# sound in the coding that is kept before other sound: only the sound is kept.
+# sound in the coding that is heard as it comes before other sound: only the sound is kept.
 SOUND_FORMATS = f"bestaudio[protocol~='{NATIVE_PROTOCOLS}']/best[protocol~='{NATIVE_PROTOCOLS}']"
 FORMAT_ORDER = ["+res", f"acodec:{AAC}"]
 DOWNLOAD_NAME = "download.%(ext)s"
