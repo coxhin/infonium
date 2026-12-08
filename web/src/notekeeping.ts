@@ -326,7 +326,16 @@ export function startNote(): string {
   readCount += 1;
   sessions.set(noteId, {
     ...readyFrom(
-      { id: noteId, title: "", markdown: "", passages: [], made: now, changed: now, edition: 0 },
+      {
+        id: noteId,
+        title: "",
+        markdown: "",
+        passages: [],
+        made: now,
+        changed: now,
+        edition: 0,
+        pinned: null,
+      },
       readCount,
     ),
     unborn: true,

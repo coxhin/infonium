@@ -72,6 +72,7 @@ function listed(note: Note): void {
     title: note.title,
     made: note.made,
     changed: note.changed,
+    pinned: note.pinned,
     items: [...new Set(note.passages.map((passage) => passage.item))],
   };
   const others = notes.value.filter((held) => held.id !== note.id);
