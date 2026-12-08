@@ -1455,6 +1455,11 @@ export interface components {
              */
             made: string;
             /**
+             * Opening
+             * @description The first 240 characters of the note's Markdown, or all of it where it is shorter, cut wherever that falls.
+             */
+            opening: string;
+            /**
              * Pinned
              * @description When the note was pinned, by which pinned notes can be put the one pinned last first; none where it is not pinned. Pinning a pinned note again keeps this time, and unpinning it and pinning it again gives it a new one.
              */

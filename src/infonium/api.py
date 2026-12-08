@@ -242,6 +242,9 @@ HEARD_PAGE_HEADERS = {
 # How many pages built for documents are kept, those asked for last; a page of a megabyte
 # takes a fifth of a second to build.
 PAGES_KEPT = 8
+# How many characters of a note's Markdown its entry gives, from its start: enough for a list
+# to show the note's first sentence without reading the whole note.
+OPENING_CHARACTERS = 240
 SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
 FETCH_SITE = "sec-fetch-site"
 SAME_ORIGIN = "same-origin"
@@ -780,10 +783,16 @@ class ItemHighlights(BaseModel):
 
 
 class NoteEntry(BaseModel):
-    # A note as a list of notes shows it: what it is called, when it was first written and
-    # last changed, when it was pinned, and the items its passages lie in.
+    # A note as a list of notes shows it: what it is called, how its Markdown begins, when it
+    # was first written and last changed, when it was pinned, and the items its passages lie in.
     id: str
     title: str
+    opening: str = Field(
+        description=(
+            f"The first {OPENING_CHARACTERS} characters of the note's Markdown, or all of it where"
+            " it is shorter, cut wherever that falls."
+        )
+    )
     made: AwareDatetime
     changed: AwareDatetime
     pinned: PinTime
@@ -1809,6 +1818,7 @@ def note_entry(listing: NoteListing) -> NoteEntry:
     return NoteEntry(
         id=listing.text.id,
         title=listing.text.title,
+        opening=listing.text.markdown[:OPENING_CHARACTERS],
         made=listing.text.made,
         changed=listing.text.changed,
         pinned=listing.pinned,

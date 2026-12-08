@@ -1,13 +1,6 @@
 import { useEffect, useSyncExternalStore } from "react";
 import { kept } from "./browserkeeping";
-import {
-  listNotes,
-  readNote,
-  Refused,
-  removeNote,
-  type Note,
-  type NoteEntry,
-} from "./client";
+import { listNotes, Refused, removeNote, type Note, type NoteEntry } from "./client";
 import type { Loaded } from "./loading";
 import { firstWords } from "./notemarkdown";
 import {
@@ -29,6 +22,9 @@ import type { Say, Words } from "./words";
 
 const LOADING: Loaded<never> = { state: "loading" };
 const NOT_FOUND = 404;
+// How many characters of a note's Markdown its entry gives, from its start (OPENING_CHARACTERS
+// in api.py).
+const OPENING_CHARACTERS = 240;
 
 const listeners = new Set<() => void>();
 let notes: Loaded<NoteEntry[]> = LOADING;
@@ -38,9 +34,6 @@ let opened: string | undefined;
 let openings = 0;
 let left: string | undefined;
 let justMade: string | undefined;
-// The first words of notes without a title, read for the list, by the note and when it was
-// changed.
-const firstWordsRead = new Map<string, { changed: string; words: Loaded<string> }>();
 
 function tell(): void {
   listeners.forEach((notify) => notify());
@@ -70,6 +63,7 @@ function listed(note: Note): void {
   const entry: NoteEntry = {
     id: note.id,
     title: note.title,
+    opening: [...note.markdown].slice(0, OPENING_CHARACTERS).join(""),
     made: note.made,
     changed: note.changed,
     pinned: note.pinned,
@@ -191,44 +185,10 @@ function heldMarkdown(noteId: string): string | undefined {
 }
 
 // What a note without a title is called in the list: its first words, from what is written in
-// it this visit or read for the purpose.
-export function useFirstWords(entry: NoteEntry): Loaded<string> {
-  const words = useSyncExternalStore(
-    onChange,
-    () => heldMarkdown(entry.id) ?? firstWordsRead.get(entry.id),
-  );
-  useEffect(() => {
-    const read = firstWordsRead.get(entry.id);
-    if (
-      entry.title !== "" ||
-      heldMarkdown(entry.id) !== undefined ||
-      read?.changed === entry.changed
-    ) {
-      return;
-    }
-    firstWordsRead.set(entry.id, { changed: entry.changed, words: LOADING });
-    tell();
-    readNote(entry.id).then(
-      (note) => {
-        firstWordsRead.set(entry.id, {
-          changed: entry.changed,
-          words: { state: "ready", value: firstWords(note.markdown) },
-        });
-        tell();
-      },
-      (error: unknown) => {
-        firstWordsRead.set(entry.id, {
-          changed: entry.changed,
-          words: { state: "failed", reason: failureText(error) },
-        });
-        tell();
-      },
-    );
-  }, [entry.id, entry.changed, entry.title]);
-  if (typeof words === "string") {
-    return { state: "ready", value: firstWords(words) };
-  }
-  return words?.words ?? LOADING;
+// it this visit, or from how its entry says it begins.
+export function useFirstWords(entry: NoteEntry): string {
+  const held = useSyncExternalStore(onChange, () => heldMarkdown(entry.id));
+  return firstWords(held ?? entry.opening);
 }
 
 // Makes an empty note, at the first edition, and opens it.
@@ -250,7 +210,6 @@ export async function dropNote(noteId: string): Promise<void> {
     }
   }
   forget(noteId);
-  firstWordsRead.delete(noteId);
   if (notes.state === "ready") {
     notes = { state: "ready", value: notes.value.filter((entry) => entry.id !== noteId) };
   }

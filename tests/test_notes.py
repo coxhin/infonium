@@ -34,6 +34,8 @@ EXAMPLES = settings(max_examples=20, suppress_health_check=[HealthCheck.function
 FEW_EXAMPLES = settings(max_examples=8, suppress_health_check=[HealthCheck.function_scoped_fixture])
 TITLE_CHARACTERS = 200
 MARKDOWN_CHARACTERS = 500_000
+# How many characters of a note's Markdown its entry gives, from its start.
+OPENING_CHARACTERS = 240
 PASSAGE_ID_CHARACTERS = 32
 PASSAGE_ID = r"[0-9a-z]{1,32}"
 NOWHERE_NOTE = "nowhere"
@@ -189,14 +191,15 @@ def test_a_note_is_kept_and_given_back_as_it_was_written(
         {
             "id": view["id"],
             "title": title,
+            "opening": markdown[:OPENING_CHARACTERS],
             "made": view["made"],
             "changed": view["changed"],
             "pinned": None,
             "items": items_once(draft, item_of),
         }
     ], (
-        "the notes of the library do not list the note, not pinned, with the items of its "
-        "passages, each once"
+        "the notes of the library do not list the note, not pinned, with how its Markdown "
+        "begins and the items of its passages, each once"
     )
 
 

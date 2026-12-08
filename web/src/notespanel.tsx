@@ -59,7 +59,6 @@ const SOURCES: Words<(count: number) => string> = {
   en: (count) =>
     count === 0 ? "No citations" : count === 1 ? "Cites 1 item" : `Cites ${count} items`,
 };
-const UNTITLED_NOTE: Words = { zh: "无题笔记", en: "Untitled note" };
 const CITES_THIS_ITEM: Words = { zh: "· 引自本篇", en: "· Cites this item" };
 const DELETE_NOTE: Words<(name: string) => string> = {
   zh: (name) => `删除笔记“${name}”`,
@@ -108,10 +107,7 @@ function useNoteName(entry: NoteEntry): { name: string; titled: boolean } {
   if (entry.title.trim() !== "") {
     return { name: entry.title, titled: true };
   }
-  if (words.state === "ready") {
-    return { name: words.value === "" ? say(EMPTY_NOTE) : words.value, titled: false };
-  }
-  return { name: say(UNTITLED_NOTE), titled: false };
+  return { name: words === "" ? say(EMPTY_NOTE) : words, titled: false };
 }
 
 function NoteRow({ entry, here }: { entry: NoteEntry; here: boolean }) {
