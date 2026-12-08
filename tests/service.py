@@ -252,6 +252,8 @@ class App:
         self.model = model
         self.index = index
         self.running = True
+        # Whether the service has stopped: one that a judgment left standing has not.
+        self.stopped = False
 
     def link(self, url: str, **headers: str) -> httpx2.Response:
         return self.client.post("/api/items", json={"url": url}, headers=headers)
@@ -289,9 +291,13 @@ class App:
 
     def stop(self) -> None:
         # The service stopped, its library let go so that another may open it.
-        self.client.__exit__(None, None, None)
+        self.exit()
         self.store.lock.release()
         self.running = False
+
+    def exit(self) -> None:
+        self.client.__exit__(None, None, None)
+        self.stopped = True
 
     @contextmanager
     def served(self) -> Iterator[httpx2.Client]:

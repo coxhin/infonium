@@ -1,16 +1,21 @@
 import shutil
 import socket
 import sys
+import threading
+import time
 from collections.abc import Callable, Iterator
 from functools import cache
 from pathlib import Path
 
 import httpx
 import pytest
+import sqlalchemy
 from fastapi.testclient import TestClient
 from hypothesis import settings
 from playwright.sync_api import Browser, sync_playwright
 from pydantic import SecretStr
+from sqlalchemy.engine.interfaces import DBAPIConnection
+from sqlalchemy.pool import ConnectionPoolEntry, Pool
 
 from infonium import api, egress, embedding, intake, media, search, speech
 from infonium.language_model import WireApi
@@ -81,6 +86,35 @@ SETTING_HINT = {
     "ffmpeg": "put ffmpeg and ffprobe on the PATH",
     "mineru": "set INFONIUM_PDF_ENGINE or put mineru on the PATH",
 }
+# The names the service gives the threads of its workers. Its stopping leaves the work they have
+# under way to end on its own.
+SERVICE_WORKERS = (
+    "poller",
+    "poll-watch",
+    "reader",
+    "picture",
+    "indexer",
+    "namer",
+    "translator",
+    "translation-request",
+)
+# How long that work may go on once the service has stopped and the test has let go of all it
+# held.
+WORK_END_SECONDS = 30.0
+
+
+def service_work() -> set[threading.Thread]:
+    return {thread for thread in threading.enumerate() if thread.name.startswith(SERVICE_WORKERS)}
+
+
+def work_going_on(before: set[threading.Thread], seconds: float) -> list[str]:
+    # Waits, for the time given at most, until the service's work begun since the threads given
+    # has ended, and names what still goes on then.
+    deadline = time.monotonic() + seconds
+    while (working := service_work() - before) and time.monotonic() < deadline:
+        for thread in working:
+            thread.join(max(0.0, deadline - time.monotonic()))
+    return sorted(thread.name for thread in service_work() - before)
 
 
 def found_program(program: Path) -> Path | None:
@@ -205,6 +239,15 @@ def start_app(
         speakers=Path("no-such-speaker-engine"),
     )
     started: list[App] = []
+    # Every connection made to a database while the test runs, and the service's work that goes
+    # on from before it, which is not this test's.
+    made: list[DBAPIConnection] = []
+
+    def note(connection: DBAPIConnection, record: ConnectionPoolEntry) -> None:
+        made.append(connection)
+
+    sqlalchemy.event.listen(Pool, "connect", note)
+    before = service_work()
     # The service's own providers of its namer, its translator, its poller and its models, called
     # anew for each start.
     made_namer = api.namer.__wrapped__
@@ -270,9 +313,29 @@ def start_app(
     # and so is a fetch the stand-in site holds, so that its reading ends.
     embedder.reset()
     site.let_go()
-    for app in started:
-        if app.running:
-            app.client.__exit__(None, None, None)
+    # The service stops its workers without waiting for the work they have under way. A poll, a
+    # reading or the index's work that goes on after the library has closed puts the connection
+    # it used back into the pool the closing let go of, or opens one anew, and nothing closes
+    # either: the collector finds it open in a later test, and warns. So that work is waited for,
+    # and every connection the test made is closed. A service that a judgment left standing
+    # never stops, and its test has failed: nothing of it is waited for.
+    try:
+        for app in started:
+            if app.running:
+                app.exit()
+        standing = any(not app.stopped for app in started)
+        going_on = [] if standing else work_going_on(before, WORK_END_SECONDS)
+    finally:
+        sqlalchemy.event.remove(Pool, "connect", note)
+    if going_on:
+        pytest.fail(
+            f"the service's work went on {WORK_END_SECONDS:g} seconds after it stopped and the"
+            f" test let go of all it held, so its connections to the library stay open:"
+            f" {', '.join(going_on)}"
+        )
+    if not standing:
+        for connection in made:
+            connection.close()
 
 
 @pytest.fixture
