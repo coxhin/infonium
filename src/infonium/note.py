@@ -1,4 +1,5 @@
 import json
+from collections.abc import Sequence
 from datetime import datetime
 from typing import Annotated, Self
 from uuid import uuid4
@@ -460,13 +461,12 @@ class Notes:
         self.remove_pin(note_id)
         return self.listing(note_id)
 
-    def kept_notes(self, *where: sqlalchemy.ColumnElement[bool]) -> list[KeptNote]:
-        # The owner's notes, each with when it was pinned and its passages, read by one
-        # statement.
+    def kept_note(self, note_id: str) -> KeptNote:
+        # The owner's note, with when it was pinned and its passages, read by one statement: a
+        # row for each of its passages, in their order, or one where it has none.
         passage_body = note_passage_table.c.body.label(PASSAGE_BODY)
         rows = self.connection.execute(
             sqlalchemy.select(
-                note_table.c.id,
                 note_table.c.format,
                 note_table.c.body,
                 note_pin_table.c.pinned,
@@ -488,26 +488,21 @@ class Notes:
                     ),
                 )
             )
-            .where(note_table.c.owner == self.owner, *where)
-            .order_by(note_table.c.id, note_passage_table.c.position)
-        )
-        notes: dict[str, KeptNote] = {}
-        for note_id, note_format, note_body, pinned, item_id, body in rows:
-            if note_id not in notes:
-                notes[note_id] = KeptNote(
-                    text=note_text(note_format, note_body), pinned=kept_time(pinned), passages=[]
-                )
-            if body is not None:
-                notes[note_id].passages.append(
-                    KeptPassage(item_id=item_id, note_passage=NotePassage.model_validate_json(body))
-                )
-        return list(notes.values())
-
-    def kept_note(self, note_id: str) -> KeptNote:
-        found = self.kept_notes(note_table.c.id == note_id)
-        if not found:
+            .where(note_table.c.owner == self.owner, note_table.c.id == note_id)
+            .order_by(note_passage_table.c.position)
+        ).all()
+        if not rows:
             raise missing_note(note_id)
-        return found[0]
+        note_format, note_body, pinned, _, _ = rows[0]
+        return KeptNote(
+            text=note_text(note_format, note_body),
+            pinned=kept_time(pinned),
+            passages=[
+                KeptPassage(item_id=item_id, note_passage=NotePassage.model_validate_json(body))
+                for _, _, _, item_id, body in rows
+                if body is not None
+            ],
+        )
 
     def shown(self, note_id: str) -> ShownNote:
         kept = self.kept_note(note_id)
@@ -527,12 +522,15 @@ class Notes:
             ],
         )
 
-    def listings(self, note_id: str | None = None) -> list[NoteListing]:
-        # The owner's notes as a list gives them, or the one of the id given, read by one
-        # statement, one row for each note: its Markdown is cut to its opening in the statement,
-        # and the places and items of the passages are gathered by note apart from the notes'
-        # rows, so that what is read of a note does not grow with its Markdown, nor its body be
-        # read once for each of its passages.
+    def listing_rows(
+        self, note_id: str | None = None
+    ) -> Sequence[sqlalchemy.Row[str, str, str, str, str, str | None, str | None]]:
+        # The owner's notes as the list of notes reads them, or the one of the id given, by one
+        # statement, one row for each note: its id, title and opening, when it was made, changed
+        # and pinned, and the places and items of its passages. Its Markdown is cut to its opening
+        # in the statement wherever SQLite can cut it (kept_opening), and the places and items of
+        # the passages are gathered by note apart from the notes' rows, so that what is read of a
+        # note does not grow with its Markdown, nor its body be read once for each of its passages.
         noted = [note_table.c.owner == self.owner]
         cited = [note_passage_table.c.owner == self.owner]
         if note_id is not None:
@@ -551,7 +549,7 @@ class Notes:
             .group_by(note_passage_table.c.note_id)
             .subquery()
         )
-        rows = self.connection.execute(
+        return self.connection.execute(
             sqlalchemy.select(
                 note_table.c.id,
                 kept_title,
@@ -571,7 +569,12 @@ class Notes:
                 ).outerjoin(placed, placed.c.note_id == note_table.c.id)
             )
             .where(*noted)
-        )
+        ).all()
+
+    def listings(self, note_id: str | None = None) -> list[NoteListing]:
+        # The owner's notes as a list gives them, or the one of the id given, each opening cut
+        # where it was read whole.
+        rows = self.listing_rows(note_id)
         return [
             NoteListing(
                 id=listed_id,

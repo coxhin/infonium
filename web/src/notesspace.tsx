@@ -150,6 +150,7 @@ const TAB_NAMES: Record<Tab, Words> = {
   highlights: { zh: "高亮", en: "Highlights" },
 };
 const READING_NOTE: Words = { zh: "正在读取笔记…", en: "Reading the note…" };
+const NOTE_UNOPENED: Words = { zh: "打不开这篇笔记。", en: "This note could not be opened." };
 
 function sameScope(one: NotesScope, other: NotesScope): boolean {
   return (
@@ -465,6 +466,10 @@ export function NotesSpace({
     passageId: undefined,
   });
   const pressedNow = pressed.opening === openings ? pressed.passageId : undefined;
+  // The opening whose editor failed. The note is read by its editor, so for that opening what it
+  // cites is never read.
+  const [failedOpening, setFailedOpening] = useState<number>();
+  const editorFailed = failedOpening === openings;
   const [tab, setTab] = useState<Tab>("sources");
   const held = useHeld("space", shown, state.shown);
   const session = useSession(shown ?? "");
@@ -612,7 +617,13 @@ export function NotesSpace({
         ) : (
           <EditorBoundary
             key={openings}
-            failed={(why) => <p className="status failed notes-nothing">{why}</p>}
+            failed={(why) => (
+              <>
+                {oneColumn && <div className="note-head">{place.back}</div>}
+                <p className="status failed notes-nothing">{why}</p>
+              </>
+            )}
+            onFailed={() => setFailedOpening(openings)}
           >
             <Suspense fallback={<p className="status notes-nothing">{say(LOADING_EDITOR)}</p>}>
               <NoteEditor noteId={shown} place={place} />
@@ -652,6 +663,8 @@ export function NotesSpace({
             >
               {session?.state === "failed" ? (
                 <p className="status failed">{session.reason}</p>
+              ) : items === undefined && editorFailed ? (
+                <p className="status failed">{say(NOTE_UNOPENED)}</p>
               ) : items === undefined ? (
                 <p className="status">{say(READING_NOTE)}</p>
               ) : (

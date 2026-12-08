@@ -212,10 +212,11 @@ export function rereadNotes(): void {
   );
 }
 
-// Reads the list of notes where the page has not read it yet, as for what follows them without
-// listing them, as 被 N 篇笔记引用 does.
+// Reads the list of notes where the page has not read it yet, or where its last reading failed,
+// as for what follows them without listing them, as 被 N 篇笔记引用 does. A list read, or one on
+// its way, is not asked for again: a list that failed is loading once another reading begins.
 export function readNotesOnce(): void {
-  if (listReadings === 0) {
+  if (listReadings === 0 || notes.state === "failed") {
     rereadNotes();
   }
 }

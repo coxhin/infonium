@@ -15,8 +15,10 @@ from tests.test_notes import note_draft, note_of, notes, written
 # The notes space in a browser (docs/reference.md, "The notes space"): the app, built as it is
 # served, against the service with its stand-ins, in Chrome at 1600 pixels. What is typed in the
 # notes space just before jump ② is in the column beside the reader and in the service, with one
-# editor of the note in the page; and a note that 记到笔记 makes beside the reader is listed by the
-# notes space at once, with its counts, though the list of notes is not read again.
+# editor of the note in the page; a note that 记到笔记 makes beside the reader is listed by the
+# notes space at once, with its counts, though the list of notes is not read again; and where the
+# page's first reading of the list of notes fails, a reader's head drawn after reads it again, and
+# counts the notes that cite its item.
 APP_PORT = 9057
 # How often a test looks again for what it waits for.
 LOOK_SECONDS = 0.1
@@ -29,7 +31,9 @@ BLOCKS = [
     "Gulls followed the wake as far as the lighthouse.",
 ]
 TYPED = "typed just before the jump"
-LIST_OF_NOTES = f"GET {api.API_PREFIX}/notes"
+# Where the page reads the list of notes.
+NOTES_PATH = f"{api.API_PREFIX}notes"
+LIST_OF_NOTES = f"GET {NOTES_PATH}"
 # The switch's segments, in their order: the reading, the notes and the subscriptions space.
 READ, NOTES = range(2)
 # The notes space's scopes whose counts a note citing an item in no folder, changed now, adds to.
@@ -85,7 +89,7 @@ def lists_a_note_made_beside_the_reader(page: Page, base: str, app: App, item: s
     lists: list[str] = []
 
     def heard(request: Request) -> None:
-        if request.method == "GET" and request.url.endswith(f"{api.API_PREFIX}/notes"):
+        if request.method == "GET" and request.url.endswith(NOTES_PATH):
             lists.append(LIST_OF_NOTES)
 
     page.on("request", heard)
@@ -121,12 +125,28 @@ def lists_a_note_made_beside_the_reader(page: Page, base: str, app: App, item: s
     assert lists[read:] == [], "the notes space read the list of notes again to list the note"
 
 
+def reads_again_a_list_that_failed(page: Page, base: str, app: App, item: str, other: str) -> None:
+    # The page's first reading of the list answers 500, on an item no note cites; a head drawn
+    # after reads it again, and the head of the item opened next counts the notes that cite it.
+    page.route(f"**{NOTES_PATH}", lambda route: route.fulfill(status=500), times=1)
+    with page.expect_response(lambda answer: answer.url.endswith(NOTES_PATH)):
+        page.goto(f"{base}/#/items/{other}")
+    page.evaluate("(link) => { location.hash = link; }", f"#/items/{item}")
+    cited_by = f"被 {sum(item in entry['items'] for entry in notes(app))} 篇笔记引用"
+    head = page.locator(".reading-head .cited-by")
+    assert within(
+        KEPT_SECONDS, lambda: head.count() == 1 and head.get_attribute("aria-label") == cited_by
+    ), "the reader's head does not read again a list of notes whose first reading failed"
+
+
 @pytest.mark.chrome
 @pytest.mark.enable_socket
-def test_in_chrome_a_note_is_handed_over_whole_and_a_note_made_beside_the_reader_is_listed(
+def test_in_chrome_a_note_goes_over_whole_one_made_beside_is_listed_and_a_failed_list_is_read_again(
     app: App, built: Path, chrome: Path
 ) -> None:
-    [source] = keep_sources(app.store, LOCAL_OWNER, [("Harbour log", BLOCKS)])
+    [source, other] = keep_sources(
+        app.store, LOCAL_OWNER, [("Harbour log", BLOCKS), ("Tide table", BLOCKS)]
+    )
     cited = passage(source.document, BLOCKS, [(0, 0, len(BLOCKS[0]))])
     note = written(
         app, note_draft("Harbour", "Start.\n\nSee [the ferry](passage:ferry).", [("ferry", cited)])
@@ -143,5 +163,7 @@ def test_in_chrome_a_note_is_handed_over_whole_and_a_note_made_beside_the_reader
             hands_over_what_was_typed(page, base, app, note, source.item)
             page = browser.new_page(viewport=WINDOW)
             lists_a_note_made_beside_the_reader(page, base, app, source.item)
+            page = browser.new_page(viewport=WINDOW)
+            reads_again_a_list_that_failed(page, base, app, source.item, other.item)
         finally:
             browser.close()

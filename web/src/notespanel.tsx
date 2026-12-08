@@ -241,15 +241,20 @@ function EditorFailure({ reason }: { reason: string }) {
 }
 
 // A note's editor, in the notebook and in the notes space: one that could not be fetched, or
-// failed while it was on show, is replaced by why, framed as the place it stands in frames it.
+// failed while it was on show, is replaced by why, framed as the place it stands in frames it. A
+// place that draws more of the note than the editor is told that it failed.
 export class EditorBoundary extends Component<
-  { children: ReactNode; failed: (why: ReactNode) => ReactNode },
+  { children: ReactNode; failed: (why: ReactNode) => ReactNode; onFailed?: () => void },
   { reason: string | undefined }
 > {
   state: { reason: string | undefined } = { reason: undefined };
 
   static getDerivedStateFromError(error: unknown): { reason: string } {
     return { reason: reasonOf(error) };
+  }
+
+  componentDidCatch(): void {
+    this.props.onFailed?.();
   }
 
   render(): ReactNode {

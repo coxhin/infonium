@@ -10,8 +10,8 @@ import "./citedby.css";
 // 被 N 篇笔记引用, in the reader's head, where notes cite the item on show: a press opens the note
 // beside the reader, in the 笔记 tab, and where more than one cites it a short menu chooses which,
 // the one changed last first. Nothing is shown where no note cites it. It counts from the list of
-// notes the page holds, which opening an item does not read again: the page reads it as it first
-// needs it, and again as it comes back into view (notelist.ts).
+// notes the page holds, which opening an item reads again only where it could not be read: the
+// page reads it as it first needs it, and again as it comes back into view (notelist.ts).
 
 const CITED_BY: Words<(count: number) => string> = {
   zh: (count) => `被 ${count} 篇笔记引用`,
