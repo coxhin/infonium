@@ -1,9 +1,11 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import type { Subscription } from "./client";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import { pollSubscription, type Subscription } from "./client";
 import { OPENING, RETRY } from "./commonwords";
+import type { Placer } from "./folders";
 import { Interruption } from "./interruption";
-import { PostingList } from "./postinglist";
-import { SubscriptionHead } from "./subscriptionhead";
+import { usePress } from "./pressing";
+import { SubscriptionBar, SubscriptionHead } from "./subscriptionhead";
+import { SubscriptionItems } from "./subscriptionitems";
 import { useSubscriptionState } from "./subscriptionstate";
 import { useNow } from "./when";
 import { useWords, type Words } from "./words";
@@ -16,41 +18,65 @@ const UNOPENED: Words = {
   zh: "打不开这个订阅：",
   en: "This subscription could not be opened: ",
 };
+const SUBSCRIPTION: Words = { zh: "订阅", en: "Subscription" };
 
-// One subscription, open in the list column as the sidebar selected it: what is said of it, which
-// stays in place, and under it its head and its postings, which scroll, read again while they are
-// on show. The subscription as read here is told to the column, so that the sidebar's row of it
-// and its count of new items say the same. The postings are read again when an item is told as
-// seen; one opened at an item looks for that item's posting and brings it into view. One opened
-// as the answer to subscribing to a feed subscribed to already says so, until the reader does
-// something else.
+// The list of a subscription's new items alone, where the list column shows it in place of all
+// that the subscription brought: how many it holds, and the list.
+export type FreshOnly = { count: number; list: ReactNode };
+
+// One subscription, selected in the reading space: its head, which names it and stays in place,
+// what is said of it, and under that how its checks stand and what it brought, which scroll, read
+// again while they are on show; or its new items alone. The subscription as read here is told to
+// the column, so that the sidebar's row of it and its count of new items say the same. What it
+// brought is read again when an item is told as seen; one opened at an item looks for that item's
+// entry and brings it into view. One opened as the answer to subscribing to a feed subscribed to
+// already says so, until the reader does something else.
 export function SubscriptionPane({
   subscriptionId,
   sought,
   again,
+  listedTitle,
+  heading,
   selected,
   seen,
+  present,
+  placer,
+  subscriptionTitles,
+  subscriptionFolders,
+  freshOnly,
   onView,
   onGone,
   onChanged,
+  onListAll,
 }: {
   subscriptionId: string;
   sought: string | undefined;
   again: boolean;
+  // Its title as the list of subscriptions holds it, which names it while it is read.
+  listedTitle: string | undefined;
+  heading: RefObject<HTMLHeadingElement | null>;
   selected: string | undefined;
   seen: ReadonlySet<string>;
+  present: ReadonlySet<string>;
+  placer: Placer;
+  subscriptionTitles: ReadonlyMap<string, string>;
+  subscriptionFolders: ReadonlyMap<string, string>;
+  freshOnly: FreshOnly | undefined;
   onView: (subscription: Subscription) => void;
   onGone: (subscriptionId: string) => void;
   // What the library holds has changed by a press here.
   onChanged: () => void;
+  onListAll: () => void;
 }) {
   const say = useWords();
   const state = useSubscriptionState(subscriptionId, sought);
   const now = useNow();
+  const polling = usePress();
   const view = useRef<HTMLDivElement>(null);
   const { loaded } = state;
   const value = loaded.state === "ready" ? loaded.value : undefined;
   const subscription = value?.kind === "present" ? value.subscription : undefined;
+  const checking = subscription?.poll.kind === "underway" || polling.press.state === "asking";
 
   useEffect(() => {
     if (subscription !== undefined) {
@@ -86,7 +112,7 @@ export function SubscriptionPane({
     }
   }, [seen.size]);
 
-  // The posting of the item sought is brought into view once it is among those read.
+  // The entry of the item sought is brought into view once it is among those read.
   const broughtIntoView = useRef(sought === undefined);
   useLayoutEffect(() => {
     if (broughtIntoView.current || value?.kind !== "present") {
@@ -98,8 +124,22 @@ export function SubscriptionPane({
       ?.scrollIntoView({ block: "center" });
   }, [value]);
 
+  function check() {
+    if (!checking) {
+      polling.ask(() => pollSubscription(subscriptionId), state.answerSubscription);
+    }
+  }
+
   return (
     <div className="subscription-pane">
+      <SubscriptionBar
+        subscriptionId={subscriptionId}
+        title={subscription?.title ?? listedTitle ?? say(SUBSCRIPTION)}
+        site={subscription?.site ?? null}
+        checking={checking}
+        heading={heading}
+        onCheck={check}
+      />
       <div className="pane-bar">
         {state.interrupted && <Interruption refusal={state.refusal} />}
         {/* Stays in the page while it says nothing, so that what it comes to say is read out. */}
@@ -121,25 +161,33 @@ export function SubscriptionPane({
             <SubscriptionHead
               subscription={value.subscription}
               now={now}
-              onAnswer={state.answerSubscription}
+              checkPress={polling.press}
+              freshListed={freshOnly?.count}
+              onListAll={onListAll}
               onSeenAll={(answer) => {
                 state.answerSubscription(answer);
                 onChanged();
               }}
-              onRemoved={() => onGone(subscriptionId)}
+              onSeenAllFocus={() => heading.current?.focus({ preventScroll: true })}
             />
-            <PostingList
-              subscription={value.subscription}
-              postings={value.postings}
-              selected={selected}
-              seen={seen}
-              older={state.older}
-              onOlder={state.readOlder}
-              onPosting={(posting) => {
-                state.answerPosting(posting);
-                onChanged();
-              }}
-            />
+            {freshOnly?.list ?? (
+              <SubscriptionItems
+                subscription={value.subscription}
+                postings={value.postings}
+                subscriptionTitles={subscriptionTitles}
+                subscriptionFolders={subscriptionFolders}
+                selected={selected}
+                seen={seen}
+                present={present}
+                placer={placer}
+                older={state.older}
+                onOlder={state.readOlder}
+                onPosting={(posting) => {
+                  state.answerPosting(posting);
+                  onChanged();
+                }}
+              />
+            )}
           </>
         )}
       </div>

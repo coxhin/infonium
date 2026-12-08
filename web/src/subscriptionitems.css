@@ -1,0 +1,18 @@
+/* A subscription's list in the reading space: the rows of the items it brought, as a folder's list
+   draws them (listcolumn.css), among the grey rows of its entries not read yet (subscriptions.css),
+   which open nothing and so are not washed under the pointer. */
+@media (hover: hover) {
+  .library ul.subscription-items > li:not(:has(> a)):hover {
+    background: none;
+  }
+
+  .library ul.subscription-items > li:not(:has(> a)):hover small {
+    color: var(--ink-3);
+  }
+}
+
+/* When an item's entry came out stands after where it came from, and is never cut. */
+.library ul.subscription-items li > a .when {
+  flex: none;
+  white-space: pre;
+}

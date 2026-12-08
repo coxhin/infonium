@@ -21,9 +21,10 @@ import { isMenuKey, openingAt, type Opening } from "./menu";
 import { PlaceMenu } from "./placemenu";
 import {
   ALL,
+  grouped,
   keyOf,
-  ordered,
   selectionOfKey,
+  type Grouped,
   type MediaChoice,
   type Order,
   type Selection,
@@ -43,10 +44,6 @@ import { useWords, type Words } from "./words";
 
 const TREE: Words = { zh: "分类与订阅", en: "Folders and subscriptions" };
 
-// A folder as the tree shows it: the subscriptions in it, in the order chosen.
-type Branch = { folder: Folder; subscriptions: Subscription[] };
-type Shown = { branches: Branch[]; unfiled: Subscription[] };
-
 // What the tree shows: the folders, each with its subscriptions, and the subscriptions in no
 // folder, in the order chosen. Under a media, a folder or a subscription that holds no item of
 // it is left out, unless it is selected (kept), or holds the subscription selected, or is a
@@ -59,51 +56,27 @@ function shownOf(
   order: Order,
   kept: Selection | undefined,
   occupied: ReadonlySet<string>,
-): Shown {
-  const known = new Set(folders.map((folder) => folder.id));
+): Grouped {
   const keptSubscription = kept?.kind === "subscription" ? kept.subscriptionId : undefined;
-  const isShownSubscription = (subscription: Subscription) =>
-    media === "any" ||
-    tally.holdingSubscriptions.has(subscription.id) ||
-    subscription.id === keptSubscription;
-  const inFolder = new Map<string | null, Subscription[]>();
-  for (const subscription of subscriptions) {
-    const folder =
-      subscription.folder !== null && known.has(subscription.folder) ? subscription.folder : null;
-    inFolder.set(folder, [...(inFolder.get(folder) ?? []), subscription]);
-  }
-  const orderedSubscriptions = (listed: Subscription[]) =>
-    ordered(
-      listed.filter(isShownSubscription),
-      (subscription) => subscription.title,
-      (subscription) => tally.freshOfSubscription.get(subscription.id) ?? 0,
-      order,
-    );
   const holdingKept = subscriptions.find((each) => each.id === keptSubscription)?.folder;
-  const isShownFolder = (folder: Folder) =>
-    media === "any" ||
-    tally.holdingFolders.has(folder.id) ||
-    !occupied.has(folder.id) ||
-    (kept?.kind === "folder" && kept.folderId === folder.id) ||
-    holdingKept === folder.id;
-  return {
-    branches: ordered(
-      folders.filter(isShownFolder),
-      (folder) => folder.name,
-      (folder) => tally.freshInFolder.get(folder.id) ?? 0,
-      order,
-    ).map((folder) => ({
-      folder,
-      subscriptions: orderedSubscriptions(inFolder.get(folder.id) ?? []),
-    })),
-    unfiled: orderedSubscriptions(inFolder.get(null) ?? []),
-  };
+  return grouped(folders, subscriptions, tally, order, {
+    subscription: (subscription) =>
+      media === "any" ||
+      tally.holdingSubscriptions.has(subscription.id) ||
+      subscription.id === keptSubscription,
+    folder: (folder) =>
+      media === "any" ||
+      tally.holdingFolders.has(folder.id) ||
+      !occupied.has(folder.id) ||
+      (kept?.kind === "folder" && kept.folderId === folder.id) ||
+      holdingKept === folder.id,
+  });
 }
 
 // The rows the keyboard moves among, in the order they stand, each with the folder it stands
 // under, if any.
 function visibleRows(
-  shown: Shown,
+  shown: Grouped,
   folded: ReadonlySet<string>,
 ): { key: string; parent?: string }[] {
   return [

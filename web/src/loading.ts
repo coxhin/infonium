@@ -61,10 +61,13 @@ export type Watched<Value> = {
 // it is settled. A reading that went unanswered, as the caller tells such a failure, is tried
 // again after 1.5 seconds, the first among them; one the service refused, saying why, after a
 // minute. A settled value is read again after the interval the value read last gives, while the
-// page is visible, and at once when a page that was hidden past it is shown again.
+// page is visible, and at once when a page that was hidden past it is shown again. A value whose
+// watch is put to rest, as one of a space out of sight, is not read at all, and is read at once
+// when the watch wakes.
 export type Rereading<Value> = {
   interval?: (value: Value) => number;
   unanswered: (error: unknown) => boolean;
+  resting?: boolean;
 };
 
 type Watch<Value> = {
@@ -179,6 +182,9 @@ export function useWatched<Value>(
     if (!onShow) {
       setWatched({ loaded: { state: "loading" }, interrupted: false, refusal: undefined });
     }
+    if (rereading?.resting === true) {
+      return undefined;
+    }
     if (rereading?.interval !== undefined) {
       document.addEventListener("visibilitychange", onVisibility);
     }
@@ -189,7 +195,7 @@ export function useWatched<Value>(
       hurry.current = undefined;
       document.removeEventListener("visibilitychange", onVisibility);
     };
-  }, [key, round]);
+  }, [key, round, rereading?.resting]);
   // A value put on show here may be unsettled though the value loaded last was not.
   useEffect(() => {
     if (watched.loaded.state === "ready" && latestUnsettled.current(watched.loaded.value)) {

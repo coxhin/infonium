@@ -20,10 +20,11 @@ const OUT_OF_FOLDER: Words = { zh: "移出分类", en: "Move out of folder" };
 const MOVING: Words = { zh: "正在移动…", en: "Moving…" };
 const NOT_MOVED: Words = { zh: "没有移动：", en: "Not moved: " };
 
-// The menu of a subscription or of a hand-added item that moves it: to one of the folders, the
-// one it is in marked; to a folder made here, whose name the menu asks for in its place; or out
-// of the folder it is in. The menu stays open while the service is asked, and says there why it
-// refused, so that another choice can be made.
+// The menu of a subscription or of a hand-added item that moves it, or of several subscriptions
+// at once: to one of the folders, the one it is in marked; to a folder made here, whose name the
+// menu asks for in its place; or out of the folder it is in. Several in different places have no
+// folder marked, and are moved out of folders where any is in one. The menu stays open while the
+// service is asked, and says there why it refused, so that another choice can be made.
 export function PlaceMenu({
   opening,
   what,
@@ -37,7 +38,8 @@ export function PlaceMenu({
   // What is moved, as the reader knows it.
   what: string;
   folders: Folder[];
-  current: string | null;
+  // The folder it is in, none (null), or, of several in different places, not one (undefined).
+  current: string | null | undefined;
   onPlace: (folderId: string | null) => Promise<void>;
   onMake: (name: string) => Promise<Folder>;
   onLeave: (refocus: boolean) => void;

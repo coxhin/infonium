@@ -1,16 +1,19 @@
-import { useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ImportInto } from "./adding";
 import type { Browsing } from "./browsing";
 import { Brand } from "./brand";
 import { requestReason, type ItemEntry, type Subscription } from "./client";
 import { CANCEL, OPENING, OPEN_SIDEBAR, RETRY } from "./commonwords";
+import { isNew } from "./entry";
 import { Interruption } from "./interruption";
 import { ItemList } from "./itemlist";
 import { isOverruled, keyboardIsNowhere, useOnLanding } from "./keyboarding";
+import { addressLink, addressNow, readScopeAddress, useAddress } from "./links";
 import type { Loaded } from "./loading";
 import type { SidebarLayout } from "./sidebarlayout";
 import {
   MEDIA_CHOICE_NAMES,
+  followed,
   keyOf,
   listed,
   selectionName,
@@ -18,6 +21,7 @@ import {
   type Selection,
 } from "./sidebarselection";
 import { Sign } from "./signs";
+import { moveSpace, readingPlace, useKeptPlaces } from "./spaces";
 import { withSubscription } from "./subscriptionlist";
 import { SubscribeForm, SubscribingHint } from "./subscriptions";
 import { SubscriptionPane } from "./subscriptionpane";
@@ -101,16 +105,57 @@ const ITEMS: Words<(count: number) => string> = {
   zh: (count) => `${count} 篇`,
   en: (count) => (count === 1 ? "1 item" : `${count} items`),
 };
+const NO_FRESH: Words = {
+  zh: "这个订阅没有新来源：它带来的文章都打开看过了。",
+  en: "This subscription has no new items: everything it brought has been opened.",
+};
 type Read = { loaded: Loaded<unknown>; readNow: () => void };
 
 function failure(read: Read): string {
   return read.loaded.state === "failed" ? read.loaded.reason : "";
 }
 
+// Whether the list of the subscription selected holds its new items alone: from when the reading
+// space's address asks for them (#/read/subscriptions/{id}/new) until the reader lists all of
+// them, the address names the subscription without asking for them, or another is selected. An
+// item opened meanwhile leaves the list as it is. Listing all of them puts the subscription's
+// address in place of one that asks for its new items, without a step of its own.
+function useFreshOnly(selection: Selection): { freshOnly: boolean; listAll: () => void } {
+  const place = readingPlace(useAddress(), useKeptPlaces());
+  const subscriptionId = selection.kind === "subscription" ? selection.subscriptionId : undefined;
+  const [asked, setAsked] = useState(() =>
+    place.kind === "fresh" ? place.subscriptionId : undefined,
+  );
+  const placeKey = addressLink({ page: "read", place });
+  useEffect(() => {
+    if (place.kind === "fresh") {
+      setAsked(place.subscriptionId);
+    } else if (place.kind === "scope") {
+      setAsked(undefined);
+    }
+  }, [placeKey]);
+  useEffect(() => {
+    if (asked !== undefined && asked !== subscriptionId) {
+      setAsked(undefined);
+    }
+  }, [subscriptionId]);
+
+  function listAll() {
+    setAsked(undefined);
+    const now = addressNow();
+    if (now.page === "read" && now.place.kind === "fresh" && subscriptionId !== undefined) {
+      moveSpace(readScopeAddress({ kind: "subscription", subscriptionId }), "replace");
+    }
+  }
+
+  return { freshOnly: subscriptionId !== undefined && asked === subscriptionId, listAll };
+}
+
 // The list column: under a head that names the selection and the media and counts the items
 // listed, the items the sidebar selected, with adding by an address or a file where the selection
-// takes it; or the subscription selected, as its panel shows it, whatever the media; or the form
-// that subscribes. A list that rests on a list that cannot be read says so, and why, in place of
+// takes it; or the subscription selected, under a head of its own, with what it brought whatever
+// the media, or with its new items alone where the address asks for them; or the form that
+// subscribes. A list that rests on a list that cannot be read says so, and why, in place of
 // a wrong list. In one column, where no sidebar stands beside it, it has a bar at its head with
 // the app's mark and name and the press that opens the sidebar over the page.
 export function ListColumn({
@@ -212,10 +257,25 @@ export function ListColumn({
   const waiting =
     unread.length === 0 &&
     (!browsing.opened || restsOn.some((list) => lists[list].loaded.state === "loading"));
-  // The column lists the selection's items, but where it shows the form that subscribes or a
-  // subscription's panel, whose head tells neither a media nor how many.
+  // The column lists the selection's items, but where it shows the form that subscribes, whose
+  // head tells neither a media nor how many, or a subscription, which has a head of its own.
   const listsItems = !subscribing && selection.kind !== "subscription";
   const isRead = !waiting && unread.length === 0 && entries.state === "ready";
+  // The subscription selected, shown with a head of its own in place of the column's.
+  const pane =
+    !subscribing && unread.length === 0 && !waiting && selection.kind === "subscription"
+      ? browsing.pane
+      : undefined;
+  const { freshOnly, listAll } = useFreshOnly(selection);
+  const freshEntries = useMemo(
+    () =>
+      pane !== undefined && freshOnly && entries.state === "ready"
+        ? entries.value.filter(
+            (entry) => followed(entry, present) === pane.subscriptionId && isNew(entry, seen),
+          )
+        : [],
+    [pane?.subscriptionId, freshOnly, entries, present, seen],
+  );
 
   function onSubscribed(subscription: Subscription) {
     setUnplaced(undefined);
@@ -251,22 +311,24 @@ export function ListColumn({
           </h1>
         </div>
       )}
-      <div className="list-head">
-        <h2 ref={heading} tabIndex={-1} dir="auto" title={name}>
-          {name}
-        </h2>
-        {listsItems && media !== "any" && (
-          <span className="list-media">{say(MEDIA_CHOICE_NAMES[media])}</span>
-        )}
-        {listsItems && isRead && listedEntries.length > 0 && (
-          <span className="list-count">{say(ITEMS)(listedEntries.length)}</span>
-        )}
-        {subscribing && (
-          <button className="quiet" onClick={browsing.stopSubscribing}>
-            {say(CANCEL)}
-          </button>
-        )}
-      </div>
+      {pane === undefined && (
+        <div className="list-head">
+          <h2 ref={heading} tabIndex={-1} dir="auto" title={name}>
+            {name}
+          </h2>
+          {listsItems && media !== "any" && (
+            <span className="list-media">{say(MEDIA_CHOICE_NAMES[media])}</span>
+          )}
+          {listsItems && isRead && listedEntries.length > 0 && (
+            <span className="list-count">{say(ITEMS)(listedEntries.length)}</span>
+          )}
+          {subscribing && (
+            <button className="quiet" onClick={browsing.stopSubscribing}>
+              {say(CANCEL)}
+            </button>
+          )}
+        </div>
+      )}
       {subscribing ? (
         <div className="list-view">
           <SubscribeForm onSubscribed={onSubscribed} />
@@ -290,19 +352,56 @@ export function ListColumn({
             </button>
           </p>
         </div>
-      ) : !waiting && selection.kind === "subscription" && browsing.pane !== undefined ? (
+      ) : pane !== undefined ? (
+        // A subscription opened at another item reads again from that item's entry.
         <SubscriptionPane
-          key={browsing.pane.subscriptionId}
-          subscriptionId={browsing.pane.subscriptionId}
-          sought={browsing.pane.sought}
-          again={browsing.pane.again}
+          key={`${pane.subscriptionId}|${pane.sought ?? ""}`}
+          subscriptionId={pane.subscriptionId}
+          sought={pane.sought}
+          again={pane.again}
+          listedTitle={subscriptionTitles.get(pane.subscriptionId)}
+          heading={heading}
           selected={selected}
           seen={seen}
+          present={present}
+          placer={placer}
+          subscriptionTitles={subscriptionTitles}
+          subscriptionFolders={subscriptionFolders}
+          freshOnly={
+            freshOnly
+              ? {
+                  count: freshEntries.length,
+                  list: (
+                    <ItemList
+                      entries={entries}
+                      listed={freshEntries}
+                      listKey={`${listKey}|new`}
+                      importable={false}
+                      importInto={undefined}
+                      emptyText={say(NO_FRESH)}
+                      interrupted={interrupted}
+                      refusal={refusal}
+                      selected={selected}
+                      seen={seen}
+                      present={present}
+                      subscriptionTitles={subscriptionTitles}
+                      subscriptionFolders={subscriptionFolders}
+                      placer={placer}
+                      onImported={onImported}
+                      onEmptied={() => heading.current?.focus()}
+                      onRetry={onChanged}
+                      onOpenFolder={(folderId) => browsing.select({ kind: "folder", folderId })}
+                    />
+                  ),
+                }
+              : undefined
+          }
           onView={(subscription) =>
             subscriptions.replace((before) => withSubscription(before, subscription))
           }
           onGone={browsing.left}
           onChanged={onChanged}
+          onListAll={listAll}
         />
       ) : (
         <div className="list-view" ref={view}>
