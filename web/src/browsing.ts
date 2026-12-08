@@ -65,6 +65,9 @@ export type Browsing = {
   // How the panel of the subscription the list column shows opened.
   pane: PaneOpening | undefined;
   select: (selection: Selection) => void;
+  // Selects a subscription at one of its items, as a link from another space opens the item:
+  // its list looks for the item's entry.
+  selectAt: (subscriptionId: string, itemId: string) => void;
   media: MediaChoice;
   chooseMedia: (media: MediaChoice) => void;
   order: Order;
@@ -175,6 +178,14 @@ export function useBrowsing(
       );
     },
     [keepSelection],
+  );
+
+  const selectAt = useCallback(
+    (subscriptionId: string, itemId: string) => {
+      select({ kind: "subscription", subscriptionId });
+      setPane({ subscriptionId, sought: itemId, again: false });
+    },
+    [select],
   );
 
   // The selection a page opens with is decided in this one place, as soon as the lists read so
@@ -408,6 +419,7 @@ export function useBrowsing(
           : { subscriptionId: selection.subscriptionId, sought: undefined, again: false }
         : undefined,
     select,
+    selectAt,
     media,
     chooseMedia,
     order,

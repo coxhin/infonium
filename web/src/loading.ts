@@ -61,10 +61,16 @@ export type Watched<Value> = {
 // it is settled. A reading that went unanswered, as the caller tells such a failure, is tried
 // again after 1.5 seconds, the first among them; one the service refused, saying why, after a
 // minute. A settled value is read again after the interval the value read last gives, while the
-// page is visible, and at once when a page that was hidden past it is shown again.
+// page is visible, and at once when a page that was hidden past it is shown again. A value whose
+// watch is put to rest, as one of a space out of sight, is not read at all. A watch that wakes
+// with a value on show does not read it at once, as showing a space again is to ask the service
+// nothing: it reads it after 1.5 seconds where it is unsettled, its watch interrupted, or a
+// reading was asked while it rested, and otherwise after its interval. One that wakes with no
+// value on show reads at once.
 export type Rereading<Value> = {
   interval?: (value: Value) => number;
   unanswered: (error: unknown) => boolean;
+  resting?: boolean;
 };
 
 type Watch<Value> = {
@@ -98,9 +104,16 @@ export function useWatched<Value>(
   const hurry = useRef<() => void>(undefined);
   const latestUnsettled = useRef(unsettled);
   latestUnsettled.current = unsettled;
+  const resting = rereading?.resting === true;
+  // Whether the watch rested as it last began, at which round, and whether a reading was asked of
+  // it while it rested, which it owes once it wakes.
+  const rested = useRef({ resting, round, owed: false });
   useEffect(() => {
     let current = true;
     let onShow = shownFor.current === key;
+    const before = rested.current;
+    const asked = round !== before.round;
+    rested.current = { resting, round, owed: resting && (asked || before.owed) };
     let timer: ReturnType<typeof setTimeout> | undefined;
     // Whether the timer waits to refresh a settled value, and whether that time came while
     // the page was hidden.
@@ -176,20 +189,39 @@ export function useWatched<Value>(
         },
       );
     }
+    // After a rest, the value on show is read again as late as it would have been had the watch
+    // not rested, counted from now, and never at once.
+    function resume(shown: Watch<Value>, value: Value, owed: boolean) {
+      if (owed || (shown.interrupted && shown.refusal === undefined) || unsettled(value)) {
+        timer = setTimeout(watch, WATCH_INTERVAL_MS);
+      } else if (shown.interrupted) {
+        timer = setTimeout(watch, REFUSED_INTERVAL_MS);
+      } else if (rereading?.interval !== undefined) {
+        waiting = true;
+        timer = setTimeout(refreshWhenVisible, rereading.interval(value));
+      }
+    }
     if (!onShow) {
       setWatched({ loaded: { state: "loading" }, interrupted: false, refusal: undefined });
+    }
+    if (resting) {
+      return undefined;
     }
     if (rereading?.interval !== undefined) {
       document.addEventListener("visibilitychange", onVisibility);
     }
-    watch();
+    if (before.resting && onShow && watched.loaded.state === "ready") {
+      resume(watched, watched.loaded.value, before.owed || asked);
+    } else {
+      watch();
+    }
     return () => {
       current = false;
       clearTimeout(timer);
       hurry.current = undefined;
       document.removeEventListener("visibilitychange", onVisibility);
     };
-  }, [key, round]);
+  }, [key, round, resting]);
   // A value put on show here may be unsettled though the value loaded last was not.
   useEffect(() => {
     if (watched.loaded.state === "ready" && latestUnsettled.current(watched.loaded.value)) {

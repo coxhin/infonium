@@ -112,6 +112,16 @@ function withPosting(state: SubscriptionState, posting: Posting): SubscriptionSt
     : state;
 }
 
+// A subscription's check, as the list of subscriptions and an open subscription each read it, for
+// the open one to be read again when the list sees the check change.
+export function checkKey(subscription: Subscription | undefined): string {
+  if (subscription === undefined) {
+    return "";
+  }
+  const { poll } = subscription;
+  return `${poll.kind}|${poll.kind === "underway" ? "" : poll.at}|${subscription.postings}`;
+}
+
 export type SubscriptionWatch = Watched<SubscriptionState> & {
   older: OlderReading;
   readOlder: () => void;
@@ -122,13 +132,16 @@ export type SubscriptionWatch = Watched<SubscriptionState> & {
 };
 
 // The open subscription's state, read again every 1.5 seconds while something on it is under
-// way and every minute otherwise; it is open only while it is on show. A reading again keeps the
-// place the reader went down to: it reads every posting from the newest down to the oldest held,
-// and puts them above the older ones read meanwhile. The first reading, of a subscription opened
-// at an item, reads on until that item's posting is among those read.
+// way and every minute otherwise; it is open only while it is on show, and is not read while it
+// rests, out of sight in a space another is shown over, nor at once as it wakes, so that showing
+// the space again asks nothing of the service at once. A reading again keeps the place the
+// reader went down to: it reads every posting from the newest down to the oldest held, and puts
+// them above the older ones read meanwhile. The first reading, of a subscription opened at an
+// item, reads on until that item's posting is among those read.
 export function useSubscriptionState(
   subscriptionId: string,
   sought: string | undefined,
+  resting: boolean,
 ): SubscriptionWatch {
   // The postings on show, as far as this page knows them; a page of older ones is held at once,
   // before it is drawn, for a reading that arrives meanwhile to keep it.
@@ -158,6 +171,7 @@ export function useSubscriptionState(
     interval: (state) =>
       state.kind === "present" ? untilNextPoll([state.subscription], Date.now()) : LIST_INTERVAL_MS,
     unanswered: isUnanswered,
+    resting,
   });
   held.current =
     watched.loaded.state === "ready" && watched.loaded.value.kind === "present"

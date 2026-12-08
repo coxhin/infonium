@@ -807,6 +807,8 @@ function Spaces({
                 state={subscriptionsState}
                 subscriptions={browsing.subscriptions}
                 folders={browsing.folders}
+                tally={browsing.tally}
+                order={browsing.order}
               />
             ),
           },
@@ -844,6 +846,11 @@ function Spaces({
             folders={browsing.folders}
             tally={browsing.tally}
             placer={browsing.placer}
+            order={browsing.order}
+            seen={seen}
+            left={browsing.left}
+            onOpenItem={browsing.selectAt}
+            onChanged={entries.readNow}
           />
         </SpaceRegion>
       )}
