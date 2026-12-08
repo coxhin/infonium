@@ -17,6 +17,7 @@ import pytest
 import sqlalchemy
 from argon2 import PasswordHasher
 from fastapi.testclient import TestClient
+from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
 
 from infonium import api
 from infonium.accounts import console
@@ -29,7 +30,13 @@ from infonium.accounts.account import (
 )
 from infonium.accounts.invite import InviteDraft
 from infonium.accounts.refusal import RefusalKind
-from infonium.accounts.session import SESSION_COOKIE, SESSION_LASTS, Sessions, session_table
+from infonium.accounts.session import (
+    SECURE_SESSION_COOKIE,
+    SESSION_COOKIE,
+    SESSION_LASTS,
+    Sessions,
+    session_table,
+)
 from infonium.accounts.throttle import (
     FAILURE_WINDOW,
     FAILURES_HELD_BACK,
@@ -170,7 +177,7 @@ def last_used(served: Served, token: str, at: datetime) -> None:
         )
 
 
-def test_every_route_but_three_needs_a_session_and_none_is_open_to_other_sites(
+def test_every_route_but_three_and_a_kept_page_needs_a_session_and_none_is_open_to_other_sites(
     served: Served,
 ) -> None:
     browser = served.browser()
@@ -187,8 +194,20 @@ def test_every_route_but_three_needs_a_session_and_none_is_open_to_other_sites(
     for method, path in routes:
         answer = browser.request(method, PATH_PARAMETER.sub("1", path))
         closed = is_refused(answer, HTTPStatus.UNAUTHORIZED, RefusalKind.NOT_SIGNED_IN)
-        assert closed != ((method, path) in api.OPEN_REQUESTS), (
+        # A kept page is opened by the pass in its address alone.
+        by_pass = path == api.PAGE_PATH and method in api.PAGE_METHODS
+        assert closed != ((method, path) in api.OPEN_REQUESTS or by_pass), (
             f"{method} {path} without a session was answered {answer.status_code} {answer.text}"
+        )
+    for method, path in (
+        ("POST", "/api/items/1/page"),
+        ("DELETE", "/api/items/1/page"),
+        ("GET", "/api/items/1/page/"),
+        ("GET", "/api/items/1/2/page"),
+    ):
+        answer = browser.request(method, path)
+        assert is_refused(answer, HTTPStatus.UNAUTHORIZED, RefusalKind.NOT_SIGNED_IN), (
+            f"{method} {path}, which opens no kept page, was let through without a session"
         )
     assert is_refused(
         browser.get("/api/no-such-route"), HTTPStatus.UNAUTHORIZED, RefusalKind.NOT_SIGNED_IN
@@ -238,7 +257,8 @@ def test_what_one_account_keeps_and_asks_is_out_of_anothers_reach(
         "item": ("GET", f"/api/items/{item}"),
         "document": ("GET", f"/api/items/{item}/document"),
         "source": ("GET", f"/api/items/{item}/source"),
-        "page": ("GET", f"/api/items/{item}/page"),
+        # What gives the pass that opens the page.
+        "page": ("GET", f"/api/items/{item}/page/blocks?origin=http://testserver"),
         "picture": ("GET", f"/api/documents/{document['id']}/pictures/{name_of(rain)}"),
         "digests": ("GET", f"/api/items/{item}/digests"),
         "translation": ("GET", f"/api/items/{item}/translation"),
@@ -364,6 +384,65 @@ def test_a_session_begins_with_signing_in_and_ends_with_signing_out_the_clock_or
     assert not PASSWORDS.check_needs_rehash(served.store.account(LOCAL_OWNER).password_hash), (
         "a hash made with other parameters was not made again at the sign-in"
     )
+
+
+def cookie_parts(given: str) -> tuple[str, set[str]]:
+    # A cookie's name, and its attributes as a browser reads them, without its value.
+    first, *attributes = given.split(";")
+    return first.partition("=")[0].strip(), {part.strip().lower() for part in attributes}
+
+
+def test_the_session_is_carried_over_https_by_a_cookie_that_the_apps_own_host_alone_can_set(
+    served: Served,
+) -> None:
+    # Over HTTPS the cookie's name begins with __Host-, by which a browser takes it only from the
+    # host that sends it, over HTTPS, for every path and for no domain: no other host under the
+    # app's domain, as one that serves kept pages, can set it. The plain cookie is not read there.
+    secure = TestClient(api.app, client=HERE, base_url="https://testserver")
+    name, attributes = cookie_parts(signing_in(secure, ADMIN, PASSWORD).headers["set-cookie"])
+    lasts = f"max-age={SESSION_LASTS.days * 86400}"
+    assert name == SECURE_SESSION_COOKIE, f"the session's cookie over HTTPS is {name}"
+    assert {"secure", "httponly", "path=/", "samesite=lax", lasts} <= attributes, (
+        f"the session's cookie over HTTPS is not as asked: {attributes}"
+    )
+    assert not any(part.startswith("domain") for part in attributes), "the cookie names a domain"
+    token = secure.cookies[SECURE_SESSION_COOKIE]
+    assert secure.get("/api/items").status_code == HTTPStatus.OK, (
+        "the secure cookie signs nobody in"
+    )
+    for base, given in (
+        ("https://testserver", SESSION_COOKIE),
+        ("http://testserver", SECURE_SESSION_COOKIE),
+    ):
+        other = TestClient(api.app, client=HERE, base_url=base)
+        answer = other.get("/api/items", headers={"cookie": f"{given}={token}"})
+        assert is_refused(answer, HTTPStatus.UNAUTHORIZED, RefusalKind.NOT_SIGNED_IN), (
+            f"over {base.partition(':')[0]} the cookie {given} signs its session in"
+        )
+    plain = TestClient(api.app, client=HERE)
+    name, attributes = cookie_parts(signing_in(plain, ADMIN, PASSWORD).headers["set-cookie"])
+    assert (name, "secure" in attributes) == (SESSION_COOKIE, False), (
+        f"the session's cookie over HTTP is {name} with {attributes}"
+    )
+    name, attributes = cookie_parts(secure.delete(SESSION).headers["set-cookie"])
+    assert name == SECURE_SESSION_COOKIE and {"max-age=0", "secure", "path=/"} <= attributes, (
+        f"signing out over HTTPS clears {name} with {attributes}"
+    )
+    # Behind a proxy the service trusts, the scheme is the one the proxy says it was asked by.
+    # uvicorn wraps the app in this middleware as it serves it; its types of an ASGI app are
+    # uvicorn's own, which Starlette's do not match.
+    behind = ProxyHeadersMiddleware(api.app, trusted_hosts=HERE[0])  # type: ignore[arg-type]
+    proxied = TestClient(behind, client=HERE)  # type: ignore[arg-type]
+    for told, expected in (("https", SECURE_SESSION_COOKIE), ("http", SESSION_COOKIE)):
+        answer = proxied.post(
+            SESSION,
+            json={"name": ADMIN, "password": PASSWORD},
+            headers={"x-forwarded-proto": told},
+        )
+        name, attributes = cookie_parts(answer.headers["set-cookie"])
+        assert (name, "secure" in attributes) == (expected, told == "https"), (
+            f"behind a proxy asked over {told}, the cookie is {name} with {attributes}"
+        )
 
 
 def test_a_page_drawn_for_one_account_writes_nothing_once_its_browser_signs_in_another(

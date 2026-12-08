@@ -5464,7 +5464,7 @@
             }
           },
           {
-            "description": "The pass that GET /api/items/{item_id}/page/blocks gave in the page's address, which opens the page for a day; the page is refused with 403 where the pass is missing, forged or ended, or opens another page",
+            "description": "The pass that GET /api/items/{item_id}/page/blocks gave in the page's address, which opens the page for a day; the page is refused with 403 where the pass is missing, forged or ended, opens another page, or is of an owner who no longer holds the item",
             "in": "query",
             "name": "pass",
             "required": false,
@@ -5477,7 +5477,7 @@
                   "type": "null"
                 }
               ],
-              "description": "The pass that GET /api/items/{item_id}/page/blocks gave in the page's address, which opens the page for a day; the page is refused with 403 where the pass is missing, forged or ended, or opens another page",
+              "description": "The pass that GET /api/items/{item_id}/page/blocks gave in the page's address, which opens the page for a day; the page is refused with 403 where the pass is missing, forged or ended, opens another page, or is of an owner who no longer holds the item",
               "title": "Pass"
             }
           }
@@ -5549,7 +5549,7 @@
             }
           },
           {
-            "description": "The pass that GET /api/items/{item_id}/page/blocks gave in the page's address, which opens the page for a day; the page is refused with 403 where the pass is missing, forged or ended, or opens another page",
+            "description": "The pass that GET /api/items/{item_id}/page/blocks gave in the page's address, which opens the page for a day; the page is refused with 403 where the pass is missing, forged or ended, opens another page, or is of an owner who no longer holds the item",
             "in": "query",
             "name": "pass",
             "required": false,
@@ -5562,7 +5562,7 @@
                   "type": "null"
                 }
               ],
-              "description": "The pass that GET /api/items/{item_id}/page/blocks gave in the page's address, which opens the page for a day; the page is refused with 403 where the pass is missing, forged or ended, or opens another page",
+              "description": "The pass that GET /api/items/{item_id}/page/blocks gave in the page's address, which opens the page for a day; the page is refused with 403 where the pass is missing, forged or ended, opens another page, or is of an owner who no longer holds the item",
               "title": "Pass"
             }
           }

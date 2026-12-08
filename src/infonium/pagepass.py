@@ -69,6 +69,7 @@ class PassRefusal(StrEnum):
     FORGED = "the page's pass is not one that infonium gave"
     ENDED = "the page's pass has ended"
     ANOTHER_PAGE = "the page's pass opens another page"
+    NOT_HELD = "the page's pass is of an owner who does not hold the page"
 
 
 class PassRefused(Exception):

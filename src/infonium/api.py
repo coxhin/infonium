@@ -260,7 +260,7 @@ UNREACHABLE_MODEL = "unreachable_model"
 PAGE_PASS = (
     "The pass that GET /api/items/{item_id}/page/blocks gave in the page's address, which opens"
     " the page for a day; the page is refused with 403 where the pass is missing, forged or ended,"
-    " or opens another page"
+    " opens another page, or is of an owner who no longer holds the item"
 )
 APP_ORIGIN = (
     "The origin of the app that will show the page in a frame, as its location.origin names it:"
@@ -1143,11 +1143,13 @@ async def refuse_other_sites(
 async def page_host_alone(
     request: Request, answered: Callable[[Request], Awaitable[Response]]
 ) -> Response:
-    # Where a host of its own serves kept pages, told by the host a request names, it answers
-    # nothing but a page, and no other host answers one: another site's page, which has an
-    # origin of its own there, stands on no host that knows a session, an account or the app.
+    # Where a host of its own serves kept pages, told by the host a request names, in letters of
+    # either case, it answers nothing but a page, and no other host answers one: another site's
+    # page, which has an origin of its own there, stands on no host that knows a session, an
+    # account or the app.
     if settings.page_origin is not None:
-        on_page_host = request.headers.get(HOST) == urlsplit(settings.page_origin).netloc
+        named = request.headers.get(HOST, "").lower()
+        on_page_host = named == urlsplit(settings.page_origin).netloc
         if on_page_host != asks_for_a_page(request):
             return refusal(HTTPStatus.NOT_FOUND, NOT_HERE)
     return await answered(request)
@@ -1676,7 +1678,7 @@ def item_page(
     with library_store().library(signed.owner) as library:
         held = bool(library.sought(item_id))
     if not held:
-        raise PassRefused(PassRefusal.ANOTHER_PAGE)
+        raise PassRefused(PassRefusal.NOT_HELD)
     page = framed_item_page(item_id, signed.owner)
     policy = f"{PAGE_SANDBOX}; {PAGE_POLICY}; {FRAMED_BY} {signed.origin}"
     return Response(

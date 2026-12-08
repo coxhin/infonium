@@ -3803,7 +3803,7 @@ export interface operations {
     item_page_api_items__item_id__page_get: {
         parameters: {
             query?: {
-                /** @description The pass that GET /api/items/{item_id}/page/blocks gave in the page's address, which opens the page for a day; the page is refused with 403 where the pass is missing, forged or ended, or opens another page */
+                /** @description The pass that GET /api/items/{item_id}/page/blocks gave in the page's address, which opens the page for a day; the page is refused with 403 where the pass is missing, forged or ended, opens another page, or is of an owner who no longer holds the item */
                 pass?: string | null;
             };
             header?: never;
@@ -3864,7 +3864,7 @@ export interface operations {
     item_page_api_items__item_id__page_head: {
         parameters: {
             query?: {
-                /** @description The pass that GET /api/items/{item_id}/page/blocks gave in the page's address, which opens the page for a day; the page is refused with 403 where the pass is missing, forged or ended, or opens another page */
+                /** @description The pass that GET /api/items/{item_id}/page/blocks gave in the page's address, which opens the page for a day; the page is refused with 403 where the pass is missing, forged or ended, opens another page, or is of an owner who no longer holds the item */
                 pass?: string | null;
             };
             header?: never;
