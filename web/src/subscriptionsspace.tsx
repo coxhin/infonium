@@ -548,7 +548,7 @@ export function SubscriptionsSpace({
           {ticked.length > 0 && (
             <SubscriptionBatch
               ticked={ticked}
-              folders={listedFolders}
+              folders={foldersRead ? listedFolders : undefined}
               placer={placer}
               onAnswer={answer}
               onLeft={leave}
@@ -618,7 +618,7 @@ export function SubscriptionsSpace({
             <>
               <SubscriptionTable
                 shown={shown}
-                folders={listedFolders}
+                folders={foldersRead ? listedFolders : undefined}
                 ticked={tickedIds}
                 open={open}
                 now={now}
@@ -648,7 +648,7 @@ export function SubscriptionsSpace({
             key={open}
             subscriptionId={open}
             listed={opened}
-            folders={listedFolders}
+            folders={foldersRead ? listedFolders : undefined}
             placer={placer}
             seen={seen}
             resting={!state.shown}

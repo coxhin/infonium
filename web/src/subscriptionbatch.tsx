@@ -154,8 +154,14 @@ function undoneSaid(doing: Words, undone: Undone[], say: Say): Said {
 }
 
 // The folder all of several are in, none (null) where none of them is in one, or not one
-// (undefined) where they are in different places.
-function commonFolder(ticked: Subscription[], folders: Folder[]): string | null | undefined {
+// (undefined) where they are in different places or the folders are not read yet.
+function commonFolder(
+  ticked: Subscription[],
+  folders: Folder[] | undefined,
+): string | null | undefined {
+  if (folders === undefined) {
+    return undefined;
+  }
   const known = new Set(folders.map((folder) => folder.id));
   const places = new Set(
     ticked.map(({ folder }) => (folder !== null && known.has(folder) ? folder : null)),
@@ -179,7 +185,8 @@ export function SubscriptionBatch({
   onSaid,
 }: {
   ticked: Subscription[];
-  folders: Folder[];
+  // The folders, once they are read.
+  folders: Folder[] | undefined;
   placer: Placer;
   // A subscription as the service answered a press on it.
   onAnswer: (subscription: Subscription) => void;
@@ -293,7 +300,7 @@ export function SubscriptionBatch({
     const ids = ticked.map((subscription) => subscription.id);
     await placer.place({ folder: folderId, subscriptions: ids, items: [] });
     // A folder made in the menu is not among those known yet, and is not named.
-    const name = folders.find((folder) => folder.id === folderId)?.name;
+    const name = folders?.find((folder) => folder.id === folderId)?.name;
     onDone(ids);
     onSaid({
       failed: false,

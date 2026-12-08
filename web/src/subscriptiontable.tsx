@@ -72,19 +72,33 @@ function pressRow(event: MouseEvent<HTMLTableRowElement>, subscriptionId: string
   location.hash = subscriptionLink(subscriptionId);
 }
 
+// What a row says under 分类: the name of the folder its subscription is in, 未分类 where that is
+// none the page knows, and nothing until the folders are read.
+function folderSaid(
+  subscription: Subscription,
+  folderNames: ReadonlyMap<string, string> | undefined,
+  say: Say,
+): string {
+  if (folderNames === undefined) {
+    return "";
+  }
+  const name = subscription.folder === null ? undefined : folderNames.get(subscription.folder);
+  return name ?? say(UNFILED);
+}
+
 // One subscription's row: its tick, its name over its address, which opens its panel, its folder,
 // how it follows its feed, its last check and how it stands, how many entries it has, and how
 // many of its items are new, which lists those in the reading space.
 function SubscriptionRow({
   subscription,
-  folderName,
+  folder,
   ticked,
   open,
   now,
   onTick,
 }: {
   subscription: Subscription;
-  folderName: string | undefined;
+  folder: string;
   ticked: boolean;
   open: boolean;
   now: Date;
@@ -133,7 +147,7 @@ function SubscriptionRow({
         </a>
       </td>
       <td className="col-folder" dir="auto">
-        {folderName ?? say(UNFILED)}
+        {folder}
       </td>
       <td className="col-follows">{say(FOLLOWS_NAMES[subscription.follows])}</td>
       <td className="col-checked">
@@ -178,7 +192,8 @@ export function SubscriptionTable({
   onTickAll,
 }: {
   shown: Subscription[];
-  folders: Folder[];
+  // The folders, once they are read.
+  folders: Folder[] | undefined;
   ticked: ReadonlySet<string>;
   open: string | undefined;
   now: Date;
@@ -192,7 +207,8 @@ export function SubscriptionTable({
   const drawn = useRef(shown);
   const tickedShown = shown.filter((subscription) => ticked.has(subscription.id)).length;
   const all = shown.length > 0 && tickedShown === shown.length;
-  const folderNames = new Map(folders.map((folder) => [folder.id, folder.name]));
+  const folderNames =
+    folders === undefined ? undefined : new Map(folders.map((folder) => [folder.id, folder.name]));
 
   useLayoutEffect(() => {
     if (headTick.current !== null) {
@@ -265,9 +281,7 @@ export function SubscriptionTable({
           <SubscriptionRow
             key={subscription.id}
             subscription={subscription}
-            folderName={
-              subscription.folder === null ? undefined : folderNames.get(subscription.folder)
-            }
+            folder={folderSaid(subscription, folderNames, say)}
             ticked={ticked.has(subscription.id)}
             open={subscription.id === open}
             now={now}
