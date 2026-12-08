@@ -14,6 +14,7 @@ from hypothesis import strategies as st
 
 from infonium import api
 from infonium.library import LOCAL_OWNER
+from infonium.note import Notes
 from tests.notebook import (
     LOST,
     NOWHERE_DOCUMENT,
@@ -277,6 +278,34 @@ def test_a_long_notes_entry_gives_its_first_characters_cut_wherever_that_falls(
     )
     assert pinned.status_code == 200 and pinned.json()[OPENING] == opening, (
         "a long note's entry, as a pin answers it, is not cut where the list of notes cuts it"
+    )
+
+
+def test_listing_the_notes_reads_of_each_markdown_its_opening_but_where_its_body_escapes_a_nul(
+    app: App,
+) -> None:
+    # What the list of notes reads of each note's Markdown, as its statement answers it before it
+    # is cut where it is read: its opening, so that what listing the notes reads does not grow
+    # with their Markdown; and the whole Markdown only where the note's body holds the escape of
+    # a NUL character, at which SQLite's functions on text would end it: a NUL in the Markdown,
+    # before its cut or after, or the six characters \u0000 written in it as text.
+    long = "\n\n".join(SCRIPTS * 2)
+    cut = [long, f"{long}\\{long}", "Short."]
+    whole = [f"{long}\0{long}", f"a\0{long}", f"{long}\\u0000{long}"]
+    owner = new_owner()
+    with as_owner(owner):
+        markdown_of = {
+            written(app, note_draft("", markdown, []))["id"]: markdown for markdown in cut + whole
+        }
+    with app.store.transaction(owner) as transaction:
+        rows = Notes(transaction).listing_rows()
+    read = {listed_id: opening for listed_id, _, opening, *_ in rows}
+    assert read == {
+        note: markdown if markdown in whole else markdown[:OPENING_CHARACTERS]
+        for note, markdown in markdown_of.items()
+    }, (
+        "the list of notes reads more of a note's Markdown than its opening, or less than the "
+        "whole Markdown of a note whose body escapes a NUL character"
     )
 
 
