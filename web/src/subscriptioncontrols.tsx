@@ -52,12 +52,10 @@ const REFUSED: Words<(doing: string, reason: string) => string> = {
   en: (doing, reason) => `${doing}: ${reason}`,
 };
 
-// The way the subscription follows its feed, or, while it is paused, the way it resumes with, as
-// the service keeps it.
-export function wayOf(subscription: Subscription): Way {
-  return subscription.follows === "paused"
-    ? (subscription.resumes ?? "lists")
-    : subscription.follows;
+// The way the subscription follows its feed, or, while it is paused, the way the service says it
+// resumes with; none where the service gives none, so that no way is pressed on a guess.
+export function wayOf(subscription: Subscription): Way | null {
+  return subscription.follows === "paused" ? subscription.resumes : subscription.follows;
 }
 
 export function Refusal({ press, doing }: { press: Press; doing: Words }) {

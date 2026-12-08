@@ -285,7 +285,7 @@ export function SubscriptionPanel({
   }
 
   const paused = choice.wanted.paused ?? subscription.follows === "paused";
-  const way: Way = choice.wanted.way ?? wayOf(subscription);
+  const way: Way | null = choice.wanted.way ?? wayOf(subscription);
   const checking = subscription.poll.kind === "underway" || polling.press.state === "asking";
   const knownFolder =
     subscription.folder !== null && folders.some((folder) => folder.id === subscription.folder)
