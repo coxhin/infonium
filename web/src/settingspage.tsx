@@ -1,8 +1,9 @@
-import { useEffect, useId, useLayoutEffect, useRef, type ReactNode } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { useVisitor } from "./account";
 import { AccountGroup } from "./accountgroup";
 import { SETTINGS_PAGE } from "./commonwords";
 import { InviteGroup } from "./invitegroup";
+import { nothingPressedYet } from "./keyboarding";
 import { SETTINGS_LINK, settingsLink, type SettingsGroup } from "./links";
 import { PreferenceGroups } from "./preferencegroups";
 import { useWords, type Words } from "./words";
@@ -78,14 +79,16 @@ function SettingsPart({ group, children }: { group: SettingsGroup; children: Rea
 // address names is brought into view, and held there while the groups are drawn, as the
 // preferences and the models are read, until the reader moves the page or presses anything; with
 // none named, the page stands at its top. It takes the keyboard to its title as it opens, as a
-// press that opened it from the sidebar over the page leaves with the sidebar. Why a choice was
-// refused is not said again once the page is left.
+// press that opened it from the sidebar over the page leaves with the sidebar; opened as the app
+// loads, before anything is pressed, with no ring round it, which the browser would draw then.
+// Why a choice was refused is not said again once the page is left.
 export function SettingsPage({ group }: { group: SettingsGroup | undefined }) {
   const say = useWords();
   const visitor = useVisitor();
   const titleId = useId();
   const title = useRef<HTMLHeadingElement>(null);
   const groups = useRef<HTMLDivElement>(null);
+  const [quiet, setQuiet] = useState(nothingPressedYet);
 
   useEffect(() => {
     title.current?.focus({ preventScroll: true });
@@ -124,7 +127,14 @@ export function SettingsPage({ group }: { group: SettingsGroup | undefined }) {
   return (
     <div className="settings-pane" role="main" aria-labelledby={titleId}>
       <div className="settings-bar">
-        <h2 ref={title} id={titleId} className="settings-title" tabIndex={-1}>
+        <h2
+          ref={title}
+          id={titleId}
+          className="settings-title"
+          tabIndex={-1}
+          data-quiet={quiet || undefined}
+          onBlur={() => setQuiet(false)}
+        >
           {say(SETTINGS_PAGE)}
         </h2>
       </div>
