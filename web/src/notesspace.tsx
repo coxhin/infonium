@@ -1,18 +1,10 @@
-import {
-  Component,
-  Suspense,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  type ReactNode,
-} from "react";
+import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import type { Folder, ItemEntry, NoteEntry } from "./client";
 import { RETRY } from "./commonwords";
 import { SpaceHighlights } from "./highlightlists";
 import { Interruption } from "./interruption";
 import { noteLink, notesScopeAddress, type NotesScope } from "./links";
-import { reasonOf, type Watched } from "./loading";
+import type { Watched } from "./loading";
 import { byName } from "./nameorder";
 import { NoteMenu, PinPress } from "./noteactions";
 import type { EditorPlace } from "./noteeditor";
@@ -38,7 +30,7 @@ import {
   type FolderOf,
 } from "./notescopes";
 import { CitedSources, citedItems, type Opening } from "./notesources";
-import { NoteEditor } from "./notespanel";
+import { EditorBoundary, NoteEditor } from "./notespanel";
 import { moveSpace, type NotesState } from "./spaces";
 import { TabRow } from "./tabrow";
 import { Moment, toldDay, useNow } from "./when";
@@ -142,7 +134,6 @@ const WRITTEN_BESIDE: Words = {
   en: "This note is being written beside the reader.",
 };
 const LOADING_EDITOR: Words = { zh: "正在载入编辑器…", en: "Loading the editor…" };
-const EDITOR_FAILED: Words = { zh: "编辑器出错：", en: "The editor failed: " };
 const BACK: Words<(scope: string) => string> = {
   zh: (scope) => `← ${scope}`,
   en: (scope) => `← ${scope}`,
@@ -429,33 +420,6 @@ function NotesList({
   );
 }
 
-// An editor that could not be fetched, or failed while it was on show, is replaced by the reason.
-class EditorBoundary extends Component<{ children: ReactNode }, { reason: string | undefined }> {
-  state: { reason: string | undefined } = { reason: undefined };
-
-  static getDerivedStateFromError(error: unknown): { reason: string } {
-    return { reason: reasonOf(error) };
-  }
-
-  render(): ReactNode {
-    return this.state.reason === undefined ? (
-      this.props.children
-    ) : (
-      <EditorFailure reason={this.state.reason} />
-    );
-  }
-}
-
-function EditorFailure({ reason }: { reason: string }) {
-  const say = useWords();
-  return (
-    <p className="status failed notes-nothing">
-      {say(EDITOR_FAILED)}
-      {reason}
-    </p>
-  );
-}
-
 // The note open in the space, and the count of openings, which tells an editor made for another
 // note from the same one going by its own id once it is kept.
 function useOpenings(shown: string | undefined): number {
@@ -646,7 +610,10 @@ export function NotesSpace({
         ) : !held ? (
           <p className="status notes-nothing">{say(WRITTEN_BESIDE)}</p>
         ) : (
-          <EditorBoundary key={openings}>
+          <EditorBoundary
+            key={openings}
+            failed={(why) => <p className="status failed notes-nothing">{why}</p>}
+          >
             <Suspense fallback={<p className="status notes-nothing">{say(LOADING_EDITOR)}</p>}>
               <NoteEditor noteId={shown} place={place} />
             </Suspense>

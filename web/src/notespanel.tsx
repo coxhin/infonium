@@ -233,21 +233,19 @@ function NoteList({ seat }: { seat: Seat | undefined }) {
 function EditorFailure({ reason }: { reason: string }) {
   const say = useWords();
   return (
-    <div className="notes">
-      <button className="quiet" onClick={() => openNote(undefined)}>
-        {say(BACK_TO_LIST)}
-      </button>
-      <p className="status failed">
-        {say(EDITOR_FAILED)}
-        {reason}
-      </p>
-    </div>
+    <>
+      {say(EDITOR_FAILED)}
+      {reason}
+    </>
   );
 }
 
-// An editor that could not be fetched, or failed while it was on show, is replaced by the
-// reason, with the way back to the list.
-class EditorBoundary extends Component<{ children: ReactNode }, { reason: string | undefined }> {
+// A note's editor, in the notebook and in the notes space: one that could not be fetched, or
+// failed while it was on show, is replaced by why, framed as the place it stands in frames it.
+export class EditorBoundary extends Component<
+  { children: ReactNode; failed: (why: ReactNode) => ReactNode },
+  { reason: string | undefined }
+> {
   state: { reason: string | undefined } = { reason: undefined };
 
   static getDerivedStateFromError(error: unknown): { reason: string } {
@@ -255,11 +253,9 @@ class EditorBoundary extends Component<{ children: ReactNode }, { reason: string
   }
 
   render(): ReactNode {
-    return this.state.reason === undefined ? (
-      this.props.children
-    ) : (
-      <EditorFailure reason={this.state.reason} />
-    );
+    return this.state.reason === undefined
+      ? this.props.children
+      : this.props.failed(<EditorFailure reason={this.state.reason} />);
   }
 }
 
@@ -289,8 +285,19 @@ export function NotesPanel({
   if (!held) {
     return <p className="status notes-waiting">{say(WRITTEN_IN_SPACE)}</p>;
   }
+  // An editor that failed says why, with the way back to the list.
   return (
-    <EditorBoundary key={openings}>
+    <EditorBoundary
+      key={openings}
+      failed={(why) => (
+        <div className="notes">
+          <button className="quiet" onClick={() => openNote(undefined)}>
+            {say(BACK_TO_LIST)}
+          </button>
+          <p className="status failed">{why}</p>
+        </div>
+      )}
+    >
       <Suspense fallback={<p className="status notes-waiting">{say(LOADING_EDITOR)}</p>}>
         <NoteEditor noteId={opened} place={{ kind: "side", seat, citing, onOpen }} />
       </Suspense>
