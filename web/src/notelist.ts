@@ -243,6 +243,7 @@ export async function dropNote(noteId: string): Promise<void> {
   }
   if (opened === noteId) {
     opened = undefined;
+    remember();
   }
   tell();
 }
