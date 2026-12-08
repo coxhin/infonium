@@ -596,6 +596,10 @@ def test_a_recording_is_read_again_from_the_sound_that_was_kept(
         abs(length - lengths[0]) < LENGTH_TOLERANCE for length in lengths
     ), f"R5: a recording read again was not read from the sound kept of it: {lengths}"
     assert kept.headers["content-type"].startswith("audio/"), "the kept sound is not a sound"
+    kept_again = app.client.get(f"/api/items/{uploaded['id']}/source")
+    assert kept_again.content == kept.content, (
+        "R5: a recording read again from the sound kept of it keeps that sound coded anew"
+    )
 
 
 def kept_length(file: Path) -> float:

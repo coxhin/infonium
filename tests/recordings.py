@@ -350,5 +350,6 @@ def stood_in(monkeypatch: pytest.MonkeyPatch) -> Recordings:
     monkeypatch.setattr(intake, "heard_turns", recordings.heard_turns)
     monkeypatch.setattr(speech, "transcribe", recordings.transcribe)
     monkeypatch.setattr(recording, "audio_track", recordings.audio_track)
+    monkeypatch.setattr(recording, "kept_sound", lambda audio, directory: audio)
     monkeypatch.setattr(recording, "own_title", lambda file: "")
     return recordings

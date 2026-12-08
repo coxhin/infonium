@@ -103,7 +103,7 @@ def engine_report(sound: Path, engine: Path, folder: Path) -> EngineReport:
 
 
 def heard_turns(audio: AudioTrack, engine: Path) -> list[VoiceTurn]:
-    # When each voice speaks in the kept sound of a recording. Where the engine is not installed,
+    # When each voice speaks in the heard sound of a recording. Where the engine is not installed,
     # fails by itself, takes too long or reports what is no report, nothing is known of the
     # voices and the recording is read without its speakers, which the log says.
     if not is_installed(engine):

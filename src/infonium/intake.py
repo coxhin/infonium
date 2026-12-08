@@ -1,8 +1,9 @@
 import logging
 import mimetypes
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from concurrent.futures import Future, ThreadPoolExecutor
+from contextlib import contextmanager
 from datetime import UTC, datetime
 from functools import cached_property, partial
 from pathlib import Path, PurePosixPath
@@ -223,41 +224,60 @@ def uploaded(file: Path, name: str) -> Source:
     return Source(file=file, media_type=media_type_of(file, declared), reference=name)
 
 
+@contextmanager
+def kept_meanwhile(
+    audio: recording.AudioTrack, directory: Path
+) -> Iterator[Future[recording.AudioTrack]]:
+    # The sound the library keeps of a recording, coded in a thread of its own while the words
+    # and the voices are heard in the sound as it came. A reading that fails meanwhile fails
+    # once the coding has ended.
+    with ThreadPoolExecutor(max_workers=1, thread_name_prefix="keeper") as keeper:
+        yield keeper.submit(recording.kept_sound, audio, directory)
+
+
 def spoken_readout(
-    extractor: str, announcement: Announcement, audio: recording.AudioTrack, transcript: Transcript
+    extractor: str,
+    announcement: Announcement,
+    transcript: Transcript,
+    kept: Future[recording.AudioTrack],
 ) -> SpokenReadout:
     blocks = transcript_blocks(transcript)
     if not blocks:
         raise UnreadableSource(f"no speech in {announcement.title}")
+    sound = kept.result()
     return SpokenReadout(
         extractor=extractor,
         extracted=Extracted(title=announcement.title, blocks=blocks),
-        file=audio.file,
-        media_type=audio.media_type,
+        file=sound.file,
+        media_type=sound.media_type,
         announcement=announcement,
     )
 
 
 def recognised_readout(
-    announcement: Announcement, audio: recording.AudioTrack, engines: Engines
+    announcement: Announcement, audio: recording.AudioTrack, directory: Path, engines: Engines
 ) -> SpokenReadout:
-    # The words are recognised in the sound that is kept, so that their times are times of
-    # the recording a reader plays, and apart for each speaker's turn.
-    turns = speaker_turns(heard_turns(audio, engines.speakers))
-    changes = [turn.start for turn in turns[1:]]
-    transcript = speech.transcribe(audio, engines.recogniser, changes)
-    return spoken_readout(speech.EXTRACTOR, announcement, audio, with_speakers(transcript, turns))
+    # The words are recognised in the heard sound, apart for each speaker's turn. The sound that
+    # is kept keeps its timeline, so their times are times of the recording a reader plays.
+    with kept_meanwhile(audio, directory) as kept:
+        turns = speaker_turns(heard_turns(audio, engines.speakers))
+        changes = [turn.start for turn in turns[1:]]
+        transcript = speech.transcribe(audio, engines.recogniser, changes)
+        return spoken_readout(
+            speech.EXTRACTOR, announcement, with_speakers(transcript, turns), kept
+        )
 
 
 def media_page_readout(url: str, directory: Path, engines: Engines) -> SpokenReadout:
     match media.fetch_media(url, directory):
         case media.CaptionedMedia(announcement=announcement, audio=audio, transcript=transcript):
-            turns = speaker_turns(heard_turns(audio, engines.speakers))
-            return spoken_readout(
-                captions.EXTRACTOR, announcement, audio, with_speakers(transcript, turns)
-            )
+            with kept_meanwhile(audio, directory) as kept:
+                turns = speaker_turns(heard_turns(audio, engines.speakers))
+                return spoken_readout(
+                    captions.EXTRACTOR, announcement, with_speakers(transcript, turns), kept
+                )
         case media.UncaptionedMedia(announcement=announcement, audio=audio):
-            return recognised_readout(announcement, audio, engines)
+            return recognised_readout(announcement, audio, directory, engines)
 
 
 def page_copy(asked: str, file: Path, served: str) -> PageCopy:
@@ -378,6 +398,7 @@ def readout_of(source: Source, directory: Path, engines: Engines) -> Readout:
         return recognised_readout(
             Announcement(title=title, channel="", description=""),
             recording.audio_track(source.file, directory),
+            directory,
             engines,
         )
     raise UnreadableSource(f"infonium cannot read {source.reference}: {source.media_type}")
