@@ -21,14 +21,17 @@ const DEVICE_NAMES = [
   "zoom.text",
 ] as const;
 // The account's, for the browser: what the sidebar shows, in what order, and its folders folded;
-// the digest style chosen last and the custom style's instructions written last; the preferences
-// the service last answered, for the other windows, and the models this browser chose before the
-// service kept them; and whom all this is kept for.
+// the scope the sidebar of the notes space and of the subscriptions space selects; the digest
+// style chosen last and the custom style's instructions written last; the preferences the service
+// last answered, for the other windows, and the models this browser chose before the service kept
+// them; and whom all this is kept for.
 const ACCOUNT_NAMES = [
   "selection",
   "media",
   "sidebarOrder",
   "foldedFolders",
+  "notesScope",
+  "subscriptionsScope",
   "digestStyle",
   "customInstructions",
   "preferences",
@@ -36,9 +39,18 @@ const ACCOUNT_NAMES = [
   "answeringModel",
   "keptFor",
 ] as const;
-// The account's, for the tab: the note open in it, the note an excerpt was put into last, that the
-// page was loaded again because the session ended, and whom all this is kept for.
-const TAB_NAMES = ["openNote", "lastNoted", "sessionEnded", "tabKeptFor"] as const;
+// The account's, for the tab: the note open in it, the note an excerpt was put into last, the
+// address each space was at last, that the page was loaded again because the session ended, and
+// whom all this is kept for.
+const TAB_NAMES = [
+  "openNote",
+  "lastNoted",
+  "readAddress",
+  "notesAddress",
+  "subscriptionsAddress",
+  "sessionEnded",
+  "tabKeptFor",
+] as const;
 
 export type KeptName = (typeof DEVICE_NAMES | typeof ACCOUNT_NAMES | typeof TAB_NAMES)[number];
 

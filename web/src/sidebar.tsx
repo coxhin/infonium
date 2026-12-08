@@ -1,4 +1,12 @@
-import { useDeferredValue, useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
+import {
+  useDeferredValue,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type ReactNode,
+} from "react";
 import { Brand } from "./brand";
 import type { Browsing } from "./browsing";
 import type { Folder, Subscription } from "./client";
@@ -7,7 +15,7 @@ import { draggedOver } from "./dragging";
 import { FolderNameField, type NameDone } from "./foldername";
 import { Interruption } from "./interruption";
 import { isOverruled, keyboardIsNowhere, useOnLanding, type Landing } from "./keyboarding";
-import { SETTINGS_LINK, useLink } from "./links";
+import { SETTINGS_LINK, SPACES, useAddress, type Space } from "./links";
 import type { Watched } from "./loading";
 import { MediaIcon } from "./mediaicon";
 import { OrderMenu } from "./ordermenu";
@@ -23,6 +31,7 @@ import {
 } from "./sidebarselection";
 import { SidebarTree } from "./sidebartree";
 import { Sign } from "./signs";
+import { SpaceSwitch } from "./spaceswitch";
 import { useWords, type Words } from "./words";
 import "./heard.css";
 import "./sidebar.css";
@@ -100,39 +109,68 @@ function SidebarBrand({ overlaid, layout }: { overlaid: boolean; layout: Sidebar
   );
 }
 
-// The press that opens the settings page in the reader's place, marked while the page is open.
-function SettingsPress({ className, onOpened }: { className: string; onOpened: () => void }) {
+// The press that opens the settings page in the reader's place, marked while the page is open: its
+// sign alone, or where there is room, its sign and its name.
+function SettingsPress({
+  className,
+  named = false,
+  onOpened,
+}: {
+  className: string;
+  named?: boolean;
+  onOpened: () => void;
+}) {
   const say = useWords();
-  const open = useLink() === SETTINGS_LINK;
+  const open = useAddress().page === "settings";
   return (
     <button
       className={className}
-      aria-label={say(SETTINGS_PAGE)}
+      aria-label={named ? undefined : say(SETTINGS_PAGE)}
       aria-current={open ? "page" : undefined}
-      title={say(SETTINGS_PAGE)}
+      title={named ? undefined : say(SETTINGS_PAGE)}
       onClick={() => {
         location.hash = SETTINGS_LINK;
         onOpened();
       }}
     >
       <Sign of="settings" />
+      {named && say(SETTINGS_PAGE)}
     </button>
   );
 }
 
-// The whole sidebar: the app's name and the press that folds it in the bar at its head, the media,
-// the tree, and at its foot the presses that subscribe, make a folder and open the settings, and
-// the order. Shown as a column, or over the page, where a selection, Escape, a press outside it or
-// the keyboard leaving it closes it, and so do a subscription and the settings begun from it.
-// Dragged onto it outside the folders, a subscription or an item leaves its folder.
+// What the shell puts in the sidebar for each space but the reading space, whose part it draws
+// itself: what the space's sidebar selects, between the switch and the foot.
+export type SpaceNavs = Readonly<Record<Exclude<Space, "read">, ReactNode>>;
+
+// Which space the sidebar is for, where each space leads, the spaces shown so far, whose parts
+// of the sidebar stay drawn, and the parts of the other spaces.
+export type SidebarSpaces = {
+  shown: Space;
+  links: Readonly<Record<Space, string>>;
+  drawn: ReadonlySet<Space>;
+  navs: SpaceNavs;
+};
+
+// The whole sidebar: the app's name and the press that folds it in the bar at its head, the switch
+// between the spaces, what the space on show selects, and at its foot the settings. The reading
+// space's part is the media and the tree, and its foot also holds the presses that subscribe and
+// make a folder, and the order. The part of a space drawn before stays drawn while another space is
+// on show, out of sight and reach, so that it keeps where it was scrolled. Shown as a column, or
+// over the page, where a selection, Escape, a press outside it or the keyboard leaving it closes
+// it, and so do a subscription and the settings begun from it; over the page it draws the part of
+// the space on show alone. Dragged onto it outside the folders, a subscription or an item leaves
+// its folder.
 function SidebarBody({
   overlaid,
   browsing,
   layout,
+  spaces,
 }: {
   overlaid: boolean;
   browsing: Browsing;
   layout: SidebarLayout;
+  spaces: SidebarSpaces;
 }) {
   const say = useWords();
   const own = useRef<HTMLElement>(null);
@@ -140,18 +178,15 @@ function SidebarBody({
   const mediaName = useId();
   const [naming, setNaming] = useState(false);
   const drop = useSidebarDrop(browsing.placer);
-  const { tally, media, order, selection, folders, subscriptions } = browsing;
-  // A media chosen narrows the list column at once, and the tree, which may draw again
-  // hundreds of rows, after it, in pieces that leave the page free to answer meanwhile.
-  const treeMedia = useDeferredValue(media);
-  const treeTally = useDeferredValue(tally);
-  const folderList = folders.loaded.state === "ready" ? folders.loaded.value : [];
-  const subscriptionList = subscriptions.loaded.state === "ready" ? subscriptions.loaded.value : [];
 
-  // Opened over the page, the sidebar takes the keyboard to its tree.
+  // Opened over the page, the sidebar takes the keyboard to what its space has selected: the row of
+  // the tree that holds it, or the scope marked as the current one.
   useEffect(() => {
     if (overlaid) {
-      own.current?.querySelector<HTMLElement>('.sidebar-tree [tabindex="0"]')?.focus();
+      const selected = ':is(.sidebar-tree [tabindex="0"], [aria-current="true"])';
+      own.current
+        ?.querySelector<HTMLElement>(`.sidebar-space[data-shown="true"] ${selected}`)
+        ?.focus();
     }
   }, [overlaid]);
 
@@ -220,6 +255,15 @@ function SidebarBody({
     overlaid && layout.width !== "narrow"
       ? { label: say(UNFOLD), press: layout.unfold }
       : { label: say(FOLD), press: overlaid ? layout.close : layout.fold };
+  const readingPart = (
+    <ReadingPart
+      browsing={browsing}
+      mediaName={mediaName}
+      refusal={drop.refusal}
+      dropOn={drop.over ?? undefined}
+      onSelect={select}
+    />
+  );
 
   return (
     <nav
@@ -255,6 +299,81 @@ function SidebarBody({
           <Sign of="sidebar" />
         </button>
       </div>
+      <SpaceSwitch shown={spaces.shown} links={spaces.links} />
+      {SPACES.filter((space) =>
+        overlaid ? space === spaces.shown : spaces.drawn.has(space),
+      ).map((space) => (
+        <div
+          key={space}
+          className="sidebar-space"
+          data-space={space}
+          data-shown={space === spaces.shown}
+          inert={space !== spaces.shown}
+        >
+          {space === "read" ? readingPart : spaces.navs[space]}
+        </div>
+      ))}
+      <div className="sidebar-foot">
+        {drop.over === null && <p className="drop-out">{say(DROP_OUT)}</p>}
+        {spaces.shown !== "read" ? (
+          <div className="foot-row">
+            <SettingsPress
+              className="quiet foot-settings"
+              named
+              onOpened={() => overlaid && layout.close()}
+            />
+          </div>
+        ) : (
+          <>
+            {naming && (
+              <FolderNameField
+                asked={{ kind: "new" }}
+                onSend={browsing.placer.make}
+                onDone={named}
+              />
+            )}
+            <div className="foot-row">
+              <button className="quiet" onClick={subscribe}>
+                {say(SUBSCRIBE)}
+              </button>
+              <button ref={makeButton} className="quiet" onClick={startNaming}>
+                {say(MAKE_FOLDER)}
+              </button>
+              <SettingsPress className="icon" onOpened={() => overlaid && layout.close()} />
+              <OrderMenu order={browsing.order} onChoose={browsing.chooseOrder} />
+            </div>
+          </>
+        )}
+      </div>
+    </nav>
+  );
+}
+
+// The reading space's part of the sidebar: the media, and the tree, with what keeps it from being
+// drawn or dropped on said above it.
+function ReadingPart({
+  browsing,
+  mediaName,
+  refusal,
+  dropOn,
+  onSelect,
+}: {
+  browsing: Browsing;
+  mediaName: string;
+  refusal: Words | undefined;
+  dropOn: string | undefined;
+  onSelect: (selection: Selection) => void;
+}) {
+  const say = useWords();
+  const { tally, media, order, selection, folders, subscriptions } = browsing;
+  // A media chosen narrows the list column at once, and the tree, which may draw again
+  // hundreds of rows, after it, in pieces that leave the page free to answer meanwhile.
+  const treeMedia = useDeferredValue(media);
+  const treeTally = useDeferredValue(tally);
+  const folderList = folders.loaded.state === "ready" ? folders.loaded.value : [];
+  const subscriptionList = subscriptions.loaded.state === "ready" ? subscriptions.loaded.value : [];
+  return (
+    <>
       <fieldset className="media-choice seg">
         <legend className="heard">{say(MEDIA)}</legend>
         {MEDIA_CHOICES.map((choice) => (
@@ -271,9 +390,9 @@ function SidebarBody({
           </label>
         ))}
       </fieldset>
-      {drop.refusal !== undefined && (
+      {refusal !== undefined && (
         <p className="sidebar-said status failed" role="alert">
-          {say(drop.refusal)}
+          {say(refusal)}
         </p>
       )}
       <div className="sidebar-scroll">
@@ -289,31 +408,15 @@ function SidebarBody({
           heldIn={browsing.heldIn}
           folded={browsing.folded}
           landing={browsing.landing}
-          dropOn={drop.over ?? undefined}
+          dropOn={dropOn}
           placer={browsing.placer}
-          onSelect={select}
+          onSelect={onSelect}
           onFolded={browsing.fold}
           onRename={browsing.rename}
           onDissolve={browsing.dissolve}
         />
       </div>
-      <div className="sidebar-foot">
-        {drop.over === null && <p className="drop-out">{say(DROP_OUT)}</p>}
-        {naming && (
-          <FolderNameField asked={{ kind: "new" }} onSend={browsing.placer.make} onDone={named} />
-        )}
-        <div className="foot-row">
-          <button className="quiet" onClick={subscribe}>
-            {say(SUBSCRIBE)}
-          </button>
-          <button ref={makeButton} className="quiet" onClick={startNaming}>
-            {say(MAKE_FOLDER)}
-          </button>
-          <SettingsPress className="icon" onOpened={() => overlaid && layout.close()} />
-          <OrderMenu order={order} onChoose={browsing.chooseOrder} />
-        </div>
-      </div>
-    </nav>
+    </>
   );
 }
 
@@ -408,11 +511,19 @@ function Rail({
   );
 }
 
-// The sidebar where the layout puts it: a column; or a rail, and over the list column when it
+// The sidebar where the layout puts it: a column; or a rail, and over what is right of it when it
 // is opened; or, in one column, nothing until a press opens it over the page.
-export function Sidebar({ browsing, layout }: { browsing: Browsing; layout: SidebarLayout }) {
+export function Sidebar({
+  browsing,
+  layout,
+  spaces,
+}: {
+  browsing: Browsing;
+  layout: SidebarLayout;
+  spaces: SidebarSpaces;
+}) {
   if (layout.pinned) {
-    return <SidebarBody overlaid={false} browsing={browsing} layout={layout} />;
+    return <SidebarBody overlaid={false} browsing={browsing} layout={layout} spaces={spaces} />;
   }
   return (
     <div className="sidebar-place">
@@ -427,7 +538,7 @@ export function Sidebar({ browsing, layout }: { browsing: Browsing; layout: Side
       {layout.overlaid && (
         <>
           {layout.width === "narrow" && <div className="scrim" aria-hidden="true" />}
-          <SidebarBody overlaid browsing={browsing} layout={layout} />
+          <SidebarBody overlaid browsing={browsing} layout={layout} spaces={spaces} />
         </>
       )}
     </div>

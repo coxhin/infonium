@@ -3,7 +3,7 @@ import type { ImportInto } from "./adding";
 import type { Browsing } from "./browsing";
 import { Brand } from "./brand";
 import { requestReason, type ItemEntry, type Subscription } from "./client";
-import { CANCEL, OPENING, RETRY } from "./commonwords";
+import { CANCEL, OPENING, OPEN_SIDEBAR, RETRY } from "./commonwords";
 import { Interruption } from "./interruption";
 import { ItemList } from "./itemlist";
 import { isOverruled, keyboardIsNowhere, useOnLanding } from "./keyboarding";
@@ -97,7 +97,6 @@ const UNLISTED: Words<(lists: string) => string> = {
 };
 const SUBSCRIBE: Words = { zh: "订阅", en: "Subscribe" };
 const LIST: Words = { zh: "列表", en: "List" };
-const OPEN_SIDEBAR: Words = { zh: "打开侧栏", en: "Open sidebar" };
 const ITEMS: Words<(count: number) => string> = {
   zh: (count) => `${count} 篇`,
   en: (count) => (count === 1 ? "1 item" : `${count} items`),

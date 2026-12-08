@@ -1,0 +1,67 @@
+/* The subscriptions space while it stands in: its scopes in the sidebar, one row each, drawn as
+   the rows of the sidebar's tree are, and right of the sidebar a plain page. */
+.subscriptions-nav {
+  padding: 0.125rem 0.5rem 0.625rem;
+}
+
+.subscriptions-nav ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.subscriptions-nav h2 {
+  margin: 0.75rem 0.5rem 0.25rem;
+  color: var(--ink-3);
+  font-size: var(--fs-xs);
+  font-weight: 400;
+}
+
+.subscriptions-scope {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-height: var(--row-h);
+  padding: 0 0.5rem;
+  border: 0;
+  border-radius: var(--r-row);
+  background: none;
+  color: var(--ink-2);
+  text-align: left;
+}
+
+@media (hover: hover) {
+  .subscriptions-scope:hover {
+    background: var(--hover);
+    color: var(--ink);
+  }
+}
+
+.subscriptions-scope[aria-current="true"] {
+  background: var(--active);
+  color: var(--ink);
+  font-weight: 600;
+}
+
+@media (pointer: coarse) {
+  .subscriptions-scope {
+    min-height: 2.75rem; /* 44px */
+  }
+}
+
+.subscriptions-space {
+  padding: 2rem var(--pad);
+}
+
+.subscriptions-space h2 {
+  margin: 0 0 0.75rem;
+  font-size: var(--fs-h2);
+}
+
+.subscriptions-space ul {
+  padding-left: 1.25rem;
+}
+
+.subscriptions-space a[aria-current="page"] {
+  font-weight: 600;
+}

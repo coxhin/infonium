@@ -102,14 +102,17 @@ function listedOf<Value>(watched: Watched<Value[]>): Value[] {
 
 const NOTHING_READ: OpeningLists = { entries: undefined, folders: undefined, present: undefined };
 
+// The state of browsing, from the item open as the page opens, if any, and the selection its
+// address names, if it names one, which is chosen in place of the one remembered.
 export function useBrowsing(
   entries: Watched<ItemEntry[]>,
   seen: ReadonlySet<string>,
   openedAtStart: string | undefined,
+  namedAtStart: Selection | undefined,
 ): Browsing {
   const subscriptions = useSubscriptions(entries.loaded, seen, entries.readNow);
   const folders = useFolders();
-  const [selection, keepSelection] = useRememberedSelection();
+  const [selection, keepSelection] = useRememberedSelection(namedAtStart);
   const [media, chooseMedia] = useRememberedMedia();
   const [order, chooseOrder] = useRememberedOrder();
   const [folded, fold] = useFoldedFolders();

@@ -1,0 +1,67 @@
+/* The notes space while it stands in: its scopes in the sidebar, one row each, drawn as the rows
+   of the sidebar's tree are, and right of the sidebar a plain page. */
+.notes-nav {
+  padding: 0.125rem 0.5rem 0.625rem;
+}
+
+.notes-nav ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.notes-nav h2 {
+  margin: 0.75rem 0.5rem 0.25rem;
+  color: var(--ink-3);
+  font-size: var(--fs-xs);
+  font-weight: 400;
+}
+
+.notes-scope {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-height: var(--row-h);
+  padding: 0 0.5rem;
+  border: 0;
+  border-radius: var(--r-row);
+  background: none;
+  color: var(--ink-2);
+  text-align: left;
+}
+
+@media (hover: hover) {
+  .notes-scope:hover {
+    background: var(--hover);
+    color: var(--ink);
+  }
+}
+
+.notes-scope[aria-current="true"] {
+  background: var(--active);
+  color: var(--ink);
+  font-weight: 600;
+}
+
+@media (pointer: coarse) {
+  .notes-scope {
+    min-height: 2.75rem; /* 44px */
+  }
+}
+
+.notes-space {
+  padding: 2rem var(--pad);
+}
+
+.notes-space h2 {
+  margin: 0 0 0.75rem;
+  font-size: var(--fs-h2);
+}
+
+.notes-space ul {
+  padding-left: 1.25rem;
+}
+
+.notes-space a[aria-current="page"] {
+  font-weight: 600;
+}
