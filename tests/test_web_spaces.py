@@ -1,21 +1,12 @@
-import os
 import re
-import shutil
-import subprocess
-import threading
-import time
-from collections.abc import Iterator
-from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
 import pytest
-import uvicorn
 from playwright.sync_api import Browser, Page, Request, ViewportSize, sync_playwright
-from starlette.staticfiles import StaticFiles
-from starlette.types import ASGIApp, Receive, Scope, Send
 
 from infonium import api
+from tests.built_app import app_and_service, built_into, listening
 from tests.service import App
 
 # The spaces in a browser (docs/reference.md, "Spaces and addresses"): the app, built as it is
@@ -24,11 +15,7 @@ from tests.service import App
 # history, which Back and Forward walk, and asks nothing of the service once a space was shown;
 # the settings page leads back to the reading space as it was left too. In one column, where the
 # window scrolls, the settings page does so as well, and Back past it.
-WEB = Path(__file__).parent.parent / "web"
-LOOPBACK = "127.0.0.1"
 APP_PORT = 9054
-START_SECONDS = 10.0
-POLL_SECONDS = 0.01
 # How long a space takes to ask what it shows the first time and to draw it.
 SETTLE_MILLISECONDS = 1000
 WINDOW = ViewportSize(width=1600, height=1000)
@@ -70,55 +57,7 @@ TOP_LINE = """() => {
 
 @pytest.fixture(scope="module")
 def built(tmp_path_factory: pytest.TempPathFactory) -> Path:
-    # The app as `vite build` makes it, by the bundler the app is built with.
-    node = shutil.which("node")
-    vite = WEB / "node_modules" / "vite" / "bin" / "vite.js"
-    if node is None or not vite.exists():
-        pytest.skip("node or the app's own packages not found: run make install")
-    folder = tmp_path_factory.mktemp("built")
-    subprocess.run(
-        [node, str(vite), "build", "--outDir", str(folder), "--emptyOutDir", "--logLevel", "warn"],
-        cwd=WEB,
-        env={**os.environ, "API_PORT": str(APP_PORT)},
-        check=True,
-        capture_output=True,
-    )
-    return folder
-
-
-def app_and_service(built: Path) -> ASGIApp:
-    # The service under its prefix, and the app's files beside it, as one origin.
-    files = StaticFiles(directory=built, html=True)
-
-    async def served(scope: Scope, receive: Receive, send: Send) -> None:
-        if scope["type"] == "http" and scope["path"].startswith(api.API_PREFIX):
-            await api.app(scope, receive, send)
-        else:
-            await files(scope, receive, send)
-
-    return served
-
-
-@contextmanager
-def listening(served: ASGIApp) -> Iterator[str]:
-    # Served by uvicorn in this process on the loopback, beside the test's client of the same
-    # service, which started it.
-    config = uvicorn.Config(
-        served, host=LOOPBACK, port=APP_PORT, lifespan="off", log_level="warning"
-    )
-    server = uvicorn.Server(config)
-    thread = threading.Thread(target=server.run, daemon=True)
-    thread.start()
-    deadline = time.monotonic() + START_SECONDS
-    while not server.started:
-        if not thread.is_alive() or time.monotonic() > deadline:
-            raise RuntimeError(f"uvicorn did not start on port {APP_PORT}")
-        time.sleep(POLL_SECONDS)
-    try:
-        yield f"http://{LOOPBACK}:{APP_PORT}"
-    finally:
-        server.should_exit = True
-        thread.join()
+    return built_into(tmp_path_factory.mktemp("built"), APP_PORT)
 
 
 class Asked:
@@ -249,7 +188,7 @@ def test_in_chrome_a_switch_keeps_the_readers_place_adds_a_step_and_asks_nothing
     app: App, built: Path, chrome: Path
 ) -> None:
     item = app.read_page("spaces-essay", ESSAY_PAGE.encode())
-    with listening(app_and_service(built)) as base, sync_playwright() as playwright:
+    with listening(app_and_service(built), APP_PORT) as base, sync_playwright() as playwright:
         browser = playwright.chromium.launch(executable_path=chrome, chromium_sandbox=True)
         try:
             keeps_the_reading_space(browser.new_page(), base, item)
@@ -264,6 +203,6 @@ def test_in_safaris_engine_a_switch_keeps_the_readers_place_adds_a_step_and_asks
     app: App, built: Path, webkit: Browser
 ) -> None:
     item = app.read_page("spaces-essay", ESSAY_PAGE.encode())
-    with listening(app_and_service(built)) as base:
+    with listening(app_and_service(built), APP_PORT) as base:
         keeps_the_reading_space(webkit.new_page(), base, item)
         keeps_the_reading_space_in_one_column(webkit.new_page(), base, item)
