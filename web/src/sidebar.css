@@ -426,6 +426,12 @@
   .foot-row .quiet {
     flex: 1;
   }
+
+  /* The settings alone take the whole row, their sign and name still at the right, where the
+     reading space's foot has the sign. */
+  .foot-row .foot-settings {
+    justify-content: flex-end;
+  }
 }
 
 /* Under a finger the tree reaches nearer the sidebar's edges, so that its rows are wider
