@@ -326,11 +326,13 @@ function readyFrom(note: Note, reading: number): Ready {
   };
 }
 
-// A note made just now, which this visit holds as read.
+// A note made just now, which this visit holds as read, and which every list of the notes holds
+// from now on, as one kept.
 export function adopt(note: Note): void {
   readCount += 1;
   sessions.set(note.id, readyFrom(note, readCount));
   tell();
+  keptListeners.forEach((notify) => notify(note));
 }
 
 // An id for a note started here, which no id of the service's, hexadecimal, can be.
@@ -845,7 +847,6 @@ export async function keepAsNew(noteId: string): Promise<Note> {
   const title = [...(text.title || wordsNow(UNTITLED))].slice(0, TITLE_CHARACTERS - apart.length);
   const note = await writeNote({ ...text, title: `${title.join("")}${apart}`, edition: 1 });
   adopt(note);
-  keptListeners.forEach((notify) => notify(note));
   void letGo(noteId);
   return note;
 }
