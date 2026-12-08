@@ -21,6 +21,7 @@ import {
   type ItemEntry,
   type ItemRevisions,
   type Revision,
+  type Subscription,
 } from "./client";
 import { ArrivedPages } from "./arrival";
 import { EndedNotice } from "./endednotice";
@@ -74,7 +75,9 @@ import {
   spaceShown,
   subscriptionsPlace,
   useKeptPlaces,
+  useLastSpace,
   type NotesState,
+  type Page,
   type Places,
   type SubscriptionsState,
 } from "./spaces";
@@ -551,10 +554,10 @@ function subscriptionsScopeNamed(window: Address, kept: Places): SubscriptionsSc
 }
 
 // The spaces drawn so far, the one on show among them: a space is drawn the first time it is
-// shown, and stays drawn.
-function useDrawn(shown: Space): ReadonlySet<Space> {
-  const [drawn, setDrawn] = useState<ReadonlySet<Space>>(() => new Set([shown]));
-  if (drawn.has(shown)) {
+// shown, and stays drawn, while another space or the settings page is on show too.
+function useDrawn(shown: Space | undefined): ReadonlySet<Space> {
+  const [drawn, setDrawn] = useState<ReadonlySet<Space>>(() => new Set(shown ? [shown] : []));
+  if (shown === undefined || drawn.has(shown)) {
     return drawn;
   }
   const more = new Set(drawn).add(shown);
@@ -563,15 +566,27 @@ function useDrawn(shown: Space): ReadonlySet<Space> {
 }
 
 // In one column the window scrolls, not the panes: a space shown again is scrolled where the
-// window was when the space was left, and one shown for the first time from its top.
-function useWindowScrollKept(shown: Space): void {
-  const before = useRef(shown);
+// window was when the space was left, and one shown for the first time from its top. The settings
+// page scrolls the window to the group it is at itself.
+function useWindowScrollKept(page: Page): void {
+  const before = useRef(page);
   useLayoutEffect(() => {
-    if (before.current !== shown) {
-      before.current = shown;
-      scrollTo({ top: scrolledWhenLeft(shown) ?? 0, behavior: "instant" });
+    if (before.current !== page) {
+      before.current = page;
+      if (page !== "settings") {
+        scrollTo({ top: scrolledWhenLeft(page) ?? 0, behavior: "instant" });
+      }
     }
-  }, [shown]);
+  }, [page]);
+}
+
+// Whether the last check of a subscription failed, as the switch and the rail tell it.
+function anyCheckFailed(subscriptions: Watched<Subscription[]>): boolean {
+  const loaded = subscriptions.loaded;
+  return (
+    loaded.state === "ready" &&
+    loaded.value.some((subscription) => subscription.poll.kind === "failed")
+  );
 }
 
 // Each space's scope and its address go together. An address that names a scope, as one the window
@@ -645,14 +660,14 @@ function useScopesFollowed({
   }, [subscriptionsKey]);
 }
 
-// A space drawn: on show, or out of sight and reach while another is.
+// A space drawn, or the settings page: on show, or out of sight and reach while another is.
 function SpaceRegion({
   space,
   shown,
   children,
 }: {
-  space: Space;
-  shown: Space;
+  space: Page;
+  shown: Page;
   children: ReactNode;
 }) {
   return (
@@ -685,11 +700,11 @@ function SpaceBar({ layout }: { layout: SidebarLayout }) {
   );
 }
 
-// The sidebar, and right of it each space drawn so far, the one the window is at on show. The
-// state of browsing the library is read here, above the spaces, once: the reading space's sidebar
-// and list column share it with the other spaces, and it is kept while they switch. The reader and
-// the column beside it are made by the app and stand here as they are, so that a press in the
-// sidebar or in a list draws neither again.
+// The sidebar, and right of it each space drawn so far, the one the window is at on show, or over
+// them all the settings page while the window is at it. The state of browsing the library is read
+// here, above the spaces, once: the reading space's sidebar and list column share it with the other
+// spaces, and it is kept while they switch. The reader and the column beside it are made by the app
+// and stand here as they are, so that a press in the sidebar or in a list draws neither again.
 function Spaces({
   address,
   kept,
@@ -709,7 +724,9 @@ function Spaces({
   side: ReactElement;
   onImported: (entry: ItemEntry) => void;
 }) {
+  const page = address.page;
   const shown = spaceShown(address);
+  const last = useLastSpace();
   const read = readingPlace(address, kept);
   const [openedAtStart] = useState(selected);
   const [readNamed] = useState(() => readScopeNamed(read));
@@ -723,7 +740,7 @@ function Spaces({
   const notes = notesPlace(address, kept, notesScope);
   const subscriptions = subscriptionsPlace(address, kept, subscriptionsScope);
   const drawn = useDrawn(shown);
-  useWindowScrollKept(shown);
+  useWindowScrollKept(page);
   useScopesFollowed({
     address,
     read,
@@ -779,8 +796,10 @@ function Spaces({
         layout={layout}
         spaces={{
           shown,
+          last,
           links,
           drawn,
+          status: { fresh: browsing.tally.fresh, failed: anyCheckFailed(browsing.subscriptions) },
           navs: {
             notes: <NotesNav state={notesState} folders={browsing.folders} />,
             subscriptions: (
@@ -794,7 +813,7 @@ function Spaces({
         }}
       />
       {drawn.has("read") && (
-        <SpaceRegion space="read" shown={shown}>
+        <SpaceRegion space="read" shown={page}>
           <ListColumn
             entries={entries.loaded}
             interrupted={entries.interrupted}
@@ -811,13 +830,13 @@ function Spaces({
         </SpaceRegion>
       )}
       {drawn.has("notes") && (
-        <SpaceRegion space="notes" shown={shown}>
+        <SpaceRegion space="notes" shown={page}>
           {layout.width === "narrow" && <SpaceBar layout={layout} />}
           <NotesSpace state={notesState} folders={browsing.folders} entries={entries} />
         </SpaceRegion>
       )}
       {drawn.has("subscriptions") && (
-        <SpaceRegion space="subscriptions" shown={shown}>
+        <SpaceRegion space="subscriptions" shown={page}>
           {layout.width === "narrow" && <SpaceBar layout={layout} />}
           <SubscriptionsSpace
             state={subscriptionsState}
@@ -828,21 +847,28 @@ function Spaces({
           />
         </SpaceRegion>
       )}
+      {address.page === "settings" && (
+        <SpaceRegion space="settings" shown={page}>
+          {layout.width === "narrow" && <SpaceBar layout={layout} />}
+          <PaneBoundary key={SETTINGS_LINK}>
+            <SettingsPage group={address.group} />
+          </PaneBoundary>
+        </SpaceRegion>
+      )}
     </div>
   );
 }
 
-// The app's panes, by the address the window is at: the spaces, and in the reading space's
-// reader the item it has open, or the settings page, which stands there until it has a page of its
-// own. What the reader and the column beside it show is decided here, where the item is followed
-// as the reader shows it.
+// The app's panes, by the address the window is at: the spaces, the reading space's reader with the
+// item it has open, and the settings page. What the reader and the column beside it show is decided
+// here, where the item is followed as the reader shows it.
 function Shell() {
   const say = useWords();
   const address = useAddress();
   const kept = useKeptPlaces();
   const shown = spaceShown(address);
   const place = readingPlace(address, kept);
-  const opened = address.page === "settings" || place.kind !== "item" ? undefined : place;
+  const opened = place.kind === "item" ? place : undefined;
   const selected = opened?.itemId;
   const [imports, setImports] = useState(0);
   // The list is read again at once after an import, a reading started again in the reader, and
@@ -872,11 +898,7 @@ function Shell() {
   }
 
   const reader =
-    address.page === "settings" ? (
-      <PaneBoundary key={SETTINGS_LINK}>
-        <SettingsPage />
-      </PaneBoundary>
-    ) : selected === undefined ? (
+    selected === undefined ? (
       <Notice failed={false}>{say(NOTHING_OPEN)}</Notice>
     ) : (
       // An import may have started the open item's reading again, so the pane is rebuilt

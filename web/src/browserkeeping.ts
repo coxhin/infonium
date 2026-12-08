@@ -40,14 +40,15 @@ const ACCOUNT_NAMES = [
   "keptFor",
 ] as const;
 // The account's, for the tab: the note open in it, the note an excerpt was put into last, the
-// address each space was at last, that the page was loaded again because the session ended, and
-// whom all this is kept for.
+// address each space was at last and the space shown last, that the page was loaded again because
+// the session ended, and whom all this is kept for.
 const TAB_NAMES = [
   "openNote",
   "lastNoted",
   "readAddress",
   "notesAddress",
   "subscriptionsAddress",
+  "lastSpace",
   "sessionEnded",
   "tabKeptFor",
 ] as const;

@@ -5,6 +5,7 @@ import {
   useRef,
   useState,
   type KeyboardEvent,
+  type MouseEvent,
   type ReactNode,
 } from "react";
 import { Brand } from "./brand";
@@ -15,23 +16,23 @@ import { draggedOver } from "./dragging";
 import { FolderNameField, type NameDone } from "./foldername";
 import { Interruption } from "./interruption";
 import { isOverruled, keyboardIsNowhere, useOnLanding, type Landing } from "./keyboarding";
-import { SETTINGS_LINK, SPACES, useAddress, type Space } from "./links";
+import { SETTINGS_LINK, SPACES, settingsLink, useAddress, type Space } from "./links";
 import type { Watched } from "./loading";
 import { MediaIcon } from "./mediaicon";
 import { OrderMenu } from "./ordermenu";
 import { useSidebarDrop } from "./sidebardrop";
 import { SHORTCUT_NAME, type SidebarLayout } from "./sidebarlayout";
-import {
-  MEDIA_CHOICES,
-  MEDIA_CHOICE_NAMES,
-  NEW_ITEMS,
-  keyOf,
-  type MediaChoice,
-  type Selection,
-} from "./sidebarselection";
+import { MEDIA_CHOICES, MEDIA_CHOICE_NAMES, keyOf, type Selection } from "./sidebarselection";
 import { SidebarTree } from "./sidebartree";
+import { SETTINGS_GROUP_NAMES, goToGroup, useSettingsGroups } from "./settingspage";
 import { Sign } from "./signs";
-import { SpaceSwitch } from "./spaceswitch";
+import {
+  SPACE_NAMES,
+  SpaceMarks,
+  SpaceSwitch,
+  spaceHeardAs,
+  type SpaceStatus,
+} from "./spaceswitch";
 import { useWords, type Words } from "./words";
 import "./heard.css";
 import "./sidebar.css";
@@ -53,12 +54,31 @@ const MEDIA: Words = { zh: "类型", en: "Type" };
 const DROP_OUT: Words = { zh: "放在这里，移出分类", en: "Drop here to move it out of its folder" };
 const SUBSCRIBE: Words = { zh: "＋ 订阅", en: "+ Subscribe" };
 const MAKE_FOLDER: Words = { zh: "＋ 分类", en: "+ Folder" };
-// The press of the rail that opens the sidebar, by the media chosen and the count of new items,
-// where there are any.
-const OPEN: Words<(media: string, fresh: string | undefined) => string> = {
-  zh: (media, fresh) => `打开侧栏：${media}${fresh === undefined ? "" : `，${fresh}`}`,
-  en: (media, fresh) => `Open sidebar: ${media}${fresh === undefined ? "" : `, ${fresh}`}`,
+// The press of the rail that opens the sidebar, the sign of the space or the page on show, by its
+// name and what it tells.
+const OPEN: Words<(shown: string) => string> = {
+  zh: (shown) => `打开侧栏：${shown}`,
+  en: (shown) => `Open sidebar: ${shown}`,
 };
+const SPACES_NAME: Words = { zh: "空间", en: "Spaces" };
+// The link from the settings page back to the space it was opened from, as it is heard; the arrow
+// before it is drawn alone.
+const BACK_TO: Record<Space, Words> = {
+  read: { zh: "回到阅读", en: "Back to reading" },
+  notes: { zh: "回到笔记", en: "Back to notes" },
+  subscriptions: { zh: "回到订阅", en: "Back to feeds" },
+};
+const GROUPS: Words = { zh: "设置", en: "Settings" };
+// The sign of each space, in the rail.
+const SPACE_SIGNS = { read: "read", notes: "notes", subscriptions: "subscription" } as const;
+
+// Whether a press on a link is the plain one that follows it in the page, and not one that opens
+// it elsewhere, as in a new tab.
+function followedHere(event: MouseEvent): boolean {
+  return (
+    event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey
+  );
+}
 
 // The sidebar's own failures: a list it could not read, with why and a way to try again, and a
 // service that does not answer.
@@ -109,8 +129,9 @@ function SidebarBrand({ overlaid, layout }: { overlaid: boolean; layout: Sidebar
   );
 }
 
-// The press that opens the settings page in the reader's place, marked while the page is open: its
-// sign alone, or where there is room, its sign and its name.
+// The press that opens the settings page, marked while the page is open: its sign alone, or where
+// there is room, its sign and its name. On the page, it takes it back to its top, in place of the
+// group it was at.
 function SettingsPress({
   className,
   named = false,
@@ -129,7 +150,11 @@ function SettingsPress({
       aria-current={open ? "page" : undefined}
       title={named ? undefined : say(SETTINGS_PAGE)}
       onClick={() => {
-        location.hash = SETTINGS_LINK;
+        if (open) {
+          goToGroup(undefined);
+        } else {
+          location.hash = SETTINGS_LINK;
+        }
         onOpened();
       }}
     >
@@ -143,24 +168,78 @@ function SettingsPress({
 // itself: what the space's sidebar selects, between the switch and the foot.
 export type SpaceNavs = Readonly<Record<Exclude<Space, "read">, ReactNode>>;
 
-// Which space the sidebar is for, where each space leads, the spaces shown so far, whose parts
-// of the sidebar stay drawn, and the parts of the other spaces.
+// Which space the sidebar is for, none while the settings page is on show; the space shown last,
+// which the settings page leads back to; where each space leads; the spaces shown so far, whose
+// parts of the sidebar stay drawn; the parts of the other spaces; and what the spaces tell.
 export type SidebarSpaces = {
-  shown: Space;
+  shown: Space | undefined;
+  last: Space;
   links: Readonly<Record<Space, string>>;
   drawn: ReadonlySet<Space>;
   navs: SpaceNavs;
+  status: SpaceStatus;
 };
+
+// In the switch's place on the settings page: the link back to the space it was opened from, where
+// that space was left, which closes the sidebar laid over the page.
+function SettingsBack({ space, link, onLeft }: { space: Space; link: string; onLeft: () => void }) {
+  const say = useWords();
+  return (
+    <a className="settings-back" href={link} onClick={onLeft}>
+      <span aria-hidden="true">←</span>
+      {say(BACK_TO[space])}
+    </a>
+  );
+}
+
+// The groups of the settings page, each a link to the page at it, which a press goes to in place of
+// the group the page is at, as a scope chosen does in a space; the group the address names, or
+// with none, the first, is marked. A press on one closes the sidebar laid over the page.
+function SettingsGroups({ onChosen }: { onChosen: () => void }) {
+  const say = useWords();
+  const address = useAddress();
+  const groups = useSettingsGroups();
+  const headingId = useId();
+  const marked = (address.page === "settings" ? address.group : undefined) ?? groups[0];
+  return (
+    <div className="settings-groups">
+      <p id={headingId} className="settings-groups-heading">
+        {say(GROUPS)}
+      </p>
+      <ul aria-labelledby={headingId}>
+        {groups.map((group) => (
+          <li key={group}>
+            <a
+              href={settingsLink(group)}
+              aria-current={group === marked ? "true" : undefined}
+              onClick={(event) => {
+                if (followedHere(event)) {
+                  event.preventDefault();
+                  goToGroup(group);
+                  onChosen();
+                }
+              }}
+            >
+              {say(SETTINGS_GROUP_NAMES[group])}
+            </a>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
 
 // The whole sidebar: the app's name and the press that folds it in the bar at its head, the switch
 // between the spaces, what the space on show selects, and at its foot the settings. The reading
 // space's part is the media and the tree, and its foot also holds the presses that subscribe and
-// make a folder, and the order. The part of a space drawn before stays drawn while another space is
-// on show, out of sight and reach, so that it keeps where it was scrolled. Shown as a column, or
-// over the page, where a selection, Escape, a press outside it or the keyboard leaving it closes
-// it, and so do a subscription and the settings begun from it; over the page it draws the part of
-// the space on show alone. Dragged onto it outside the folders, a subscription or an item leaves
-// its folder.
+// make a folder, and the order. On the settings page the link back to the space it was opened from
+// stands in the switch's place, and the page's groups under it. The part of a space drawn before
+// stays drawn while another space or the settings page is on show, out of sight and reach, so that
+// it keeps where it was scrolled. Shown as a column, or over the page, where a selection, Escape, a
+// press outside it or the keyboard leaving it closes it, and so do a subscription and the settings
+// begun from it, a group of the settings chosen and the way back from them; over the page it draws
+// the part of what is on show alone. Dragged onto it outside the folders, a subscription or an item
+// leaves its folder.
 function SidebarBody({
   overlaid,
   browsing,
@@ -299,7 +378,15 @@ function SidebarBody({
           <Sign of="sidebar" />
         </button>
       </div>
-      <SpaceSwitch shown={spaces.shown} links={spaces.links} />
+      {spaces.shown === undefined ? (
+        <SettingsBack
+          space={spaces.last}
+          link={spaces.links[spaces.last]}
+          onLeft={() => overlaid && layout.close()}
+        />
+      ) : (
+        <SpaceSwitch shown={spaces.shown} links={spaces.links} status={spaces.status} />
+      )}
       {SPACES.filter((space) =>
         overlaid ? space === spaces.shown : spaces.drawn.has(space),
       ).map((space) => (
@@ -313,6 +400,11 @@ function SidebarBody({
           {space === "read" ? readingPart : spaces.navs[space]}
         </div>
       ))}
+      {spaces.shown === undefined && (
+        <div className="sidebar-space" data-space="settings" data-shown="true">
+          <SettingsGroups onChosen={() => overlaid && layout.close()} />
+        </div>
+      )}
       <div className="sidebar-foot">
         {drop.over === null && <p className="drop-out">{say(DROP_OUT)}</p>}
         {spaces.shown !== "read" ? (
@@ -420,20 +512,25 @@ function ReadingPart({
   );
 }
 
-// The sidebar folded: the app's mark, under it the press that unfolds it, and the media's icons,
-// the one chosen marked, with the count of new items; a press on these opens the whole sidebar
-// over the list column, and a drag that comes over the rail opens it to be dropped on. At its foot
-// stands the press that opens the settings, which closes the sidebar opened over the page. A row of
-// the sidebar the keyboard is sent to is not drawn while it is folded: the keyboard lands on the
-// press that opens it, whose tree takes it to the row selected.
+// The sidebar folded: the app's mark, under it the press that unfolds it, and the sign of each
+// space, with what the space tells: the reading space its count of new items, the subscriptions
+// space a red dot while a check failed. The sign of the space on show is lit, and a press on it
+// opens the whole sidebar over what is right of it; a press on another goes to that space, where it
+// was left. At its foot stands the sign of the settings, which opens them and closes the sidebar
+// opened over the page; it is lit on the settings page, where a press on it opens the sidebar. A
+// drag that comes over the rail opens the sidebar to be dropped on. A row of the sidebar the
+// keyboard is sent to is not drawn while it is folded: the keyboard lands on the lit press, whose
+// sidebar takes it to the row selected.
 function Rail({
-  media,
-  fresh,
+  shown,
+  links,
+  status,
   landing,
   layout,
 }: {
-  media: MediaChoice;
-  fresh: number;
+  shown: Space | undefined;
+  links: Readonly<Record<Space, string>>;
+  status: SpaceStatus;
   landing: Landing | undefined;
   layout: SidebarLayout;
 }) {
@@ -461,10 +558,20 @@ function Rail({
     };
   }, [layout.close]);
 
-  const told = say(OPEN)(
-    say(MEDIA_CHOICE_NAMES[media]),
-    fresh > 0 ? say(NEW_ITEMS)(fresh) : undefined,
-  );
+  // The lit press opens the sidebar over the page, and closes it again.
+  function opening(shownAs: string) {
+    const told = say(OPEN)(shownAs);
+    return {
+      ref: opener,
+      "aria-current": "page" as const,
+      "aria-expanded": layout.overlaid,
+      "aria-label": told,
+      title: told,
+      onClick: (event: MouseEvent<HTMLButtonElement>) =>
+        layout.overlaid ? layout.close() : layout.open(event.currentTarget),
+    };
+  }
+
   return (
     <div
       className="rail"
@@ -486,27 +593,42 @@ function Rail({
       >
         <Sign of="sidebar" />
       </button>
-      <button
-        ref={opener}
-        className="rail-open icon"
-        aria-label={told}
-        aria-expanded={layout.overlaid}
-        title={told}
-        onClick={(event) => (layout.overlaid ? layout.close() : layout.open(event.currentTarget))}
-      >
-        <Sign of="list" />
-        {MEDIA_CHOICES.map((choice) => (
-          <span key={choice} className="rail-media" data-chosen={choice === media}>
-            <MediaIcon media={choice} />
-          </span>
-        ))}
-        {fresh > 0 && (
-          <span className="new-count" aria-hidden="true">
-            {fresh}
-          </span>
-        )}
-      </button>
-      <SettingsPress className="rail-settings icon" onOpened={layout.close} />
+      <ul className="rail-spaces" aria-label={say(SPACES_NAME)}>
+        {SPACES.map((space) => {
+          const sign = (
+            <>
+              <Sign of={SPACE_SIGNS[space]} />
+              <SpaceMarks space={space} status={status} counted />
+            </>
+          );
+          const heardAs = spaceHeardAs(space, status, true, say);
+          return (
+            <li key={space}>
+              {space === shown ? (
+                <button className="rail-space icon" {...opening(heardAs)}>
+                  {sign}
+                </button>
+              ) : (
+                <a
+                  className="rail-space icon"
+                  href={links[space]}
+                  aria-label={heardAs}
+                  title={say(SPACE_NAMES[space])}
+                >
+                  {sign}
+                </a>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+      {shown === undefined ? (
+        <button className="rail-settings icon" {...opening(say(SETTINGS_PAGE))}>
+          <Sign of="settings" />
+        </button>
+      ) : (
+        <SettingsPress className="rail-settings icon" onOpened={layout.close} />
+      )}
     </div>
   );
 }
@@ -529,8 +651,9 @@ export function Sidebar({
     <div className="sidebar-place">
       {layout.width !== "narrow" && (
         <Rail
-          media={browsing.media}
-          fresh={browsing.tally.fresh}
+          shown={spaces.shown}
+          links={spaces.links}
+          status={spaces.status}
           landing={browsing.landing}
           layout={layout}
         />

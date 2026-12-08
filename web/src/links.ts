@@ -65,7 +65,7 @@ export type Address =
 export type SpaceAddress = Exclude<Address, { page: "settings" }>;
 
 export const NOTHING_OPEN: SpaceAddress = { page: "read", place: { kind: "none" } };
-// The link of the settings page, which in part A of the spaces opens in the reader's place.
+// The link of the settings page, at its top.
 export const SETTINGS_LINK = "#/settings";
 
 const ID = /^[0-9a-f]+$/;
@@ -263,6 +263,11 @@ export function addressLink(address: Address): string {
     case "settings":
       return address.group === undefined ? SETTINGS_LINK : `${SETTINGS_LINK}/${address.group}`;
   }
+}
+
+// The link of the settings page at a group, which it brings into view.
+export function settingsLink(group: SettingsGroup): string {
+  return addressLink({ page: "settings", group });
 }
 
 export function noteLink(noteId: string): string {

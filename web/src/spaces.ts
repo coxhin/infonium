@@ -22,16 +22,19 @@ import type { Tally } from "./sidebarselection";
 // The spaces: which one the window shows, where each stands, and what the shell gives each.
 //
 // A space stands at the address the window is at while it is shown, and at the address it was at
-// last while another is: what the switch at the top of the sidebar leads back to. That address
-// is kept for the tab, so that the switch leads there after a reload too; the scope of each
+// last while another space or the settings page is: what the switch at the top of the sidebar
+// leads back to. That address is kept for the tab, so that the switch leads there after a reload
+// too, and so is the space shown last, which the settings page leads back to; the scope of each
 // space is kept for the browser (remembered.ts). Where the layout is one column the window
 // scrolls, not the panes, and how far it was scrolled in each space is kept here as the window
 // leaves it, for the shell to scroll it back as the space is shown again.
 
-// The space the window shows for an address: its own, and for the settings page, which stands in
-// the reader's place until it has a page of its own, the reading space.
-export function spaceShown(address: Address): Space {
-  return address.page === "settings" ? "read" : address.page;
+// What the window shows: one of the spaces, or the settings page, which is in none.
+export type Page = Address["page"];
+
+// The space the window shows for an address, none for the settings page.
+export function spaceShown(address: Address): Space | undefined {
+  return address.page === "settings" ? undefined : address.page;
 }
 
 // How a place changes the address: a step of its own in the history, or in place of the address
@@ -50,12 +53,15 @@ const KEPT = {
   notes: kept("notesAddress"),
   subscriptions: kept("subscriptionsAddress"),
 };
+const KEPT_LAST_SPACE = kept("lastSpace");
 const listeners = new Set<() => void>();
 const NONE_KEPT: Places = { read: undefined, notes: undefined, subscriptions: undefined };
 let places: Places = NONE_KEPT;
 // Whether the library is drawn, which reads and keeps what the tab kept for whom it is drawn for.
 let keeping = false;
-let shownNow: Space = spaceShown(addressNow());
+let pageNow: Page = addressNow().page;
+// The space shown last, the reading space where none was.
+let lastSpace: Space = spaceShown(addressNow()) ?? "read";
 const scrolledIn = new Map<Space, number>();
 
 function tell(): void {
@@ -110,18 +116,26 @@ function keepPlace(address: SpaceAddress): void {
 
 function noteWindow(): void {
   const address = addressNow();
-  if (address.page !== "settings") {
-    keepPlace(address);
+  if (address.page === "settings") {
+    return;
+  }
+  keepPlace(address);
+  if (address.page !== lastSpace) {
+    lastSpace = address.page;
+    KEPT_LAST_SPACE.keep(lastSpace);
+    tell();
   }
 }
 
 // The window's address is noted as it changes, before the app draws the place it opens, and so is
 // how far the window was scrolled in the space it leaves.
 addEventListener("hashchange", () => {
-  const shown = spaceShown(addressNow());
-  if (shown !== shownNow) {
-    scrolledIn.set(shownNow, scrollY);
-    shownNow = shown;
+  const page = addressNow().page;
+  if (page !== pageNow) {
+    if (pageNow !== "settings") {
+      scrolledIn.set(pageNow, scrollY);
+    }
+    pageNow = page;
   }
   if (keeping) {
     noteWindow();
@@ -138,6 +152,8 @@ export function readKeptPlaces(): void {
       places = withPlace(places, address);
     }
   }
+  const last = KEPT_LAST_SPACE.read();
+  lastSpace = SPACES.find((space) => space === last) ?? "read";
   keeping = true;
   noteWindow();
 }
@@ -145,6 +161,12 @@ export function readKeptPlaces(): void {
 // The address each space was at last in this tab, if it was shown in it or kept from before.
 export function useKeptPlaces(): Places {
   return useSyncExternalStore(onChange, () => places);
+}
+
+// The space shown last in this tab, which the settings page leads back to: the one on show, while
+// a space is.
+export function useLastSpace(): Space {
+  return useSyncExternalStore(onChange, () => lastSpace);
 }
 
 // Where the reading space stands: where the window is, while it is at the reading space; else

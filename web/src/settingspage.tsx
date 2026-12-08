@@ -1,53 +1,147 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useId, useRef, type ReactNode } from "react";
 import { useVisitor } from "./account";
 import { AccountGroup } from "./accountgroup";
 import { SETTINGS_PAGE } from "./commonwords";
 import { InviteGroup } from "./invitegroup";
+import { SETTINGS_LINK, settingsLink, type SettingsGroup } from "./links";
 import { PreferenceGroups } from "./preferencegroups";
-import { ReaderPane } from "./readerpane";
-import { setRoomAside } from "./scrolling";
-import { useOneColumn } from "./windowwidth";
-import { useWords } from "./words";
+import { useWords, type Words } from "./words";
 import "./settingspage.css";
 
-// The settings page, in the reader's place: the owner's preferences, each applied as it is
-// chosen, with no press to save them, and with accounts on, the account's own group, and for the
-// admin the invite codes. In one column, where the page stands under the list column, it is
-// brought into view as it opens; it takes the keyboard to its title, as a press that opened it
-// from the sidebar over the page leaves with the sidebar. Why a choice was refused is not said
-// again once the page is left.
-export function SettingsPage() {
-  const say = useWords();
-  const oneColumn = useOneColumn();
-  const visitor = useVisitor();
-  const title = useRef<HTMLHeadingElement>(null);
-  const page = useRef<HTMLDivElement>(null);
+// The groups of the settings page by their names, as the sidebar lists them.
+export const SETTINGS_GROUP_NAMES: Record<SettingsGroup, Words> = {
+  interface: { zh: "界面", en: "Interface" },
+  reading: { zh: "阅读与翻译", en: "Reading and translation" },
+  models: { zh: "模型", en: "Models" },
+  account: { zh: "账号", en: "Account" },
+  invites: { zh: "邀请", en: "Invites" },
+};
 
-  // The page is brought into view clear of the reader's head, with the room under the head set
-  // aside for this scroll wherever the keyboard is: on the press in the list column that opened
-  // the page, or on the title, none is (reading.css), and the page would stand under the head.
+// The groups the page shows to whom it is for: the preferences', and with accounts on the
+// account's own, and for the admin the invite codes.
+export function useSettingsGroups(): readonly SettingsGroup[] {
+  const visitor = useVisitor();
+  const signedIn = visitor.kind === "signed_in";
+  const admin = signedIn && visitor.account.admin;
+  return [
+    "interface",
+    "reading",
+    "models",
+    ...(signedIn ? (["account"] as const) : []),
+    ...(admin ? (["invites"] as const) : []),
+  ];
+}
+
+// Brings a group of the page into view under the page's bar, or with none, the page's top. The
+// page scrolls by itself beside a sidebar, and in one column with the window.
+function bringIntoView(group: SettingsGroup | undefined): void {
+  const part =
+    group === undefined
+      ? null
+      : document.querySelector<HTMLElement>(`.settings-part[data-group="${group}"]`);
+  if (part !== null) {
+    part.scrollIntoView({ block: "start" });
+  } else {
+    document.querySelector(".settings-pane")?.scrollTo({ top: 0 });
+    scrollTo({ top: 0 });
+  }
+}
+
+// Goes to a group of the settings page, or with none to its top, as a press in the sidebar does on
+// the page: in place of the address the page is at, without a step of its own, as a scope chosen
+// does in a space; where the page is at that address already, the group is brought into view again.
+export function goToGroup(group: SettingsGroup | undefined): void {
+  const link = group === undefined ? SETTINGS_LINK : settingsLink(group);
+  if (location.hash === link) {
+    bringIntoView(group);
+  } else {
+    location.replace(link);
+  }
+}
+
+// What the reader does that ends the hold of a group in view: a move of the page of their own, or
+// a press, which may change what the page holds.
+const OWN_MOVES = ["wheel", "touchstart", "pointerdown", "keydown"] as const;
+
+// A group of the page: the settings it holds, which an address brings into view together.
+function SettingsPart({ group, children }: { group: SettingsGroup; children: ReactNode }) {
+  return (
+    <div className="settings-part" data-group={group}>
+      {children}
+    </div>
+  );
+}
+
+// The settings page, right of the sidebar, in no space: its title in a bar of its own, and under it
+// the groups, the owner's preferences, each applied as it is chosen, with no press to save them,
+// and with accounts on, the account's own group, and for the admin the invite codes. The group the
+// address names is brought into view, and held there while the groups are drawn, as the
+// preferences and the models are read, until the reader moves the page or presses anything; with
+// none named, the page stands at its top. It takes the keyboard to its title as it opens, as a
+// press that opened it from the sidebar over the page leaves with the sidebar. Why a choice was
+// refused is not said again once the page is left.
+export function SettingsPage({ group }: { group: SettingsGroup | undefined }) {
+  const say = useWords();
+  const visitor = useVisitor();
+  const titleId = useId();
+  const title = useRef<HTMLHeadingElement>(null);
+  const groups = useRef<HTMLDivElement>(null);
+
   useEffect(() => {
-    if (oneColumn) {
-      setRoomAside(document.documentElement, true);
-      page.current?.scrollIntoView({ block: "start" });
-      setRoomAside(document.documentElement, false);
-    }
     title.current?.focus({ preventScroll: true });
   }, []);
 
+  useEffect(() => {
+    const drawn = groups.current;
+    if (drawn === null) {
+      return;
+    }
+    const holding = new ResizeObserver(() => bringIntoView(group));
+    const letGo = () => holding.disconnect();
+    bringIntoView(group);
+    holding.observe(drawn);
+    for (const move of OWN_MOVES) {
+      addEventListener(move, letGo, { capture: true, passive: true });
+    }
+    return () => {
+      holding.disconnect();
+      for (const move of OWN_MOVES) {
+        removeEventListener(move, letGo, { capture: true });
+      }
+    };
+  }, [group]);
+
   return (
-    <ReaderPane
-      bar={
-        <h2 ref={title} className="settings-title" tabIndex={-1}>
+    <div className="settings-pane" role="main" aria-labelledby={titleId}>
+      <div className="settings-bar">
+        <h2 ref={title} id={titleId} className="settings-title" tabIndex={-1}>
           {say(SETTINGS_PAGE)}
         </h2>
-      }
-    >
-      <div ref={page} className="settings-page setting-groups">
-        <PreferenceGroups />
-        {visitor.kind === "signed_in" && <AccountGroup account={visitor.account} />}
-        {visitor.kind === "signed_in" && visitor.account.admin && <InviteGroup />}
       </div>
-    </ReaderPane>
+      <div ref={groups} className="settings-page setting-groups">
+        <PreferenceGroups
+          arranged={(parts) => (
+            <>
+              <SettingsPart group="interface">{parts.interfaceLanguage}</SettingsPart>
+              <SettingsPart group="reading">
+                {parts.readingLanguage}
+                {parts.onOpening}
+              </SettingsPart>
+              <SettingsPart group="models">{parts.models}</SettingsPart>
+            </>
+          )}
+        />
+        {visitor.kind === "signed_in" && (
+          <SettingsPart group="account">
+            <AccountGroup account={visitor.account} />
+          </SettingsPart>
+        )}
+        {visitor.kind === "signed_in" && visitor.account.admin && (
+          <SettingsPart group="invites">
+            <InviteGroup />
+          </SettingsPart>
+        )}
+      </div>
+    </div>
   );
 }
