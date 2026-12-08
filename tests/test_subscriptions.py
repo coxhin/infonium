@@ -10,9 +10,12 @@ from uuid import uuid4
 
 import httpx2
 import pytest
+from fastapi.routing import APIRoute
 from hypothesis import HealthCheck, example, given, settings
 from hypothesis import strategies as st
+from starlette.routing import Match
 
+from infonium import api
 from infonium.library import LOCAL_OWNER, item_identity
 from infonium.subscriptions.feed import TITLE_CHARACTERS, Feed, Posting, UnreadableFeed
 from infonium.subscriptions.subscription import ADMITTED_AT_FIRST, MOST_ADMITTED_A_POLL
@@ -1027,7 +1030,8 @@ def test_a_poll_of_a_removed_subscription_keeps_nothing_in_one_subscribed_anew(
 # S13: each owner's own.
 
 
-# Every operation the service has on one subscription, each of which S13 and S18 judge.
+# Every operation the service has on one subscription, each of which S13 and S18 judge; the test
+# below holds the table to the service's routes.
 SUBSCRIPTION_OPERATIONS: dict[str, Callable[[App, str], httpx2.Response]] = {
     "reading it": lambda app, found: app.client.get(subscription_path(found)),
     "setting how it follows": lambda app, found: app.client.put(
@@ -1052,6 +1056,39 @@ SUBSCRIPTION_OPERATIONS: dict[str, Callable[[App, str], httpx2.Response]] = {
     ),
     "unsubscribing": lambda app, found: app.client.delete(subscription_path(found)),
 }
+
+
+def test_the_table_of_operations_holds_every_operation_the_service_has_on_one_subscription(
+    subscribing_app: App,
+) -> None:
+    # Each row of the table reaches one of the service's routes on one subscription, by the
+    # request it sends of a subscription that is not there, and each of those routes is reached
+    # by a row: a route added without its row fails here, where it would escape S13 and S18.
+    routes = [
+        route
+        for route in api.subscriptions.routes
+        if isinstance(route, APIRoute) and "{subscription_id}" in route.path
+    ]
+    reached: dict[str, list[str]] = {}
+    for operation, asked in SUBSCRIPTION_OPERATIONS.items():
+        request = asked(subscribing_app, NOWHERE_ITEM).request
+        scope = {"type": "http", "method": request.method, "path": request.url.path}
+        reached[operation] = [
+            f"{request.method} {route.path}"
+            for route in routes
+            if route.matches(scope)[0] is Match.FULL
+        ]
+    strays = {operation: found for operation, found in reached.items() if len(found) != 1}
+    assert not strays, (
+        "S13, S18: rows of the table do not each reach one operation on a subscription, but "
+        f"reach these: {strays}"
+    )
+    operations = {f"{method} {route.path}" for route in routes for method in route.methods or ()}
+    rowless = operations - {found[0] for found in reached.values()}
+    assert not rowless, (
+        "S13, S18: the service has operations on one subscription that the table of them lacks: "
+        f"{sorted(rowless)}"
+    )
 
 
 def test_another_owners_subscription_is_not_found_nor_told_apart_from_none(
