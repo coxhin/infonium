@@ -81,6 +81,7 @@ import {
   type Places,
   type SubscriptionsState,
 } from "./spaces";
+import { isFailing } from "./subscriptionscope";
 import { SubscriptionsNav, SubscriptionsSpace } from "./subscriptionsspace";
 import {
   useRememberedNotesScope,
@@ -580,13 +581,11 @@ function useWindowScrollKept(page: Page): void {
   }, [page]);
 }
 
-// Whether the last check of a subscription failed, as the switch and the rail tell it.
+// Whether the last check of a subscription failed, as the switch and the rail tell it: of one
+// that the subscriptions space's 检查失败 lists, which leaves out one that is paused.
 function anyCheckFailed(subscriptions: Watched<Subscription[]>): boolean {
   const loaded = subscriptions.loaded;
-  return (
-    loaded.state === "ready" &&
-    loaded.value.some((subscription) => subscription.poll.kind === "failed")
-  );
+  return loaded.state === "ready" && loaded.value.some(isFailing);
 }
 
 // Each space's scope and its address go together. An address that names a scope, as one the window
