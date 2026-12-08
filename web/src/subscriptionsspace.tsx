@@ -58,6 +58,7 @@ const SUBSCRIPTIONS_UNREAD: Words = {
   zh: "订阅没有读到：",
   en: "The subscriptions could not be read: ",
 };
+const FOLDERS_UNREAD: Words = { zh: "分类没有读到：", en: "The folders could not be read: " };
 const NO_SUBSCRIPTIONS: Words = { zh: "还没有订阅。", en: "There are no subscriptions yet." };
 const EMPTY_SCOPES: Record<Exclude<SubscriptionsScope["kind"], "all">, Words> = {
   failed: { zh: "没有检查失败的订阅。", en: "No subscription's last check failed." },
@@ -94,9 +95,10 @@ function useKnown(folders: Folder[]): ReadonlySet<string> {
 }
 
 // Whether the scope's subscriptions are told by the folders they are in, which are known once the
-// folders are read: while they are first read, such a scope waits for them.
+// folders are read: while they are first read, and while they cannot be read, such a scope waits
+// for them, and tells nothing of the subscriptions it holds.
 function waitsForFolders(scope: SubscriptionsScope, folders: Watched<Folder[]>): boolean {
-  return folders.loaded.state === "loading" && (scope.kind === "folder" || scope.kind === "unfiled");
+  return folders.loaded.state !== "ready" && (scope.kind === "folder" || scope.kind === "unfiled");
 }
 
 // One scope, as a row that selects it, marked while it is selected, with how many subscriptions it
@@ -546,7 +548,7 @@ export function SubscriptionsSpace({
           {ticked.length > 0 && (
             <SubscriptionBatch
               ticked={ticked}
-              folders={listedFolders}
+              folders={foldersRead ? listedFolders : undefined}
               placer={placer}
               onAnswer={answer}
               onLeft={leave}
@@ -578,8 +580,11 @@ export function SubscriptionsSpace({
             {said.text}
           </p>
         )}
-        {subscriptions.interrupted && <Interruption refusal={subscriptions.refusal} />}
-        {(loaded.state === "loading" || (loaded.state === "ready" && scopeWaits)) && (
+        {(subscriptions.interrupted || folders.interrupted) && (
+          <Interruption refusal={subscriptions.refusal ?? folders.refusal} />
+        )}
+        {(loaded.state === "loading" ||
+          (loaded.state === "ready" && scopeWaits && folders.loaded.state === "loading")) && (
           <p className="status">{say(READING)}</p>
         )}
         {loaded.state === "failed" && (
@@ -587,6 +592,13 @@ export function SubscriptionsSpace({
             {say(SUBSCRIPTIONS_UNREAD)}
             {loaded.reason}
             <button onClick={subscriptions.readNow}>{say(RETRY)}</button>
+          </p>
+        )}
+        {folders.loaded.state === "failed" && (
+          <p className="status failed">
+            {say(FOLDERS_UNREAD)}
+            {folders.loaded.reason}
+            <button onClick={folders.readNow}>{say(RETRY)}</button>
           </p>
         )}
         {loaded.state === "ready" &&
@@ -606,7 +618,7 @@ export function SubscriptionsSpace({
             <>
               <SubscriptionTable
                 shown={shown}
-                folders={listedFolders}
+                folders={foldersRead ? listedFolders : undefined}
                 ticked={tickedIds}
                 open={open}
                 now={now}
@@ -636,7 +648,7 @@ export function SubscriptionsSpace({
             key={open}
             subscriptionId={open}
             listed={opened}
-            folders={listedFolders}
+            folders={foldersRead ? listedFolders : undefined}
             placer={placer}
             seen={seen}
             resting={!state.shown}

@@ -162,6 +162,9 @@ export type Conversations = {
   type: (scope: Scope, text: string) => void;
   ask: (scope: Scope) => void;
   setForgetting: (scope: Scope, forgetting: Forgetting) => void;
+  // Closes the question whether to clear, in every conversation that asks it; a clearing under way
+  // goes on.
+  cancelForgetting: () => void;
   forget: (scope: Scope) => void;
 };
 
@@ -395,6 +398,17 @@ export function useConversations(model: string | undefined): Conversations {
     type: (scope, text) => update(scope, (chat) => ({ ...chat, typed: text })),
     ask,
     setForgetting: (scope, forgetting) => update(scope, (chat) => ({ ...chat, forgetting })),
+    cancelForgetting: () =>
+      setChats((held) =>
+        [...held.values()].some((chat) => chat.forgetting === "confirming")
+          ? new Map(
+              [...held].map(([key, chat]): [string, Chat] => [
+                key,
+                chat.forgetting === "confirming" ? { ...chat, forgetting: "idle" } : chat,
+              ]),
+            )
+          : held,
+      ),
     forget,
   };
 }

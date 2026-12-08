@@ -76,6 +76,8 @@ const WHY_FAILED: Words<(reason: string, failures: number, due: ReactNode) => Re
 const NOT_CHECKED: Words = { zh: "没有开始检查", en: "Check not started" };
 const FOLDER: Words = { zh: "分类", en: "Folder" };
 const UNFILED: Words = { zh: "未分类", en: "Unfiled" };
+// What 分类 shows until the folders are read.
+const FOLDER_UNKNOWN = "…";
 const RESUMES_WITH: Words = {
   zh: "已暂停：按“继续”以后，照这里选的方式更新。",
   en: "Paused: once resumed, it updates in the way chosen here.",
@@ -197,7 +199,8 @@ export function SubscriptionPanel({
   subscriptionId: string;
   // The subscription as the list of subscriptions holds it, once that is read.
   listed: Subscription | undefined;
-  folders: Folder[];
+  // The folders, once they are read.
+  folders: Folder[] | undefined;
   placer: Placer;
   seen: ReadonlySet<string>;
   // Whether the space is out of sight.
@@ -285,13 +288,17 @@ export function SubscriptionPanel({
   }
 
   const paused = choice.wanted.paused ?? subscription.follows === "paused";
-  const way: Way = choice.wanted.way ?? wayOf(subscription);
+  const way: Way | null = choice.wanted.way ?? wayOf(subscription);
   const checking = subscription.poll.kind === "underway" || polling.press.state === "asking";
+  // The folder it is in, none (null) where that is none the page knows, and not known (undefined)
+  // until the folders are read.
   const knownFolder =
-    subscription.folder !== null && folders.some((folder) => folder.id === subscription.folder)
-      ? subscription.folder
-      : null;
-  const folderName = folders.find((folder) => folder.id === knownFolder)?.name;
+    folders === undefined
+      ? undefined
+      : subscription.folder !== null && folders.some((folder) => folder.id === subscription.folder)
+        ? subscription.folder
+        : null;
+  const folderName = folders?.find((folder) => folder.id === knownFolder)?.name;
   const postings = present?.postings.slice(0, PANEL_ENTRIES) ?? [];
   const listedOnly = postings.some(({ admission }) => admission.kind === "unadmitted");
 
@@ -367,7 +374,9 @@ export function SubscriptionPanel({
             aria-labelledby={`${folderLabelId} ${folderButtonId}`}
             onClick={(event) => setMoving(openingAt(event.currentTarget))}
           >
-            <span dir="auto">{folderName ?? say(UNFILED)}</span>
+            <span dir="auto">
+              {knownFolder === undefined ? FOLDER_UNKNOWN : (folderName ?? say(UNFILED))}
+            </span>
             <Chevron />
           </button>
         </div>
