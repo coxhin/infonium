@@ -1,11 +1,11 @@
 import type { KeyboardEvent, ReactNode } from "react";
 
-// A tab of a row: its name, the ids of the tab and of the panel it shows, what it says, and
-// whether it can be chosen now.
+// A tab of a row: its name, its id, the id of the panel it shows where that panel is drawn, what
+// it says, and whether it can be chosen now.
 export type RowTab<Name extends string> = {
   name: Name;
   tabId: string;
-  panelId: string;
+  panelId?: string;
   label: ReactNode;
   disabled?: boolean;
 };
