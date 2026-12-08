@@ -40,6 +40,7 @@ import {
 import { CitedSources, citedItems, type Opening } from "./notesources";
 import { NoteEditor } from "./notespanel";
 import { moveSpace, type NotesState } from "./spaces";
+import { TabRow } from "./tabrow";
 import { Moment, toldDay, useNow } from "./when";
 import { useOneColumn } from "./windowwidth";
 import { useWords, type Say, type Words } from "./words";
@@ -657,23 +658,24 @@ export function NotesSpace({
           <p className="status notes-beside-nothing">{say(NOTHING_BESIDE)}</p>
         ) : (
           <>
-            <div className="notes-tabs seg" role="tablist">
-              {(Object.keys(TAB_NAMES) as Tab[]).map((name) => (
-                <button
-                  key={name}
-                  id={`notes-tab-${name}`}
-                  role="tab"
-                  aria-selected={tab === name}
-                  aria-controls={`notes-panel-${name}`}
-                  onClick={() => setTab(name)}
-                >
-                  {say(TAB_NAMES[name])}
-                  {name === "sources" && items !== undefined && items.length > 0 && (
-                    <small>{items.length}</small>
-                  )}
-                </button>
-              ))}
-            </div>
+            <TabRow
+              className="notes-tabs seg"
+              tabs={(Object.keys(TAB_NAMES) as Tab[]).map((name) => ({
+                name,
+                tabId: `notes-tab-${name}`,
+                panelId: `notes-panel-${name}`,
+                label: (
+                  <>
+                    {say(TAB_NAMES[name])}
+                    {name === "sources" && items !== undefined && items.length > 0 && (
+                      <small>{items.length}</small>
+                    )}
+                  </>
+                ),
+              }))}
+              chosen={tab}
+              onChoose={setTab}
+            />
             <div
               id="notes-panel-sources"
               role="tabpanel"
