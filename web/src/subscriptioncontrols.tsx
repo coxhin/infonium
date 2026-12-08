@@ -1,4 +1,4 @@
-import { useContext, useEffect, useId, useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
 import {
   chooseWay,
   pauseSubscription,
@@ -9,7 +9,7 @@ import {
   type Way,
 } from "./client";
 import { KEEP } from "./commonwords";
-import { InSight } from "./menu";
+import { useClosedOutOfSight } from "./menu";
 import { usePress, type Press } from "./pressing";
 import { useWords, type Words } from "./words";
 
@@ -175,15 +175,7 @@ export function Unsubscribe({
   const { press, ask } = usePress();
   const offer = useRef<HTMLButtonElement>(null);
   const askId = useId();
-  const inSight = useContext(InSight);
-
-  // The question is out of reach while another space is on show: it goes as the space goes out of
-  // sight, as a popup does, and is asked again once the space is back.
-  useEffect(() => {
-    if (!inSight) {
-      setAsking(false);
-    }
-  }, [inSight]);
+  useClosedOutOfSight(() => setAsking(false));
 
   function cancel() {
     setAsking(false);

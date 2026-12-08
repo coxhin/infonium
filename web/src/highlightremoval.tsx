@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { requestReason, type Highlight } from "./client";
 import { CANCEL } from "./commonwords";
 import { unmark } from "./highlights";
+import { useClosedOutOfSight } from "./menu";
 import { useWords, type Words } from "./words";
 
 // Why the service refused to remove a highlight, by highlight. The entry leaves the list as
@@ -52,6 +53,7 @@ export function RemoveControl({
   const problem = useSyncExternalStore(onRefusal, () => refusals.get(highlight.id));
   const removeButton = useRef<HTMLButtonElement>(null);
   const cancelled = useRef(false);
+  useClosedOutOfSight(() => setRemoving("idle"));
 
   useLayoutEffect(() => {
     if (cancelled.current && removing === "idle") {

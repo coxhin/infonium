@@ -1,4 +1,4 @@
-import { useContext, useEffect, useId, useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
 import {
   pauseSubscription,
   pollSubscription,
@@ -9,7 +9,7 @@ import {
 } from "./client";
 import { KEEP, MOVE_TO_FOLDER } from "./commonwords";
 import type { Placer } from "./folders";
-import { InSight, openingAt, type Opening } from "./menu";
+import { openingAt, useClosedOutOfSight, type Opening } from "./menu";
 import { PlaceMenu } from "./placemenu";
 import {
   CHECK_NOW,
@@ -202,17 +202,10 @@ export function SubscriptionBatch({
   const [moving, setMoving] = useState<Opening>();
   const offer = useRef<HTMLButtonElement>(null);
   const askId = useId();
-  const inSight = useContext(InSight);
   const resume = ticked.length > 0 && ticked.every(isPaused);
   const current = commonFolder(ticked, folders);
-
-  // The question is out of reach while another space is on show: it goes as the space goes out of
-  // sight, as a popup does, and is asked again once the space is back; the rows stay ticked.
-  useEffect(() => {
-    if (!inSight) {
-      setAsking(false);
-    }
-  }, [inSight]);
+  // Only the question goes: the rows stay ticked.
+  useClosedOutOfSight(() => setAsking(false));
 
   // Sends the press for each, four at a time at most, and tells what came of it once every one is
   // answered.

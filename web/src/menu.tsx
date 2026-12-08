@@ -117,6 +117,19 @@ const openers = new WeakMap<Element, HTMLElement>();
 // sidebar, is out of sight while another space or the settings page is on show.
 export const InSight = createContext(true);
 
+// Calls close as the part of the app it is drawn in goes out of sight, as when another space comes
+// on show by the switch, Back, Forward or a link followed from the keyboard: a popup or a question
+// asked in place of a press is out of reach there, and goes. Tells whether the part is in sight.
+export function useClosedOutOfSight(close: () => void): boolean {
+  const inSight = useContext(InSight);
+  useEffect(() => {
+    if (!inSight) {
+      close();
+    }
+  }, [inSight]);
+  return inSight;
+}
+
 // The control that opened the popup an element stands in, or, where it stands in none, the element.
 export function openedFrom(element: Element | null): Element | null {
   const popup = element?.closest(".popup");
@@ -179,23 +192,17 @@ export function Popup({
   children: ReactNode;
 }) {
   const own = useRef<HTMLDivElement>(null);
-  const inSight = useContext(InSight);
+  // A popup stands over the page, outside the part it was opened in, and would stay there, with
+  // the keyboard, over the space shown after Back or a link followed from the keyboard, though
+  // nothing of the space it came from is to be reached: it goes as its part goes out of sight, in
+  // the same drawing, and is left, as by a press elsewhere.
+  const inSight = useClosedOutOfSight(() => onLeave(false));
 
   useLayoutEffect(() => {
     if (own.current !== null) {
       place(own.current, opening);
     }
   }, [opening]);
-
-  // A popup stands over the page, outside the part it was opened in, and would stay there, with
-  // the keyboard, over the space shown after Back or a link followed from the keyboard, though
-  // nothing of the space it came from is to be reached: it goes as its part goes out of sight, in
-  // the same drawing, and is left, as by a press elsewhere.
-  useEffect(() => {
-    if (!inSight) {
-      onLeave(false);
-    }
-  }, [inSight]);
 
   useEffect(() => {
     const element = own.current;

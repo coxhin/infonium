@@ -28,6 +28,7 @@ import {
   type Place,
   type Scope,
 } from "./conversations";
+import { useClosedOutOfSight } from "./menu";
 import { NOTE_GUTTER, NoteDown, statementTaking } from "./notedown";
 import { plainWords } from "./statementwords";
 import type { Seat } from "./seat";
@@ -585,6 +586,9 @@ export function ChatPanel({
   const say = useWords();
   const conversations = useConversations(model);
   const kind: ScopeKind = itemId === undefined ? "library" : scope;
+  // The question whether to clear goes in every conversation, also in that of an item no longer
+  // open, which would otherwise ask it again as the item is opened.
+  useClosedOutOfSight(conversations.cancelForgetting);
 
   return (
     <div className="chat">
