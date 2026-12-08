@@ -45,6 +45,7 @@ import {
   type SubscriptionsScope,
 } from "./links";
 import { LIST_INTERVAL_MS, reasonOf, useWatched, type Loaded, type Watched } from "./loading";
+import { useNotebookAsked } from "./notebook";
 import { openKeptNote } from "./notelist";
 import { NotesNav, NotesSpace } from "./notesspace";
 import { readKeptLastNoted } from "./notes";
@@ -762,6 +763,14 @@ function Spaces({
     notes: addressLink({ page: "notes", place: notes }),
     subscriptions: addressLink({ page: "subscriptions", place: subscriptions }),
   };
+
+  // A note asked to be shown, as by the notice of an ended session, is shown in the column beside
+  // the reader: from another space, the window goes to the reading space where it was left.
+  useNotebookAsked(() => {
+    if (shown !== "read") {
+      location.hash = links.read;
+    }
+  });
 
   return (
     <div className="app" data-space={shown}>
