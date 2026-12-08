@@ -843,6 +843,7 @@ Many routes write a part of theirs into the host of their site's address (`https
 - Names are ordered by the browser's own pinyin: a character with two readings stands under the one its collation gives (长 under Z, as zhǎng), and an ideograph with no pinyin stands under Z.
 - A web page or a recording shows no media while it is first read, or when that reading failed: only a PDF is kept as it arrived. A PDF shows as one from the moment its file has arrived.
 - A subscription put in a folder cannot be removed by an earlier version of infonium opened on the same library: the removal is refused with a server error and nothing changes.
+- An earlier version of infonium opened on the same library reads a paused subscription as paused, but cannot remove one for which infonium keeps the way 继续 takes up, even after that version resumed it: the removal is refused with a server error and nothing changes. If that version resumes such a subscription and pauses it again, infonium's 继续 then takes up the way infonium kept for it, not the way it followed when that version paused it.
 - The first opening of a library kept before folders notes each document's media type once: 0.34 s for 2,000 documents of 300 blocks (448 MB).
 - The sidebar was tried in Chrome and WebKit, touch only in emulation, in a window of 390 by 844 pixels, and with no screen reader.
 
