@@ -1,33 +1,25 @@
-import os
-import shutil
-import subprocess
-import threading
 import time
-from collections.abc import Callable, Iterator
-from contextlib import contextmanager
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
-import uvicorn
 from playwright.sync_api import Page, Request, ViewportSize, sync_playwright
-from starlette.types import ASGIApp
 
 from infonium import api
 from infonium.library import LOCAL_OWNER
+from tests.built_app import app_and_service, built_into, listening
 from tests.notebook import passage
 from tests.service import App, keep_sources
 from tests.test_notes import note_draft, note_of, notes, written
-from tests.test_web_spaces import WEB, app_and_service
 
 # The notes space in a browser (docs/reference.md, "The notes space"): the app, built as it is
 # served, against the service with its stand-ins, in Chrome at 1600 pixels. What is typed in the
 # notes space just before jump ② is in the column beside the reader and in the service, with one
 # editor of the note in the page; and a note that 记到笔记 makes beside the reader is listed by the
 # notes space at once, with its counts, though the list of notes is not read again.
-LOOPBACK = "127.0.0.1"
 APP_PORT = 9057
-START_SECONDS = 10.0
-POLL_SECONDS = 0.01
+# How often a test looks again for what it waits for.
+LOOK_SECONDS = 0.1
 WINDOW = ViewportSize(width=1600, height=1000)
 # How long the service may take to keep what the page hands it: the editor's 800 ms after the
 # last key, and the way there.
@@ -46,42 +38,7 @@ COUNTED = ("全部笔记", "最近", "未分类")
 
 @pytest.fixture(scope="module")
 def built(tmp_path_factory: pytest.TempPathFactory) -> Path:
-    # The app as `vite build` makes it, by the bundler the app is built with.
-    node = shutil.which("node")
-    vite = WEB / "node_modules" / "vite" / "bin" / "vite.js"
-    if node is None or not vite.exists():
-        pytest.skip("node or the app's own packages not found: run make install")
-    folder = tmp_path_factory.mktemp("built")
-    subprocess.run(
-        [node, str(vite), "build", "--outDir", str(folder), "--emptyOutDir", "--logLevel", "warn"],
-        cwd=WEB,
-        env={**os.environ, "API_PORT": str(APP_PORT)},
-        check=True,
-        capture_output=True,
-    )
-    return folder
-
-
-@contextmanager
-def listening(served: ASGIApp) -> Iterator[str]:
-    # Served by uvicorn in this process on the loopback, beside the test's client of the same
-    # service, which started it.
-    config = uvicorn.Config(
-        served, host=LOOPBACK, port=APP_PORT, lifespan="off", log_level="warning"
-    )
-    server = uvicorn.Server(config)
-    thread = threading.Thread(target=server.run, daemon=True)
-    thread.start()
-    deadline = time.monotonic() + START_SECONDS
-    while not server.started:
-        if not thread.is_alive() or time.monotonic() > deadline:
-            raise RuntimeError(f"uvicorn did not start on port {APP_PORT}")
-        time.sleep(POLL_SECONDS)
-    try:
-        yield f"http://{LOOPBACK}:{APP_PORT}"
-    finally:
-        server.should_exit = True
-        thread.join()
+    return built_into(tmp_path_factory.mktemp("built"), APP_PORT)
 
 
 def within(seconds: float, held: Callable[[], bool]) -> bool:
@@ -89,7 +46,7 @@ def within(seconds: float, held: Callable[[], bool]) -> bool:
     while not held():
         if time.monotonic() > deadline:
             return False
-        time.sleep(POLL_SECONDS * 10)
+        time.sleep(LOOK_SECONDS)
     return True
 
 
@@ -179,7 +136,7 @@ def test_in_chrome_a_note_is_handed_over_whole_and_a_note_made_beside_the_reader
         json={"passage": passage(source.document, BLOCKS, [(1, 0, len(BLOCKS[1]))])},
     )
     assert highlighted.status_code == 200, f"a highlight the test needs was refused: {highlighted}"
-    with listening(app_and_service(built)) as base, sync_playwright() as playwright:
+    with listening(app_and_service(built), APP_PORT) as base, sync_playwright() as playwright:
         browser = playwright.chromium.launch(executable_path=chrome, chromium_sandbox=True)
         try:
             page = browser.new_page(viewport=WINDOW)
