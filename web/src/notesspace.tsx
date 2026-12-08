@@ -10,6 +10,7 @@ import {
 import type { Folder, ItemEntry, NoteEntry } from "./client";
 import { RETRY } from "./commonwords";
 import { SpaceHighlights } from "./highlightlists";
+import { Interruption } from "./interruption";
 import { noteLink, notesScopeAddress, type NotesScope } from "./links";
 import { reasonOf, type Watched } from "./loading";
 import { byName } from "./nameorder";
@@ -95,6 +96,10 @@ const NOTES_UNREAD: Words = { zh: "笔记没有读到：", en: "The notes could 
 const READING_ITEMS: Words = {
   zh: "正在读取来源，读完才知道哪些笔记在这里。",
   en: "Reading the items, which tell which notes are here.",
+};
+const ITEMS_UNREAD: Words = {
+  zh: "这里的笔记还列不出来，因为来源没有读到：",
+  en: "The notes here cannot be listed yet, because the items could not be read: ",
 };
 const EMPTY: Record<NotesScope["kind"], Words> = {
   all: {
@@ -322,12 +327,33 @@ function DraftRow({ noteId }: { noteId: string }) {
   );
 }
 
+// What a scope that rests on the items says until they are read: that they are being read, that
+// the service does not answer and is asked again, or why they could not be read, with 重试.
+function ItemsAwaited({ entries }: { entries: Watched<ItemEntry[]> }) {
+  const say = useWords();
+  if (entries.loaded.state === "failed") {
+    return (
+      <p className="status failed">
+        {say(ITEMS_UNREAD)}
+        {entries.loaded.reason}
+        <button onClick={() => entries.readNow()}>{say(RETRY)}</button>
+      </p>
+    );
+  }
+  return entries.interrupted ? (
+    <Interruption refusal={entries.refusal} />
+  ) : (
+    <p className="status">{say(READING_ITEMS)}</p>
+  );
+}
+
 // The list column: the scope's name and ＋ 新建, the box that narrows the list by title, and the
 // notes of the scope. The note made by ＋ 新建 is listed first while it is open, whatever the
 // scope and the box hold.
 function NotesList({
   state,
   scopeTitle,
+  entries,
   folderOf,
   draft,
   made,
@@ -336,6 +362,8 @@ function NotesList({
 }: {
   state: NotesState;
   scopeTitle: string;
+  // The library's items, which a folder and 未分类 rest on.
+  entries: Watched<ItemEntry[]>;
   folderOf: FolderOf | undefined;
   draft: string | undefined;
   made: string | undefined;
@@ -382,7 +410,7 @@ function NotesList({
           <button onClick={rereadNotes}>{say(RETRY)}</button>
         </p>
       )}
-      {notes.state === "ready" && waitsForItems && <p className="status">{say(READING_ITEMS)}</p>}
+      {notes.state === "ready" && waitsForItems && <ItemsAwaited entries={entries} />}
       {(rows.length > 0 || drafting !== undefined) && (
         <ul>
           {drafting !== undefined && <DraftRow noteId={drafting} />}
@@ -604,6 +632,7 @@ export function NotesSpace({
       <NotesList
         state={state}
         scopeTitle={scopeTitle}
+        entries={entries}
         folderOf={folderOf}
         draft={draft}
         made={made}
