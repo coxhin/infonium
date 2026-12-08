@@ -1,4 +1,4 @@
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { kept, type Kept } from "./browserkeeping";
 import {
   addressLink,
@@ -55,20 +55,20 @@ function keepIn<Value>(
 }
 
 // A value the browser remembers. One named where the app opens, as by its address, is chosen as
-// it opens, in place of the one remembered.
+// it opens, in place of the one remembered, and kept once it is drawn: nothing is written to the
+// browser while the app is drawn, which React may do more than once, or not use.
 function useRemembered<Value>(
   remembered: Kept,
   read: (stored: string | null) => Value,
   write: (value: Value) => string | undefined,
   named?: Value,
 ): [Value, (value: Value) => void] {
-  const [value, setValue] = useState(() => {
-    if (named === undefined) {
-      return read(remembered.read());
+  const [value, setValue] = useState(() => named ?? read(remembered.read()));
+  useEffect(() => {
+    if (named !== undefined) {
+      keepIn(remembered, write, named);
     }
-    keepIn(remembered, write, named);
-    return named;
-  });
+  }, []);
   const keep = useCallback(
     (chosen: Value) => {
       setValue(chosen);
