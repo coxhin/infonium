@@ -10,8 +10,10 @@ from tests.service import SITE, App
 # addresses"), in a browser, against the service with its stand-ins: a popup opened in a space
 # closes as Back shows another, and the keyboard lands in the space shown; a scope of a folder
 # that is no longer there opens as the space's every-note or every-subscription scope, the
-# address replaced and the scope kept so; and an import that ends after the reader went to
-# another space leaves the window and the keyboard there, its item kept for the reading space.
+# address replaced and the scope kept so; an import that ends after the reader went to another
+# space leaves the window and the keyboard there, its item kept for the reading space; and a
+# switch pressed as in Safari, where a link pressed does not take the keyboard, lands it on the
+# heading of the space shown, as a switch does.
 APP_PORT = 9055
 WINDOW = ViewportSize(width=1600, height=1000)
 # How long a space takes to ask what it shows the first time and to draw it.
@@ -26,6 +28,11 @@ IMPORTED_PAGE = (
     b"<!DOCTYPE html><html><head><title>An Import Held Back</title></head><body><article>"
     b"<h1>An Import Held Back</h1><p>Its answer comes after the reader went elsewhere.</p>"
     b"</article></body></html>"
+)
+# Presses on links leave the keyboard where it was, as Safari's do.
+PRESSES_AS_IN_SAFARI = (
+    "document.addEventListener('mousedown', (event) => {"
+    " if (event.target.closest('a')) event.preventDefault(); }, true)"
 )
 
 
@@ -129,11 +136,25 @@ def leaves_the_window_where_an_import_ends(page: Page, base: str, app: App) -> N
     switched(page, READ, f"#/items/{item}")
 
 
+def lands_on_the_list_after_a_switch_pressed_as_in_safari(page: Page) -> None:
+    # From the reading space, with the item open, to the notes space and back to the item.
+    item = page.evaluate("location.hash")
+    page.evaluate(PRESSES_AS_IN_SAFARI)
+    page.locator(".library .list-head h2").focus()
+    switched(page, NOTES, "#/notes")
+    assert keyboard_space(page) == "notes", "the keyboard did not land in the notes space"
+    switched(page, READ, item)
+    assert page.evaluate("document.activeElement.matches('.library .list-head h2')"), (
+        "a switch pressed as in Safari did not land the keyboard on the list's heading"
+    )
+
+
 def leaves_nothing_behind(browser_page: Page, base: str, app: App) -> None:
     browser_page.set_viewport_size(WINDOW)
     closes_a_popup_with_its_space(browser_page, base)
     falls_back_from_a_folder_gone(browser_page, base, app)
     leaves_the_window_where_an_import_ends(browser_page, base, app)
+    lands_on_the_list_after_a_switch_pressed_as_in_safari(browser_page)
 
 
 @pytest.mark.chrome

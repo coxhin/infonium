@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef } from "react";
-import { heldLast, nothingPressedYet, pressesSoFar } from "./keyboarding";
+import { nothingPressedYet, pressesSoFar } from "./keyboarding";
 import type { Page } from "./spaces";
 
 // Where the keyboard lands as another space or the settings page comes on show, when what held it
@@ -12,9 +12,43 @@ import type { Page } from "./spaces";
 // show, as the panel of a subscription and a note gone on from the other place of its editor do,
 // it keeps.
 
-// What moves between the spaces, whose press keeps the keyboard where it stands, or, gone with
-// what it switched from, sends it to the heading of the space shown.
-const SWITCHES = ".space-switch, .rail, .settings-back";
+// The links that move between the spaces: the switch's and the rail's to another space, and the
+// way back from the settings. Followed, they keep the keyboard where it stands, or, where that
+// went with the space switched from, send it to the heading of the space shown.
+const SWITCH_LINKS =
+  ':is(.space-switch, .rail) a[href]:not([aria-current="page"]), a.settings-back';
+
+// Whether the last press since the window's address last changed was a click that follows one of
+// those links here, as Enter on it makes one too; and whether the address last changed after
+// such a click. It is told by the press, not by where the keyboard went: a link pressed takes the
+// keyboard in Chrome, and not in Safari. Each press of the pointer starts anew, and a click with a
+// key held opens the link elsewhere; Back and Forward come after none.
+let switchClicked = false;
+let cameBySwitch = false;
+document.addEventListener(
+  "pointerdown",
+  () => {
+    switchClicked = false;
+  },
+  true,
+);
+document.addEventListener(
+  "click",
+  (event) => {
+    switchClicked =
+      event.target instanceof Element &&
+      event.target.closest(SWITCH_LINKS) !== null &&
+      event.button === 0 &&
+      !(event.ctrlKey || event.metaKey || event.shiftKey || event.altKey);
+  },
+  true,
+);
+// Listened to as this module is read, before any part of the app listens to the address
+// (links.ts): each change is heard here before the app draws it.
+addEventListener("hashchange", () => {
+  cameBySwitch = switchClicked;
+  switchClicked = false;
+});
 
 // The heading of each space, or where it is not drawn, as in one column with a note open, what
 // stands first in its place; tried in turn.
@@ -148,8 +182,7 @@ export function useKeyboardLanding(page: Page, itemOpen: boolean): void {
       return undefined;
     }
     before.current = page;
-    const pressed = heldLast();
-    const switched = pressed !== null && pressed.closest(SWITCHES) !== null;
+    const switched = cameBySwitch;
     let stopWaiting: (() => void) | undefined;
     const landNow = () => {
       if (!nothingPressedYet() && keyboardLeft()) {

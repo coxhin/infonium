@@ -34,12 +34,6 @@ document.addEventListener(
   true,
 );
 
-// The element the keyboard was on last, which may have gone from the page or out of reach since;
-// none after a press of the pointer, until the keyboard lands again.
-export function heldLast(): Element | null {
-  return lastHeld;
-}
-
 export function pressesSoFar(): number {
   return presses;
 }
