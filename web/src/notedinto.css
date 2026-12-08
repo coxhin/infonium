@@ -1,0 +1,86 @@
+/* The head of the notebook beside the reader: which note the next excerpt goes into, its title
+   cut short where the line is too narrow for it, and at the line's end the presses that choose
+   another note or make one. The foot: the way to open that note in the notes space, on a ruled
+   edge under what scrolls. */
+.noted-into {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 0.125rem;
+  margin: 0.5rem calc(var(--pad) - 0.5rem) 0 var(--pad);
+  font-size: var(--fs-s);
+}
+
+.noted-into p {
+  flex: 1;
+  display: flex;
+  min-width: 0;
+  margin: 0;
+  white-space: nowrap;
+}
+
+.noted-into-words {
+  flex: none;
+  color: var(--ink-3);
+}
+
+.noted-into-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--accent-ink);
+  font-weight: 500;
+}
+
+.noted-into button {
+  flex: none;
+  padding-inline: 0.5rem;
+  font-size: var(--fs-s);
+}
+
+.noted-foot {
+  flex: none;
+  margin: 0;
+  padding: 0.5rem var(--pad);
+  border-top: 1px solid var(--line);
+  font-size: var(--fs-s);
+}
+
+.noted-foot a {
+  display: inline-block;
+  text-decoration: underline;
+  text-decoration-color: transparent;
+  text-underline-offset: 3px;
+  transition:
+    text-decoration-color var(--t1),
+    transform var(--t2) var(--spring);
+}
+
+@media (hover: hover) {
+  .noted-foot a:hover {
+    text-decoration-color: currentColor;
+  }
+}
+
+.noted-foot a:active {
+  transform: scale(var(--press));
+  transition-duration: var(--t1);
+}
+
+/* In the drawer of the one-column layout, which is short, the head stands closer to the choice
+   under it; with a screen keyboard up the foot is left out, and the text takes its room. */
+@media (max-width: 64rem) {
+  .noted-into {
+    margin-top: 0.25rem;
+  }
+
+  .noted-foot {
+    padding-block: 0.25rem;
+  }
+}
+
+@media (max-width: 64rem) and (max-height: 34rem) {
+  .noted-foot {
+    display: none;
+  }
+}
