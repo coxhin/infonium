@@ -1700,6 +1700,11 @@
       },
       "PageBlocks": {
         "properties": {
+          "address": {
+            "description": "Where the page is served for the app of the origin asked for, with a pass that opens it for a day, on the host of its own that serves kept pages where there is one, and otherwise on this one. The page runs in a sandbox that gives it an origin of its own, and runs nothing but infonium's agent, which says hello to the frame's parent and then talks with it by messages over the port it is given.",
+            "title": "Address",
+            "type": "string"
+          },
           "block_attribute": {
             "description": "The name of the attribute that marks, in the served page, the element that holds the whole text of one block that is not a table, and nothing else a reader or the rest of the page needs. Its value is the block's number, and one element at most carries a number. The element's content may be replaced by the block's translation, and the element may be scrolled to. It holds no picture, control, formula, image map or stylesheet, and no words for a browser without scripts. The links, emphasis and line breaks inside it are part of the block's text, and the translation's marks and line breaks stand for them; a line break in the text or the translation is written into the page as a br element. Words that the page shows struck out are not part of the block's text, and go when the content is replaced, as they are left out of the text a reader reads. A place inside the element that the page's own links lead to, an element with an id, goes too: those links then lead nowhere. Where a block's text is only part of an element, the marked element is an infonium-run element added around that text, laid out inline.",
             "title": "Block Attribute",
@@ -1711,7 +1716,7 @@
             "type": "string"
           },
           "page_attribute": {
-            "description": "The name of the attribute that the root element of the served page carries, with the item's id as its value. By it the reader knows that a frame holds this item's page and nothing else, such as an error page that a proxy sent in its place, or another item's page. The page's own use of the attribute is removed.",
+            "description": "The name of the attribute that the root element of the served page carries, with the item's id as its value. The page's agent tells it in its hello, by which the reader knows that a frame holds this item's page and nothing else, such as another item's page. The page's own use of the attribute is removed.",
             "title": "Page Attribute",
             "type": "string"
           },
@@ -1727,6 +1732,7 @@
           }
         },
         "required": [
+          "address",
           "page_attribute",
           "block_attribute",
           "cell_attribute",
@@ -5458,15 +5464,21 @@
             }
           },
           {
-            "description": "Whether the page is served so that Safari, too, lets the page that frames it listen to what happens in it: its sandbox then allows scripts, of which its policy lets none of the page's own run. Asked for by anything but a frame of infonium's own, it is served as it is without",
+            "description": "The pass that GET /api/items/{item_id}/page/blocks gave in the page's address, which opens the page for a day; the page is refused with 403 where the pass is missing, forged or ended, or opens another page",
             "in": "query",
-            "name": "heard",
+            "name": "pass",
             "required": false,
             "schema": {
-              "default": false,
-              "description": "Whether the page is served so that Safari, too, lets the page that frames it listen to what happens in it: its sandbox then allows scripts, of which its policy lets none of the page's own run. Asked for by anything but a frame of infonium's own, it is served as it is without",
-              "title": "Heard",
-              "type": "boolean"
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The pass that GET /api/items/{item_id}/page/blocks gave in the page's address, which opens the page for a day; the page is refused with 403 where the pass is missing, forged or ended, or opens another page",
+              "title": "Pass"
             }
           }
         ],
@@ -5490,6 +5502,101 @@
               }
             },
             "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Item Page"
+      },
+      "head": {
+        "operationId": "item_page_api_items__item_id__page_head",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "item_id",
+            "required": true,
+            "schema": {
+              "title": "Item Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The pass that GET /api/items/{item_id}/page/blocks gave in the page's address, which opens the page for a day; the page is refused with 403 where the pass is missing, forged or ended, or opens another page",
+            "in": "query",
+            "name": "pass",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The pass that GET /api/items/{item_id}/page/blocks gave in the page's address, which opens the page for a day; the page is refused with 403 where the pass is missing, forged or ended, or opens another page",
+              "title": "Pass"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountRefusal"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            },
+            "description": "Forbidden"
           },
           "404": {
             "content": {
@@ -5525,6 +5632,17 @@
             "required": true,
             "schema": {
               "title": "Item Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The origin of the app that will show the page in a frame, as its location.origin names it: the page's pass names it, and only that origin may show the page in a frame",
+            "in": "query",
+            "name": "origin",
+            "required": true,
+            "schema": {
+              "description": "The origin of the app that will show the page in a frame, as its location.origin names it: the page's pass names it, and only that origin may show the page in a frame",
+              "title": "Origin",
               "type": "string"
             }
           }

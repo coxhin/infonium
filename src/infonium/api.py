@@ -10,7 +10,7 @@ from functools import cache, partial
 from http import HTTPMethod, HTTPStatus
 from pathlib import PurePath
 from typing import Annotated, Any, Final, Literal
-from urllib.parse import urldefrag, urlsplit
+from urllib.parse import urldefrag, urlencode, urlsplit
 
 import openai
 from fastapi import APIRouter, Depends, FastAPI, Query, Request, Response, UploadFile
@@ -30,6 +30,7 @@ from pydantic_core import PydanticCustomError
 from starlette._utils import get_route_path
 from starlette.concurrency import run_in_threadpool
 from starlette.middleware.gzip import DEFAULT_EXCLUDED_CONTENT_TYPES, GZipMiddleware
+from starlette.routing import compile_path
 
 from infonium.accounts.account import (
     Account,
@@ -40,7 +41,13 @@ from infonium.accounts.account import (
 )
 from infonium.accounts.invite import InviteDraft, ListedInvite, NewInvite
 from infonium.accounts.refusal import AccountRefused, RefusalKind
-from infonium.accounts.session import SESSION_COOKIE, SESSION_LASTS, FoundSession, new_token
+from infonium.accounts.session import (
+    SECURE_SESSION_COOKIE,
+    SESSION_COOKIE,
+    SESSION_LASTS,
+    FoundSession,
+    new_token,
+)
 from infonium.accounts.throttle import HeldBack, Throttle
 from infonium.asking import UnusableTranslation
 from infonium.blockholders import BLOCK_ATTRIBUTE, CELL_ATTRIBUTE, PAGE_ATTRIBUTE
@@ -144,6 +151,14 @@ from infonium.library_conversation import (
 )
 from infonium.model_connection import Ending, Pace
 from infonium.note import Edition, NoteDraft, Notes, ShownNote, StaleDraft
+from infonium.pagepass import (
+    PassRefusal,
+    PassRefused,
+    WebOrigin,
+    checked_pass,
+    issued_pass,
+    pass_key,
+)
 from infonium.passage import Passage, PassageNotHeld, Standing, held_passage
 from infonium.preferences import (
     Defaults,
@@ -208,28 +223,20 @@ SOURCE_HEADERS = {CONTENT_POLICY: "sandbox", "X-Content-Type-Options": "nosniff"
 PICTURE_HEADERS = {**SOURCE_HEADERS, "Cache-Control": "private, max-age=31536000, immutable"}
 # A web page an item was read from, served as a document of its own, is inert and quiet
 # whoever opens its address, a frame or a tab: these headers are the first line of defence,
-# and what framedpage removes from the page the second. The page keeps infonium's origin so
-# that the reader's code can reach into it, but no script, plugin or frame runs in it, no
-# form is sent from it, and a click on a link does not ping an address.
-PAGE_HEADERS = {
-    CONTENT_POLICY: f"sandbox allow-same-origin; {PAGE_POLICY}",
-    "Referrer-Policy": "no-referrer",
-    "X-Content-Type-Options": "nosniff",
-}
-# Safari runs no listener on a document that may run no scripts, not even one the reader put
-# there, and so hears no press in the page. Where the reader finds that, its frame asks for the
-# page under these headers: the page's sandbox lets scripts run, and the policy beside it still
-# lets none of the page's own. Such a frame alone is given them, whoever else asks for them
-# (asked_by_own_frame), and no other site may show the page so in a frame of its own. What a
-# sandbox without scripts keeps from happening besides is left to the second line of defence:
-# that the page loads another in its place, takes the focus or plays a sound by itself. The
-# app's own policy lets its frames show no other site's page (web/index.html).
-HEARD_PAGE_HEADERS = {
-    **PAGE_HEADERS,
-    CONTENT_POLICY: (
-        f"sandbox allow-same-origin allow-scripts; frame-ancestors 'self'; {PAGE_POLICY}"
-    ),
-}
+# and what framedpage removes from the page the second. Its sandbox gives it an origin of its
+# own, wherever it is served from, which reaches no cookie or storage of infonium's and nothing
+# of the reader's; in it nothing runs but infonium's agent, which talks with the reader by
+# messages, and opens a link to the web in a tab that runs as a tab of its own. No plugin or
+# frame runs in it, no form is sent from it, and nothing in it connects to an address. The app
+# of the origin its pass names may show it in a frame, and no other site's page.
+PAGE_SANDBOX = "sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox"
+FRAMED_BY = "frame-ancestors"
+PAGE_HEADERS = {"Referrer-Policy": "no-referrer", "X-Content-Type-Options": "nosniff"}
+# Where an item's page is served, which a pass opens, for GET and HEAD alone, with no session.
+PAGE_PATH = "/api/items/{item_id}/page"
+PAGE_ROUTE = compile_path(PAGE_PATH)[0]
+PAGE_METHODS = frozenset({HTTPMethod.GET, HTTPMethod.HEAD})
+PASS_PARAMETER = "pass"
 # How many pages built for documents are kept, those asked for last; a page of a megabyte
 # takes a fifth of a second to build.
 PAGES_KEPT = 8
@@ -237,8 +244,6 @@ SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
 FETCH_SITE = "sec-fetch-site"
 SAME_ORIGIN = "same-origin"
 OWN_SITES = frozenset({SAME_ORIGIN, "none"})
-FETCH_DESTINATION = "sec-fetch-dest"
-FRAME = "iframe"
 ORIGIN = "origin"
 HOST = "host"
 OTHER_SITE = "only infonium's own page may change the library"
@@ -252,11 +257,18 @@ NOT_OFFERED = "no model is offered by the name {model}; the models are {models}"
 # What the refusals of a model are called among the reasons a value is refused.
 UNOFFERED_MODEL = "unoffered_model"
 UNREACHABLE_MODEL = "unreachable_model"
-HEARD_PAGE = (
-    "Whether the page is served so that Safari, too, lets the page that frames it listen to what"
-    " happens in it: its sandbox then allows scripts, of which its policy lets none of the page's"
-    " own run. Asked for by anything but a frame of infonium's own, it is served as it is without"
+PAGE_PASS = (
+    "The pass that GET /api/items/{item_id}/page/blocks gave in the page's address, which opens"
+    " the page for a day; the page is refused with 403 where the pass is missing, forged or ended,"
+    " or opens another page"
 )
+APP_ORIGIN = (
+    "The origin of the app that will show the page in a frame, as its location.origin names it:"
+    " the page's pass names it, and only that origin may show the page in a frame"
+)
+# A host of its own that serves the kept pages (settings.page_origin) serves nothing else, and no
+# other host serves them.
+NOT_HERE = "nothing is served here by that address"
 CHOSEN_MODEL = (
     "The model to ask, one of those GET /api/models offers; without one, the owner's preference"
     " for the operation"
@@ -685,14 +697,23 @@ class ModelsView(BaseModel):
 
 
 class PageBlocks(BaseModel):
-    # Where the blocks of an item's document stand in the web page it was read from, as the
-    # page is served at the item's page address.
+    # Where the web page an item's document was read from is served, and where the document's
+    # blocks stand in it.
+    address: str = Field(
+        description=(
+            "Where the page is served for the app of the origin asked for, with a pass that opens"
+            " it for a day, on the host of its own that serves kept pages where there is one, and"
+            " otherwise on this one. The page runs in a sandbox that gives it an origin of its"
+            " own, and runs nothing but infonium's agent, which says hello to the frame's parent"
+            " and then talks with it by messages over the port it is given."
+        )
+    )
     page_attribute: str = Field(
         description=(
             "The name of the attribute that the root element of the served page carries, with"
-            " the item's id as its value. By it the reader knows that a frame holds this item's"
-            " page and nothing else, such as an error page that a proxy sent in its place, or"
-            " another item's page. The page's own use of the attribute is removed."
+            " the item's id as its value. The page's agent tells it in its hello, by which the"
+            " reader knows that a frame holds this item's page and nothing else, such as another"
+            " item's page. The page's own use of the attribute is removed."
         )
     )
     block_attribute: str = Field(
@@ -866,6 +887,7 @@ def failed(status: HTTPStatus) -> Callable[[Request, Exception], Response]:
 
 
 app.add_exception_handler(NotInLibrary, explained(HTTPStatus.NOT_FOUND))
+app.add_exception_handler(PassRefused, explained(HTTPStatus.FORBIDDEN))
 app.add_exception_handler(NamelessUpload, explained(HTTPStatus.BAD_REQUEST))
 app.add_exception_handler(openai.OpenAIError, failed(HTTPStatus.BAD_GATEWAY))
 app.add_exception_handler(UnstructuredCompletion, failed(HTTPStatus.BAD_GATEWAY))
@@ -972,6 +994,7 @@ def held_back(request: Request, held: HeldBack) -> Response:
 
 NOT_IN_LIBRARY: dict[int | str, dict[str, Any]] = {HTTPStatus.NOT_FOUND: {"model": Failure}}
 NAMELESS: dict[int | str, dict[str, Any]] = {HTTPStatus.BAD_REQUEST: {"model": Failure}}
+PASS_REFUSED: dict[int | str, dict[str, Any]] = {HTTPStatus.FORBIDDEN: {"model": Failure}}
 SERVED_PAGE: dict[int | str, dict[str, Any]] = {
     HTTPStatus.OK: {"content": {HTML_MEDIA_TYPE: {"schema": {"type": "string"}}}}
 }
@@ -1004,10 +1027,16 @@ MOST_POSTINGS_LISTED = 200
 # What a model's failure to answer is told as, once the lines of an answer have begun.
 
 
+def session_cookie(request: Request) -> str:
+    # The name of the cookie that carries a session over the request's scheme: over HTTPS the one
+    # that only the app's own host can have set, and the other is not read there.
+    return SECURE_SESSION_COOKIE if request.url.scheme == HTTPS else SESSION_COOKIE
+
+
 def give_session(response: Response, request: Request, token: str) -> None:
     # The cookie that carries the session, which lasts as long as the session does unused.
     response.set_cookie(
-        SESSION_COOKIE,
+        session_cookie(request),
         token,
         max_age=int(SESSION_LASTS.total_seconds()),
         path=COOKIE_PATH,
@@ -1021,7 +1050,7 @@ def forget_session(response: Response, request: Request) -> None:
     # The cookie of a session that has ended is cleared, and the browser forgets the answers it
     # keeps, which may be the account's.
     response.delete_cookie(
-        SESSION_COOKIE,
+        session_cookie(request),
         path=COOKIE_PATH,
         secure=request.url.scheme == HTTPS,
         httponly=True,
@@ -1030,18 +1059,28 @@ def forget_session(response: Response, request: Request) -> None:
     response.headers[CLEAR_SITE_DATA] = KEPT_ANSWERS
 
 
-def needs_session(request: Request) -> bool:
+def asks_for_a_page(request: Request) -> bool:
     # By the path the router matches a route by: a server given a root path, as uvicorn's
     # --root-path, puts it before the path, and the router takes it off again.
     path = get_route_path(request.scope)
-    return path.startswith(API_PREFIX) and (request.method, path) not in OPEN_REQUESTS
+    return request.method in PAGE_METHODS and PAGE_ROUTE.fullmatch(path) is not None
+
+
+def needs_session(request: Request) -> bool:
+    # A page is opened by its pass alone (item_page).
+    path = get_route_path(request.scope)
+    return (
+        path.startswith(API_PREFIX)
+        and (request.method, path) not in OPEN_REQUESTS
+        and not asks_for_a_page(request)
+    )
 
 
 async def found_session(request: Request) -> FoundSession | None:
     # The session the request's cookie carries, if it carries one that lasts. Finding it may
     # write down its use, which waits for any other writer, so it is done beside the loop that
     # serves the requests.
-    token = request.cookies.get(SESSION_COOKIE)
+    token = request.cookies.get(session_cookie(request))
     if token is None:
         return None
     return await run_in_threadpool(account_store().session, token, datetime.now(UTC))
@@ -1070,7 +1109,7 @@ async def session_gate(
         response = account_refusal(RefusalKind.NOT_SIGNED_IN, ANOTHER_ACCOUNT)
     elif found is None and needs_session(request):
         refused = account_refusal(RefusalKind.NOT_SIGNED_IN, NO_SESSION)
-        if SESSION_COOKIE in request.cookies:
+        if session_cookie(request) in request.cookies:
             forget_session(refused, request)
         return refused
     else:
@@ -1096,6 +1135,21 @@ async def refuse_other_sites(
         foreign = origin is not None and urlsplit(origin).netloc != request.headers.get(HOST)
     if request.method not in SAFE_METHODS and foreign:
         return refusal(HTTPStatus.FORBIDDEN, OTHER_SITE)
+    return await answered(request)
+
+
+# Added last, so that it stands in front of every other part of the service.
+@app.middleware("http")
+async def page_host_alone(
+    request: Request, answered: Callable[[Request], Awaitable[Response]]
+) -> Response:
+    # Where a host of its own serves kept pages, told by the host a request names, it answers
+    # nothing but a page, and no other host answers one: another site's page, which has an
+    # origin of its own there, stands on no host that knows a session, an account or the app.
+    if settings.page_origin is not None:
+        on_page_host = request.headers.get(HOST) == urlsplit(settings.page_origin).netloc
+        if on_page_host != asks_for_a_page(request):
+            return refusal(HTTPStatus.NOT_FOUND, NOT_HERE)
     return await answered(request)
 
 
@@ -1608,39 +1662,43 @@ def framed_item_page(item_id: str, owner: str) -> FramedPage:
     return kept_pages().page(owner, document, origin, store.snapshot(document.snapshot))
 
 
-def asked_by_own_frame(request: Request) -> bool:
-    # A browser says what will show the page it asks for, a frame or a tab, and which site makes
-    # it ask. One that says neither, as none does over plain HTTP to another machine, may be
-    # showing the page in infonium's own frame.
-    destination = request.headers.get(FETCH_DESTINATION, FRAME)
-    site = request.headers.get(FETCH_SITE, SAME_ORIGIN)
-    return destination == FRAME and site in OWN_SITES
-
-
-@app.get(
-    "/api/items/{item_id}/page",
-    responses=NOT_IN_LIBRARY | SERVED_PAGE,
-    response_class=Response,
-)
+@app.get(PAGE_PATH, responses=NOT_IN_LIBRARY | PASS_REFUSED | SERVED_PAGE, response_class=Response)
+@app.head(PAGE_PATH, responses=NOT_IN_LIBRARY | PASS_REFUSED | SERVED_PAGE, response_class=Response)
 def item_page(
     item_id: str,
-    owner: Owner,
-    request: Request,
-    heard: Annotated[bool, Query(description=HEARD_PAGE)] = False,
+    given_pass: Annotated[str | None, Query(alias=PASS_PARAMETER, description=PAGE_PASS)] = None,
 ) -> Response:
-    page = framed_item_page(item_id, owner)
-    if heard and asked_by_own_frame(request):
-        return Response(page.heard_html, media_type=HTML_MEDIA_TYPE, headers=HEARD_PAGE_HEADERS)
-    return Response(page.html, media_type=HTML_MEDIA_TYPE, headers=PAGE_HEADERS)
+    # The page that a pass opens, whoever asks for it: the pass names the owner whose page it is,
+    # and the app that may show it in a frame.
+    signed = checked_pass(
+        pass_key(library_store().directory), given_pass, item_id, datetime.now(UTC)
+    )
+    with library_store().library(signed.owner) as library:
+        held = bool(library.sought(item_id))
+    if not held:
+        raise PassRefused(PassRefusal.ANOTHER_PAGE)
+    page = framed_item_page(item_id, signed.owner)
+    policy = f"{PAGE_SANDBOX}; {PAGE_POLICY}; {FRAMED_BY} {signed.origin}"
+    return Response(
+        page.html, media_type=HTML_MEDIA_TYPE, headers={CONTENT_POLICY: policy, **PAGE_HEADERS}
+    )
 
 
 @app.get("/api/items/{item_id}/page/blocks", responses=NOT_IN_LIBRARY)
-def item_page_blocks(item_id: str, owner: Owner) -> PageBlocks:
+def item_page_blocks(
+    item_id: str, owner: Owner, origin: Annotated[WebOrigin, Query(description=APP_ORIGIN)]
+) -> PageBlocks:
+    placed = framed_item_page(item_id, owner).placed
+    given_pass = issued_pass(
+        pass_key(library_store().directory), owner, item_id, origin, datetime.now(UTC)
+    )
+    opened = f"{PAGE_PATH.format(item_id=item_id)}?{urlencode({PASS_PARAMETER: given_pass})}"
     return PageBlocks(
+        address=f"{settings.page_origin or ''}{opened}",
         page_attribute=PAGE_ATTRIBUTE,
         block_attribute=BLOCK_ATTRIBUTE,
         cell_attribute=CELL_ATTRIBUTE,
-        placed=framed_item_page(item_id, owner).placed,
+        placed=placed,
     )
 
 
@@ -2134,7 +2192,7 @@ def sign_in(signing_in: SignIn, request: Request, response: Response) -> Account
 
 @accounts.delete(SESSION_PATH, status_code=HTTPStatus.NO_CONTENT)
 def sign_out(request: Request, response: Response) -> None:
-    account_store().end_session(request.cookies[SESSION_COOKIE])
+    account_store().end_session(request.cookies[session_cookie(request)])
     forget_session(response, request)
 
 
@@ -2162,7 +2220,11 @@ def register(registration: Registration, request: Request, response: Response) -
 def change_password(change: PasswordChange, request: Request, owner: Owner) -> None:
     # The account's other sessions end; the request's goes on.
     account_store().change_password(
-        owner, change, client_address(request), throttle(), request.cookies[SESSION_COOKIE]
+        owner,
+        change,
+        client_address(request),
+        throttle(),
+        request.cookies[session_cookie(request)],
     )
 
 

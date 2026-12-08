@@ -2,7 +2,6 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode }
 import { readPageBlocks, type Anchor, type Block, type PageBlocks } from "./client";
 import { OPENING_ORIGINAL, ORIGINAL } from "./commonwords";
 import { useFrameArrival } from "./framearrival";
-import { pageFrame } from "./framehearing";
 import {
   bringIntoFrame,
   bringReaderToTop,
@@ -29,6 +28,10 @@ import type { Setting } from "./setting";
 import type { Pointed, ViewContext } from "./views";
 import { useWords, wordsNow, type Words } from "./words";
 import "./webpage.css";
+
+// What the frame lets the page do: run the one script the service lets run, and open a link in a
+// tab of its own; never share the reader's origin.
+const SEALED = "allow-scripts allow-popups allow-popups-to-escape-sandbox";
 
 // Why the page cannot be shown, or a passage in it, said as it is found.
 const UNPLACED: Words = {
@@ -483,7 +486,8 @@ export function WebpageView({
       <iframe
         ref={frame}
         className="webpage-frame"
-        {...pageFrame(entry.id)}
+        src={ready.address}
+        sandbox={SEALED}
         title={say(ORIGINAL)}
         // Nothing of the frame is drawn until it is known to hold this item's page.
         style={{ height, visibility: framed === undefined ? "hidden" : undefined }}

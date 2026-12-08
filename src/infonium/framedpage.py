@@ -1,7 +1,10 @@
+import base64
+import hashlib
 import re
 from collections import OrderedDict
 from contextlib import suppress
 from html import escape
+from importlib.resources import files
 from ipaddress import ip_address
 from pathlib import Path
 from threading import Lock
@@ -40,10 +43,17 @@ from infonium.htmlpage import (
 )
 from infonium.library import Link, Origin, Subscribed, Upload
 
+# infonium's one script in a kept page (web/src/pageagent, built by `make agent`), which the page
+# is served with in its head, and which alone it lets run, by the hash of its text.
+AGENT_FILE = "pageagent.js"
+PAGE_AGENT = files("infonium").joinpath(AGENT_FILE).read_text(encoding="utf-8")
+AGENT_SOURCE = f"'sha256-{base64.b64encode(hashlib.sha256(PAGE_AGENT.encode()).digest()).decode()}'"
 # What the browser is told of a page, by the headers it is served with and by the page itself:
-# no script, plugin or frame runs in it, no form is sent from it, and no link pings an address.
+# no script runs in it but infonium's agent, no plugin or frame, no form is sent from it, and
+# nothing in it connects to an address, as a link's ping.
 PAGE_POLICY = (
-    "script-src 'none'; object-src 'none'; frame-src 'none'; form-action 'none'; connect-src 'none'"
+    f"script-src {AGENT_SOURCE}; object-src 'none'; frame-src 'none'; form-action 'none';"
+    " connect-src 'none'"
 )
 CONTENT_POLICY = "Content-Security-Policy"
 
@@ -83,19 +93,18 @@ STYLESHEET_PARTS = re.compile(
 PICTURE_DRAWN = "svg"
 CHARACTER_DATA = re.compile(r"<!\[CDATA\[|\]\]>")
 ANIMATIONS = frozenset({"animate", "animatecolor", "animatemotion", "animatetransform", "set"})
-# Safari is given a page as one that may run scripts, though none of its own does
-# (api.HEARD_PAGE_HEADERS), and would show it as a browser with scripts does: of a noscript, which
-# holds stylesheets and the pictures of an article among other things, nothing, since it reads
-# what stands in it as text; of a canvas a blank drawing in place of what it holds; a video
-# without controls where the page gives it none; and a picture only as the reader comes near it
-# where the page has it loaded late. The page that is heard is changed so that Safari shows it as
-# it does without scripts. A noscript and a canvas are given a name of infonium's own, under which
-# every browser shows what they hold, though no rule of the page's that names them. In the page's
-# head, where no element of that name can stand, a noscript is replaced by what it holds, where
-# that is nothing but what stands in a head: what the parser takes for a head may be all of a page
-# that names none. No other browser is given this page.
+# A page runs infonium's agent, so a browser would show it as one with scripts does, though none
+# of the page's own runs: of a noscript, which holds stylesheets and the pictures of an article
+# among other things, nothing, since it reads what stands in it as text; of a canvas a blank
+# drawing in place of what it holds; a video without controls where the page gives it none; and a
+# picture only as the reader comes near it where the page has it loaded late. The page is changed
+# so that a browser shows it as it does without scripts. A noscript and a canvas are given a name
+# of infonium's own, under which every browser shows what they hold, though no rule of the page's
+# that names them. In the page's head, where no element of that name can stand, a noscript is
+# replaced by what it holds, where that is nothing but what stands in a head: what the parser
+# takes for a head may be all of a page that names none.
 DRAWN_BY_SCRIPT = "canvas"
-HEARD_SCRIPTLESS = f"{OWN_ELEMENT_PREFIX}scriptless"
+OWN_SCRIPTLESS = f"{OWN_ELEMENT_PREFIX}scriptless"
 VIDEO = "video"
 CONTROLS = "controls"
 LOADED_LATE = "loading"
@@ -115,9 +124,9 @@ FRAMED_PAGE = ("src", "srcdoc")
 FORM = "form"
 # What navigates when it is activated: a link of HTML or SVG, an area of an image map, a form,
 # wherever it stands, in a template too, and the base that sets the target of them all. Each
-# opens a new browsing context, which the frame's sandbox, allowing no popups, refuses: a click,
-# Enter or a sent form loads nothing in the frame, whatever target the page gave it. The
-# addresses stay, for the reader to open a link elsewhere itself.
+# opens a new browsing context, so that a click, Enter or a sent form loads nothing in the frame,
+# whatever target the page gave it. The agent takes every click on a link from the page and opens
+# the link itself, where it opens one, so the addresses stay; and a form sends nothing (below).
 NAVIGATING = frozenset({"a", "area", FORM})
 TARGET = "target"
 NEW_CONTEXT = "_blank"
@@ -245,10 +254,8 @@ OWN_BASE = etree.XPath("//base[@href]/@href")
 
 
 class FramedPage(BaseModel):
-    # The page as every browser that hears it without scripts is given it, the page as it is
-    # heard by the others, and the blocks that have their elements in both.
+    # The page as every browser is given it, and the blocks that have their elements in it.
     html: str
-    heard_html: str
     placed: list[BlockNumber]
 
 
@@ -299,7 +306,7 @@ def shown_as_without_scripts(page: html.HtmlElement) -> None:
         if element.tag == SCRIPTLESS and holds_head_content(element):
             element.drop_tag()
         else:
-            element.tag = HEARD_SCRIPTLESS
+            element.tag = OWN_SCRIPTLESS
     for video in page.iter(VIDEO):
         video.set(CONTROLS, "")
     for element in page.iter(etree.Element):
@@ -500,10 +507,11 @@ def start_tag(name: str, attributes: dict[str, str]) -> str:
 def opening(page: html.HtmlElement, item_id: str, base: str) -> str:
     # What a served page begins with, before anything of its own: its root, which names its item,
     # and its head, with what the page's own say, and in it the policy the page is under, that it
-    # sends no referrer, as its headers say too, and where its addresses lead. All of it is written
-    # before the page and not put into its tree, whose head need not be what a browser reads
-    # first: a page may have it after its body, or none. The root and the head that then come,
-    # the page's own, are nothing new to a browser.
+    # sends no referrer, as its headers say too, where its addresses lead, and infonium's agent,
+    # which runs before anything of the page is read. All of it is written before the page and not
+    # put into its tree, whose head need not be what a browser reads first: a page may have it
+    # after its body, or none. The root and the head that then come, the page's own, are nothing
+    # new to a browser.
     root = attributes_of(page) if page.tag == ROOT else {}
     own_head = page.find(HEAD)
     head = attributes_of(own_head) if own_head is not None else {}
@@ -514,6 +522,7 @@ def opening(page: html.HtmlElement, item_id: str, base: str) -> str:
             start_tag(META, {META_INSTRUCTION: CONTENT_POLICY, META_CONTENT: PAGE_POLICY}),
             start_tag(META, {META_NAME: REFERRER, META_CONTENT: NO_REFERRER}),
             start_tag(BASE, {REFERENCE_ADDRESS: base, TARGET: NEW_CONTEXT}),
+            f"{start_tag(SCRIPT, {})}{PAGE_AGENT}</{SCRIPT}>",
         ]
     )
 
@@ -542,16 +551,12 @@ def framed_page(content: bytes, item_id: str, origin: Origin, blocks: list[Block
     drop_dialogs(page)
     placed = placed_blocks(page, unread_parts(page, heading_address(origin)), blocks)
     end_list_items(page)
-    start = (f"{doctype}\n" if doctype else "") + opening(page, item_id, base)
-
-    def served() -> str:
-        # html.tostring would leave out of what it has written, wherever that stands, what reads as
-        # a declaration of the encoding, up to the next end of a tag.
-        return start + etree.tostring(page, encoding="unicode", method="html")
-
-    unheard_html = served()
     shown_as_without_scripts(page)
-    return FramedPage(html=unheard_html, heard_html=served(), placed=placed)
+    start = (f"{doctype}\n" if doctype else "") + opening(page, item_id, base)
+    # html.tostring would leave out of what it has written, wherever that stands, what reads as a
+    # declaration of the encoding, up to the next end of a tag.
+    served = start + etree.tostring(page, encoding="unicode", method="html")
+    return FramedPage(html=served, placed=placed)
 
 
 class KeptPages:

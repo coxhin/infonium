@@ -8,8 +8,12 @@ from pydantic import BaseModel
 from infonium.accounts import account_metadata
 from infonium.library import TIMESTAMP, timestamp_text
 
-# The cookie that carries a session's token.
+# The cookie that carries a session's token: over plain HTTP, and over HTTPS under the prefix by
+# which a browser takes it from the app's own host alone, secure and for every path, so that no
+# other host under the app's domain, as the one that serves kept pages, can set it.
 SESSION_COOKIE = "infonium_session"
+HOST_ONLY_PREFIX = "__Host-"
+SECURE_SESSION_COOKIE = f"{HOST_ONLY_PREFIX}{SESSION_COOKIE}"
 # How many random bytes a token holds.
 TOKEN_BYTES = 32
 # A session lasts this long from its last use, and its use is written down at most this often,
