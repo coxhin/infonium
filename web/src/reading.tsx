@@ -1,5 +1,6 @@
 import { useCallback, useMemo, useState, type ReactNode } from "react";
 import { sourceLink, type ItemDocument, type ItemEntry, type TimePlace } from "./client";
+import { CitedBy } from "./citedby";
 import type { Pointer } from "./citing";
 import { DisplayControl } from "./display";
 import { markedOf, openHighlight, useHighlights, useOpenedHighlight } from "./highlights";
@@ -200,6 +201,7 @@ export function ReadItem({
                 <SettingSwitch setting={setting} onTranslationAsked={translation.ask} />
               )}
             </div>
+            <CitedBy itemId={entry.id} />
             <DisplayControl
               size={size}
               models={earlier ? undefined : translationChoice}

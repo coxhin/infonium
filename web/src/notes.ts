@@ -24,12 +24,12 @@ import {
   type Ready,
   type Text,
 } from "./notekeeping";
-import { noteName, openedNote, openNote } from "./notelist";
+import { noteName, openedNote, openNote, useOpenedNote } from "./notelist";
 import type { WordsPiece } from "./statementwords";
 import { ENGLISH_LIST, wordsNow, type Words } from "./words";
 
-// What is put into a note from elsewhere in the app, the one way to put it there, and the one
-// way to ask for a note to be shown.
+// What is put into a note from elsewhere in the app, the ways to put it there, the one way to ask
+// for a note to be shown, and how the notes space turns to the reading space at a note's passage.
 
 // A passage that an excerpt rests on, and the item it lies in.
 export type Cited = { anchors: Anchors; itemId: string };
@@ -52,6 +52,11 @@ export type Shown = { noteId: string; asking: number };
 // request says. Both are written into the note in the language the interface is in then.
 const UNTITLED_SOURCE: Words = { zh: "摘录", en: "Excerpts" };
 const UNNAMED_SOURCE: Words = { zh: "原文", en: "Source" };
+// Why an excerpt cannot be put at the cursor of a note.
+const NOT_OPEN: Words = {
+  zh: "这篇笔记没有在编辑器里打开",
+  en: "This note is not open in an editor",
+};
 // Why an excerpt is not in a note, and the sources it was taken from.
 const TAKEN_FROM: Words<(reason: string, titles: string[]) => string> = {
   zh: (reason, titles) => `${reason}（摘自${titles.map((title) => `《${title}》`).join("、")}）`,
@@ -63,6 +68,7 @@ const ATTEMPTS = 3;
 
 const listeners = new Set<() => void>();
 let shown: Shown | undefined;
+let turn: Turn | undefined;
 // The note an excerpt was last put into in this tab, kept with the tab so that a reload keeps it.
 const KEPT_LAST_NOTED = kept("lastNoted");
 let lastNoted: string | undefined;
@@ -72,6 +78,16 @@ let excerpts: Promise<unknown> = Promise.resolve();
 // whom the page is for, and what the tab kept for another account forgotten (browserkeeping.ts).
 export function readKeptLastNoted(): void {
   lastNoted = KEPT_LAST_NOTED.read() ?? undefined;
+}
+
+function tell(): void {
+  listeners.forEach((notify) => notify());
+}
+
+function noted(noteId: string): void {
+  lastNoted = noteId;
+  KEPT_LAST_NOTED.keep(noteId);
+  tell();
 }
 
 // What the sources of an excerpt are called, by item, for those whose title could be read.
@@ -229,15 +245,47 @@ async function putDown(excerpt: Excerpt): Promise<Noted> {
   const titles = await sourceTitles(citedOf(excerpt));
   const target = openedNote() ?? lastNoted;
   try {
-    const noted =
+    const into =
       (target === undefined ? undefined : await intoNote(target, excerpt, titles)) ??
       (await intoNewNote(excerpt, titles));
-    lastNoted = noted.noteId;
-    KEPT_LAST_NOTED.keep(noted.noteId);
-    return noted;
+    noted(into.noteId);
+    return into;
   } catch (error) {
     throw notNoted(error, titles);
   }
+}
+
+// Puts an excerpt where the cursor is in a note open in an editor, as the notes space does: as a
+// paste is put there, its passages linked under ids the note does not use, and kept with what is
+// typed in the note.
+export async function putAtCursor(noteId: string, excerpt: Excerpt): Promise<Noted> {
+  const titles = await sourceTitles(citedOf(excerpt));
+  const editor = writerOf(noteId);
+  const ready = readyNow(noteId);
+  if (editor === undefined || ready === undefined) {
+    throw notNoted(new Error(wordsNow(NOT_OPEN)), titles);
+  }
+  const before = editor.text();
+  const { markdown, linked } = written(
+    excerpt,
+    titles,
+    (passageId) =>
+      ready.linked.has(passageId) || before.passages.some(({ id }) => id === passageId),
+  );
+  addLinked(noteId, linked);
+  editor.insert(markdown);
+  noted(currentId(noteId));
+  return {
+    noteId: currentId(noteId),
+    title: noteName(before.title, appended(before.markdown, markdown), wordsNow),
+  };
+}
+
+// The note an excerpt goes into next from the column beside the reader: the note open in it, or
+// the one an excerpt went into last in this tab; none where a new note is made for it.
+export function useNotedNext(): string | undefined {
+  const last = useSyncExternalStore(onShown, () => lastNoted);
+  return useOpenedNote() ?? last;
 }
 
 // Puts an excerpt at the end of the note being written, with links to its passages, and makes
@@ -248,8 +296,11 @@ export type PutDown = (excerpt: Excerpt) => Promise<Noted>;
 // once every turn asked for before it is over, however long that waits, and puts its excerpts
 // down with what it is handed, so that nothing asked for later comes between them. A turn that
 // fails ends, and the turns after it still run.
-export function inTurn<Value>(work: (putExcerpt: PutDown) => Promise<Value>): Promise<Value> {
-  const done = excerpts.then(() => work(putDown));
+export function inTurn<Value>(
+  work: (putExcerpt: PutDown) => Promise<Value>,
+  put: PutDown = putDown,
+): Promise<Value> {
+  const done = excerpts.then(() => work(put));
   excerpts = done.catch(() => undefined);
   return done;
 }
@@ -263,7 +314,34 @@ export function noteDown(excerpt: Excerpt): Promise<Noted> {
 export function showNote(noteId: string): void {
   shown = { noteId, asking: (shown?.asking ?? 0) + 1 };
   openNote(noteId);
-  listeners.forEach((notify) => notify());
+  tell();
+}
+
+// A turn from the notes space to the reading space at a passage of a note (jump ②): the item the
+// window goes to, the passage that glows there, if any, and the note the column beside the reader
+// opens in its 笔记 tab. The column takes it once the reading space is on show, which may be the
+// first time it is drawn.
+export type Turn = { noteId: string; itemId: string; anchors: Anchors | undefined };
+
+// Turns to the reading space: the note is opened in the column's notebook, and the window goes to
+// the link, a step of its own in the history.
+export function turnToReading(taken: Turn, link: string): void {
+  turn = taken;
+  openNote(taken.noteId);
+  tell();
+  location.hash = link;
+}
+
+export function useTurn(): Turn | undefined {
+  return useSyncExternalStore(onShown, () => turn);
+}
+
+// The column took the turn: it is not taken again.
+export function tookTurn(taken: Turn): void {
+  if (turn === taken) {
+    turn = undefined;
+    tell();
+  }
 }
 
 function onShown(notify: () => void): () => void {

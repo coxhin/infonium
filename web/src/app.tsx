@@ -801,7 +801,7 @@ function Spaces({
           drawn,
           status: { fresh: browsing.tally.fresh, failed: anyCheckFailed(browsing.subscriptions) },
           navs: {
-            notes: <NotesNav state={notesState} folders={browsing.folders} />,
+            notes: <NotesNav state={notesState} folders={browsing.folders} entries={entries} />,
             subscriptions: (
               <SubscriptionsNav
                 state={subscriptionsState}
@@ -920,6 +920,7 @@ function Shell() {
       seated={seated}
       unshown={unshown}
       pointer={pointer}
+      reading={shown === "read"}
       onOpen={openItem}
     />
   );

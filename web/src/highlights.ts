@@ -276,18 +276,19 @@ export function useHighlightsBehind(itemId: string | undefined): boolean {
   );
 }
 
-// Every item that has highlights, with them; read again each time the list comes on show,
-// as highlights of items not on show may have changed since. What was read stays on show
-// while it is read again.
-export function useLibraryHighlights(shown: boolean): Loaded<ItemHighlights[]> {
+// Every item that has highlights, with them; read again each time the list is chosen, as
+// highlights of items not on show may have changed since, and as the window comes back on show
+// while the list is on show. A list in a space kept drawn while another is shown is chosen while
+// its column chooses it, whether its space is shown or not, so that the space coming on show again
+// asks nothing of the service. What was read stays on show while it is read again.
+export function useLibraryHighlights(chosen: boolean, shown: boolean): Loaded<ItemHighlights[]> {
   const loaded = useSyncExternalStore(onChange, () => library);
   useEffect(() => {
-    if (!shown) {
-      return undefined;
+    if (chosen) {
+      void readLibrary();
     }
-    void readLibrary();
-    return watch(LIBRARY);
-  }, [shown]);
+  }, [chosen]);
+  useEffect(() => (shown ? watch(LIBRARY) : undefined), [shown]);
   return loaded;
 }
 

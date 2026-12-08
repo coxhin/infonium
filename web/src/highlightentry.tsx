@@ -7,6 +7,7 @@ import { CommentField, typingUnkept, type CommentNow } from "./highlightcomment"
 import { RemoveControl } from "./highlightremoval";
 import { wasMarkedAgain, type Opened } from "./highlights";
 import { NoteDown, type Taking } from "./notedown";
+import type { PutDown } from "./notes";
 import { useWords, wordsNow, type Words } from "./words";
 
 // What an entry asks of the list it is in. The list keeps these the same from render to
@@ -18,6 +19,9 @@ export type EntryActions = {
   openRevision: (highlight: Highlight) => void;
   // The highlight is gone from the list; the keyboard is put where the reader goes on.
   removed: () => void;
+  // How 记到笔记 puts the highlight into a note, where not as everywhere else: at the end of the
+  // note being written beside the reader.
+  put?: PutDown;
 };
 
 // Opened highlights that an entry has acted on: brought into view, said, made ready for a
@@ -305,6 +309,7 @@ export const HighlightEntry = memo(function HighlightEntry({
             )}
             label={say(NOTE_DOWN_HIGHLIGHT)}
             kind="bare"
+            put={actions.put}
           />
           <RemoveControl highlight={highlight} onRemoved={actions.removed} />
         </span>

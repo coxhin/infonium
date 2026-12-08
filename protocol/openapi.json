@@ -1599,6 +1599,11 @@
             "title": "Made",
             "type": "string"
           },
+          "opening": {
+            "description": "The first 240 characters of the note's Markdown, or all of it where it is shorter, cut wherever that falls.",
+            "title": "Opening",
+            "type": "string"
+          },
           "pinned": {
             "anyOf": [
               {
@@ -1620,6 +1625,7 @@
         "required": [
           "id",
           "title",
+          "opening",
           "made",
           "changed",
           "pinned",

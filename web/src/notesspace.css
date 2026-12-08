@@ -1,5 +1,8 @@
-/* The notes space while it stands in: its scopes in the sidebar, one row each, drawn as the rows
-   of the sidebar's tree are, and right of the sidebar a plain page. */
+/* The notes space. In the sidebar its scopes, one row each, drawn as the rows of the sidebar's tree
+   are, each with its count at the end. Right of the sidebar three columns, as in the reading space:
+   the list column on the ground of the panes beside the text, the note on the reader's, and beside
+   it what the note cites, each scrolling by itself under its head, a bar as high as every pane's,
+   whose rules meet in one line across the window. */
 .notes-nav {
   padding: 0.125rem 0.5rem 0.625rem;
 }
@@ -20,6 +23,7 @@
 .notes-scope {
   display: flex;
   align-items: center;
+  gap: 0.5rem;
   width: 100%;
   min-height: var(--row-h);
   padding: 0 0.5rem;
@@ -30,10 +34,31 @@
   text-align: left;
 }
 
+.notes-scope-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.notes-scope small {
+  flex: none;
+  color: var(--ink-3);
+  font-size: var(--fs-xs);
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+  transition: color var(--t1);
+}
+
 @media (hover: hover) {
   .notes-scope:hover {
     background: var(--hover);
     color: var(--ink);
+  }
+
+  .notes-scope:hover small {
+    color: var(--ink-2);
   }
 }
 
@@ -43,6 +68,11 @@
   font-weight: 600;
 }
 
+/* On the wash of the scope chosen the count is a step stronger, to keep its contrast. */
+.notes-scope[aria-current="true"] small {
+  color: var(--ink-2);
+}
+
 @media (pointer: coarse) {
   .notes-scope {
     min-height: 2.75rem; /* 44px */
@@ -50,18 +80,416 @@
 }
 
 .notes-space {
-  padding: 2rem var(--pad);
+  display: grid;
+  grid-template-columns: var(--w-list) minmax(0, 1fr) var(--w-panel);
+  grid-template-rows: minmax(0, 1fr);
 }
 
-.notes-space h2 {
-  margin: 0 0 0.75rem;
-  font-size: var(--fs-h2);
+.notes-space > * {
+  min-height: 0;
+  overflow-y: auto;
 }
 
-.notes-space ul {
-  padding-left: 1.25rem;
+/* The list column: the scope's name and ＋ 新建 in its head, the box that narrows the list, and the
+   notes, each a row of three lines: the title, the first sentence and what it cites and when it
+   changed. A row is washed where the pointer is, and more where its note is open. */
+.notes-list {
+  --row-overhang: 0.5rem;
+  border-right: 1px solid var(--line);
+  background: var(--surface-2);
 }
 
-.notes-space a[aria-current="page"] {
+.notes-list > header {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  height: var(--bar-h);
+  padding: 0 var(--pad);
+  border-bottom: 1px solid var(--line);
+  background: var(--surface-2);
+}
+
+.notes-list h2 {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  font-size: var(--fs-title);
+  font-weight: 650;
+  letter-spacing: -0.005em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.notes-new {
+  flex: none;
+  margin-right: -0.5rem;
+}
+
+.notes-filter {
+  display: block;
+  width: calc(100% - 2 * var(--pad));
+  margin: 0.625rem var(--pad) 0.25rem;
+}
+
+.notes-list > .status {
+  margin: 1rem var(--pad);
+}
+
+.notes-list > .status button {
+  margin-left: 0.375rem;
+}
+
+.notes-list ul {
+  list-style: none;
+  margin: 0.375rem calc(var(--pad) - var(--row-overhang)) 1.5rem;
+  padding: 0;
+}
+
+.notes-list li {
+  margin-top: 1px;
+  border-radius: var(--r-row);
+  transition:
+    background-color var(--t1),
+    transform var(--t2) var(--spring);
+}
+
+.notes-row {
+  display: block;
+  padding: 0.4375rem var(--row-overhang);
+  border-radius: var(--r-row);
+  color: inherit;
+  text-decoration: none;
+  line-height: 1.4;
+}
+
+.notes-row > span,
+.notes-row > small {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.notes-row .name {
+  font-weight: 500;
+}
+
+.notes-row .name.untitled {
+  color: var(--ink-2);
+}
+
+.notes-row .sentence {
+  margin-top: 0.0625rem;
+  color: var(--ink-2);
+  font-size: var(--fs-s);
+}
+
+.notes-row small {
+  margin-top: 0.125rem;
+  color: var(--ink-3);
+  font-size: var(--fs-xs);
+  font-variant-numeric: tabular-nums;
+  transition: color var(--t1);
+}
+
+@media (hover: hover) {
+  .notes-list li:hover {
+    background: var(--hover);
+  }
+
+  .notes-list li:hover small {
+    color: var(--ink-2);
+  }
+}
+
+.notes-list li:has(> [aria-current="page"]) {
+  background: var(--active);
+}
+
+/* On a washed row the line under the title is a step stronger, as the faintest words would fall
+   short of their contrast there. */
+.notes-list li:has(> [aria-current="page"]) small {
+  color: var(--ink-2);
+}
+
+.notes-list li:has(> a:active) {
+  transform: scale(var(--press-row));
+  transition-duration: var(--t1);
+}
+
+/* Under a finger a note is a taller target. */
+@media (pointer: coarse) {
+  .notes-row {
+    padding-block: 0.6875rem; /* 11px */
+  }
+}
+
+/* The middle: the note open, or what to do where none is. */
+.notes-middle {
+  background: var(--surface);
+}
+
+.notes-nothing {
+  margin: 30vh var(--pad) 0;
+  color: var(--ink-3);
+  text-align: center;
+}
+
+.notes-nothing.failed {
+  color: var(--failure);
+}
+
+/* The note in the space: its head, a bar that stays at the top while the text scrolls, with where
+   the note is at its left and how it is kept and what acts on it at its right; under it the title,
+   the controls of the text, held under the head while the text scrolls, and the text, as wide as
+   the reader's text, in the reader's size of type. A text not sent, with the ways on that are
+   offered for it, and what the service refused, take the head's whole width under the bar. */
+.note-editor[data-place="space"] {
+  min-height: 100%;
+}
+
+.note-head {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: 0.5rem;
+  min-height: var(--bar-h);
+  padding: 0 0.75rem 0 var(--pad);
+  border-bottom: 1px solid var(--line);
+  background: var(--surface);
+}
+
+.note-where {
+  flex: 1;
+  display: flex;
+  gap: 0.375rem;
+  min-width: 0;
+  margin: 0;
+  color: var(--ink-3);
+  font-size: var(--fs-s);
+  white-space: nowrap;
+}
+
+.note-where > span:not(.note-where-title) {
+  flex: none;
+}
+
+.note-where-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--ink-2);
+}
+
+.note-head > p.keeping:not(.failed) {
+  flex: none;
+}
+
+.note-head > :is(div.keeping, p.keeping.failed),
+.note-head > .note-pin-failed {
+  order: 1;
+  flex-basis: 100%;
+  margin: 0 0 0.5rem;
+  text-align: left;
+}
+
+.note-pin {
+  flex: none;
+}
+
+.note-pin[aria-pressed="true"] {
+  background: var(--active);
+  color: var(--ink);
   font-weight: 600;
+}
+
+.note-more {
+  flex: none;
+}
+
+.notes-back {
+  flex: none;
+  margin-left: -0.625rem;
+  white-space: nowrap;
+}
+
+.note-editor[data-place="space"] > .refused-passages,
+.note-editor[data-place="space"] > .note-unheld {
+  margin: 0.625rem var(--pad) 0;
+  font-size: var(--fs-s);
+  text-align: left;
+}
+
+.note-page {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-width: calc(var(--measure) + 4rem);
+  margin: 0 auto;
+  padding: 1.75rem 2rem 4rem;
+}
+
+/* The title's words stand where the text's begin, its border and padding outside them. */
+.note-page > .note-title {
+  width: calc(100% + 1rem + 2px);
+  margin: 0 calc(-0.5rem - 1px) 0.5rem;
+  font-size: var(--fs-h1);
+  letter-spacing: -0.015em;
+}
+
+.note-controls {
+  position: sticky;
+  top: var(--bar-h);
+  z-index: 1;
+  margin: 0 -0.5rem 0.5rem;
+  padding: 0.375rem 0.5rem 0;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface);
+}
+
+/* The text, in the reader's size of type and leading. While it holds the keyboard it shows a
+   field's border and wash inside its edge, as beside the reader, its words kept clear of them. */
+.note-page .note-text {
+  min-height: 16rem;
+  margin-inline: -0.75rem;
+  padding: 0.5rem 0.75rem 2rem;
+  font-size: var(--fs-read);
+  line-height: var(--lh-read);
+}
+
+.note-page .note-text:focus-visible {
+  outline: 0;
+  box-shadow:
+    inset 0 0 0 1px var(--accent),
+    inset 0 0 0 4px var(--accent-tint);
+}
+
+/* Under a finger the text is in the size of what is typed there, which a phone does not zoom
+   into. */
+@media (pointer: coarse) {
+  .note-page .note-text {
+    font-size: var(--fs-note);
+  }
+}
+
+.notes-middle .note-here {
+  padding-inline: var(--pad);
+}
+
+/* Beside the note: the choice of what the note cites and the library's highlights, in a bar as
+   high as every pane's, on the ruled ground of the column beside the reader, and under it the one
+   chosen, which scrolls by itself and leaves the bar's rule uncovered. */
+.notes-beside {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border-left: 1px solid var(--line);
+  background: var(--surface-2);
+  overflow-wrap: anywhere;
+}
+
+.notes-beside:has(> .notes-tabs) {
+  background: var(--ruled-ground);
+}
+
+.notes-tabs {
+  flex: none;
+  align-self: flex-start;
+  margin: calc((var(--bar-h) - 1px - var(--seg-h)) / 2) var(--pad);
+}
+
+.notes-tabs > button small {
+  color: var(--ink-2);
+  font-size: var(--fs-xs);
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+
+.notes-panel {
+  flex: 1;
+  min-height: 0;
+  margin-top: 1px;
+  overflow-y: auto;
+  animation: var(--arrive);
+}
+
+.notes-panel[hidden] {
+  display: none;
+}
+
+.notes-panel > .status {
+  margin: 1rem var(--pad);
+}
+
+/* With no note open, what the column will hold is said where its tabs would stand. */
+.notes-beside-nothing {
+  margin: calc((var(--bar-h) - var(--lh-ui) * 1em) / 2) var(--pad);
+  color: var(--ink-3);
+}
+
+/* In one column the space is a flow of blocks in the page, which scrolls: the list alone while no
+   note is open, and the note, then what stands beside it, while one is. Nothing scrolls by itself,
+   and the heads stay at the top of the window. */
+@media (width <= 64rem) {
+  .notes-space {
+    display: block;
+  }
+
+  .notes-space > * {
+    overflow: visible;
+  }
+
+  .notes-space[data-open="true"] > .notes-list,
+  .notes-space[data-open="false"] > :is(.notes-middle, .notes-beside) {
+    display: none;
+  }
+
+  .notes-list {
+    min-height: calc(100vh - var(--bar-h));
+    border-right: 0;
+  }
+
+  /* The sides narrow to the page's, and the words still stand no wider than the reader's. */
+  .note-page {
+    max-width: calc(var(--measure) + 2 * var(--pad));
+    padding: 1.25rem var(--pad) 3rem;
+  }
+
+  /* The controls of the text stand in one line, which scrolls sideways where it does not fit, its
+     scrollbar unseen, so that what is held at the top of the window is low. */
+  .note-controls .note-tools {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+    margin-left: 0;
+    padding-block: 0.125rem;
+  }
+
+  .note-controls .note-tools button:focus-visible {
+    outline-offset: -2px;
+  }
+
+  .notes-beside {
+    border-top: 1px solid var(--line);
+    border-left: 0;
+    background: var(--surface-2);
+  }
+
+  .notes-panel {
+    margin-top: 0;
+    border-top: 1px solid var(--line);
+    overflow: visible;
+  }
+
+  .notes-nothing {
+    margin-top: 2rem;
+  }
 }
