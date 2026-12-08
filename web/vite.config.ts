@@ -1,13 +1,43 @@
 import react from "@vitejs/plugin-react";
-import { defineConfig } from "vite";
+import { cpSync } from "node:fs";
+import { createRequire } from "node:module";
+import { dirname, join } from "node:path";
+import { defineConfig, type Plugin } from "vite";
 
 const apiPort = process.env.API_PORT;
 if (!apiPort) {
   throw new Error("API_PORT is not set. Start the UI with `make dev` or `make ui`.");
 }
 
+// The files pdf.js fetches as a PDF needs them, by their folders in its package: character maps,
+// standard fonts, image decoders and a colour profile (pages.tsx). They are served at /pdfjs/:
+// the dev server serves them from the package, where they lie, and a build holds a copy of them.
+const RENDERER_FOLDERS = ["cmaps", "standard_fonts", "wasm", "iccs"];
+const RENDERER_PATH = new RegExp(`^/pdfjs/(?=(?:${RENDERER_FOLDERS.join("|")})/)`);
+
+function rendererFiles(): Plugin {
+  const installed = dirname(createRequire(import.meta.url).resolve("pdfjs-dist/package.json"));
+  return {
+    name: "renderer-files",
+    configureServer(server) {
+      server.middlewares.use((request, _, next) => {
+        request.url = request.url?.replace(RENDERER_PATH, "/node_modules/pdfjs-dist/");
+        next();
+      });
+    },
+    writeBundle({ dir }) {
+      if (dir === undefined) {
+        throw new Error("A build is written into a folder.");
+      }
+      for (const folder of RENDERER_FOLDERS) {
+        cpSync(join(installed, folder), join(dir, "pdfjs", folder), { recursive: true });
+      }
+    },
+  };
+}
+
 export default defineConfig({
-  plugins: [react()],
+  plugins: [react(), rendererFiles()],
   server: {
     proxy: {
       "/api": {

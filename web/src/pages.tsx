@@ -85,8 +85,9 @@ export function fetchRenderer(): Promise<typeof import("pdfjs-dist")> {
 // The name pdf.js gives the error that a cancelled drawing fails with.
 const DRAWING_CANCELLED = "RenderingCancelledException";
 
-// Character maps, fonts and image decoders that the renderer fetches when a file needs them.
-const RENDERER_FILES = "/node_modules/pdfjs-dist";
+// Character maps, fonts, image decoders and a colour profile that the renderer fetches when a
+// file needs them, which the app serves from pdf.js's package (vite.config.ts).
+const RENDERER_FILES = "/pdfjs";
 // The shape pages are laid out in until the file has told theirs, and the shape a page that
 // cannot be opened keeps.
 const LETTER_SHAPE = 792 / 612;
