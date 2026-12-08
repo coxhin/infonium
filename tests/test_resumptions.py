@@ -1,3 +1,4 @@
+import json
 import shutil
 from collections.abc import Callable
 from http import HTTPStatus
@@ -49,7 +50,9 @@ from tests.test_subscriptions_kept import library_file, rows_of
 # it was.
 #
 # R1: pausing a subscription keeps the way it had, and resuming it takes that way up again; while
-#     it is paused its view says the way it resumes with, and none while it is not.
+#     it is paused its view says the way it resumes with, and none while it is not; and its own
+#     row in the library's file says that it is paused, as the service of 87940dc reads it, or
+#     the way it follows.
 # R2: a way chosen while a subscription is paused leaves it paused, and so unpolled, and is the
 #     way it resumes with; chosen while it is not paused, the subscription follows its feed so.
 # R3: a subscription paused before ways were kept resumes listing what is new, and says so while
@@ -95,6 +98,17 @@ def kept_ways(file: Path) -> list[tuple[Any, ...]]:
     return rows_of(file, [resumption_table.name])[resumption_table.name]
 
 
+def kept_follows(file: Path, subscription: str) -> list[str]:
+    # How the subscription's own row in the library's file says it follows its feed, which is
+    # all that a service before the ways were kept reads of it: paused, or the way it follows.
+    columns = subscription_table.columns.keys()
+    return [
+        json.loads(row[columns.index("body")])["follows"]
+        for row in rows_of(file, [subscription_table.name])[subscription_table.name]
+        if row[columns.index("id")] == subscription
+    ]
+
+
 def quiet_feed(feeds: FeedStandin, name: str) -> str:
     # A feed of one posting whose reading fails at once, so that a poll of it reads nothing.
     return served_feed(feeds, name, [missing_posting(f"{name}-0")])
@@ -108,7 +122,8 @@ def test_a_subscription_resumes_with_the_way_it_had_or_the_way_chosen_while_it_w
     """R1, R2: after each press, of the pause, of the way or of how it follows its feed, the
     subscription answers, lists and reads as paused or not, following its feed, or resuming, in
     the way it had when it was paused or the way chosen since; the library's file keeps a way
-    for it while it is paused, and none while it is not."""
+    for it while it is paused, and none while it is not; and the subscription's own row says
+    that it is paused, or the way it follows, as a service before the ways were kept reads it."""
     app = subscribing_app
     owner = new_owner()
     file = library_file(tmp_path)
@@ -144,6 +159,11 @@ def test_a_subscription_resumes_with_the_way_it_had_or_the_way_chosen_while_it_w
             assert rows == ([(subscription, owner, way, RESUMPTION_FORMAT)] if paused else []), (
                 f"R1, R2: the library's file keeps {rows} for a subscription that stands as "
                 f"{expected}"
+            )
+            follows, read = kept_follows(file, subscription), [Follows.PAUSED if paused else way]
+            assert follows == read, (
+                f"R1: the subscription's own row says it follows its feed as {follows}, where a "
+                f"service before the ways were kept must read {read}"
             )
 
 
