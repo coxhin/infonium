@@ -31,9 +31,9 @@ BLOCKS = [
     "Gulls followed the wake as far as the lighthouse.",
 ]
 TYPED = "typed just before the jump"
-LIST_OF_NOTES = f"GET {api.API_PREFIX}/notes"
 # Where the page reads the list of notes.
 NOTES_PATH = f"{api.API_PREFIX}notes"
+LIST_OF_NOTES = f"GET {NOTES_PATH}"
 # The switch's segments, in their order: the reading, the notes and the subscriptions space.
 READ, NOTES = range(2)
 # The notes space's scopes whose counts a note citing an item in no folder, changed now, adds to.
@@ -89,7 +89,7 @@ def lists_a_note_made_beside_the_reader(page: Page, base: str, app: App, item: s
     lists: list[str] = []
 
     def heard(request: Request) -> None:
-        if request.method == "GET" and request.url.endswith(f"{api.API_PREFIX}/notes"):
+        if request.method == "GET" and request.url.endswith(NOTES_PATH):
             lists.append(LIST_OF_NOTES)
 
     page.on("request", heard)
