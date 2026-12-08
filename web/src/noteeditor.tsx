@@ -381,10 +381,13 @@ function placeOf(editor: Editor, editorRoot: HTMLElement | null, put: boolean): 
   return { anchor, head, put, top: at?.pos };
 }
 
-// A note opened anew starts at its top: the pane that scrolls its text is scrolled to its top,
-// whatever it was scrolled to for what it showed before. The window is left as it is.
-function startAtTop(editor: Editor): void {
-  const scroller = scrollerOf(editor.view.dom);
+// A note opened anew starts at its top: the pane that scrolls the editor is scrolled to its top,
+// whatever it was scrolled to for what it showed before. The window is left as it is. The pane is
+// found from the editor's own element, which is on the page as the editor is drawn, while the text
+// may not be yet: TipTap makes the text anew where React drew the editor a while before putting it
+// on the page.
+function startAtTop(editorRoot: HTMLElement | null): void {
+  const scroller = editorRoot === null ? document.documentElement : scrollerOf(editorRoot);
   if (scroller !== document.documentElement) {
     scroller.scrollTop = 0;
   }
@@ -400,7 +403,7 @@ function goOnFrom(editor: Editor, editorRoot: HTMLElement | null, place: PlaceIn
     editor.commands.setTextSelection({ from: within(place.anchor), to: within(place.head) });
   }
   if (place.top === undefined || editorRoot === null) {
-    startAtTop(editor);
+    startAtTop(editorRoot);
     return;
   }
   const scroller = scrollerOf(editor.view.dom);
@@ -486,7 +489,7 @@ function Writing({ noteId, place, ready, anew }: Shown & { ready: Ready; anew: b
       goOnFrom(editor, root.current, goneOn);
       cursorPut.current = goneOn.put;
     } else if (anew) {
-      startAtTop(editor);
+      startAtTop(root.current);
     }
     if (takeJustMade(noteId)) {
       titleField.current?.focus();
