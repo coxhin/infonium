@@ -210,6 +210,12 @@ function heldPartOf(element: Element): string | undefined {
   return element.closest<HTMLElement>("tr[data-subscription]")?.dataset.subscription;
 }
 
+// Whether the keyboard is on the page itself, or was left in a space no longer on show.
+function keyboardLeftBehind(): boolean {
+  const held = document.activeElement;
+  return held === null || held === document.body || held.closest("[inert]") !== null;
+}
+
 // Everything of the subscriptions space right of the sidebar. Over the table: the space's name and
 // how many subscriptions it shows, ＋ 订阅, which opens the form that subscribes in the panel's
 // place, and the filter; and, once rows are ticked, what is done to them, and what that did. The
@@ -285,6 +291,7 @@ export function SubscriptionsSpace({
   const backTo = useRef<string>(undefined);
   // The subscription whose panel's head was given the keyboard as it opened.
   const headed = useRef<string>(undefined);
+  const wasShown = useRef(state.shown);
 
   function changeTicks(change: (ids: ReadonlySet<string>) => ReadonlySet<string>) {
     setTicks((before) => ({
@@ -321,7 +328,11 @@ export function SubscriptionsSpace({
     changeTicks((ids) => new Set([...ids].filter((id) => !subscriptionIds.includes(id))));
   }
 
-  useEffect(() => setSaid(undefined), [scopeNow]);
+  // Another scope starts with no row ticked and nothing said, and so does coming back to one.
+  useEffect(() => {
+    setSaid(undefined);
+    setTicks({ scope: scopeNow, ids: NONE });
+  }, [scopeNow]);
 
   // A subscription opened by its address leaves the form, and is shown in the table.
   useEffect(() => {
@@ -340,13 +351,20 @@ export function SubscriptionsSpace({
     }
   }, [open, opened === undefined, state.shown]);
 
-  // The panel's head takes the keyboard as a subscription opens in it, and the keyboard goes back
-  // where it was asked to once the panel closes; the presses on those ticked, gone once none is,
-  // hand it to the tick in the table's head.
+  // The panel's head takes the keyboard as a subscription opens in it, and as the space comes on
+  // show with the panel open where the keyboard was left in the space it came from, as by a jump
+  // from the reading space; the keyboard goes back where it was asked to once the panel closes,
+  // and the presses on those ticked, gone once none is, hand it to the tick in the table's head.
   useLayoutEffect(() => {
+    const cameOnShow = state.shown && !wasShown.current;
+    wasShown.current = state.shown;
     if (open === undefined) {
       headed.current = undefined;
-    } else if (state.shown && headed.current !== open && heading.current !== null) {
+    } else if (
+      state.shown &&
+      heading.current !== null &&
+      (headed.current !== open || (cameOnShow && keyboardLeftBehind()))
+    ) {
       headed.current = open;
       heading.current.focus({ preventScroll: true });
     }
@@ -387,7 +405,7 @@ export function SubscriptionsSpace({
 
   // Escape closes the panel wherever the keyboard is in the window, while the space is on show, but
   // in a popup or the sidebar laid over the page, which Escape closes, in a question asked, which
-  // it answers, and in a filter that holds words, which it clears first, as the browser does.
+  // it closes, and in the filter while it holds words, which it empties first.
   const closing = useRef(close);
   closing.current = close;
   useEffect(() => {
@@ -399,8 +417,7 @@ export function SubscriptionsSpace({
       if (
         event.key !== "Escape" ||
         event.defaultPrevented ||
-        (target instanceof Element && target.closest(".popup, .sidebar") !== null) ||
-        (target instanceof HTMLInputElement && target.type === "search" && target.value !== "")
+        (target instanceof Element && target.closest(".popup, .sidebar") !== null)
       ) {
         return;
       }
@@ -419,30 +436,41 @@ export function SubscriptionsSpace({
     }
   }
 
+  // A subscription made from the form is put in the folder selected, if one is, and then opens in
+  // the panel, which says where putting it failed; one subscribed to already opens as it is, and
+  // the panel says so.
   function subscribed(subscription: Subscription) {
     const isAgain = listed.some((held) => held.id === subscription.id);
-    subscriptions.answer((before) =>
-      before.some((held) => held.id === subscription.id)
-        ? withSubscription(before, subscription)
-        : [subscription, ...before],
-    );
-    onChanged();
+    const folderId = !isAgain && state.scope.kind === "folder" ? state.scope.folderId : undefined;
     setUnplaced(undefined);
-    if (!isAgain && state.scope.kind === "folder") {
-      const folderId = state.scope.folderId;
-      const name = listedFolders.find((folder) => folder.id === folderId)?.name ?? "";
-      placer
-        .place({ folder: folderId, subscriptions: [subscription.id], items: [] })
-        .catch((error: unknown) =>
-          setUnplaced({
-            subscriptionId: subscription.id,
-            text: say(UNPLACED)(name, requestReason(error)),
-          }),
-        );
+
+    function opening(made: Subscription) {
+      subscriptions.answer((before) =>
+        before.some((held) => held.id === made.id)
+          ? withSubscription(before, made)
+          : [made, ...before],
+      );
+      onChanged();
+      setAgain(isAgain ? made.id : undefined);
+      setAdding(false);
+      location.hash = subscriptionLink(made.id);
     }
-    setAgain(isAgain ? subscription.id : undefined);
-    setAdding(false);
-    location.hash = subscriptionLink(subscription.id);
+
+    if (folderId === undefined) {
+      opening(subscription);
+      return;
+    }
+    const name = listedFolders.find((folder) => folder.id === folderId)?.name ?? "";
+    placer.place({ folder: folderId, subscriptions: [subscription.id], items: [] }).then(
+      () => opening({ ...subscription, folder: folderId }),
+      (error: unknown) => {
+        opening(subscription);
+        setUnplaced({
+          subscriptionId: subscription.id,
+          text: say(UNPLACED)(name, requestReason(error)),
+        });
+      },
+    );
   }
 
   const answer = (subscription: Subscription) =>
@@ -495,6 +523,12 @@ export function SubscriptionsSpace({
             aria-label={say(FILTER_NAME)}
             value={filter}
             onChange={(event) => setFilter(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === "Escape" && filter !== "") {
+                event.preventDefault();
+                setFilter("");
+              }
+            }}
           />
         </div>
         {/* Stays in the page while it says nothing, so that what it comes to say is read out. */}

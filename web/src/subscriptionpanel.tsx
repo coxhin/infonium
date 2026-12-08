@@ -3,7 +3,7 @@ import { pollSubscription, type Folder, type ItemEntry, type Subscription } from
 import { RETRY } from "./commonwords";
 import type { Placer } from "./folders";
 import { Interruption } from "./interruption";
-import { addressLink } from "./links";
+import { addressLink, readScopeAddress } from "./links";
 import { openingAt, type Opening } from "./menu";
 import { PlaceMenu } from "./placemenu";
 import { PostingList } from "./postinglist";
@@ -79,7 +79,7 @@ const RESUMES_WITH: Words = {
 const RECENT: Words = { zh: "最近的条目", en: "Recent items" };
 const LISTED_HINT: Words = {
   zh: "只列出的，按「读取」才读进来",
-  en: "Items only listed are read in by Read",
+  en: "An item only listed is read in when you press “Read”",
 };
 const LOADING: Words = { zh: "正在载入…", en: "Loading…" };
 const ENTRIES_UNREAD: Words = { zh: "条目没有读到：", en: "The items could not be read: " };
@@ -424,10 +424,7 @@ export function SubscriptionPanel({
         )}
         <a
           className="panel-foot"
-          href={addressLink({
-            page: "read",
-            place: { kind: "scope", scope: { kind: "subscription", subscriptionId } },
-          })}
+          href={addressLink(readScopeAddress({ kind: "subscription", subscriptionId }))}
         >
           {say(ALL_IN_READ)(subscription.postings)}
         </a>
@@ -471,7 +468,7 @@ export function AddingPanel({
   const say = useWords();
   const titleId = useId();
   return (
-    <section className="subscription-panel adding" aria-labelledby={titleId}>
+    <section className="subscription-panel" aria-labelledby={titleId}>
       <div className="panel-head">
         <h2 ref={heading} id={titleId} tabIndex={-1}>
           {say(SUBSCRIBE)}

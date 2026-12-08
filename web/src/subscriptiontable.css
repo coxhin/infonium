@@ -122,6 +122,11 @@
   color: var(--ink-2);
 }
 
+/* The English names of the ways are longer: each keeps to a line. */
+.subscription-table:lang(en) .col-follows {
+  width: 13rem;
+}
+
 .subscription-table .col-checked {
   width: 9.5rem;
   color: var(--ink-2);
@@ -148,13 +153,20 @@
   font-weight: 600;
 }
 
-/* Beside the panel, which tells how the subscription follows its feed, the table leaves that out. */
-.subscription-table[data-panel="open"] .col-follows {
+/* Beside the panel, which tells how the subscription follows its feed, or the form, the table
+   leaves that out. */
+.subscriptions-space[data-panel="open"] .subscription-table .col-follows {
   display: none;
 }
 
 @container feeds (width < 48rem) {
   .subscription-table .col-follows {
+    display: none;
+  }
+}
+
+@container feeds (width < 56rem) {
+  .subscription-table:lang(en) .col-follows {
     display: none;
   }
 }

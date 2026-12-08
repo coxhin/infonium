@@ -163,10 +163,10 @@ function SubscriptionRow({
 // order the reading space's sidebar stands them. Each row can be ticked, by its tick, by Space on
 // its name or, all of those shown at once, by the tick in the table's head; its name opens its
 // panel, and so does a press anywhere else on it but on what answers a press itself. The row whose
-// panel is open is marked, and while it is the table leaves out how each follows its feed. A row
-// that leaves the table with the keyboard in it, as one moved out of the folder shown or removed,
-// hands the keyboard to the row that stands in its place, or the one before it at the end; to
-// the head's tick where none is left.
+// panel is open is marked; while a panel is open, the table leaves out how each follows its feed
+// (subscriptiontable.css). A row that leaves the table with the keyboard in it, as one moved out
+// of the folder shown or removed, hands the keyboard to the row that stands in its place, or the
+// one before it at the end; to the head's tick where none is left.
 export function SubscriptionTable({
   shown,
   folders,
@@ -225,7 +225,6 @@ export function SubscriptionTable({
       ref={table}
       className="subscription-table"
       aria-label={say(TABLE)}
-      data-panel={open === undefined ? undefined : "open"}
     >
       <thead>
         <tr>
