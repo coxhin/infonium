@@ -26,10 +26,10 @@ import {
   newPassageId,
   OVERTAKEN,
   passagesOf,
-  placeInText,
   putInPlace,
   REMOVED,
   refusedWords,
+  takePlaceInText,
   textOf,
   TITLE_CHARACTERS,
   useOpening,
@@ -364,29 +364,43 @@ const CHANGE_LINK: Words = { zh: "修改", en: "Edit" };
 const OPENING_NOTE: Words = { zh: "正在打开笔记…", en: "Opening the note…" };
 
 // Where the reader is in the text, as an editor of the note in another place goes on from it: the
-// selection, and the place in the text at the top of what is in view.
-function placeOf(editor: Editor, editorRoot: HTMLElement | null): PlaceInText {
+// selection, and whether the reader put it in the text, and the place in the text at the top of
+// what is in view, none where the text is in view from its start, or not in view.
+function placeOf(editor: Editor, editorRoot: HTMLElement | null, put: boolean): PlaceInText {
   const { anchor, head } = editor.state.selection;
   const text = editor.view.dom;
   if (editorRoot === null || !text.isConnected) {
-    return { anchor, head, top: undefined };
+    return { anchor, head, put, top: undefined };
   }
   const box = text.getBoundingClientRect();
-  const top = Math.max(box.top, shownTop(editorRoot, scrollerOf(text)));
+  const top = shownTop(editorRoot, scrollerOf(text));
   const at =
-    top < box.bottom
+    box.top < top && top < box.bottom
       ? editor.view.posAtCoords({ left: box.left + box.width / 2, top: top + 1 })
       : null;
-  return { anchor, head, top: at?.pos };
+  return { anchor, head, put, top: at?.pos };
 }
 
-// Goes on from where the reader was in the text in another editor of the note: the selection, and
-// the text scrolled so that the place at the top of the view is there again.
+// A note opened anew starts at its top: the pane that scrolls its text is scrolled to its top,
+// whatever it was scrolled to for what it showed before. The window is left as it is.
+function startAtTop(editor: Editor): void {
+  const scroller = scrollerOf(editor.view.dom);
+  if (scroller !== document.documentElement) {
+    scroller.scrollTop = 0;
+  }
+}
+
+// Goes on from where the reader was in the text in another editor of the note: the selection, where
+// the reader put it in the text, and the text scrolled so that the place at the top of the view is
+// there again, or at its top where the text was not in view there.
 function goOnFrom(editor: Editor, editorRoot: HTMLElement | null, place: PlaceInText): void {
   const size = editor.state.doc.content.size;
   const within = (position: number) => Math.max(0, Math.min(position, size));
-  editor.commands.setTextSelection({ from: within(place.anchor), to: within(place.head) });
+  if (place.put) {
+    editor.commands.setTextSelection({ from: within(place.anchor), to: within(place.head) });
+  }
   if (place.top === undefined || editorRoot === null) {
+    startAtTop(editor);
     return;
   }
   const scroller = scrollerOf(editor.view.dom);
@@ -398,7 +412,9 @@ function goOnFrom(editor: Editor, editorRoot: HTMLElement | null, place: PlaceIn
   }
 }
 
-function Writing({ noteId, place, ready }: Shown & { ready: Ready }) {
+// The editor of one reading of the note; the first reading drawn for an opening of the note is of
+// the note opened anew.
+function Writing({ noteId, place, ready, anew }: Shown & { ready: Ready; anew: boolean }) {
   const say = useWords();
   const start = textOf(ready);
   const [title, setTitle] = useState(start.title);
@@ -418,6 +434,9 @@ function Writing({ noteId, place, ready }: Shown & { ready: Ready }) {
   // Whether the reader has put the cursor in the text, where an excerpt put at the cursor goes;
   // until then it goes at the end.
   const cursorPut = useRef(false);
+  // Where the reader was in the editor of the note in the other place, as this one took it from
+  // that one: taken once, and held for this editor.
+  const handed = useRef<PlaceInText>(undefined);
   const near = useRef(place);
   useLayoutEffect(() => {
     near.current = place;
@@ -458,18 +477,21 @@ function Writing({ noteId, place, ready }: Shown & { ready: Ready }) {
   // A note just made is to be written in, so its title takes the keyboard. Beside the reader, a
   // note opened from a control that has gone with the list gives the keyboard to the way back,
   // which brings up no screen keyboard. An editor that goes on from where the reader was in another
-  // place's is there in the text, and takes the keyboard there where nothing else holds it and no
-  // screen keyboard would come up.
+  // place's, with the cursor the reader put in the text, is there in the text, and takes the
+  // keyboard there where nothing else holds it and no screen keyboard would come up.
   useLayoutEffect(() => {
-    const goneOn = placeInText(noteId);
+    handed.current ??= takePlaceInText(noteId);
+    const goneOn = handed.current;
     if (goneOn !== undefined) {
       goOnFrom(editor, root.current, goneOn);
-      cursorPut.current = true;
+      cursorPut.current = goneOn.put;
+    } else if (anew) {
+      startAtTop(editor);
     }
     if (takeJustMade(noteId)) {
       titleField.current?.focus();
     } else if (keyboardFree()) {
-      if (goneOn !== undefined && !matchMedia(COARSE).matches) {
+      if (goneOn?.put === true && !matchMedia(COARSE).matches) {
         editor.view.focus();
       } else if (place.kind === "side") {
         back.current?.focus();
@@ -617,7 +639,7 @@ function Writing({ noteId, place, ready }: Shown & { ready: Ready }) {
       changed();
     },
     flush: handInTyped,
-    place: () => placeOf(editor, root.current),
+    place: () => placeOf(editor, root.current, cursorPut.current),
   };
 
   useEffect(
@@ -627,7 +649,7 @@ function Writing({ noteId, place, ready }: Shown & { ready: Ready }) {
         append: (markdown) => writing.current?.append(markdown),
         insert: (markdown) => writing.current?.insert(markdown),
         flush: (leaving) => writing.current?.flush(leaving) ?? false,
-        place: () => writing.current?.place() ?? { anchor: 0, head: 0, top: undefined },
+        place: () => writing.current?.place() ?? { anchor: 0, head: 0, put: false, top: undefined },
       }),
     [],
   );
@@ -907,6 +929,12 @@ export default function NoteEditor({ noteId, place }: Shown) {
   const say = useWords();
   useOpening(noteId, place.kind);
   const session = useSession(noteId);
+  // The reading of the note this opening first draws: an editor of a later one, as after the note
+  // is read again, goes on where the reader is.
+  const first = useRef<number>(undefined);
+  if (session?.state === "ready") {
+    first.current ??= session.reading;
+  }
   const spaced = place.kind === "space" ? "space" : undefined;
   if (session?.state === "failed") {
     return (
@@ -933,6 +961,12 @@ export default function NoteEditor({ noteId, place }: Shown) {
   }
   // Each reading of the note is written in an editor of its own.
   return (
-    <Writing key={session.reading} noteId={noteId} place={place} ready={session} />
+    <Writing
+      key={session.reading}
+      noteId={noteId}
+      place={place}
+      ready={session}
+      anew={session.reading === first.current}
+    />
   );
 }
