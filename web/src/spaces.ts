@@ -26,8 +26,8 @@ import type { Tally } from "./sidebarselection";
 // leads back to. That address is kept for the tab, so that the switch leads there after a reload
 // too, and so is the space shown last, which the settings page leads back to; the scope of each
 // space is kept for the browser (remembered.ts). Where the layout is one column the window
-// scrolls, not the panes, and how far it was scrolled in each space is kept here as the window
-// leaves it, for the shell to scroll it back as the space is shown again.
+// scrolls, not the panes, and how far it is scrolled in each space is kept here as it scrolls, for
+// the shell to scroll it back as the space is shown again.
 
 // What the window shows: one of the spaces, or the settings page, which is in none.
 export type Page = Address["page"];
@@ -59,7 +59,6 @@ const NONE_KEPT: Places = { read: undefined, notes: undefined, subscriptions: un
 let places: Places = NONE_KEPT;
 // Whether the library is drawn, which reads and keeps what the tab kept for whom it is drawn for.
 let keeping = false;
-let pageNow: Page = addressNow().page;
 // The space shown last, the reading space where none was.
 let lastSpace: Space = spaceShown(addressNow()) ?? "read";
 const scrolledIn = new Map<Space, number>();
@@ -127,20 +126,27 @@ function noteWindow(): void {
   }
 }
 
-// The window's address is noted as it changes, before the app draws the place it opens, and so is
-// how far the window was scrolled in the space it leaves.
+// The window's address is noted as it changes, before the app draws the place it opens.
 addEventListener("hashchange", () => {
-  const page = addressNow().page;
-  if (page !== pageNow) {
-    if (pageNow !== "settings") {
-      scrolledIn.set(pageNow, scrollY);
-    }
-    pageNow = page;
-  }
   if (keeping) {
     noteWindow();
   }
 });
+
+// How far the window is scrolled is noted for the space at the window's address as it scrolls,
+// and not as the address changes: going back or forward, the browser scrolls the window where it
+// was at the step it goes to before the app hears of the step, and by then the window no longer
+// shows how far it was scrolled in the space it leaves.
+addEventListener(
+  "scroll",
+  () => {
+    const page = addressNow().page;
+    if (page !== "settings") {
+      scrolledIn.set(page, scrollY);
+    }
+  },
+  { passive: true },
+);
 
 // Reads the places the tab kept, as a library is drawn: only then is it known whom the page is
 // for, and what the tab kept for another account forgotten (browserkeeping.ts).
@@ -211,7 +217,7 @@ export function moveSpace(address: SpaceAddress, step: Step): void {
   }
 }
 
-// How far the window was scrolled in a space when it was last left, none if it never was.
+// How far the window was scrolled in a space when it was last on show, none if it never scrolled.
 export function scrolledWhenLeft(space: Space): number | undefined {
   return scrolledIn.get(space);
 }

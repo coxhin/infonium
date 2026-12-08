@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, type ReactNode } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, type ReactNode } from "react";
 import { useVisitor } from "./account";
 import { AccountGroup } from "./accountgroup";
 import { SETTINGS_PAGE } from "./commonwords";
@@ -91,12 +91,13 @@ export function SettingsPage({ group }: { group: SettingsGroup | undefined }) {
     title.current?.focus({ preventScroll: true });
   }, []);
 
-  useEffect(() => {
+  // The hold ends as the page is left, before the window is scrolled for what is shown next.
+  useLayoutEffect(() => {
     const drawn = groups.current;
     if (drawn === null) {
       return;
     }
-    const holding = new ResizeObserver(() => bringIntoView(group));
+    const holding = new ResizeObserver(() => drawn.isConnected && bringIntoView(group));
     const letGo = () => holding.disconnect();
     bringIntoView(group);
     holding.observe(drawn);
