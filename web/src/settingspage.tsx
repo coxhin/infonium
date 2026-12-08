@@ -91,21 +91,30 @@ export function SettingsPage({ group }: { group: SettingsGroup | undefined }) {
     title.current?.focus({ preventScroll: true });
   }, []);
 
-  // The hold ends as the page is left, before the window is scrolled for what is shown next.
+  // The groups rise into place as the page opens, which moves them without resizing them: the
+  // group is brought into view again once they stand still. The hold ends as the page is left,
+  // before the window is scrolled for what is shown next.
   useLayoutEffect(() => {
     const drawn = groups.current;
     if (drawn === null) {
       return;
     }
-    const holding = new ResizeObserver(() => drawn.isConnected && bringIntoView(group));
-    const letGo = () => holding.disconnect();
+    let held = true;
+    const place = () => held && drawn.isConnected && bringIntoView(group);
+    const holding = new ResizeObserver(place);
+    const letGo = () => {
+      held = false;
+      holding.disconnect();
+    };
     bringIntoView(group);
     holding.observe(drawn);
+    drawn.addEventListener("animationend", place);
     for (const move of OWN_MOVES) {
       addEventListener(move, letGo, { capture: true, passive: true });
     }
     return () => {
-      holding.disconnect();
+      letGo();
+      drawn.removeEventListener("animationend", place);
       for (const move of OWN_MOVES) {
         removeEventListener(move, letGo, { capture: true });
       }
