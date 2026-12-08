@@ -786,10 +786,11 @@ class NoteEntry(BaseModel):
     id: str
     title: str
     opening: str = Field(
+        max_length=OPENING_CHARACTERS,
         description=(
             f"The first {OPENING_CHARACTERS} characters of the note's Markdown, or all of it where"
             " it is shorter, cut wherever that falls."
-        )
+        ),
     )
     made: AwareDatetime
     changed: AwareDatetime

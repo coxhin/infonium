@@ -1601,6 +1601,7 @@
           },
           "opening": {
             "description": "The first 240 characters of the note's Markdown, or all of it where it is shorter, cut wherever that falls.",
+            "maxLength": 240,
             "title": "Opening",
             "type": "string"
           },

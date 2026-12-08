@@ -1,7 +1,9 @@
+import re
 import time
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
+from pathlib import Path
 from threading import Barrier
 from typing import Any
 
@@ -10,10 +12,13 @@ import pytest
 from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 
+from infonium import api
 from infonium.library import LOCAL_OWNER
 from tests.notebook import (
     LOST,
     NOWHERE_DOCUMENT,
+    OPENING,
+    PINNED,
     SCRIPTS,
     block_texts,
     document_of,
@@ -36,6 +41,21 @@ TITLE_CHARACTERS = 200
 MARKDOWN_CHARACTERS = 500_000
 # How many characters of a note's Markdown its entry gives, from its start.
 OPENING_CHARACTERS = 240
+# Characters an opening may be cut beside: some outside the Basic Multilingual Plane, which UTF-16
+# holds in two units, and combining marks, which belong to the character before them.
+WIDE_CHARACTERS = (
+    "\N{GRINNING FACE}",
+    "\N{MATHEMATICAL FRAKTUR CAPITAL U}",
+    "\N{CJK UNIFIED IDEOGRAPH-20000}",
+)
+COMBINING_MARKS = (
+    "\N{COMBINING ACUTE ACCENT}",
+    "\N{COMBINING DOT BELOW}",
+    "\N{COMBINING KATAKANA-HIRAGANA VOICED SOUND MARK}",
+)
+# The interface's script that makes a note's entry itself, as it keeps the note.
+NOTE_LIST_SCRIPT = Path(__file__).parent.parent / "web" / "src" / "notelist.ts"
+SCRIPT_OPENING = re.compile(r"^const OPENING_CHARACTERS = (\d+);$", re.MULTILINE)
 PASSAGE_ID_CHARACTERS = 32
 PASSAGE_ID = r"[0-9a-z]{1,32}"
 NOWHERE_NOTE = "nowhere"
@@ -160,6 +180,21 @@ def linked_passages(
     return linked
 
 
+@st.composite
+def markdowns_cut_among_wide_characters_and_marks(draw: st.DrawFn) -> str:
+    # Markdown longer than an opening, whose cut falls before, among or after a run of characters
+    # outside the Basic Multilingual Plane and combining marks, in any order.
+    run = draw(
+        st.permutations(
+            [draw(st.sampled_from(WIDE_CHARACTERS)) for _ in range(2)]
+            + [draw(st.sampled_from(COMBINING_MARKS)) for _ in range(2)]
+        )
+    )
+    before_cut = OPENING_CHARACTERS - draw(st.integers(0, len(run)))
+    head = draw(st.text(min_size=before_cut, max_size=before_cut))
+    return head + "".join(run) + draw(st.text(min_size=1, max_size=20))
+
+
 @given(
     data=st.data(),
     title=title_texts,
@@ -223,6 +258,35 @@ def test_a_note_at_the_bounds_of_its_draft_is_kept_whole(app: App) -> None:
     bare = written(app, empty)
     assert (bare["title"], bare["markdown"], bare["passages"]) == ("", "", []), (
         "a note without a title, text or passages was not kept as it came"
+    )
+
+
+@given(markdown=markdowns_cut_among_wide_characters_and_marks())
+@EXAMPLES
+def test_a_long_notes_entry_gives_its_first_characters_cut_wherever_that_falls(
+    app: App, markdown: str
+) -> None:
+    with as_owner(new_owner()):
+        note = written(app, note_draft("", markdown, []))
+        [listed] = notes(app)
+        pinned = app.client.put(f"/api/notes/{note['id']}/pinned", json={PINNED: True})
+    opening = markdown[:OPENING_CHARACTERS]
+    assert listed[OPENING] == opening, (
+        "a long note's entry does not give its first characters, cut after as many as an opening "
+        "holds wherever that falls"
+    )
+    assert pinned.status_code == 200 and pinned.json()[OPENING] == opening, (
+        "a long note's entry, as a pin answers it, is not cut where the list of notes cuts it"
+    )
+
+
+def test_the_interface_cuts_an_entrys_opening_where_the_service_bounds_it() -> None:
+    # The interface makes a note's entry itself as it keeps the note, and lists it among the
+    # entries the service gives.
+    [cut] = SCRIPT_OPENING.findall(NOTE_LIST_SCRIPT.read_text())
+    bounded = api.app.openapi()["components"]["schemas"]["NoteEntry"]["properties"][OPENING]
+    assert int(cut) == bounded["maxLength"] == OPENING_CHARACTERS, (
+        "the interface cuts the opening of a note it keeps elsewhere than the service bounds it"
     )
 
 

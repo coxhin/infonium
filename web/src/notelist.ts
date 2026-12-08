@@ -23,8 +23,8 @@ import type { Say, Words } from "./words";
 
 const LOADING: Loaded<never> = { state: "loading" };
 const NOT_FOUND = 404;
-// How many characters of a note's Markdown its entry gives, from its start (OPENING_CHARACTERS
-// in api.py).
+// How many characters of a note's Markdown its entry gives, from its start: the maxLength of the
+// entry's opening in the protocol (tests/test_notes.py holds the two alike).
 const OPENING_CHARACTERS = 240;
 
 // A change this tab makes to the list of notes.
