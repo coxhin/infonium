@@ -1,9 +1,8 @@
 import logging
 import mimetypes
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Callable
 from concurrent.futures import Future, ThreadPoolExecutor
-from contextlib import contextmanager
 from datetime import UTC, datetime
 from functools import cached_property, partial
 from pathlib import Path, PurePosixPath
@@ -224,27 +223,13 @@ def uploaded(file: Path, name: str) -> Source:
     return Source(file=file, media_type=media_type_of(file, declared), reference=name)
 
 
-@contextmanager
-def kept_meanwhile(
-    audio: recording.AudioTrack, directory: Path
-) -> Iterator[Future[recording.AudioTrack]]:
-    # The sound the library keeps of a recording, coded in a thread of its own while the words
-    # and the voices are heard in the sound as it came. A reading that fails meanwhile fails
-    # once the coding has ended.
-    with ThreadPoolExecutor(max_workers=1, thread_name_prefix="keeper") as keeper:
-        yield keeper.submit(recording.kept_sound, audio, directory)
-
-
 def spoken_readout(
-    extractor: str,
-    announcement: Announcement,
-    transcript: Transcript,
-    kept: Future[recording.AudioTrack],
+    extractor: str, announcement: Announcement, transcript: Transcript, kept: recording.Keeping
 ) -> SpokenReadout:
     blocks = transcript_blocks(transcript)
     if not blocks:
         raise UnreadableSource(f"no speech in {announcement.title}")
-    sound = kept.result()
+    sound = kept.sound()
     return SpokenReadout(
         extractor=extractor,
         extracted=Extracted(title=announcement.title, blocks=blocks),
@@ -257,10 +242,13 @@ def spoken_readout(
 def recognised_readout(
     announcement: Announcement, audio: recording.AudioTrack, directory: Path, engines: Engines
 ) -> SpokenReadout:
-    # The words are recognised in the heard sound, apart for each speaker's turn. The sound that
-    # is kept keeps its timeline, so their times are times of the recording a reader plays.
-    with kept_meanwhile(audio, directory) as kept:
+    # The words are recognised in the heard sound, apart for each speaker's turn, while the
+    # sound is coded for keeping. The sound that is kept keeps its timeline, so their times are
+    # times of the recording a reader plays. A coding that failed while the voices were heard
+    # fails the reading before the words are recognised.
+    with recording.kept_meanwhile(audio, directory) as kept:
         turns = speaker_turns(heard_turns(audio, engines.speakers))
+        kept.check()
         changes = [turn.start for turn in turns[1:]]
         transcript = speech.transcribe(audio, engines.recogniser, changes)
         return spoken_readout(
@@ -271,7 +259,7 @@ def recognised_readout(
 def media_page_readout(url: str, directory: Path, engines: Engines) -> SpokenReadout:
     match media.fetch_media(url, directory):
         case media.CaptionedMedia(announcement=announcement, audio=audio, transcript=transcript):
-            with kept_meanwhile(audio, directory) as kept:
+            with recording.kept_meanwhile(audio, directory) as kept:
                 turns = speaker_turns(heard_turns(audio, engines.speakers))
                 return spoken_readout(
                     captions.EXTRACTOR, announcement, with_speakers(transcript, turns), kept

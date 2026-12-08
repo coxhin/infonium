@@ -1,6 +1,7 @@
 import math
 from bisect import bisect_right
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
+from contextlib import contextmanager
 from enum import StrEnum
 from itertools import count, cycle, groupby, islice, pairwise
 from pathlib import Path
@@ -343,6 +344,12 @@ def sound_in(directory: Path, token: str) -> AudioTrack:
     return AudioTrack(file=file, media_type=SOUND_TYPE)
 
 
+@contextmanager
+def kept_as_heard(audio: AudioTrack, directory: Path) -> Iterator[recording.Keeping]:
+    # The sound of a recording kept as it is heard, with nothing to code.
+    yield recording.Keeping(audio, None)
+
+
 def stood_in(monkeypatch: pytest.MonkeyPatch) -> Recordings:
     # The service of the test reads the recordings published in what this gives.
     recordings = Recordings()
@@ -350,6 +357,6 @@ def stood_in(monkeypatch: pytest.MonkeyPatch) -> Recordings:
     monkeypatch.setattr(intake, "heard_turns", recordings.heard_turns)
     monkeypatch.setattr(speech, "transcribe", recordings.transcribe)
     monkeypatch.setattr(recording, "audio_track", recordings.audio_track)
-    monkeypatch.setattr(recording, "kept_sound", lambda audio, directory: audio)
+    monkeypatch.setattr(recording, "kept_meanwhile", kept_as_heard)
     monkeypatch.setattr(recording, "own_title", lambda file: "")
     return recordings

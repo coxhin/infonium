@@ -1,5 +1,6 @@
 import re
 import shutil
+import struct
 import subprocess
 import time
 from collections.abc import Callable, Generator, Iterator
@@ -18,15 +19,21 @@ from infonium.document import WORD_GAP, MediaType, Seconds, UnreadableSource
 # The sound of a recording is heard as AAC in an MP4 file, which ffmpeg decodes for a speech
 # recogniser and a speaker engine. Most sites already serve this coding, so their sound is heard
 # as it is. The library keeps the sound coded for speech: Opus in one channel at 24 kilobits a
-# second, in an MP4 file, a fifth of the AAC that most sites serve; a sound that comes coded so
-# is heard as it is too. Chrome, Firefox and Safari play either in an audio element, Safari Opus
-# since its version 17, and the index of samples of either leads a seek to the exact frame.
+# second, in an MP4 file, a fifth of the AAC that most sites serve. A sound that comes coded
+# and written as the library keeps one, as an upload read again does, is heard and kept as it
+# is. Chrome and Firefox play either in an audio element, and Safari AAC; caniuse marks Safari
+# on iOS as playing Opus in full from 18.4 on. The index of samples of either leads a seek to
+# the exact frame.
 AUDIO_MEDIA_TYPE = "audio/mp4"
-AUDIO_FILE = "sound.m4a"
+HEARD_FILE = "sound.m4a"
 KEPT_FILE = "kept.m4a"
 AAC = "aac"
 OPUS = "opus"
 SPEECH_CHANNELS = 1
+SPEECH_RATE = 24_000
+# The most a file of sound coded as the library keeps one holds for a second of its sound, in
+# bits: twice the rate it is coded at, as a short one holds more for its index.
+KEPT_RATE_BOUND = 2 * SPEECH_RATE
 # ffmpeg's reader for MP4 files, by the name ffprobe gives it.
 MP4_READER = "mov,mp4,m4a,3gp,3g2,mj2"
 # The profiles of AAC that every one of those browsers plays, by the names ffprobe gives
@@ -80,7 +87,9 @@ REPORT_OF = ["-show_error", "-of", "json", "-read_intervals", FIRST_PACKETS, "-s
 UNREADABLE_STATUS = 1
 REPORT_CLOSE = b"}"
 UNDECODED_STREAM = "ffmpeg cannot decode one of its streams"
-SOUND_ENTRIES = "format=format_name,nb_streams:stream=codec_name,profile,channels:packet=size"
+SOUND_ENTRIES = (
+    "format=format_name,nb_streams,bit_rate:stream=codec_name,profile,channels:packet=size"
+)
 COPY_ENTRIES = "stream=start_pts,time_base,sample_rate:frame=nb_samples"
 LENGTH_ENTRIES = "format=duration"
 TITLE_ENTRIES = "format=format_name:format_tags=title:stream_tags=title"
@@ -113,8 +122,21 @@ ON_THE_TIMELINE = "aresample=async=1:first_pts=0"
 COPIED = ["-c:a", "copy"]
 CODED_ANEW = ["-c:a", AAC, "-af", ON_THE_TIMELINE]
 # Sound coded for speech is written as MP4: the writer that a name ending in .m4a picks does not
-# take Opus.
-CODED_FOR_SPEECH = ["-ac", str(SPEECH_CHANNELS), "-c:a", "libopus", "-b:a", "24k", "-f", "mp4"]
+# take Opus. Opus codes at 48 kHz whatever rate it is given; given another, ffmpeg counts the
+# track's time in ticks of that rate and reads the file's first moments a few milliseconds late.
+OPUS_SAMPLE_RATE = 48_000
+CODED_FOR_SPEECH = [
+    *("-ac", str(SPEECH_CHANNELS), "-ar", str(OPUS_SAMPLE_RATE)),
+    *("-c:a", "libopus", "-b:a", str(SPEECH_RATE), "-f", "mp4"),
+]
+# An MP4 file is a row of boxes, each led by its length and its kind. A length of 1 is given in
+# the eight bytes after the kind, and a length of 0 runs to the end of the file.
+BOX_HEAD = struct.Struct(">I4s")
+LONG_LENGTH = struct.Struct(">Q")
+LONG, TO_THE_END = 1, 0
+# A file of sound the library writes holds at its top, in this order, its kind, its index, room
+# that the writer leaves, and its sound, and nothing else.
+KIND_BOX, INDEX_BOX, ROOM_BOX, SOUND_BOX = b"ftyp", b"moov", b"free", b"mdat"
 # The sound is decoded and nothing is written. Told so, ffmpeg ends with a failing status
 # at the first packet it cannot decode; otherwise it goes on without the packet.
 DECODED_FOR_NOTHING = ["-xerror", "-f", "null", "-"]
@@ -151,9 +173,11 @@ class SoundPacket(BaseModel):
 
 
 class FileKind(BaseModel):
-    # The kind of a file, by the name of ffmpeg's reader for it, and how many streams it holds.
+    # The kind of a file, by the name of ffmpeg's reader for it, how many streams it holds and
+    # how many bits it holds for a second of what it plays, where ffprobe can tell.
     format_name: str
     nb_streams: int
+    bit_rate: int | None = None
 
 
 class SoundProbe(BaseModel):
@@ -164,12 +188,15 @@ class SoundProbe(BaseModel):
     packets: list[SoundPacket]
 
     def is_coded_as_kept(self) -> bool:
-        # Whether the file holds nothing but a sound coded as the library keeps one.
+        # Whether the file holds nothing but a sound coded as the library keeps one, in no more
+        # bits than such a file holds.
         coded = [(sound.codec_name, sound.channels) for sound in self.streams]
         return (
             self.format.format_name == MP4_READER
             and self.format.nb_streams == 1
             and coded == [(OPUS, SPEECH_CHANNELS)]
+            and self.format.bit_rate is not None
+            and self.format.bit_rate <= KEPT_RATE_BOUND
         )
 
 
@@ -220,7 +247,7 @@ class TagProbe(BaseModel):
 
 class AudioTrack(BaseModel):
     # A sound of a recording: the sound that is heard, which audio_track makes, or the sound
-    # that is kept, which kept_sound makes of it. Each vouches for what it makes: its coding is
+    # that is kept, which kept_meanwhile makes of it. Each vouches for what it makes: its coding is
     # one that browsers play, and it starts at zero, runs without a break and decodes whole, so
     # a count of its samples is a time from its start. Players and recognisers do not agree
     # about a file that tells a late start or a break only by the times of its packets, and at
@@ -374,9 +401,10 @@ def audio_track(file: Path, directory: Path) -> AudioTrack:
             "frame ends, and ffmpeg reads such sound only in part; give the recording as M4A, "
             "as Ogg or as an uncompressed WAV"
         )
-    audio = AudioTrack(file=directory / AUDIO_FILE, media_type=AUDIO_MEDIA_TYPE)
-    # A sound coded as the library keeps one, as an upload read again from it is, is heard as
-    # it is, byte for byte, so that kept_sound keeps it again under its own name.
+    audio = AudioTrack(file=directory / HEARD_FILE, media_type=AUDIO_MEDIA_TYPE)
+    # A sound coded as the library keeps one, from zero and without a break, is heard as it is,
+    # byte for byte, so that kept_meanwhile keeps it as it is where its file is also written as
+    # the library writes one, as an upload read again is.
     if probe.is_coded_as_kept() and runs_whole_from_zero(file):
         shutil.copyfile(file, audio.file)
         return audio
@@ -402,18 +430,83 @@ def runs_whole_from_zero(file: Path) -> bool:
     return plain and run_on(file, decoding, CONVERSION_LIMIT_SECONDS).returncode == 0
 
 
-def kept_sound(heard: AudioTrack, directory: Path) -> AudioTrack:
-    # The sound the library keeps of a recording: the heard sound coded for speech. It keeps the
-    # timeline of the heard sound, so the times of the words heard are times of the sound a
-    # reader plays. A heard sound coded as the library keeps one already is kept as it is: coded
-    # anew, it would lose a little more each time it is read again, and be kept under another
-    # name.
-    if probed(heard.file, SOUND_ENTRIES, SoundProbe).is_coded_as_kept():
-        return heard
+def holds_index_first(file: Path) -> bool:
+    # Whether an MP4 file holds its kind, its index and then its sound, with room between them,
+    # and nothing else: no index after the sound, no sound in fragments, nothing after its end.
+    kinds: list[bytes] = []
+    size = file.stat().st_size
+    with file.open("rb") as content:
+        while (start := content.tell()) < size:
+            head = content.read(BOX_HEAD.size)
+            if len(head) < BOX_HEAD.size:
+                return False
+            length, kind = BOX_HEAD.unpack(head)
+            if length == LONG:
+                long_head = content.read(LONG_LENGTH.size)
+                if len(long_head) < LONG_LENGTH.size:
+                    return False
+                (length,) = LONG_LENGTH.unpack(long_head)
+            elif length == TO_THE_END:
+                length = size - start
+            if length < BOX_HEAD.size or start + length > size:
+                return False
+            kinds.append(kind)
+            content.seek(start + length)
+    between = set(kinds[2:-1])
+    return (
+        kinds[:2] == [KIND_BOX, INDEX_BOX] and kinds[-1:] == [SOUND_BOX] and between <= {ROOM_BOX}
+    )
+
+
+class Keeping:
+    # The sound the library keeps of a recording, which ffmpeg codes from the heard sound while
+    # the caller goes on, within the time a coding may take; or the heard sound itself, where it
+    # is coded and written as the library keeps one already.
+    def __init__(
+        self, sound: AudioTrack, coding: tuple[subprocess.Popen[bytes], IO[bytes]] | None
+    ) -> None:
+        self.track = sound
+        self.coding = coding
+        self.ends_by = time.monotonic() + CONVERSION_LIMIT_SECONDS
+
+    def check(self) -> None:
+        # A coding that has failed already raises what ffmpeg said of it, so that the caller
+        # spends no more work on the recording.
+        if self.coding is None:
+            return
+        coder, complaints = self.coding
+        if coder.poll() not in (None, 0):
+            complaints.seek(0)
+            failed = complaints.read()
+            raise subprocess.CalledProcessError(coder.returncode, coder.args, stderr=failed)
+
+    def sound(self) -> AudioTrack:
+        # The kept sound, once its coding has ended.
+        if self.coding is not None:
+            self.coding[0].wait(max(0.0, self.ends_by - time.monotonic()))
+            self.check()
+        return self.track
+
+
+@contextmanager
+def kept_meanwhile(heard: AudioTrack, directory: Path) -> Iterator[Keeping]:
+    # The sound the library keeps of a recording, the heard sound coded for speech, coded while
+    # the caller hears the heard sound. It keeps the timeline of the heard sound, so the times
+    # of the words heard are times of the sound a reader plays. A coding still under way when
+    # the caller is done, as when its hearing fails, is ended. A heard sound coded and written as
+    # the library keeps one already is kept as it is: coded anew, it would lose a little more
+    # each time it is read again, and be kept under another name.
+    probe = probed(heard.file, SOUND_ENTRIES, SoundProbe)
+    if probe.is_coded_as_kept() and holds_index_first(heard.file):
+        yield Keeping(heard, None)
+        return
     kept = AudioTrack(file=directory / KEPT_FILE, media_type=AUDIO_MEDIA_TYPE)
     written = [*SOUND_ALONE, *CODED_FOR_SPEECH, f"{LOCAL_FILE}:{kept.file}"]
-    run_on(heard.file, written, CONVERSION_LIMIT_SECONDS).check_returncode()
-    return kept
+    with (
+        TemporaryFile() as complaints,
+        started_on(heard.file, written, stdout=subprocess.DEVNULL, stderr=complaints) as coder,
+    ):
+        yield Keeping(kept, (coder, complaints))
 
 
 def audio_length(audio: AudioTrack) -> float:
