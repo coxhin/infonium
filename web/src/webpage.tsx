@@ -254,11 +254,19 @@ export function WebpageView({
   useStandingTold(onShow, () => talk.stand());
 
   // The page is asked for again, once, at a new address, as the pass of the one it was asked for
-  // at may have ended; past that, it did not arrive.
+  // at may have ended; past that, it did not arrive. Within the hour that a pass is given for,
+  // the new address is the one the frame holds, which is set on the frame again, as that asks
+  // for its page again and an address given to the frame unchanged does not.
   function askAgain() {
     askedAgain.current = true;
     readPageBlocks(entry.id).then(
-      (fresh) => setAskedAgainAt({ itemId: entry.id, address: fresh.address }),
+      (fresh) => {
+        const element = frame.current;
+        if (element !== null && element.src === new URL(fresh.address, location.href).href) {
+          element.src = fresh.address;
+        }
+        setAskedAgainAt({ itemId: entry.id, address: fresh.address });
+      },
       () => setFailure(wordsNow(UNREACHED)),
     );
   }
