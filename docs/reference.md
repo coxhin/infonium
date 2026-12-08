@@ -211,7 +211,7 @@ Beside the note, 引用的来源 lists the passages it cites by item: each item 
 
 A note is written in one place at a time. Open in the notebook and in the notes space, it is written where it is on show, and the other place says where it is being written. What was typed is handed in as the window's address changes, before the other space comes on show, so a jump, a switch of spaces or Back loses nothing; the note takes with it the cursor, where it was put in the text, and the line at the top of its view. It takes them once: opened again later, in either place, the note starts at its top.
 
-In one column the list stands alone until a note is opened. The note then fills the page, with 引用的来源 and 高亮 under it, and ← with the scope's name at the note's head returns to the list. The keyboard reaches the scopes, ＋ 新建, the box and the rows, the note's head, title, controls and text, and the tabs beside it and their entries, in that order. It enters the tabs on the tab chosen, and they answer ← and →, Home and End as the column beside the reader's do.
+In one column the list stands alone until a note is opened. The note then fills the page, with 引用的来源 and 高亮 under it at the width of its words, and ← with the scope's name at the note's head returns to the list. The keyboard reaches the scopes, ＋ 新建, the box and the rows, the note's head, title, controls and text, and the tabs beside it and their entries, in that order. It enters the tabs on the tab chosen, and they answer ← and →, Home and End as the column beside the reader's do.
 
 ### The sidebar
 
