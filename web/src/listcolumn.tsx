@@ -183,13 +183,14 @@ function useUnseen(
     resting: resting || subscriptionId === undefined,
   });
   const told = listed === undefined ? "" : `${listed.unseen}|${checkKey(listed)}`;
-  const toldBefore = useRef(told);
+  const toldBefore = useRef({ subscriptionId, told });
   useEffect(() => {
-    if (told !== toldBefore.current) {
-      toldBefore.current = told;
+    const before = toldBefore.current;
+    toldBefore.current = { subscriptionId, told };
+    if (before.subscriptionId === subscriptionId && before.told !== told) {
       watched.readNow();
     }
-  }, [told]);
+  }, [subscriptionId, told]);
   return watched;
 }
 
