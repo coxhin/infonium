@@ -457,7 +457,9 @@
     border-right: 0;
   }
 
+  /* The sides narrow to the page's, and the words still stand no wider than the reader's. */
   .note-page {
+    max-width: calc(var(--measure) + 2 * var(--pad));
     padding: 1.25rem var(--pad) 3rem;
   }
 
