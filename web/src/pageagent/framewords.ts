@@ -1,4 +1,4 @@
-import type { Block } from "./client";
+import type { Block } from "../client";
 import type { HolderPlace } from "./pagewriter";
 
 // The words of an element of the framed page that stands for a block, or for a cell of a table
@@ -9,9 +9,9 @@ import type { HolderPlace } from "./pagewriter";
 // all go through this one correspondence, so that the same range lands on the same words.
 
 // What the extractor leaves out of a block's text that the page holds: words struck out, code
-// for the browser, some of which a page that is heard (framehearing.ts) has in an element of the
-// service's own (framedpage.HEARD_SCRIPTLESS), what the page's own markup hides, and the
-// translation infonium writes after a block's source.
+// for the browser, some of which the page has in an element of the service's own
+// (framedpage.OWN_SCRIPTLESS), what the page's own markup hides, and the translation infonium
+// writes after a block's source.
 const UNREAD_ELEMENTS =
   "del, s, strike, script, style, noscript, infonium-scriptless, template, infonium-translation";
 const HIDDEN_BY_STYLE = /display\s*:\s*none|visibility\s*:\s*hidden/i;

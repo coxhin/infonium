@@ -1,6 +1,6 @@
-import type { Anchor, Block } from "./client";
+import type { Anchor, Block } from "../client";
+import { beginsAfter, type Marked } from "../marking";
 import { heldTextOf } from "./framewords";
-import { beginsAfter, type Marked } from "./marking";
 import { linkOf, outranking, selectorOf, type FramedPage, type Holders } from "./pagewriter";
 
 // The reader's highlights as drawn in the framed page a web article was read from, and which
@@ -155,7 +155,7 @@ export class FrameHighlights {
             ranges.set(name, [...(ranges.get(name) ?? []), range]);
           } else {
             const known = tinted.get(name) ?? { look, selectors: [] };
-            known.selectors.push(outranking(selectorOf(holders.pageBlocks, element), framed.name));
+            known.selectors.push(outranking(selectorOf(holders.placing, element), framed.name));
             tinted.set(name, known);
           }
           drawn.push({ id: highlight.id, holder: element, range, begins: highlight.anchors[0] });

@@ -1,12 +1,11 @@
-import { useEffect, useMemo, useRef, type RefObject } from "react";
-import type { Anchors, Block, ItemDocument } from "./client";
+import type { Block } from "../client";
+import type { BlockSpan, Box } from "../pagemessages";
 import type { FrameHighlights } from "./framehighlights";
 import { heldTextOf, trimmedSpan, type Span } from "./framewords";
-import { NO_MARKING, type Marking, type Selected } from "./marking";
 import { TRANSLATION_ELEMENT, type FramedPage, type Holders } from "./pagewriter";
 
-// A passage the reader selects in the framed page a web article was read from: from the
-// selection to its anchors, and how it is handed over to the reader.
+// A passage the reader selects in the page a web article was read from: from the selection to
+// the stretches of the blocks' texts it covers, and how it is handed over to the reader.
 
 // How long a selection made otherwise than by dragging, with the keyboard or by the handles of
 // a touch screen, stays as it is before it is taken as made, in milliseconds.
@@ -148,9 +147,8 @@ export function selectedPassage(
   framed: FramedPage,
   holders: Holders,
   blocks: Block[],
-  documentId: string,
   selection: Range,
-): Anchors | undefined {
+): BlockSpan[] | undefined {
   const spans = new Map<number, Span>();
   for (const element of holdersIn(holders, selection)) {
     const place = holders.places.get(element);
@@ -170,17 +168,10 @@ export function selectedPassage(
       end: Math.max(end, known?.end ?? end),
     });
   }
-  const anchors = [...spans.entries()]
+  const passage = [...spans.entries()]
     .sort(([first], [second]) => first - second)
-    .map(([number, { start, end }]) => ({
-      document_id: documentId,
-      block_number: number,
-      start,
-      end,
-      quote: [...(blocks[number]?.text ?? "")].slice(start, end).join(""),
-    }));
-  const [first, ...rest] = anchors;
-  return first === undefined ? undefined : [first, ...rest];
+    .map(([block, { start, end }]) => ({ block, start, end }));
+  return passage.length === 0 ? undefined : passage;
 }
 
 // The last character of a selection that is not white space, as a range of the page, and the
@@ -221,9 +212,9 @@ function lastCharacter(selection: Range): { character: Range; line: Range } | un
   return undefined;
 }
 
-// Where a selection ends, as the window sees it through the frame: the boxes of its last line,
-// up to and with its last character, as far as the text that holds that character reaches.
-function endOf(selection: Range, frame: HTMLIFrameElement): DOMRect | undefined {
+// Where a selection ends, in the page's window: the boxes of its last line, up to and with its
+// last character, as far as the text that holds that character reaches.
+function endOf(selection: Range): Box | undefined {
   const found = lastCharacter(selection);
   const last = found?.character.getBoundingClientRect();
   if (found === undefined || last === undefined) {
@@ -239,16 +230,10 @@ function endOf(selection: Range, frame: HTMLIFrameElement): DOMRect | undefined 
         box.left <= last.left,
     )
     .reduce((leftmost, box) => Math.min(leftmost, box.left), last.left);
-  const place = frame.getBoundingClientRect();
-  return new DOMRect(
-    place.left + frame.clientLeft + left,
-    place.top + frame.clientTop + last.top,
-    last.right - left,
-    last.height,
-  );
+  return { x: left, y: last.top, width: last.right - left, height: last.height };
 }
 
-function samePlace(one: DOMRect, other: DOMRect): boolean {
+function samePlace(one: Box, other: Box): boolean {
   return (
     one.x === other.x &&
     one.y === other.y &&
@@ -257,199 +242,145 @@ function samePlace(one: DOMRect, other: DOMRect): boolean {
   );
 }
 
-// What the view does with the page's selection when it writes the page: which elements that
-// stand for blocks the selection reaches into, and letting the selection go.
-export type FrameSelection = {
-  selectedHolders: () => Element[];
-  letGo: () => void;
+// What the page tells the reader of what the reader selects and presses in it.
+export type Handing = {
+  selected: (spans: BlockSpan[], end: Box) => void;
+  unselected: () => void;
+  pressed: (highlight: string) => void;
 };
 
-// The reader's selections and presses in the page, handed over through the marking: a
-// selection once the pointer that made it is let go, or once one made otherwise has settled;
-// that it is gone as soon as it is; and, while one is handed over, where it ends whenever the
-// page or the window scrolls it elsewhere, with the same anchors. With nothing to mark, nothing
-// is listened for.
-export function useFrameSelection(
-  frame: RefObject<HTMLIFrameElement | null>,
-  framed: FramedPage | undefined,
-  highlights: FrameHighlights | undefined,
-  holders: Holders | undefined,
-  itemDocument: ItemDocument,
-  marking: Marking,
-  onShow: boolean,
-): FrameSelection {
-  const latest = useRef({ itemDocument, marking });
-  latest.current = { itemDocument, marking };
-  const current = useRef<FrameSelection>({ selectedHolders: () => [], letGo: () => undefined });
-  const inert = marking === NO_MARKING;
-  useEffect(() => {
-    if (
-      framed === undefined ||
-      highlights === undefined ||
-      holders === undefined ||
-      !onShow ||
-      inert
-    ) {
-      return;
-    }
-    const page = framed.document;
-    const view = framed.view;
-    let pressing = false;
-    let handed: Selected | undefined;
-    let settling = 0;
-    let moving = 0;
+// What a selection is read against: the page as infonium has written it, its highlights, its
+// elements that stand for blocks, and the blocks; none while the page hands nothing over, as when
+// its view is not on show or nothing can be marked.
+export type Selectable = {
+  framed: FramedPage;
+  highlights: FrameHighlights;
+  holders: Holders;
+  blocks: Block[];
+};
 
-    function clear() {
-      page.getSelection()?.removeAllRanges();
-    }
+// The reader's selections and presses in the page, handed over: a selection once the pointer that
+// made it is let go, or once one made otherwise has settled; that it is gone as soon as it is;
+// and, while one is handed over, where it ends whenever the page scrolls it elsewhere, with the
+// same passage. Where it ends in the reader's window the reader works out, as only it knows where
+// the frame stands there.
+export class PageSelection {
+  private readonly page: Document;
+  private readonly selectable: () => Selectable | undefined;
+  private readonly handing: Handing;
+  private pressing = false;
+  private handed: { spans: BlockSpan[]; end: Box } | undefined;
+  private settling = 0;
+  private moving = 0;
 
-    function rangeOf(): Range | undefined {
-      const selection = page.getSelection();
-      return selection !== null && selection.rangeCount > 0 && !selection.isCollapsed
-        ? selection.getRangeAt(0)
-        : undefined;
-    }
-
-    function letGo() {
-      clearTimeout(settling);
-      if (handed !== undefined) {
-        handed = undefined;
-        latest.current.marking.onSelect(undefined);
-      }
-    }
-
-    function handOver() {
-      clearTimeout(settling);
-      const range = rangeOf();
-      const { itemDocument, marking } = latest.current;
-      const anchors =
-        range === undefined || framed === undefined || holders === undefined
-          ? undefined
-          : selectedPassage(framed, holders, itemDocument.blocks, itemDocument.id, range);
-      const at =
-        range === undefined || anchors === undefined || frame.current === null
-          ? undefined
-          : endOf(range, frame.current);
-      if (anchors === undefined || at === undefined) {
-        letGo();
-        return;
-      }
-      handed = { anchors, at, clear };
-      marking.onSelect(handed);
-      watchFrame();
-    }
-
-    // The app's own layout can move the frame without anything scrolling, as when a line
-    // appears above it; while a selection is handed over, the frame's place is looked at each
-    // time the browser draws, and the selection's end is told again when it has moved.
-    let watching = 0;
-    let frameAt: DOMRect | undefined;
-    function watchFrame() {
-      if (watching !== 0) {
-        return;
-      }
-      frameAt = frame.current?.getBoundingClientRect();
-      const look = () => {
-        const now = frame.current?.getBoundingClientRect();
-        if (handed === undefined || now === undefined) {
-          watching = 0;
-          return;
-        }
-        if (frameAt === undefined || !samePlace(now, frameAt)) {
-          frameAt = now;
-          moved();
-        }
-        watching = requestAnimationFrame(look);
-      };
-      watching = requestAnimationFrame(look);
-    }
-
-    function pressed() {
-      pressing = true;
-    }
-    function released() {
-      pressing = false;
-      setTimeout(handOver);
-    }
-    function changed() {
-      clearTimeout(settling);
-      if (page.getSelection()?.isCollapsed !== false) {
-        letGo();
-      } else if (!pressing) {
-        settling = window.setTimeout(handOver, SETTLING);
-      }
-    }
-    // The passage stays as it was; only where it ends on the screen is told again, and only
-    // when that has changed.
-    function moved() {
-      if (handed === undefined || moving !== 0) {
-        return;
-      }
-      moving = requestAnimationFrame(() => {
-        moving = 0;
-        const range = rangeOf();
-        const at =
-          range === undefined || frame.current === null ? undefined : endOf(range, frame.current);
-        if (handed === undefined) {
-          return;
-        }
-        if (at === undefined) {
-          letGo();
-        } else if (!samePlace(at, handed.at)) {
-          handed = { ...handed, at };
-          latest.current.marking.onSelect(handed);
-        }
-      });
-    }
-    function clicked(event: MouseEvent) {
-      const highlightId =
-        holders === undefined ? undefined : highlights?.pressed(holders, event);
-      if (highlightId !== undefined) {
-        latest.current.marking.onPress(highlightId);
-      }
-    }
-
-    current.current = {
-      selectedHolders: () => {
-        const range = rangeOf();
-        return range === undefined || holders === undefined ? [] : holdersIn(holders, range);
-      },
-      letGo: () => {
-        clear();
-        letGo();
-      },
-    };
+  constructor(
+    page: Document,
+    view: Window,
+    selectable: () => Selectable | undefined,
+    handing: Handing,
+  ) {
+    this.page = page;
+    this.selectable = selectable;
+    this.handing = handing;
     const passive = { passive: true };
     const scrolling = { capture: true, passive: true };
-    page.addEventListener("pointerdown", pressed, passive);
-    page.addEventListener("pointerup", released, passive);
-    page.addEventListener("pointercancel", released, passive);
-    page.addEventListener("selectionchange", changed);
-    page.addEventListener("click", clicked);
-    view.addEventListener("scroll", moved, scrolling);
-    addEventListener("scroll", moved, scrolling);
-    addEventListener("resize", moved, passive);
-    return () => {
-      clearTimeout(settling);
-      cancelAnimationFrame(moving);
-      cancelAnimationFrame(watching);
-      page.removeEventListener("pointerdown", pressed);
-      page.removeEventListener("pointerup", released);
-      page.removeEventListener("pointercancel", released);
-      page.removeEventListener("selectionchange", changed);
-      page.removeEventListener("click", clicked);
-      view.removeEventListener("scroll", moved, scrolling);
-      removeEventListener("scroll", moved, scrolling);
-      removeEventListener("resize", moved);
-      current.current = { selectedHolders: () => [], letGo: () => undefined };
-      letGo();
-    };
-  }, [frame, framed, highlights, holders, onShow, inert]);
-  return useMemo(
-    () => ({
-      selectedHolders: () => current.current.selectedHolders(),
-      letGo: () => current.current.letGo(),
-    }),
-    [],
-  );
+    page.addEventListener("pointerdown", () => (this.pressing = true), passive);
+    page.addEventListener("pointerup", this.released, passive);
+    page.addEventListener("pointercancel", this.released, passive);
+    page.addEventListener("selectionchange", this.changed);
+    page.addEventListener("click", this.clicked);
+    view.addEventListener("scroll", this.moved, scrolling);
+    view.addEventListener("resize", this.moved, passive);
+  }
+
+  // The elements that stand for blocks that the selection reaches into.
+  selectedHolders(): Element[] {
+    const range = this.rangeOf();
+    const holders = this.selectable()?.holders;
+    return range === undefined || holders === undefined ? [] : holdersIn(holders, range);
+  }
+
+  // Takes the selection off show, and says it is gone.
+  clear(): void {
+    this.page.getSelection()?.removeAllRanges();
+    this.letGo();
+  }
+
+  // Says the selection handed over is gone, where one is, and leaves it on show.
+  letGo(): void {
+    clearTimeout(this.settling);
+    if (this.handed !== undefined) {
+      this.handed = undefined;
+      this.handing.unselected();
+    }
+  }
+
+  private rangeOf(): Range | undefined {
+    const selection = this.page.getSelection();
+    return selection !== null && selection.rangeCount > 0 && !selection.isCollapsed
+      ? selection.getRangeAt(0)
+      : undefined;
+  }
+
+  private handOver(): void {
+    clearTimeout(this.settling);
+    const range = this.rangeOf();
+    const selectable = this.selectable();
+    const spans =
+      range === undefined || selectable === undefined
+        ? undefined
+        : selectedPassage(selectable.framed, selectable.holders, selectable.blocks, range);
+    const end = range === undefined || spans === undefined ? undefined : endOf(range);
+    if (spans === undefined || end === undefined) {
+      this.letGo();
+      return;
+    }
+    this.handed = { spans, end };
+    this.handing.selected(spans, end);
+  }
+
+  private readonly released = (): void => {
+    this.pressing = false;
+    setTimeout(() => this.handOver());
+  };
+
+  private readonly changed = (): void => {
+    clearTimeout(this.settling);
+    if (this.page.getSelection()?.isCollapsed !== false) {
+      this.letGo();
+    } else if (!this.pressing) {
+      this.settling = window.setTimeout(() => this.handOver(), SETTLING);
+    }
+  };
+
+  // The passage stays as it was; only where it ends is told again, and only when that has
+  // changed.
+  private readonly moved = (): void => {
+    if (this.handed === undefined || this.moving !== 0) {
+      return;
+    }
+    this.moving = requestAnimationFrame(() => {
+      this.moving = 0;
+      const range = this.rangeOf();
+      const end = range === undefined ? undefined : endOf(range);
+      const handed = this.handed;
+      if (handed === undefined) {
+        return;
+      }
+      if (end === undefined) {
+        this.letGo();
+      } else if (!samePlace(end, handed.end)) {
+        this.handed = { spans: handed.spans, end };
+        this.handing.selected(handed.spans, end);
+      }
+    });
+  };
+
+  private readonly clicked = (event: MouseEvent): void => {
+    const selectable = this.selectable();
+    const highlight = selectable?.highlights.pressed(selectable.holders, event);
+    if (highlight !== undefined) {
+      this.handing.pressed(highlight);
+    }
+  };
 }

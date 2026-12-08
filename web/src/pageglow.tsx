@@ -1,16 +1,9 @@
 import { memo, useEffect, useRef, type CSSProperties, type RefObject } from "react";
 import { percent, pieceStarts, type AreaText } from "./areas";
 import { unitOffset, unitOffsets } from "./blocktext";
-import {
-  drawingReaches,
-  FADE_EASING,
-  GLOW_FADE,
-  GLOW_LASTS,
-  GLOW_WHOLE,
-  glowOver,
-  relight,
-} from "./glowing";
+import { drawingReaches, FADE_EASING, GLOW_FADE, GLOW_LASTS, GLOW_WHOLE } from "./glowing";
 import type { PageBox, PageText, Span } from "./pagelines";
+import { glowOver, relight } from "./readerglow";
 import type { Stretch } from "./sentences";
 import { rangeIn, textOf } from "./textpieces";
 import "./pageglow.css";

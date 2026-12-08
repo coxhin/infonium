@@ -373,7 +373,7 @@ USED = re.compile(r"var\(\s*(--[\w-]+)\s*\)")
 DECLARED = re.compile(r"(--[\w-]+)\s*:")
 SET_BY_SCRIPT = re.compile(r"\"(--[a-z][\w-]*)\"")
 # The script that reads variables of the root by name, rather than setting any.
-READS_BY_NAME = "pagewriter.ts"
+READS_BY_NAME = "pagetalk.ts"
 
 
 def declared_in(*stylesheets: Path) -> set[str]:
@@ -397,7 +397,7 @@ def test_every_variable_used_is_given() -> None:
         for path in [*sheets, *scripts]
         for name in USED.findall(COMMENT.sub("", path.read_text()))
     }
-    assert ("glowing.ts", "--glow") in used
+    assert ("readerglow.ts", "--glow") in used
     assert {(source, name) for source, name in used if name not in given} == set()
 
 
