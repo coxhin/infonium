@@ -622,6 +622,100 @@ def test_unseen_counts_the_admitted_items_a_subscription_brought_that_are_read_a
     )
 
 
+def brought_unseen(entry: dict[str, Any], subscription_id: str) -> bool:
+    # Whether an item's entry tells that the subscription given brought it, that it is read and
+    # that it was not seen.
+    told = (entry["origin"]["kind"], entry["origin"].get("subscription"), entry["reading"]["kind"])
+    return told == (SUBSCRIBED, subscription_id, READ) and entry["seen"] is None
+
+
+def unseen_told(app: App, subscription_id: str) -> tuple[int, list[str]]:
+    # How many items a subscription counts as unseen, and the ids of its unseen items, in order.
+    unseen: list[str] = answered(
+        app.client.get(f"{subscription_path(subscription_id)}/unseen"), "listing unseen items"
+    )
+    return viewed(app, subscription_id)["unseen"], sorted(unseen)
+
+
+def test_a_subscription_lists_as_unseen_each_item_it_counts_once_whichever_subscription_brought_it(
+    subscribing_app: App, feeds: FeedStandin
+) -> None:
+    # S-M4 of the subscriptions space's mends: a subscription's unseen items, which its new items
+    # are listed from, are the items its count of unseen counts, each once: those its postings
+    # stand for that a subscription brought, whichever it was, read and not seen. A feed lists
+    # three pages, the first of them twice under two keys, a page read by hand and a posting
+    # whose reading fails. The subscription to it brings their items; a mirror, a feed of the
+    # same postings subscribed to once they are read, brings none.
+    app = subscribing_app
+    by_hand = page_posting(app, "mirrored-by-hand")
+    app.read(f"/page/{by_hand.key}")
+    new = [page_posting(app, f"mirrored-{name}") for name in ("a", "b", "c")]
+    postings = [
+        *new,
+        missing_posting("mirrored-missing"),
+        by_hand,
+        new[0].model_copy(update={"key": "mirrored-a-again"}),
+    ]
+    brought = subscribed(app, served_feed(feeds, "brought", postings), admit=len(postings))
+    shown = admissions_ended(app, brought["id"])
+    assert [admission_of(posting) for posting in shown] == [ADMITTED] * len(postings), (
+        f"S8: the postings were not all admitted: {shown}"
+    )
+    items = {posting["address"]: posting["admission"]["item"] for posting in shown}
+    twice = {
+        posting["admission"]["item"]["id"]
+        for posting in shown
+        if posting["address"] == new[0].address
+    }
+    assert len(twice) == 1, f"S8: two postings of one address stand for {twice}, not one item"
+    counted = sorted(items[posting.address]["id"] for posting in new)
+    assert (
+        sorted(item["id"] for item in items.values() if brought_unseen(item, brought["id"]))
+        == counted
+    ), f"S2: the postings' items are not brought, read and unseen as the test needs: {items}"
+    mirror = subscribed(app, served_feed(feeds, "mirror", postings), admit=0)
+    stood_for = [
+        posting["admission"].get("item", {}).get("id")
+        for posting in admissions_ended(app, mirror["id"])
+    ]
+    assert stood_for == [posting["admission"]["item"]["id"] for posting in shown], (
+        "S22: the mirror's postings do not stand for the items the library holds, as those of "
+        f"the subscription that brought them do: {stood_for}"
+    )
+    subscriptions = {
+        "the mirror": mirror["id"],
+        "the subscription that brought them": brought["id"],
+    }
+    for named, subscription in subscriptions.items():
+        told = unseen_told(app, subscription)
+        assert told == (len(counted), counted), (
+            f"S-M4: {named} does not list as unseen the items it counts, each once: it counts "
+            f"{told[0]} and lists {told[1]}, where {counted} are unseen"
+        )
+    seen = items[new[0].address]["id"]
+    answered(app.client.put(f"/api/items/{seen}/seen"), "seeing an item")
+    left = [item for item in counted if item != seen]
+    for named, subscription in subscriptions.items():
+        told = unseen_told(app, subscription)
+        assert told == (len(left), left), (
+            f"S-M4: an item seen is still counted or listed as unseen by {named}: it counts "
+            f"{told[0]} and lists {told[1]}, where {left} are unseen"
+        )
+    for named, subscription in subscriptions.items():
+        with as_owner(new_owner()):
+            of_another = app.client.get(f"{subscription_path(subscription)}/unseen")
+            of_none = app.client.get(f"{subscription_path(NOWHERE_ITEM)}/unseen")
+        assert of_another.status_code == HTTPStatus.NOT_FOUND, (
+            f"S-M4, S13: another owner asking for the unseen items of {named} was answered "
+            f"{of_another.status_code}: {of_another.text[:300]}"
+        )
+        refused, refused_none = refusal(of_another, subscription), refusal(of_none, NOWHERE_ITEM)
+        assert refused == refused_none, (
+            f"S-M4, S13: another owner asking for the unseen items of {named} is told them apart "
+            f"from those of a subscription that is not there: {refused} against {refused_none}"
+        )
+
+
 # S10: a subscription's postings.
 
 
@@ -933,15 +1027,25 @@ def test_a_poll_of_a_removed_subscription_keeps_nothing_in_one_subscribed_anew(
 # S13: each owner's own.
 
 
+# Every operation the service has on one subscription, each of which S13 and S18 judge.
 SUBSCRIPTION_OPERATIONS: dict[str, Callable[[App, str], httpx2.Response]] = {
     "reading it": lambda app, found: app.client.get(subscription_path(found)),
     "setting how it follows": lambda app, found: app.client.put(
         f"{subscription_path(found)}/follows", json={"follows": "paused"}
     ),
+    "pausing it": lambda app, found: app.client.put(
+        f"{subscription_path(found)}/paused", json={"paused": True}
+    ),
+    "choosing its way": lambda app, found: app.client.put(
+        f"{subscription_path(found)}/way", json={"way": "lists"}
+    ),
     "polling it by hand": lambda app, found: app.client.post(f"{subscription_path(found)}/poll"),
     "seeing it": lambda app, found: app.client.put(f"{subscription_path(found)}/seen"),
     "listing its postings": lambda app, found: app.client.get(
         f"{subscription_path(found)}/postings"
+    ),
+    "listing its unseen items": lambda app, found: app.client.get(
+        f"{subscription_path(found)}/unseen"
     ),
     "reading a posting": lambda app, found: app.client.post(
         f"{subscription_path(found)}/postings/1/reading"
@@ -960,11 +1064,13 @@ def test_another_owners_subscription_is_not_found_nor_told_apart_from_none(
     with as_owner(new_owner()):
         assert listed(app) == [], "S13: another owner's subscription is listed"
         for operation, asked in SUBSCRIPTION_OPERATIONS.items():
-            of_another = refusal(asked(app, view["id"]), view["id"])
-            of_none = refusal(asked(app, NOWHERE_ITEM), NOWHERE_ITEM)
-            assert of_another[0] == HTTPStatus.NOT_FOUND, (
-                f"S13: {operation} of another owner's subscription was not refused"
+            answer = asked(app, view["id"])
+            assert answer.status_code == HTTPStatus.NOT_FOUND, (
+                f"S13: {operation} of another owner's subscription was not refused: "
+                f"{answer.status_code} {answer.text[:200]}"
             )
+            of_another = refusal(answer, view["id"])
+            of_none = refusal(asked(app, NOWHERE_ITEM), NOWHERE_ITEM)
             assert of_another == of_none, (
                 f"S13: {operation} of another owner's subscription is told apart from one that "
                 f"is not there: {of_another} against {of_none}"
@@ -1030,7 +1136,7 @@ class ClockOfTheTestFailed(Exception):
 
 
 def stopped_answers(app: App, owner: str, feed: str, kept: str) -> dict[str, httpx2.Response]:
-    # The nine operations on subscriptions as the owner given asks them, those on an id both
+    # The twelve operations on subscriptions as the owner given asks them, those on an id both
     # of the subscription kept and of none.
     with as_owner(owner):
         answers: dict[str, httpx2.Response] = {
@@ -1089,7 +1195,9 @@ def test_a_schedule_that_stopped_on_a_fault_is_told_by_every_operation_on_subscr
     details: set[str] = set()
     for owner in (LOCAL_OWNER, new_owner()):
         after = stopped_answers(app, owner, later_feed, kept)
-        assert len(after) == 16, "the operations judged are not the nine of S18"
+        # The list and subscribing, and the ten operations on one subscription, each asked of
+        # the subscription kept and of none.
+        assert len(after) == 22, "the operations judged are not the twelve on subscriptions"
         for operation, response in after.items():
             assert response.status_code == HTTPStatus.SERVICE_UNAVAILABLE, (
                 f"S18: once the schedule stopped on a fault, {operation} was answered "
