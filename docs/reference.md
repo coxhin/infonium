@@ -146,9 +146,35 @@ A link opens the item in the reader, and the list stays where you scrolled, with
 
 An item a subscription brought is an item like any other: it opens in the same reader, with the same digest, translation, chat and notebook, and is called what its posting is called. It is seen once its document is on show in the reader, and stops standing out. In a list of items it stands under its subscription's title, or its site once the subscription is gone, in bold with a dot while it is new. Loaded again with such an item open, the sidebar keeps its selection where that holds the item, and otherwise selects the item's subscription, whose panel marks the item's posting; or, where the item follows none, its folder; or else 全部.
 
+### Spaces and addresses
+
+infonium has three spaces, each of which fills the window right of the sidebar: 阅读 (Read), where you read as this reference describes; 笔记 (Notes), for your notes; and 订阅 (Feeds), for your subscriptions. The notes and subscriptions spaces stand in for what they are to become: their sidebar lists their scopes (全部笔记, 置顶, 最近, each folder, 未分类 and 没有引用; 全部订阅, 检查失败, 已暂停, each folder and 未分类), and right of it they name the scope selected and the note or subscription open, and list every note or every subscription as a link, whatever the scope.
+
+At the top of the sidebar, under the app's mark and name, the switch 阅读 · 笔记 · 订阅 leads to each space where you left it, and marks the one on show. Each part is a link, which a middle press opens in a new tab. Where the sidebar is a rail or the window is one column, the switch is in the sidebar the rail or ☰ opens; after a switch that sidebar stays open, now the sidebar of the space switched to, until a scope is chosen in it, Escape is pressed or a press lands outside it. The sidebar's foot holds ＋ 订阅, ＋ 分类 and 设置 in the reading space, and in the other two 设置 alone, with its name beside its gear. The settings page opens in the reader's place in the reading space.
+
+Every place has an address:
+
+| Address | Opens |
+| --- | --- |
+| `#/items/{item}`, `#/items/{item}/revisions/{n}` | The reading space with the item open, or an earlier revision of it, as before |
+| `#/read` | The reading space with nothing open, under the scope it keeps |
+| `#/read/all`, `#/read/new`, `#/read/unfiled`, `#/read/folders/{folder}`, `#/read/subscriptions/{subscription}` | The reading space with 全部, 新来源, 未分类, the folder or the subscription selected |
+| `#/read/subscriptions/{subscription}/new` | The reading space with the subscription selected |
+| `#/notes`, `#/notes/{note}` | The notes space under 全部笔记, or with the note open |
+| `#/notes/pinned`, `#/notes/recent`, `#/notes/unfiled`, `#/notes/uncited`, `#/notes/folders/{folder}` | The notes space with 置顶, 最近, 未分类, 没有引用 or the folder selected |
+| `#/subscriptions`, `#/subscriptions/{subscription}` | The subscriptions space under 全部订阅, or with the subscription open |
+| `#/subscriptions/failed`, `#/subscriptions/paused`, `#/subscriptions/unfiled`, `#/subscriptions/folders/{folder}` | The subscriptions space with 检查失败, 已暂停, 未分类 or the folder selected |
+| `#/settings`, `#/settings/{group}` | The settings page; a group is `interface`, `reading`, `models`, `account` or `invites` |
+
+Ids are written in lowercase hexadecimal digits: an item's and a subscription's are 64 long, a note's and a folder's 32. Any other address, the empty one among them, opens the reading space with nothing open, as the empty address did before.
+
+Each space keeps its place. The browser remembers each space's scope, as it remembers the reading space's selection, and the tab remembers the address each space was last at, so that after a reload the switch still leads there; a new tab's switch leads to each space's scope with nothing open. While the tab stays open, a space once shown stays as it was left: the reading space keeps its item open without reading it again, and its list and its reader scrolled where they were; in one column, where the page itself scrolls, the page's place is kept for each space. A space is drawn the first time it is shown, and the notes space then reads the notes. A switch reads nothing else: the items, the subscriptions and the folders are read once for all the spaces, and again every minute as before.
+
+Choosing a scope in a sidebar replaces the address where it names a scope, so that Back does not step through the scopes chosen; where an item, a note or a subscription is open, the address stays on it. Opening an item, a note or a subscription adds a step, and so does a press on the switch. Back returns to the address before, in whichever space it lies, and shows that space as it was left; Forward goes again.
+
 ### The sidebar
 
-Left of the list column stands the sidebar. At its head stand the app's mark and name and the press that folds it; under them you choose the media it shows: 所有类型, 网页, PDF or 录音. The counts and the lists then hold only items of that media, and the sidebar keeps only the folders and subscriptions that hold such items, the one selected, and folders that hold nothing yet. An item whose first reading is under way or failed has no media, unless it is a PDF, and stands only under 所有类型.
+Left of the list column stands the sidebar. At its head stand the app's mark and name and the press that folds it, and under them the switch of the spaces ([Spaces and addresses](#spaces-and-addresses)); in the reading space you then choose the media it shows: 所有类型, 网页, PDF or 录音. The counts and the lists then hold only items of that media, and the sidebar keeps only the folders and subscriptions that hold such items, the one selected, and folders that hold nothing yet. An item whose first reading is under way or failed has no media, unless it is a PDF, and stands only under 所有类型.
 
 Under the media stand 全部, every item; 新来源, the new items, with their number; and 未分类, the items you added and the items of subscriptions you removed that are in no folder, with the number of those that are new. Then come the folders, each with its number of new items, folded or unfolded over its subscriptions, and the subscriptions in no folder. A subscription shows its number of new items, and 检查中…, 已暂停 or 检查失败 while a poll of it is under way, while it is paused, or when its last poll failed. At the right of its foot a press opens the choice of their order: 按名称排列 orders folders and subscriptions as a phone orders contacts: names that begin with a digit first, then under each letter from A to Z a Latin name by its first letter and a Chinese name by the first letter of its first character's pinyin, then names in other scripts. 按新来源数排列 orders them by their number of new items, the largest first.
 
@@ -156,13 +182,13 @@ What you select is what the list column shows. 全部, 未分类 and a folder li
 
 ＋ 分类 asks for a new folder's name at the sidebar's foot. A folder's ⋯ renames it in place, or dissolves it after asking: its subscriptions and items stay, in no folder. A field that asks for a name keeps what you typed when you press elsewhere, and closes if you typed nothing. A subscription's ⋯ in the sidebar, and an item's ⋯ in the list column, move it: 移到分类… lists the folders and 新建分类…, and 移出分类 takes it out of its folder. You can also drag it onto a folder, or onto the sidebar outside the folders, where the sidebar's foot says 放在这里，移出分类. An item a subscription brought moves only with its subscription: it has no ⋯, and its row says where it is. While the list of subscriptions cannot be read, the page cannot tell which items still follow their subscription, so no item a subscription brought has ⋯ or can be dragged, and its row says why. Removing a subscription, here or in another window, leaves its items in its folder, as items you can move; if it was selected, the selection goes there too: to that folder while it stands, else to 未分类. A folder selected that another window dissolved gives way to 全部. A move into a folder that another window dissolved is refused with 没有移动：分类“…”已经不在了.
 
-At 1600 pixels wide and more the sidebar is a column of its own. Narrower, it folds to a rail with the mark, the press that unfolds it, the media's icons and the number of new items. A press on the rail opens it over the list column, and Escape, a press elsewhere or a selection closes it; dragging over the rail opens it too. At 1024 pixels and narrower, ☰ at the head of the list column opens it over the page. Ctrl+\ (⌘\ on a Mac) folds and unfolds it too. The browser remembers the selection, the media, the order, the folded folders and whether the sidebar is folded.
+At 1600 pixels wide and more the sidebar is a column of its own. Narrower, it folds to a rail with the mark, the press that unfolds it, the media's icons and the number of new items. A press on the rail opens it over the list column, or over the space's own content in the notes and subscriptions spaces, and Escape, a press elsewhere or a selection closes it; dragging over the rail opens it too. At 1024 pixels and narrower, ☰ at the head of the list column, or of the notes or subscriptions space, opens it over the page. Ctrl+\ (⌘\ on a Mac) folds and unfolds it too. The browser remembers the selection, the media, the order, the folded folders and whether the sidebar is folded.
 
 For the keyboard the sidebar is a tree: ↑ and ↓ move, → unfolds a folder or goes into it, ← folds it or goes up, Enter and Space select, and Shift+F10 opens a row's menu, as Enter does on its ⋯, which Tab reaches. In a question such as 解散分类“…”？, Tab moves between its presses and Escape closes it. A field that asks for a name gives the keyboard back when you leave it by Enter or Escape. When a row goes while the keyboard is on it, the keyboard goes to where that row stands now, or to the row that stands in its place; when the subscription selected goes while the keyboard is in its panel, to the row selected in its place. Where the row the keyboard is to go to is not drawn because the sidebar is folded, it goes to the rail's press or to ☰, and Enter there opens the sidebar on that row. The page moves the keyboard only off something that went while the keyboard was on it: after a press of yours elsewhere, as in the reader's text, the keyboard stays where you put it.
 
 ### The settings page
 
-设置, a press with a gear at the sidebar's foot and at the foot of its rail, opens the settings page in the reader's place, at the address `#/settings`. In one column it stands under the list column, and a press on it in the sidebar over the page closes the sidebar. The browser's Back leaves it. A choice applies as it is made, with no press to save it, and infonium keeps it for every browser: another window of the same browser follows it at once, and another browser the next time its page is shown. A choice that infonium refuses is undone, and the page says why under it, in infonium's words, until a later choice is applied or the page is left.
+设置, a press with a gear at the sidebar's foot and at the foot of its rail, opens the settings page in the reader's place, at the address `#/settings`; from the notes and subscriptions spaces it opens the reading space so. `#/settings/{group}` opens it too, at its top. In one column it stands under the list column, and a press on it in the sidebar over the page closes the sidebar. The browser's Back leaves it. A choice applies as it is made, with no press to save it, and infonium keeps it for every browser: another window of the same browser follows it at once, and another browser the next time its page is shown. A choice that infonium refuses is undone, and the page says why under it, in infonium's words, until a later choice is applied or the page is left.
 
 - 界面语言 (Interface language): 中文 or English, for every word of the interface. The words change at once, without a reload. Dates and times are written as that language writes them: 2026年12月3日 09:21 and 10 分钟前 in Chinese, 3 December 2026 at 09:21 and 10 minutes ago in English.
 - 译文和摘要的语言 (Language of translations and digests), the reading language: 简体中文, 繁體中文, English, 日本語, 한국어, Français, Español, Deutsch, Italiano, Português, Русский or Suomi. New translations and digests are made in it. Each language's translation of a source is kept apart, and a digest written stays as it was written. The chat answers in the language of the question.
@@ -195,6 +221,9 @@ The English of the controls this reference names:
 | 出处找不到, 无出处 | Source not found, No source |
 | 文字与标记时略有不同 | The words differ slightly from those marked |
 | 另存为新笔记, 用这里的替换那边的, 放弃这里的，读入那边的 | Save as a new note, Replace the other version with this one, Discard this version and load the other |
+| 阅读, 笔记, 订阅 (the switch of the spaces) | Read, Notes, Feeds |
+| 全部笔记, 置顶, 最近, 没有引用 (the notes space's scopes) | All notes, Pinned, Recent, Citing nothing |
+| 全部订阅 (the subscriptions space's scope) | All subscriptions |
 | 所有类型, 网页, PDF, 录音 (the sidebar's media) | All types, Web pages, PDFs, Recordings |
 | 全部, 新来源, 未分类 | All items, New items, Unfiled |
 | 正在打开… (the list column, while a page opens) | Opening… |
@@ -715,6 +744,16 @@ Many routes write a part of theirs into the host of their site's address (`https
 - In one column, the list column is at most 60% of the window high, and an open subscription's head leaves few postings in view: 2 at 1024 by 768 pixels, 5 at 768 by 1024, and 3 at 390 by 844.
 - The list column was tried in Chrome and WebKit, touch only in emulation, in a window of 390 by 844 pixels, and with no screen reader.
 - infonium's refusals, of an address and of a poll, are shown in its own words, which are English, in either interface language.
+
+### Spaces
+
+- The notes and subscriptions spaces stand in for what they are to become: their lists hold every note or every subscription whatever the scope, and a note or a subscription opened is only named.
+- `#/read/subscriptions/{subscription}/new` selects the subscription as `#/read/subscriptions/{subscription}` does: its new items are not listed apart. `#/settings/{group}` opens the settings page at its top, not at the group.
+- The rail shows the reading space's media and number of new items in every space, and has no press of its own for each space.
+- In one column the switch is reached through ☰ at the head of the list column, at the top of the page: a reader far down an item scrolls up to it, and the reading space is kept at the place it was left, there.
+- A space hidden stays laid out at its size, so the page keeps the layout of every space shown once in the tab. A space's scroll is kept while the tab stays open, not across a reload, after which a space opens at its address and its top.
+- The reader's highlights and its glow take their colours within the reader alone: Safari moves a highlight whose words are hidden, as the reader's are while another space is on show, onto the nearest words on show, which would otherwise be drawn in its colour.
+- The spaces were tried in Chrome and WebKit at 1600, 1280 and 1024 pixels wide, and as an iPhone 15 Pro in WebKit and a Pixel 7 in Chrome, touch only in emulation, and with no screen reader.
 
 ### The sidebar
 
