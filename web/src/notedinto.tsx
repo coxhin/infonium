@@ -11,7 +11,7 @@ import "./notedinto.css";
 // with the ways to choose another note or make one, and the way to open that note in the notes
 // space, at the place it is at in its text (jump ①).
 
-const NOTED_INTO: Words = { zh: "记到：", en: "Adding to: " };
+const NOTED_INTO: Words = { zh: "记到：", en: "Adding to:" };
 const NAMED: Words<(name: string) => string> = {
   zh: (name) => `《${name}》`,
   en: (name) => `“${name}”`,

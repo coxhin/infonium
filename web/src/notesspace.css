@@ -407,7 +407,7 @@
 }
 
 .notes-tabs > button small {
-  color: var(--ink-3);
+  color: var(--ink-2);
   font-size: var(--fs-xs);
   font-weight: 400;
   font-variant-numeric: tabular-nums;
@@ -459,6 +459,20 @@
 
   .note-page {
     padding: 1.25rem var(--pad) 3rem;
+  }
+
+  /* The controls of the text stand in one line, which scrolls sideways where it does not fit, its
+     scrollbar unseen, so that what is held at the top of the window is low. */
+  .note-controls .note-tools {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+    margin-left: 0;
+    padding-block: 0.125rem;
+  }
+
+  .note-controls .note-tools button:focus-visible {
+    outline-offset: -2px;
   }
 
   .notes-beside {

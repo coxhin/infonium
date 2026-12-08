@@ -19,6 +19,12 @@
   white-space: nowrap;
 }
 
+/* In English a space stands between the words and the title; in Chinese the colon and the title's
+   bracket carry their own. */
+.noted-into p:lang(en) {
+  gap: 0.25rem;
+}
+
 .noted-into-words {
   flex: none;
   color: var(--ink-3);
