@@ -91,6 +91,30 @@ export type Said = { failed: boolean; text: string };
 
 type Undone = { title: string; reason: string };
 
+// How many requests of one press are under way at once, at most.
+const SENT_AT_ONCE = 4;
+
+// Sends a request for each, in their order, as many at once as SENT_AT_ONCE allows, the next as one
+// is answered; and what came of each, in the same order, once all are answered.
+async function sentFew<Value, Answer>(
+  values: readonly Value[],
+  each: (value: Value) => Promise<Answer>,
+): Promise<PromiseSettledResult<Answer>[]> {
+  const waiting = [...values.entries()];
+  const results: PromiseSettledResult<Answer>[] = [];
+  async function sending(): Promise<void> {
+    for (let next = waiting.shift(); next !== undefined; next = waiting.shift()) {
+      const [at, value] = next;
+      results[at] = await each(value).then(
+        (answer): PromiseSettledResult<Answer> => ({ status: "fulfilled", value: answer }),
+        (reason: unknown): PromiseSettledResult<Answer> => ({ status: "rejected", reason }),
+      );
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(SENT_AT_ONCE, values.length) }, sending));
+  return results;
+}
+
 function undoneSaid(doing: Words, undone: Undone[], say: Say): Said {
   const which = undone.map(({ title, reason }) =>
     say({ zh: `“${title}”（${reason}）`, en: `“${title}” (${reason})` }),
@@ -112,8 +136,8 @@ function commonFolder(ticked: Subscription[], folders: Folder[]): string | null 
 // What is done to the subscriptions ticked, above the table: how many are ticked, and 暂停, or
 // 继续 where every one of them is paused, 移到分类…, 立即检查 and 取消订阅, which asks first, as
 // one subscription's does, saying how many go and what goes with them. Each press is sent for
-// every one of them at once; those it was done to are unticked, and what it did is said, and
-// where it failed for some, which and why, and those stay ticked.
+// every one of them, four at a time at most; those it was done to are unticked, and what it did is
+// said, and where it failed for some, which and why, and those stay ticked.
 export function SubscriptionBatch({
   ticked,
   folders,
@@ -143,7 +167,8 @@ export function SubscriptionBatch({
   const resume = ticked.length > 0 && ticked.every(isPaused);
   const current = commonFolder(ticked, folders);
 
-  // Sends the press for each, at once, and tells what came of it once every one is answered.
+  // Sends the press for each, four at a time at most, and tells what came of it once every one is
+  // answered.
   function run<Answer>(
     each: (subscription: Subscription) => Promise<Answer>,
     answered: (answer: Answer, subscription: Subscription) => void,
@@ -156,7 +181,7 @@ export function SubscriptionBatch({
     const sent = ticked;
     setWorking(true);
     onSaid(undefined);
-    void Promise.allSettled(sent.map(each)).then((results) => {
+    void sentFew(sent, each).then((results) => {
       const undone: Undone[] = [];
       const did: string[] = [];
       results.forEach((result, at) => {
