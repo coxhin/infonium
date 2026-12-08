@@ -6,7 +6,7 @@ import { Interruption } from "./interruption";
 import { usePress } from "./pressing";
 import { SubscriptionBar, SubscriptionHead } from "./subscriptionhead";
 import { SubscriptionItems } from "./subscriptionitems";
-import { useSubscriptionState } from "./subscriptionstate";
+import { checkKey, useSubscriptionState } from "./subscriptionstate";
 import { useNow } from "./when";
 import { useWords, type Words } from "./words";
 
@@ -26,16 +26,17 @@ export type FreshOnly = { count: number; list: ReactNode };
 
 // One subscription, selected in the reading space: its head, which names it and stays in place,
 // what is said of it, and under that how its checks stand and what it brought, which scroll, read
-// again while they are on show; or its new items alone. The subscription as read here is told to
-// the column, so that the sidebar's row of it and its count of new items say the same. What it
-// brought is read again when an item is told as seen; one opened at an item looks for that item's
-// entry and brings it into view. One opened as the answer to subscribing to a feed subscribed to
-// already says so, until the reader does something else.
+// again while they are on show, and not while another space is; or its new items alone. The
+// subscription as read here is told to the column, so that the sidebar's row of it and its count
+// of new items say the same. What it brought is read again when an item is told as seen; one
+// opened at an item looks for that item's entry and brings it into view. One opened as the answer
+// to subscribing to a feed subscribed to already says so, until the reader does something else.
 export function SubscriptionPane({
   subscriptionId,
+  resting,
   sought,
   again,
-  listedTitle,
+  listed,
   heading,
   selected,
   seen,
@@ -50,10 +51,13 @@ export function SubscriptionPane({
   onListAll,
 }: {
   subscriptionId: string;
+  // Whether the reading space is out of sight, where the subscription is not read.
+  resting: boolean;
   sought: string | undefined;
   again: boolean;
-  // Its title as the list of subscriptions holds it, which names it while it is read.
-  listedTitle: string | undefined;
+  // The subscription as the list of subscriptions holds it, whose title names it while it is
+  // read.
+  listed: Subscription | undefined;
   heading: RefObject<HTMLHeadingElement | null>;
   selected: string | undefined;
   seen: ReadonlySet<string>;
@@ -69,7 +73,7 @@ export function SubscriptionPane({
   onListAll: () => void;
 }) {
   const say = useWords();
-  const state = useSubscriptionState(subscriptionId, sought);
+  const state = useSubscriptionState(subscriptionId, sought, resting);
   const now = useNow();
   const polling = usePress();
   const view = useRef<HTMLDivElement>(null);
@@ -104,6 +108,20 @@ export function SubscriptionPane({
     };
   }, [toldAgain]);
 
+  // What it brought is read again where the list of subscriptions sees a check not read here, as
+  // one asked for in the subscriptions space: while the reading space is out of sight, once it is
+  // on show again.
+  const listedCheck = checkKey(listed);
+  useEffect(() => {
+    if (
+      listed !== undefined &&
+      subscription !== undefined &&
+      listedCheck !== checkKey(subscription)
+    ) {
+      state.readNow();
+    }
+  }, [listedCheck]);
+
   const toldSeen = useRef(seen.size);
   useEffect(() => {
     if (seen.size !== toldSeen.current) {
@@ -134,7 +152,7 @@ export function SubscriptionPane({
     <div className="subscription-pane">
       <SubscriptionBar
         subscriptionId={subscriptionId}
-        title={subscription?.title ?? listedTitle ?? say(SUBSCRIPTION)}
+        title={subscription?.title ?? listed?.title ?? say(SUBSCRIPTION)}
         site={subscription?.site ?? null}
         checking={checking}
         heading={heading}

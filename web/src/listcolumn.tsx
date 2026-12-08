@@ -21,7 +21,7 @@ import {
   type Selection,
 } from "./sidebarselection";
 import { Sign } from "./signs";
-import { moveSpace, readingPlace, useKeptPlaces } from "./spaces";
+import { moveSpace, readingPlace, spaceShown, useKeptPlaces } from "./spaces";
 import { withSubscription } from "./subscriptionlist";
 import { SubscribeForm, SubscribingHint } from "./subscriptions";
 import { SubscriptionPane } from "./subscriptionpane";
@@ -267,6 +267,8 @@ export function ListColumn({
       ? browsing.pane
       : undefined;
   const { freshOnly, listAll } = useFreshOnly(selection);
+  // The subscription selected is not read while another space is on show.
+  const resting = spaceShown(useAddress()) !== "read";
   const freshEntries = useMemo(
     () =>
       pane !== undefined && freshOnly && entries.state === "ready"
@@ -357,9 +359,10 @@ export function ListColumn({
         <SubscriptionPane
           key={`${pane.subscriptionId}|${pane.sought ?? ""}`}
           subscriptionId={pane.subscriptionId}
+          resting={resting}
           sought={pane.sought}
           again={pane.again}
-          listedTitle={subscriptionTitles.get(pane.subscriptionId)}
+          listed={subscriptionList.find((subscription) => subscription.id === pane.subscriptionId)}
           heading={heading}
           selected={selected}
           seen={seen}

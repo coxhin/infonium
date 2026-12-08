@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type ReactNode, type RefObject } from "react";
+import { useEffect, useId, useState, type ReactNode, type RefObject } from "react";
 import { pollSubscription, type Folder, type ItemEntry, type Subscription } from "./client";
 import { RETRY } from "./commonwords";
 import type { Placer } from "./folders";
@@ -27,7 +27,7 @@ import {
 } from "./subscriptioncontrols";
 import { SubscribeForm, SubscribingHint } from "./subscriptions";
 import { shownAddress } from "./subscriptionscope";
-import { useSubscriptionState } from "./subscriptionstate";
+import { checkKey, useSubscriptionState } from "./subscriptionstate";
 import { Moment, toldAhead, toldPast, useNow } from "./when";
 import { useWords, type Words } from "./words";
 import "./heard.css";
@@ -164,24 +164,15 @@ function useToldAgain(again: boolean): boolean {
   return told;
 }
 
-// A subscription's check, as the list of subscriptions and the panel each read it, for the panel
-// to read the entries again when the list sees the check change.
-function checkKey(subscription: Subscription | undefined): string {
-  if (subscription === undefined) {
-    return "";
-  }
-  const { poll } = subscription;
-  return `${poll.kind}|${poll.kind === "underway" ? "" : poll.at}|${subscription.postings}`;
-}
-
 // The subscription panel, beside the table: what the subscription is and how its checks stand,
 // with 立即检查, 暂停 or 继续 and 取消订阅; how it follows its feed while it is not paused, and the
 // folder it is in; and its newest entries as its feed lists them, an entry read into the library
 // leading to its item in the reading space, under this subscription there, and at the foot the
-// way to all of them there. Its entries are read again while something on them is under way,
-// and not at all while the space is out of sight. The subscription as the panel reads it is told
-// to the list of subscriptions, and the list's reading of it to the panel. A subscription
-// removed elsewhere is told as gone.
+// way to all of them there. Its entries are read as it opens; again closely while something on
+// them is under way, and otherwise each minute or just after the next check; and not at all while
+// the space is out of sight, so that showing the space again asks nothing at once. The
+// subscription as the panel reads it is told to the list of subscriptions, and the list's reading
+// of it to the panel. A subscription removed elsewhere is told as gone.
 export function SubscriptionPanel({
   subscriptionId,
   listed,
@@ -258,20 +249,18 @@ export function SubscriptionPanel({
     }
   }, [read?.kind]);
 
+  // The entries are read again where the list sees a check the panel has not read; an item seen
+  // meanwhile loses its mark by the items told as seen, and the counts are the list's.
   const listedCheck = checkKey(listed);
   useEffect(() => {
-    if (listed !== undefined && listedCheck !== checkKey(present?.subscription)) {
+    if (
+      listed !== undefined &&
+      present !== undefined &&
+      listedCheck !== checkKey(present.subscription)
+    ) {
       state.readNow();
     }
   }, [listedCheck]);
-
-  const toldSeen = useRef(seen.size);
-  useEffect(() => {
-    if (seen.size !== toldSeen.current) {
-      toldSeen.current = seen.size;
-      state.readNow();
-    }
-  }, [seen.size]);
 
   if (subscription === undefined) {
     return (
