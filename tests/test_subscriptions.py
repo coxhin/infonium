@@ -1027,15 +1027,25 @@ def test_a_poll_of_a_removed_subscription_keeps_nothing_in_one_subscribed_anew(
 # S13: each owner's own.
 
 
+# Every operation the service has on one subscription, each of which S13 and S18 judge.
 SUBSCRIPTION_OPERATIONS: dict[str, Callable[[App, str], httpx2.Response]] = {
     "reading it": lambda app, found: app.client.get(subscription_path(found)),
     "setting how it follows": lambda app, found: app.client.put(
         f"{subscription_path(found)}/follows", json={"follows": "paused"}
     ),
+    "pausing it": lambda app, found: app.client.put(
+        f"{subscription_path(found)}/paused", json={"paused": True}
+    ),
+    "choosing its way": lambda app, found: app.client.put(
+        f"{subscription_path(found)}/way", json={"way": "lists"}
+    ),
     "polling it by hand": lambda app, found: app.client.post(f"{subscription_path(found)}/poll"),
     "seeing it": lambda app, found: app.client.put(f"{subscription_path(found)}/seen"),
     "listing its postings": lambda app, found: app.client.get(
         f"{subscription_path(found)}/postings"
+    ),
+    "listing its unseen items": lambda app, found: app.client.get(
+        f"{subscription_path(found)}/unseen"
     ),
     "reading a posting": lambda app, found: app.client.post(
         f"{subscription_path(found)}/postings/1/reading"
@@ -1054,11 +1064,13 @@ def test_another_owners_subscription_is_not_found_nor_told_apart_from_none(
     with as_owner(new_owner()):
         assert listed(app) == [], "S13: another owner's subscription is listed"
         for operation, asked in SUBSCRIPTION_OPERATIONS.items():
-            of_another = refusal(asked(app, view["id"]), view["id"])
-            of_none = refusal(asked(app, NOWHERE_ITEM), NOWHERE_ITEM)
-            assert of_another[0] == HTTPStatus.NOT_FOUND, (
-                f"S13: {operation} of another owner's subscription was not refused"
+            answer = asked(app, view["id"])
+            assert answer.status_code == HTTPStatus.NOT_FOUND, (
+                f"S13: {operation} of another owner's subscription was not refused: "
+                f"{answer.status_code} {answer.text[:200]}"
             )
+            of_another = refusal(answer, view["id"])
+            of_none = refusal(asked(app, NOWHERE_ITEM), NOWHERE_ITEM)
             assert of_another == of_none, (
                 f"S13: {operation} of another owner's subscription is told apart from one that "
                 f"is not there: {of_another} against {of_none}"
@@ -1124,7 +1136,7 @@ class ClockOfTheTestFailed(Exception):
 
 
 def stopped_answers(app: App, owner: str, feed: str, kept: str) -> dict[str, httpx2.Response]:
-    # The nine operations on subscriptions as the owner given asks them, those on an id both
+    # The twelve operations on subscriptions as the owner given asks them, those on an id both
     # of the subscription kept and of none.
     with as_owner(owner):
         answers: dict[str, httpx2.Response] = {
@@ -1183,7 +1195,9 @@ def test_a_schedule_that_stopped_on_a_fault_is_told_by_every_operation_on_subscr
     details: set[str] = set()
     for owner in (LOCAL_OWNER, new_owner()):
         after = stopped_answers(app, owner, later_feed, kept)
-        assert len(after) == 16, "the operations judged are not the nine of S18"
+        # The list and subscribing, and the ten operations on one subscription, each asked of
+        # the subscription kept and of none.
+        assert len(after) == 22, "the operations judged are not the twelve on subscriptions"
         for operation, response in after.items():
             assert response.status_code == HTTPStatus.SERVICE_UNAVAILABLE, (
                 f"S18: once the schedule stopped on a fault, {operation} was answered "
