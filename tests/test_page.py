@@ -2307,6 +2307,7 @@ APP_MODULES = ("framehearing", "pagewriter", "blocktext", "framewords", "glowing
 STAND_INS = {
     "client": "export const pageLink = (line, heard) => `/${line}?heard=${heard}`;",
     "formula": 'export const FORMULA_ATTRIBUTE = "data-formula";',
+    "words": "export const wordsNow = (words) => words.zh;",
 }
 WITHOUT_TYPES = """
 const { readFileSync } = require("fs");
