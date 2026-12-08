@@ -1,21 +1,12 @@
-import os
-import shutil
-import subprocess
-import threading
-import time
-from collections.abc import Callable, Iterator
-from contextlib import contextmanager
+from collections.abc import Callable
 from pathlib import Path
 from threading import Event
 
 import pytest
-import uvicorn
 from playwright.sync_api import Page, ViewportSize, sync_playwright
-from starlette.staticfiles import StaticFiles
-from starlette.types import ASGIApp, Receive, Scope, Send
 
-from infonium import api
 from infonium.subscriptions.discovery import Discovered, RoutesAsked
+from tests.built_app import app_and_service, built_into, listening
 from tests.feed_standin import FeedStandin
 from tests.service import SETTLE_SECONDS, App
 from tests.subscribing import (
@@ -35,11 +26,7 @@ from tests.subscribing import (
 # items in the table lists those items alone in the reading space, also where that space has not
 # been drawn yet; and a subscription answered after the window went to another space leaves the
 # window there, its panel open for when the subscriptions space is shown again.
-WEB = Path(__file__).parent.parent / "web"
-LOOPBACK = "127.0.0.1"
 APP_PORT = 9056
-START_SECONDS = 10.0
-POLL_SECONDS = 0.01
 # How long the page takes to draw what it was answered.
 SETTLE_MILLISECONDS = 1000
 WINDOW = ViewportSize(width=1600, height=1000)
@@ -56,55 +43,7 @@ LISTED_ITEMS = (
 
 @pytest.fixture(scope="module")
 def built(tmp_path_factory: pytest.TempPathFactory) -> Path:
-    # The app as `vite build` makes it, by the bundler the app is built with.
-    node = shutil.which("node")
-    vite = WEB / "node_modules" / "vite" / "bin" / "vite.js"
-    if node is None or not vite.exists():
-        pytest.skip("node or the app's own packages not found: run make install")
-    folder = tmp_path_factory.mktemp("built")
-    subprocess.run(
-        [node, str(vite), "build", "--outDir", str(folder), "--emptyOutDir", "--logLevel", "warn"],
-        cwd=WEB,
-        env={**os.environ, "API_PORT": str(APP_PORT)},
-        check=True,
-        capture_output=True,
-    )
-    return folder
-
-
-def app_and_service(built: Path) -> ASGIApp:
-    # The service under its prefix, and the app's files beside it, as one origin.
-    files = StaticFiles(directory=built, html=True)
-
-    async def served(scope: Scope, receive: Receive, send: Send) -> None:
-        if scope["type"] == "http" and scope["path"].startswith(api.API_PREFIX):
-            await api.app(scope, receive, send)
-        else:
-            await files(scope, receive, send)
-
-    return served
-
-
-@contextmanager
-def listening(served: ASGIApp) -> Iterator[str]:
-    # Served by uvicorn in this process on the loopback, beside the test's client of the same
-    # service, which started it.
-    config = uvicorn.Config(
-        served, host=LOOPBACK, port=APP_PORT, lifespan="off", log_level="warning"
-    )
-    server = uvicorn.Server(config)
-    thread = threading.Thread(target=server.run, daemon=True)
-    thread.start()
-    deadline = time.monotonic() + START_SECONDS
-    while not server.started:
-        if not thread.is_alive() or time.monotonic() > deadline:
-            raise RuntimeError(f"uvicorn did not start on port {APP_PORT}")
-        time.sleep(POLL_SECONDS)
-    try:
-        yield f"http://{LOOPBACK}:{APP_PORT}"
-    finally:
-        server.should_exit = True
-        thread.join()
+    return built_into(tmp_path_factory.mktemp("built"), APP_PORT)
 
 
 class HeldDiscovery:
@@ -212,7 +151,7 @@ def test_in_chrome_a_count_lists_new_items_alone_and_a_late_subscription_leaves_
     app = start_app(poller=feeds.poller)
     served_feed(feeds, LATE_FEED, [page_posting(app, LATE_FEED)], title="A Feed Found Late")
     try:
-        with listening(app_and_service(built)) as base, sync_playwright() as playwright:
+        with listening(app_and_service(built), APP_PORT) as base, sync_playwright() as playwright:
             browser = playwright.chromium.launch(executable_path=chrome, chromium_sandbox=True)
             try:
                 lists_the_new_items_alone(browser.new_page(), base, app, feeds)
