@@ -17,6 +17,7 @@ import {
   readRevisionDocument,
   seeItem,
   type Account,
+  type Folder,
   type ItemDocument,
   type ItemEntry,
   type ItemRevisions,
@@ -659,6 +660,46 @@ function useScopesFollowed({
   }, [subscriptionsKey]);
 }
 
+// Whether a scope of the notes or the subscriptions space stands, of the folders read: one that
+// names a folder stands while that folder is there.
+function standsAmong(scope: NotesScope | SubscriptionsScope, folders: Folder[]): boolean {
+  return scope.kind !== "folder" || folders.some((folder) => folder.id === scope.folderId);
+}
+
+// A scope of the notes or the subscriptions space that names a folder no longer there, as one
+// dissolved here or in another window, or one that never was, gives way to the space's every-note
+// or every-subscription scope once the folders are read, as the reading space's selection gives
+// way to every item: so does the scope the browser keeps, and the address that names it, in its
+// place, and the space's place the tab keeps (useScopesFollowed).
+function useScopesStanding({
+  folders,
+  notesScope,
+  keepNotesScope,
+  subscriptionsScope,
+  keepSubscriptionsScope,
+}: {
+  folders: Watched<Folder[]>;
+  notesScope: NotesScope;
+  keepNotesScope: (scope: NotesScope) => void;
+  subscriptionsScope: SubscriptionsScope;
+  keepSubscriptionsScope: (scope: SubscriptionsScope) => void;
+}): void {
+  const loaded = folders.loaded;
+  const notesKey = addressLink(notesScopeAddress(notesScope));
+  const subscriptionsKey = addressLink(subscriptionsScopeAddress(subscriptionsScope));
+  useEffect(() => {
+    if (loaded.state !== "ready") {
+      return;
+    }
+    if (!standsAmong(notesScope, loaded.value)) {
+      keepNotesScope({ kind: "all" });
+    }
+    if (!standsAmong(subscriptionsScope, loaded.value)) {
+      keepSubscriptionsScope({ kind: "all" });
+    }
+  }, [loaded, notesKey, subscriptionsKey]);
+}
+
 // A space drawn, or the settings page: on show, or out of sight and reach while another is.
 function SpaceRegion({
   space,
@@ -748,6 +789,13 @@ function Spaces({
     notesScope,
     keepNotesScope,
     subscriptions,
+    subscriptionsScope,
+    keepSubscriptionsScope,
+  });
+  useScopesStanding({
+    folders: browsing.folders,
+    notesScope,
+    keepNotesScope,
     subscriptionsScope,
     keepSubscriptionsScope,
   });
