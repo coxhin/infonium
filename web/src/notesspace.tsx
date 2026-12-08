@@ -642,7 +642,9 @@ export function NotesSpace({
               className="notes-panel"
               hidden={tab !== "sources"}
             >
-              {items === undefined ? (
+              {session?.state === "failed" ? (
+                <p className="status failed">{session.reason}</p>
+              ) : items === undefined ? (
                 <p className="status">{say(READING_NOTE)}</p>
               ) : (
                 <CitedSources

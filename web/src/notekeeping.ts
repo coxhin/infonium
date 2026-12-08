@@ -397,6 +397,17 @@ export function forget(given: string): void {
   tell();
 }
 
+// A note removed from the library: what this visit holds of it is given up, an editor of it still
+// drawn, as in the place not on show, says that it is gone, as it would on opening it, and
+// whatever waits for a text of it to be kept is told so.
+export function noteGone(given: string): void {
+  const noteId = currentId(given);
+  settle(noteId, Infinity, new Error(wordsNow(GONE)));
+  clearTimeout(readyOf(noteId)?.retry.timer);
+  sessions.set(noteId, { state: "failed", reason: wordsNow(GONE), gone: true });
+  tell();
+}
+
 // Reads a note. Read anew, it is loading until it is read. Otherwise a note this visit holds
 // already stays on show while it is read again, and
 // stays as it is when the service holds the same edition of it, when what was typed meanwhile

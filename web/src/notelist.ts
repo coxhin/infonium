@@ -9,6 +9,7 @@ import {
   failureText,
   flushWriters,
   forget,
+  noteGone,
   onBorn,
   onKept,
   onSessions,
@@ -228,7 +229,8 @@ export function makeNote(): void {
   openNote(startWriting());
 }
 
-// Removes a note. One that was removed elsewhere already is gone as asked.
+// Removes a note. One that was removed elsewhere already is gone as asked. The place that has it
+// open without removing it says that it is gone.
 export async function dropNote(noteId: string): Promise<void> {
   try {
     await removeNote(noteId);
@@ -237,7 +239,7 @@ export async function dropNote(noteId: string): Promise<void> {
       throw error;
     }
   }
-  forget(noteId);
+  noteGone(noteId);
   if (notes.state === "ready") {
     notes = { state: "ready", value: notes.value.filter((entry) => entry.id !== noteId) };
   }
