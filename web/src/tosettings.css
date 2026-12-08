@@ -1,0 +1,6 @@
+/* 「去设置」 after a failure's reason: a link, in the accent as links are, whose words stay together
+   at the end of the line or on the next. */
+.to-settings {
+  text-underline-offset: 3px;
+  white-space: nowrap;
+}

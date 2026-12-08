@@ -31,6 +31,7 @@ import {
 import { NOTE_GUTTER, NoteDown, statementTaking } from "./notedown";
 import { plainWords } from "./statementwords";
 import type { Seat } from "./seat";
+import { ToSettings } from "./tosettings";
 import { useWords, type Words } from "./words";
 import "./chat.css";
 import "./heard.css";
@@ -477,6 +478,7 @@ function Composer({
       {chat.problem !== undefined && (
         <p className="status failed" role="alert">
           {chat.problem(say)}
+          <ToSettings reason={chat.problem(say)} />
         </p>
       )}
       <textarea
