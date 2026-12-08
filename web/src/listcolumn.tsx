@@ -1,19 +1,24 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ImportInto } from "./adding";
 import type { Browsing } from "./browsing";
 import { Brand } from "./brand";
-import { requestReason, type ItemEntry, type Subscription } from "./client";
+import {
+  isUnanswered,
+  requestReason,
+  unseenItems,
+  type ItemEntry,
+  type Subscription,
+} from "./client";
 import { CANCEL, OPENING, OPEN_SIDEBAR, RETRY } from "./commonwords";
 import { isNew } from "./entry";
 import { Interruption } from "./interruption";
 import { ItemList } from "./itemlist";
 import { isOverruled, keyboardIsNowhere, useOnLanding } from "./keyboarding";
 import { addressLink, addressNow, readScopeAddress, useAddress } from "./links";
-import type { Loaded } from "./loading";
+import { useWatched, type Loaded, type Watched } from "./loading";
 import type { SidebarLayout } from "./sidebarlayout";
 import {
   MEDIA_CHOICE_NAMES,
-  followed,
   keyOf,
   listed,
   selectionName,
@@ -25,6 +30,7 @@ import { moveSpace, readingPlace, spaceShown, useKeptPlaces } from "./spaces";
 import { withSubscription } from "./subscriptionlist";
 import { SubscribeForm, SubscribingHint } from "./subscriptions";
 import { SubscriptionPane } from "./subscriptionpane";
+import { checkKey } from "./subscriptionstate";
 import { useWords, type Say, type Words } from "./words";
 import "./listcolumn.css";
 
@@ -157,6 +163,36 @@ function useFreshOnly(selection: Selection): { freshOnly: boolean; listAll: () =
   return { freshOnly: subscriptionId !== undefined && asked === subscriptionId, listAll };
 }
 
+const NO_ITEMS: ReadonlySet<string> = new Set();
+
+// The items a subscription's count of new items counts, read while its new items alone are listed:
+// as they are first listed, and again as the list of subscriptions sees that count or a check of
+// the subscription change; not while the reading space is out of sight.
+function useUnseen(
+  subscriptionId: string | undefined,
+  listed: Subscription | undefined,
+  resting: boolean,
+): Watched<ReadonlySet<string>> {
+  const load = useCallback(
+    async () =>
+      subscriptionId === undefined ? NO_ITEMS : new Set(await unseenItems(subscriptionId)),
+    [subscriptionId],
+  );
+  const watched = useWatched(load, subscriptionId ?? "", () => false, {
+    unanswered: isUnanswered,
+    resting: resting || subscriptionId === undefined,
+  });
+  const told = listed === undefined ? "" : `${listed.unseen}|${checkKey(listed)}`;
+  const toldBefore = useRef(told);
+  useEffect(() => {
+    if (told !== toldBefore.current) {
+      toldBefore.current = told;
+      watched.readNow();
+    }
+  }, [told]);
+  return watched;
+}
+
 // The list column: under a head that names the selection and the media and counts the items
 // listed, the items the sidebar selected, with adding by an address or a file where the selection
 // takes it; or the subscription selected, under a head of its own, with what it brought whatever
@@ -275,15 +311,30 @@ export function ListColumn({
   const { freshOnly, listAll } = useFreshOnly(selection);
   // The subscription selected is not read while another space is on show.
   const resting = spaceShown(useAddress()) !== "read";
+  const paneListed = subscriptionList.find(
+    (subscription) => subscription.id === pane?.subscriptionId,
+  );
+  // Its new items alone are those its count of new items counts, whichever subscription brought
+  // them, but those seen since; they wait for the items and for which those are.
+  const unseen = useUnseen(
+    pane !== undefined && freshOnly ? pane.subscriptionId : undefined,
+    paneListed,
+    resting,
+  );
+  const unseenIds = unseen.loaded.state === "ready" ? unseen.loaded.value : NO_ITEMS;
   const freshEntries = useMemo(
     () =>
       pane !== undefined && freshOnly && entries.state === "ready"
-        ? entries.value.filter(
-            (entry) => followed(entry, present) === pane.subscriptionId && isNew(entry, seen),
-          )
+        ? entries.value.filter((entry) => unseenIds.has(entry.id) && isNew(entry, seen))
         : [],
-    [pane?.subscriptionId, freshOnly, entries, present, seen],
+    [pane?.subscriptionId, freshOnly, entries, unseenIds, seen],
   );
+  const freshLoaded: Loaded<ItemEntry[]> =
+    unseen.loaded.state === "ready"
+      ? entries
+      : unseen.loaded.state === "failed"
+        ? { state: "failed", reason: unseen.loaded.reason }
+        : { state: "loading" };
 
   function onSubscribed(subscription: Subscription) {
     setUnplaced(undefined);
@@ -368,7 +419,7 @@ export function ListColumn({
           resting={resting}
           sought={pane.sought}
           again={pane.again}
-          listed={subscriptionList.find((subscription) => subscription.id === pane.subscriptionId)}
+          listed={paneListed}
           heading={heading}
           selected={selected}
           seen={seen}
@@ -382,14 +433,14 @@ export function ListColumn({
                   count: freshEntries.length,
                   list: (
                     <ItemList
-                      entries={entries}
+                      entries={freshLoaded}
                       listed={freshEntries}
                       listKey={`${listKey}|new`}
                       importable={false}
                       importInto={undefined}
                       emptyText={say(NO_FRESH)}
-                      interrupted={interrupted}
-                      refusal={refusal}
+                      interrupted={interrupted || unseen.interrupted}
+                      refusal={refusal ?? unseen.refusal}
                       selected={selected}
                       seen={seen}
                       present={present}
@@ -398,7 +449,7 @@ export function ListColumn({
                       placer={placer}
                       onImported={onImported}
                       onEmptied={() => heading.current?.focus()}
-                      onRetry={onChanged}
+                      onRetry={unseen.loaded.state === "failed" ? unseen.readNow : onChanged}
                       onOpenFolder={(folderId) => browsing.select({ kind: "folder", folderId })}
                     />
                   ),

@@ -770,6 +770,16 @@ export function unsubscribe(subscriptionId: string): Promise<void> {
   );
 }
 
+// The items the subscription's count of new items counts, by their ids: those its postings stand
+// for that a subscription brought, whichever it was, read and not yet seen.
+export function unseenItems(subscriptionId: string): Promise<string[]> {
+  return settled(
+    api.GET("/api/subscriptions/{subscription_id}/unseen", {
+      params: { path: { subscription_id: subscriptionId } },
+    }),
+  );
+}
+
 // The postings the subscription lists, the newest first: those older than the posting of the
 // number given, or the newest of all, as many as the limit at most.
 export function listPostings(

@@ -829,8 +829,9 @@ class NoteView(BaseModel):
 class SubscriptionView(BaseModel):
     # A subscription: the address its reader gave and the feed that address led to, what the
     # feed calls itself and the site it says it belongs to, how it follows the feed, and how
-    # its latest poll stands. The postings are how many it lists; the unseen, how many of
-    # them are items that are read and that the reader has not seen.
+    # its latest poll stands. The postings are how many it lists; the unseen, how many items
+    # its postings stand for that a subscription brought, whichever it was, that are read and
+    # that the reader has not seen.
     id: str
     address: str
     feed: str
@@ -2084,6 +2085,15 @@ def unsubscribe(subscription_id: str, owner: Owner) -> None:
     # Removes the subscription and the list of its postings. The items it brought stay in the
     # library, in the folder the subscription was in, or in none.
     poller().unsubscribe(owner, subscription_id)
+
+
+@subscriptions.get("/api/subscriptions/{subscription_id}/unseen", responses=NOT_IN_LIBRARY)
+def unseen_items(subscription_id: str, owner: Owner) -> list[str]:
+    # The items the subscription's count of unseen counts, by their ids: those its postings stand
+    # for that a subscription brought, whichever it was, that are read and that the reader has
+    # not seen. Its new items alone are listed from these.
+    with library_store().read_transaction(owner) as transaction:
+        return Subscriptions(transaction).unseen_items(subscription_id)
 
 
 @subscriptions.get("/api/subscriptions/{subscription_id}/postings", responses=NOT_IN_LIBRARY)

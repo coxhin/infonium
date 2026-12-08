@@ -269,9 +269,9 @@ class Subscription(BaseModel):
 
 
 class CountedSubscription(BaseModel):
-    # A subscription, with how many postings it lists and how many of them are items that a
-    # subscription brought, that are read, and that their reader has not seen; and, while it is
-    # paused, the way it resumes with.
+    # A subscription, with how many postings it lists and how many items they stand for that a
+    # subscription brought, whichever it was, that are read, and that their reader has not seen;
+    # and, while it is paused, the way it resumes with.
     subscription: Subscription
     postings: int
     unseen: int
@@ -594,22 +594,10 @@ class Subscriptions:
             )
             .scalar_subquery()
         )
-        unseen = (
-            sqlalchemy.select(sqlalchemy.func.count())
-            .select_from(posting_table)
-            .join(item_table, item_table.c.id == posting_table.c.item_id)
-            .outerjoin(seen_table, seen_table.c.item_id == posting_table.c.item_id)
-            .where(
-                posting_table.c.owner == self.owner,
-                posting_table.c.subscription_id == subscription_table.c.id,
-                posting_table.c.item_id.is_not(None),
-                item_table.c.owner == self.owner,
-                origin_kind == OriginKind.SUBSCRIBED,
-                reading_kind == ReadingKind.READ,
-                seen_table.c.item_id.is_(None),
-            )
-            .scalar_subquery()
-        )
+        unseen = self.unseen_of(
+            subscription_table.c.id,
+            sqlalchemy.func.count(sqlalchemy.distinct(posting_table.c.item_id)),
+        ).scalar_subquery()
         rows = self.connection.execute(
             sqlalchemy.select(subscription_table.c.body, listed, unseen, resumption_table.c.way)
             .select_from(
@@ -635,6 +623,41 @@ class Subscriptions:
                 )
             )
         return sorted(counted, key=lambda each: each.subscription.added, reverse=True)
+
+    def unseen_of(
+        self,
+        subscription_id: sqlalchemy.ColumnElement[str] | str,
+        column: sqlalchemy.ColumnElement[Any],
+    ) -> sqlalchemy.Select[tuple[Any]]:
+        # Of the items a subscription's postings stand for, those that a subscription brought,
+        # whichever it was, that are read and that the reader has not seen: what its count of
+        # unseen counts, and what its unseen items are.
+        return (
+            sqlalchemy.select(column)
+            .select_from(posting_table)
+            .join(item_table, item_table.c.id == posting_table.c.item_id)
+            .outerjoin(seen_table, seen_table.c.item_id == posting_table.c.item_id)
+            .where(
+                posting_table.c.owner == self.owner,
+                posting_table.c.subscription_id == subscription_id,
+                posting_table.c.item_id.is_not(None),
+                item_table.c.owner == self.owner,
+                origin_kind == OriginKind.SUBSCRIBED,
+                reading_kind == ReadingKind.READ,
+                seen_table.c.item_id.is_(None),
+            )
+        )
+
+    def unseen_items(self, subscription_id: str) -> list[str]:
+        # The ids of the items the subscription's count of unseen counts, each once.
+        self.subscription(subscription_id)
+        return list(
+            self.connection.execute(
+                self.unseen_of(subscription_id, posting_table.c.item_id)
+                .distinct()
+                .order_by(posting_table.c.item_id)
+            ).scalars()
+        )
 
     def counted(self, subscription_id: str) -> CountedSubscription:
         found = self.every_counted(subscription_table.c.id == subscription_id)
