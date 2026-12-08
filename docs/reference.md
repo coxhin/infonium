@@ -201,6 +201,8 @@ Choosing a scope in a sidebar replaces the address where it names a scope, so th
 
 A space out of sight is out of reach: a menu or a question opened in it closes as another space comes on show, as by Back, Forward or a link followed from the keyboard. An import that ends while another space is on show leaves the window and the keyboard there, and opens its item in the reading space for when that is shown again; while the reading space is on show, the item opens at once, a step of its own.
 
+When a space comes on show and what held the keyboard went with the space left, the keyboard lands in the space on show. After the rail's signs or 「← 回到…」 it lands on the space's heading: the list's, which names the scope, in the reading and the notes space, and the space's name in the subscriptions space. The switch's own links keep it. After a jump from another space, as a count of new items, 「在阅读空间看全部 N 条 →」 or 打开 ↗, and after Back or Forward, it lands on what that opened: the list's heading, or where an item opened, the item's heading in the reader, and until the reader has drawn the item, the item's row in the list or the list's heading. While the sidebar is open over the page, it lands there, on what the sidebar selects for the space on show, as when the sidebar opens. A space that takes the keyboard itself keeps it: the panel of a subscription opened from the reading space on its heading, a note opened by 「在笔记空间打开」 in its text where it was left, and the settings page on its title.
+
 ### The notes space
 
 The notes space gathers the library's notes. Its sidebar holds its scopes, each with how many notes it holds: 全部笔记, every note; 置顶, the notes pinned; 最近, the notes changed in the last seven days; and under 按引用的分类 each folder, for the notes that cite an item in it, then 未分类, for the notes that cite an item in no folder, and 没有引用, for the notes that cite nothing. A note that cites items in two folders counts in both.
@@ -816,7 +818,6 @@ Many routes write a part of theirs into the host of their site's address (`https
 - A press on ticked rows sends a request for each at once, and nothing bounds how many. Where one is refused for a subscription removed in another window, the line names it by its title and gives infonium's reason, which names it by its id; it then leaves the table.
 - The panel shows a subscription's 20 newest postings; the reading space lists them all.
 - `#/read/subscriptions/{subscription}/new` lists the new items in the order they came into the library, not in the order they were published, and their rows do not say when they were published.
-- After Enter on a link into the reading space, as a count of new items or 「在阅读空间看全部 N 条 →」, the keyboard is left on the page itself, and Tab goes on from the sidebar's top.
 - The table holds every subscription of the scope at once, and was tried with 11.
 - The space was tried in Chrome at 1600, 1280 and 1024 pixels wide and in WebKit as an iPhone 15 Pro, light and dark, in both interface languages, with accounts off and with accounts on, as the admin and as another account, touch only in emulation and with no screen reader.
 

@@ -61,6 +61,7 @@ import { ReadItem, type ReadEntry } from "./reading";
 import { EarlierLine, NOT_REREADING, type Rereading, type Revising } from "./revisions";
 import type { Seat } from "./seat";
 import { SettingsPage } from "./settingspage";
+import { useKeyboardLanding } from "./spacelanding";
 import { SeatingProvider, SideColumn, useCannotShow, useSeating } from "./side";
 import { SideFoldProvider } from "./sidefold";
 import { Sidebar } from "./sidebar";
@@ -783,6 +784,7 @@ function Spaces({
   const subscriptions = subscriptionsPlace(address, kept, subscriptionsScope);
   const drawn = useDrawn(shown);
   useWindowScrollKept(page);
+  useKeyboardLanding(page, selected !== undefined);
   useScopesFollowed({
     address,
     read,
