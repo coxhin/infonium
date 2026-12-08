@@ -1,0 +1,31 @@
+/* 被 N 篇笔记引用 stands in the reader's bar after the choices, at the start of what the bar holds
+   at its right end; it takes that end's room from the press for the display, which otherwise
+   takes it. Where the bar is narrow it says only how many notes. */
+.reading-bar > .cited-by {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  margin-left: auto;
+  padding-inline: 0.5rem;
+  font-size: var(--fs-s);
+  white-space: nowrap;
+}
+
+.reading-head .reading-bar:has(> .cited-by) > .display-control {
+  margin-left: 0;
+}
+
+.cited-by-short {
+  display: none;
+}
+
+@container reading-head (max-width: 36rem) {
+  .cited-by-long {
+    display: none;
+  }
+
+  .cited-by-short {
+    display: inline;
+  }
+}
