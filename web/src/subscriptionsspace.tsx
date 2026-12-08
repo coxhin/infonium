@@ -93,6 +93,12 @@ function useKnown(folders: Folder[]): ReadonlySet<string> {
   return useMemo(() => new Set(folders.map((folder) => folder.id)), [folders]);
 }
 
+// Whether the scope's subscriptions are told by the folders they are in, which are known once the
+// folders are read: while they are first read, such a scope waits for them.
+function waitsForFolders(scope: SubscriptionsScope, folders: Watched<Folder[]>): boolean {
+  return folders.loaded.state === "loading" && (scope.kind === "folder" || scope.kind === "unfiled");
+}
+
 // One scope, as a row that selects it, marked while it is selected, with how many subscriptions it
 // holds once they are read. 检查失败 is in the colour of failures while it holds any.
 function ScopeRow({
@@ -162,7 +168,9 @@ export function SubscriptionsNav({
   );
   const read = subscriptions.loaded.state === "ready";
   const held = (scope: SubscriptionsScope) =>
-    read ? listed.filter((subscription) => holds(scope, subscription, known)).length : undefined;
+    read && !waitsForFolders(scope, folders)
+      ? listed.filter((subscription) => holds(scope, subscription, known)).length
+      : undefined;
   return (
     <div className="subscriptions-nav" role="group" aria-label={say(SUBSCRIPTIONS_SCOPES)}>
       <ul>
@@ -270,6 +278,7 @@ export function SubscriptionsSpace({
   const [filter, setFilter] = useState("");
   const inScope = all.filter((subscription) => holds(state.scope, subscription, known));
   const shown = inScope.filter((subscription) => matches(subscription, filter));
+  const scopeWaits = waitsForFolders(state.scope, folders);
   const scopeNow = scopeKey(state.scope);
   // The rows ticked, of the scope they were ticked in: another scope starts with none.
   const [ticks, setTicks] = useState({ scope: scopeNow, ids: NONE });
@@ -334,22 +343,32 @@ export function SubscriptionsSpace({
     setTicks({ scope: scopeNow, ids: NONE });
   }, [scopeNow]);
 
-  // A subscription opened by its address leaves the form, and is shown in the table.
+  // A subscription opened by its address leaves the form, and is shown in the table: the filter is
+  // cleared where it would hide it.
   useEffect(() => {
     if (open === undefined) {
       return;
     }
     setAdding(false);
-    if (opened === undefined || !state.shown) {
-      return;
-    }
-    if (!holds(state.scope, opened, known)) {
-      state.select({ kind: "all" });
-    }
-    if (!matches(opened, filter)) {
+    if (opened !== undefined && state.shown && !matches(opened, filter)) {
       setFilter("");
     }
   }, [open, opened === undefined, state.shown]);
+
+  // And 全部订阅 is chosen where the scope would hide it, which is told once the folders are read:
+  // until then the scope stays, also in the browser.
+  const foldersRead = folders.loaded.state === "ready";
+  useEffect(() => {
+    if (
+      open !== undefined &&
+      opened !== undefined &&
+      state.shown &&
+      foldersRead &&
+      !holds(state.scope, opened, known)
+    ) {
+      state.select({ kind: "all" });
+    }
+  }, [open, opened === undefined, state.shown, foldersRead]);
 
   // The panel's head takes the keyboard as a subscription opens in it, and as the space comes on
   // show with the panel open where the keyboard was left in the space it came from, as by a jump
@@ -502,7 +521,7 @@ export function SubscriptionsSpace({
               {scopeName(state.scope, listedFolders, say)}
             </span>
           )}
-          {loaded.state === "ready" && (
+          {loaded.state === "ready" && !scopeWaits && (
             <span className="feeds-count">{say(SHOWN)(shown.length, inScope.length)}</span>
           )}
           <button
@@ -551,7 +570,9 @@ export function SubscriptionsSpace({
           </p>
         )}
         {subscriptions.interrupted && <Interruption refusal={subscriptions.refusal} />}
-        {loaded.state === "loading" && <p className="status">{say(READING)}</p>}
+        {(loaded.state === "loading" || (loaded.state === "ready" && scopeWaits)) && (
+          <p className="status">{say(READING)}</p>
+        )}
         {loaded.state === "failed" && (
           <p className="status failed">
             {say(SUBSCRIPTIONS_UNREAD)}
@@ -560,6 +581,7 @@ export function SubscriptionsSpace({
           </p>
         )}
         {loaded.state === "ready" &&
+          !scopeWaits &&
           (listed.length === 0 ? (
             <>
               <p className="status">{say(NO_SUBSCRIPTIONS)}</p>
