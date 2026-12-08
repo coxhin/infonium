@@ -689,7 +689,7 @@ Many routes write a part of theirs into the host of their site's address (`https
 - When a writing reached infonium but its answer was lost, the note says it was written elsewhere though nothing was lost; 用这里的替换那边的 sets it right.
 - A writing of more than 64 KiB cannot be sent as the page closes. The browser asks first; a reader who leaves all the same may lose what was typed last.
 - When infonium refuses a passage of a writing, such as one pasted from elsewhere that its source does not hold, every link new in that writing stands as plain words, and the note names the refused one.
-- The editor is fetched when a note is first opened: 481.54 kB of script, 153.01 kB gzipped.
+- The editor is fetched when a note is first opened: 487.98 kB of script, 155.52 kB gzipped.
 - A note of 50 passages in 20 items of 2,000 blocks each opened in 157.5 ms the first time and in 8.0 ms once those documents were read. infonium keeps the 64 documents read last.
 - A screen keyboard was tried only as a window of 390 by 420 pixels, and the editor was not tried with a screen reader.
 - A note's first sentence in the notes space is read from the first 240 characters of its Markdown, a quotation and the words of a link counting as its own words, and shows at most 120 characters, cut with ….
