@@ -1,0 +1,78 @@
+import type { KeyboardEvent, ReactNode } from "react";
+
+// A tab of a row: its name, the ids of the tab and of the panel it shows, what it says, and
+// whether it can be chosen now.
+export type RowTab<Name extends string> = {
+  name: Name;
+  tabId: string;
+  panelId: string;
+  label: ReactNode;
+  disabled?: boolean;
+};
+
+// How each key moves along a row of tabs: one tab back or on, or to its first or last.
+const STEPS: Record<string, -1 | 1 | "first" | "last"> = {
+  ArrowLeft: -1,
+  ArrowRight: 1,
+  Home: "first",
+  End: "last",
+};
+
+// A row of tabs that answers the keyboard as tabs do. The keyboard enters the row on its chosen
+// tab; ← and → choose the tab before and after it, round from either end, and Home and End the
+// first and the last, passing over a tab that cannot be chosen now; the tab chosen takes the
+// keyboard. A press chooses the tab pressed, the one chosen already too.
+export function TabRow<Name extends string>({
+  className,
+  tabs,
+  chosen,
+  onChoose,
+}: {
+  className: string;
+  tabs: RowTab<Name>[];
+  chosen: Name;
+  onChoose: (name: Name) => void;
+}) {
+  function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
+    const step = STEPS[event.key];
+    if (step === undefined || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) {
+      return;
+    }
+    const open = tabs.filter((tab) => tab.disabled !== true);
+    const at = open.findIndex((tab) => tab.name === chosen);
+    const next =
+      step === "first"
+        ? open[0]
+        : step === "last"
+          ? open[open.length - 1]
+          : open[(at + step + open.length) % open.length];
+    if (next === undefined) {
+      return;
+    }
+    event.preventDefault();
+    if (next.name !== chosen) {
+      onChoose(next.name);
+    }
+    document.getElementById(next.tabId)?.focus();
+  }
+
+  return (
+    <div className={className} role="tablist" onKeyDown={onKeyDown}>
+      {tabs.map((tab) => (
+        <button
+          key={tab.name}
+          id={tab.tabId}
+          type="button"
+          role="tab"
+          aria-selected={tab.name === chosen}
+          aria-controls={tab.panelId}
+          tabIndex={tab.name === chosen ? 0 : -1}
+          disabled={tab.disabled}
+          onClick={() => onChoose(tab.name)}
+        >
+          {tab.label}
+        </button>
+      ))}
+    </div>
+  );
+}

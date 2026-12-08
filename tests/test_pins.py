@@ -1,16 +1,21 @@
 import shutil
 import time
+from collections import Counter
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 from http import HTTPStatus
 from pathlib import Path
+from threading import Barrier
 from typing import Any
 
 import httpx2
 import pytest
+from fastapi.testclient import TestClient
 from hypothesis import given
 from hypothesis import strategies as st
 
+from infonium import api
 from infonium.library import LIBRARY_FILE, LOCAL_OWNER
 from infonium.note import note_passage_table, note_pin_table, note_table
 from infonium.subscriptions.subscription import resumption_table
@@ -57,6 +62,9 @@ OWNERS = (LOCAL_OWNER, OTHER_OWNER)
 WRITER_STEPS = ("pin", "unpin", "the same text", "another text")
 # Requests to pin that do not say, as true or false, whether the note is to be pinned.
 MALFORMED_PINNINGS = [{}, {PINNED: "true"}, {PINNED: 1}, {PINNED: None}, [True], {"pin": True}]
+# How many times a note is pinned twice and removed at the same moment, each time another note.
+RACED_TRIALS = 30
+RACED_PINNINGS = 2
 
 
 def pin_path(note: str) -> str:
@@ -321,6 +329,44 @@ def test_a_removed_pinned_note_takes_its_pin_with_it(app: App, tmp_path: Path) -
         if any(gone["id"] in repr(row) for row in rows)
     ]
     assert naming == [], f"P3: the library's file still names a removed note in {naming}"
+
+
+def test_a_note_pinned_as_it_is_removed_is_pinned_or_gone_and_never_fails(
+    app: App, tmp_path: Path
+) -> None:
+    """P3: pinnings of a note sent at the same moment as its removal, many times over: each pinning
+    is answered as taken or as for a note that is not there, never as a fault, each removal is
+    taken, and the notes are gone with their pins."""
+    # A client that is answered a fault of the service as a browser is.
+    racing = TestClient(api.app, raise_server_exceptions=False)
+    barrier = Barrier(RACED_PINNINGS + 1)
+
+    def sent(request: tuple[str, str]) -> int:
+        method, path = request
+        barrier.wait()
+        body = {PINNED: True} if method == "PUT" else None
+        return racing.request(method, path, json=body).status_code
+
+    answered: list[list[int]] = []
+    with ThreadPoolExecutor(max_workers=RACED_PINNINGS + 1) as pool:
+        for trial in range(RACED_TRIALS):
+            note = written(app, note_draft(f"Raced {trial}", "", []))["id"]
+            pinning = ("PUT", pin_path(note))
+            removal = ("DELETE", f"/api/notes/{note}")
+            answered.append(list(pool.map(sent, [*[pinning] * RACED_PINNINGS, removal])))
+    pinnings = Counter(status for statuses in answered for status in statuses[:RACED_PINNINGS])
+    assert set(pinnings) <= {HTTPStatus.OK, HTTPStatus.NOT_FOUND}, (
+        f"P3: pinnings sent as their note was removed were answered {dict(pinnings)}"
+    )
+    removals = Counter(statuses[RACED_PINNINGS] for statuses in answered)
+    assert removals == {HTTPStatus.NO_CONTENT: RACED_TRIALS}, (
+        f"P3: removals sent as their note was pinned were answered {dict(removals)}"
+    )
+    assert notes(app) == [], "P3: a note pinned as it was removed is still listed"
+    left = rows_of(library_file(tmp_path), NOTE_TABLES)
+    assert left == {table: [] for table in NOTE_TABLES}, (
+        f"P3: the library's file keeps a note pinned as it was removed, or its pin: {left}"
+    )
 
 
 # P5: a library kept before notes could be pinned.

@@ -144,6 +144,7 @@ from infonium.library_conversation import (
 )
 from infonium.model_connection import Ending, Pace
 from infonium.note import (
+    OPENING_CHARACTERS,
     Edition,
     NoteDraft,
     NoteListing,
@@ -245,9 +246,6 @@ HEARD_PAGE_HEADERS = {
 # How many pages built for documents are kept, those asked for last; a page of a megabyte
 # takes a fifth of a second to build.
 PAGES_KEPT = 8
-# How many characters of a note's Markdown its entry gives, from its start: enough for a list
-# to show the note's first sentence without reading the whole note.
-OPENING_CHARACTERS = 240
 SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
 FETCH_SITE = "sec-fetch-site"
 SAME_ORIGIN = "same-origin"
@@ -791,10 +789,11 @@ class NoteEntry(BaseModel):
     id: str
     title: str
     opening: str = Field(
+        max_length=OPENING_CHARACTERS,
         description=(
             f"The first {OPENING_CHARACTERS} characters of the note's Markdown, or all of it where"
             " it is shorter, cut wherever that falls."
-        )
+        ),
     )
     made: AwareDatetime
     changed: AwareDatetime
@@ -1831,11 +1830,11 @@ def note_view(shown: ShownNote) -> NoteView:
 
 def note_entry(listing: NoteListing) -> NoteEntry:
     return NoteEntry(
-        id=listing.text.id,
-        title=listing.text.title,
-        opening=listing.text.markdown[:OPENING_CHARACTERS],
-        made=listing.text.made,
-        changed=listing.text.changed,
+        id=listing.id,
+        title=listing.title,
+        opening=listing.opening,
+        made=listing.made,
+        changed=listing.changed,
         pinned=listing.pinned,
         items=listing.items,
     )

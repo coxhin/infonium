@@ -99,9 +99,10 @@ export type Writer = {
   place: () => PlaceInText;
 };
 
-// Where the reader is in a note's text: the selection, by its two ends, and the place at the top
-// of what is in view, none where the text is not in view.
-export type PlaceInText = { anchor: number; head: number; top: number | undefined };
+// Where the reader is in a note's text: the selection, by its two ends, and whether the reader put
+// it in the text; the place at the top of what is in view, none where the text is in view from its
+// start, or not in view.
+export type PlaceInText = { anchor: number; head: number; put: boolean; top: number | undefined };
 
 // Where an editor of a note stands: in the column beside the reader, or in the notes space.
 export type NotePlace = "side" | "space";
@@ -173,7 +174,8 @@ const holdingListeners = new Set<() => void>();
 // The place each note was last handed to by an editor of it in the other place, while it holds
 // it: its editor starts from what was handed in, and reads nothing of the service for it.
 const handedTo = new Map<string, NotePlace>();
-// Where the reader was in each note's text as an editor of it was last left for another.
+// Where the reader was in each note's text as an editor of it was left for the other place's,
+// until the editor drawn there takes it.
 const placesInText = new Map<string, PlaceInText>();
 let watching = false;
 // The reader leaves the page knowing that what was not kept is lost.
@@ -326,11 +328,13 @@ function readyFrom(note: Note, reading: number): Ready {
   };
 }
 
-// A note made just now, which this visit holds as read.
+// A note made just now, which this visit holds as read, and which every list of the notes holds
+// from now on, as one kept.
 export function adopt(note: Note): void {
   readCount += 1;
   sessions.set(note.id, readyFrom(note, readCount));
   tell();
+  keptListeners.forEach((notify) => notify(note));
 }
 
 // An id for a note started here, which no id of the service's, hexadecimal, can be.
@@ -392,6 +396,17 @@ export function forget(given: string): void {
   const noteId = currentId(given);
   clearTimeout(readyOf(noteId)?.retry.timer);
   sessions.delete(noteId);
+  tell();
+}
+
+// A note removed from the library: what this visit holds of it is given up, an editor of it still
+// drawn, as in the place not on show, says that it is gone, as it would on opening it, and
+// whatever waits for a text of it to be kept is told so.
+export function noteGone(given: string): void {
+  const noteId = currentId(given);
+  settle(noteId, Infinity, new Error(wordsNow(GONE)));
+  clearTimeout(readyOf(noteId)?.retry.timer);
+  sessions.set(noteId, { state: "failed", reason: wordsNow(GONE), gone: true });
   tell();
 }
 
@@ -845,7 +860,6 @@ export async function keepAsNew(noteId: string): Promise<Note> {
   const title = [...(text.title || wordsNow(UNTITLED))].slice(0, TITLE_CHARACTERS - apart.length);
   const note = await writeNote({ ...text, title: `${title.join("")}${apart}`, edition: 1 });
   adopt(note);
-  keptListeners.forEach((notify) => notify(note));
   void letGo(noteId);
   return note;
 }
@@ -929,7 +943,8 @@ function onHolding(notify: () => void): () => void {
 
 // The place takes the note: the editor of it in the other place, if one is drawn, hands in what
 // was typed as it stands and says where the reader was in the text, and is taken away, so that
-// the editor drawn here starts from all that was written, at that place.
+// the editor drawn here starts from all that was written, at that place. Where none is drawn, the
+// note is opened anew, and its editor starts at its top.
 function take(place: NotePlace, given: string): void {
   const noteId = currentId(given);
   if (holders.get(noteId) === place) {
@@ -940,6 +955,8 @@ function take(place: NotePlace, given: string): void {
     placesInText.set(noteId, other.place());
     other.flush(true);
     handedTo.set(noteId, place);
+  } else {
+    placesInText.delete(noteId);
   }
   holders.set(noteId, place);
   holdingListeners.forEach((notify) => notify());
@@ -983,10 +1000,13 @@ export function useHeld(place: NotePlace, noteId: string | undefined, shown: boo
   return holder === place;
 }
 
-// Where the reader was in the note's text as an editor of it was last left for one in the other
-// place.
-export function placeInText(noteId: string): PlaceInText | undefined {
-  return placesInText.get(currentId(noteId));
+// Where the reader was in the note's text as an editor of it was left for one in the other place,
+// taken once, by the editor drawn there: an editor of the note made later, in either place,
+// starts at its top.
+export function takePlaceInText(noteId: string): PlaceInText | undefined {
+  const place = placesInText.get(currentId(noteId));
+  placesInText.delete(currentId(noteId));
+  return place;
 }
 
 // Waits until what was typed is handed in and every text of this visit is kept, before the visit

@@ -1,17 +1,10 @@
-import {
-  Component,
-  Suspense,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  type ReactNode,
-} from "react";
+import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import type { Folder, ItemEntry, NoteEntry } from "./client";
 import { RETRY } from "./commonwords";
 import { SpaceHighlights } from "./highlightlists";
+import { Interruption } from "./interruption";
 import { noteLink, notesScopeAddress, type NotesScope } from "./links";
-import { reasonOf, type Watched } from "./loading";
+import type { Watched } from "./loading";
 import { byName } from "./nameorder";
 import { NoteMenu, PinPress } from "./noteactions";
 import type { EditorPlace } from "./noteeditor";
@@ -37,8 +30,9 @@ import {
   type FolderOf,
 } from "./notescopes";
 import { CitedSources, citedItems, type Opening } from "./notesources";
-import { NoteEditor } from "./notespanel";
+import { EditorBoundary, NoteEditor } from "./notespanel";
 import { moveSpace, type NotesState } from "./spaces";
+import { TabRow } from "./tabrow";
 import { Moment, toldDay, useNow } from "./when";
 import { useOneColumn } from "./windowwidth";
 import { useWords, type Say, type Words } from "./words";
@@ -96,6 +90,10 @@ const READING_ITEMS: Words = {
   zh: "正在读取来源，读完才知道哪些笔记在这里。",
   en: "Reading the items, which tell which notes are here.",
 };
+const ITEMS_UNREAD: Words = {
+  zh: "这里的笔记还列不出来，因为来源没有读到：",
+  en: "The notes here cannot be listed yet, because the items could not be read: ",
+};
 const EMPTY: Record<NotesScope["kind"], Words> = {
   all: {
     zh: "还没有笔记。按「＋ 新建」写一篇，或在阅读时把摘要、对话和高亮记到笔记。",
@@ -136,7 +134,6 @@ const WRITTEN_BESIDE: Words = {
   en: "This note is being written beside the reader.",
 };
 const LOADING_EDITOR: Words = { zh: "正在载入编辑器…", en: "Loading the editor…" };
-const EDITOR_FAILED: Words = { zh: "编辑器出错：", en: "The editor failed: " };
 const BACK: Words<(scope: string) => string> = {
   zh: (scope) => `← ${scope}`,
   en: (scope) => `← ${scope}`,
@@ -322,12 +319,33 @@ function DraftRow({ noteId }: { noteId: string }) {
   );
 }
 
+// What a scope that rests on the items says until they are read: that they are being read, that
+// the service does not answer and is asked again, or why they could not be read, with 重试.
+function ItemsAwaited({ entries }: { entries: Watched<ItemEntry[]> }) {
+  const say = useWords();
+  if (entries.loaded.state === "failed") {
+    return (
+      <p className="status failed">
+        {say(ITEMS_UNREAD)}
+        {entries.loaded.reason}
+        <button onClick={() => entries.readNow()}>{say(RETRY)}</button>
+      </p>
+    );
+  }
+  return entries.interrupted ? (
+    <Interruption refusal={entries.refusal} />
+  ) : (
+    <p className="status">{say(READING_ITEMS)}</p>
+  );
+}
+
 // The list column: the scope's name and ＋ 新建, the box that narrows the list by title, and the
 // notes of the scope. The note made by ＋ 新建 is listed first while it is open, whatever the
 // scope and the box hold.
 function NotesList({
   state,
   scopeTitle,
+  entries,
   folderOf,
   draft,
   made,
@@ -336,6 +354,8 @@ function NotesList({
 }: {
   state: NotesState;
   scopeTitle: string;
+  // The library's items, which a folder and 未分类 rest on.
+  entries: Watched<ItemEntry[]>;
   folderOf: FolderOf | undefined;
   draft: string | undefined;
   made: string | undefined;
@@ -382,7 +402,7 @@ function NotesList({
           <button onClick={rereadNotes}>{say(RETRY)}</button>
         </p>
       )}
-      {notes.state === "ready" && waitsForItems && <p className="status">{say(READING_ITEMS)}</p>}
+      {notes.state === "ready" && waitsForItems && <ItemsAwaited entries={entries} />}
       {(rows.length > 0 || drafting !== undefined) && (
         <ul>
           {drafting !== undefined && <DraftRow noteId={drafting} />}
@@ -397,33 +417,6 @@ function NotesList({
         </p>
       )}
     </section>
-  );
-}
-
-// An editor that could not be fetched, or failed while it was on show, is replaced by the reason.
-class EditorBoundary extends Component<{ children: ReactNode }, { reason: string | undefined }> {
-  state: { reason: string | undefined } = { reason: undefined };
-
-  static getDerivedStateFromError(error: unknown): { reason: string } {
-    return { reason: reasonOf(error) };
-  }
-
-  render(): ReactNode {
-    return this.state.reason === undefined ? (
-      this.props.children
-    ) : (
-      <EditorFailure reason={this.state.reason} />
-    );
-  }
-}
-
-function EditorFailure({ reason }: { reason: string }) {
-  const say = useWords();
-  return (
-    <p className="status failed notes-nothing">
-      {say(EDITOR_FAILED)}
-      {reason}
-    </p>
   );
 }
 
@@ -563,6 +556,16 @@ export function NotesSpace({
 
   const entry =
     notes.state === "ready" ? notes.value.find((one) => one.id === shownId) : undefined;
+  // Whether the note is pinned: as the list says, or, where the list does not hold it, as the
+  // service said as the note was read; not known while the notes are read.
+  const pinned =
+    notes.state !== "ready"
+      ? undefined
+      : entry !== undefined
+        ? entry.pinned !== null
+        : session?.state === "ready"
+          ? session.note.pinned !== null
+          : undefined;
   const text = session?.state === "ready" ? textOf(session) : undefined;
   const name = text === undefined ? say(UNTITLED) : noteName(text.title, text.markdown, say);
   const born = shown !== undefined && currentId(shown) !== draft;
@@ -582,7 +585,7 @@ export function NotesSpace({
     ) : null,
     controls: (
       <>
-        <PinPress noteId={born ? shownId : undefined} pinned={(entry?.pinned ?? null) !== null} />
+        <PinPress noteId={born ? shownId : undefined} pinned={pinned} />
         <NoteMenu name={name} onDelete={remove} />
       </>
     ),
@@ -594,6 +597,7 @@ export function NotesSpace({
       <NotesList
         state={state}
         scopeTitle={scopeTitle}
+        entries={entries}
         folderOf={folderOf}
         draft={draft}
         made={made}
@@ -606,7 +610,10 @@ export function NotesSpace({
         ) : !held ? (
           <p className="status notes-nothing">{say(WRITTEN_BESIDE)}</p>
         ) : (
-          <EditorBoundary key={openings}>
+          <EditorBoundary
+            key={openings}
+            failed={(why) => <p className="status failed notes-nothing">{why}</p>}
+          >
             <Suspense fallback={<p className="status notes-nothing">{say(LOADING_EDITOR)}</p>}>
               <NoteEditor noteId={shown} place={place} />
             </Suspense>
@@ -618,23 +625,24 @@ export function NotesSpace({
           <p className="status notes-beside-nothing">{say(NOTHING_BESIDE)}</p>
         ) : (
           <>
-            <div className="notes-tabs seg" role="tablist">
-              {(Object.keys(TAB_NAMES) as Tab[]).map((name) => (
-                <button
-                  key={name}
-                  id={`notes-tab-${name}`}
-                  role="tab"
-                  aria-selected={tab === name}
-                  aria-controls={`notes-panel-${name}`}
-                  onClick={() => setTab(name)}
-                >
-                  {say(TAB_NAMES[name])}
-                  {name === "sources" && items !== undefined && items.length > 0 && (
-                    <small>{items.length}</small>
-                  )}
-                </button>
-              ))}
-            </div>
+            <TabRow
+              className="notes-tabs seg"
+              tabs={(Object.keys(TAB_NAMES) as Tab[]).map((name) => ({
+                name,
+                tabId: `notes-tab-${name}`,
+                panelId: `notes-panel-${name}`,
+                label: (
+                  <>
+                    {say(TAB_NAMES[name])}
+                    {name === "sources" && items !== undefined && items.length > 0 && (
+                      <small>{items.length}</small>
+                    )}
+                  </>
+                ),
+              }))}
+              chosen={tab}
+              onChoose={setTab}
+            />
             <div
               id="notes-panel-sources"
               role="tabpanel"
@@ -642,7 +650,9 @@ export function NotesSpace({
               className="notes-panel"
               hidden={tab !== "sources"}
             >
-              {items === undefined ? (
+              {session?.state === "failed" ? (
+                <p className="status failed">{session.reason}</p>
+              ) : items === undefined ? (
                 <p className="status">{say(READING_NOTE)}</p>
               ) : (
                 <CitedSources

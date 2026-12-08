@@ -1,3 +1,4 @@
+import json
 from datetime import datetime
 from typing import Annotated, Self
 from uuid import uuid4
@@ -33,6 +34,9 @@ PASSAGE_LINK = "passage:"
 PASSAGE_ID_PATTERN = r"^[0-9a-z]{1,32}$"
 TITLE_CHARACTERS = 200
 MARKDOWN_CHARACTERS = 500_000
+# How many characters of a note's Markdown a list of notes gives, from its start: enough for a list
+# to show the note's first sentence without reading the whole note.
+OPENING_CHARACTERS = 240
 REPEATED_ID = "each passage of a note has an id of its own"
 # What the body of a note's passage is called where it is read beside the body of its note.
 PASSAGE_BODY = "passage_body"
@@ -200,6 +204,24 @@ EDITION_PATH = field_path((NoteText, "edition"))
 kept_edition = sqlalchemy.func.coalesce(
     sqlalchemy.func.json_extract(note_table.c.body, EDITION_PATH), FIRST_EDITION
 )
+# What a list of notes reads of a note's row, in a statement; a row of form 1 holds them under the
+# same names.
+kept_title = sqlalchemy.func.json_extract(note_table.c.body, field_path((NoteText, "title")))
+kept_markdown = sqlalchemy.func.json_extract(note_table.c.body, field_path((NoteText, "markdown")))
+# The opening of a note's Markdown, cut in the statement. SQLite's functions on text end it at its
+# first NUL character, which a note's Markdown may hold, as its body holds the escape \u0000: the
+# Markdown of a body that holds that escape is read whole, to be cut where it is read.
+NUL_ESCAPE = "\\u0000"
+kept_opening = sqlalchemy.case(
+    (sqlalchemy.func.instr(note_table.c.body, NUL_ESCAPE) > 0, kept_markdown),
+    else_=sqlalchemy.func.substr(kept_markdown, 1, OPENING_CHARACTERS),
+)
+kept_made = sqlalchemy.func.json_extract(note_table.c.body, field_path((NoteText, "made")))
+kept_changed = sqlalchemy.func.json_extract(note_table.c.body, field_path((NoteText, "changed")))
+# What a list of notes calls the places and items of a note's passages, gathered by note, and what
+# they are for a note with no passage.
+PLACED = "placed"
+EMPTY_ARRAY = "[]"
 
 
 class StaleDraft(Exception):
@@ -246,19 +268,26 @@ class ShownNote(BaseModel):
 
 
 class NoteListing(BaseModel):
-    # A note as a list of notes gives it: its text without the Markdown, when it was pinned, and
-    # the items its passages lie in, each once, in the order of its passages.
-    text: NoteText
+    # A note as a list of notes gives it: what it is called, how its Markdown begins, its first
+    # OPENING_CHARACTERS characters, or all of it where it is shorter, when it was first written and
+    # last changed, when it was pinned, and the items its passages lie in, each once, in the order
+    # of its passages.
+    id: str
+    title: str
+    opening: str
+    made: AwareDatetime
+    changed: AwareDatetime
     pinned: PinTime
     items: list[str]
 
 
-def note_listing(kept: KeptNote) -> NoteListing:
-    return NoteListing(
-        text=kept.text,
-        pinned=kept.pinned,
-        items=list(dict.fromkeys(linked.item_id for linked in kept.passages)),
-    )
+def listed_items(passages: str | None) -> list[str]:
+    # The items of a note's passages, each once, in the order of its passages, from the places and
+    # items of its passages gathered in any order, none where it has no passage.
+    placed: list[tuple[int, str]] = [
+        (place, item) for place, item in json.loads(passages or EMPTY_ARRAY)
+    ]
+    return list(dict.fromkeys(item for _, item in sorted(placed)))
 
 
 def missing_note(note_id: str) -> NotInLibrary:
@@ -411,7 +440,7 @@ class Notes:
     def pin(self, note_id: str, at: datetime) -> NoteListing:
         # The note is pinned at the time given, unless it is pinned already, which keeps the time
         # it was. A note that is not the owner's is refused before anything is written.
-        self.kept_note(note_id)
+        self.listing(note_id)
         self.connection.execute(
             sqlite.insert(note_pin_table)
             .values(
@@ -424,12 +453,12 @@ class Notes:
             )
             .on_conflict_do_nothing(index_elements=[note_pin_table.c.note_id])
         )
-        return note_listing(self.kept_note(note_id))
+        return self.listing(note_id)
 
     def unpin(self, note_id: str) -> NoteListing:
         # A note that is not pinned stays so.
         self.remove_pin(note_id)
-        return note_listing(self.kept_note(note_id))
+        return self.listing(note_id)
 
     def kept_notes(self, *where: sqlalchemy.ColumnElement[bool]) -> list[KeptNote]:
         # The owner's notes, each with when it was pinned and its passages, read by one
@@ -498,11 +527,72 @@ class Notes:
             ],
         )
 
+    def listings(self, note_id: str | None = None) -> list[NoteListing]:
+        # The owner's notes as a list gives them, or the one of the id given, read by one
+        # statement, one row for each note: its Markdown is cut to its opening in the statement,
+        # and the places and items of the passages are gathered by note apart from the notes'
+        # rows, so that what is read of a note does not grow with its Markdown, nor its body be
+        # read once for each of its passages.
+        noted = [note_table.c.owner == self.owner]
+        cited = [note_passage_table.c.owner == self.owner]
+        if note_id is not None:
+            noted.append(note_table.c.id == note_id)
+            cited.append(note_passage_table.c.note_id == note_id)
+        placed = (
+            sqlalchemy.select(
+                note_passage_table.c.note_id,
+                sqlalchemy.func.json_group_array(
+                    sqlalchemy.func.json_array(
+                        note_passage_table.c.position, note_passage_table.c.item_id
+                    )
+                ).label(PLACED),
+            )
+            .where(*cited)
+            .group_by(note_passage_table.c.note_id)
+            .subquery()
+        )
+        rows = self.connection.execute(
+            sqlalchemy.select(
+                note_table.c.id,
+                kept_title,
+                kept_opening,
+                kept_made,
+                kept_changed,
+                note_pin_table.c.pinned,
+                placed.c[PLACED],
+            )
+            .select_from(
+                note_table.outerjoin(
+                    note_pin_table,
+                    sqlalchemy.and_(
+                        note_pin_table.c.note_id == note_table.c.id,
+                        note_pin_table.c.owner == self.owner,
+                    ),
+                ).outerjoin(placed, placed.c.note_id == note_table.c.id)
+            )
+            .where(*noted)
+        )
+        return [
+            NoteListing(
+                id=listed_id,
+                title=title,
+                opening=opening[:OPENING_CHARACTERS],
+                made=made,
+                changed=changed,
+                pinned=kept_time(pinned),
+                items=listed_items(passages),
+            )
+            for listed_id, title, opening, made, changed, pinned, passages in rows
+        ]
+
+    def listing(self, note_id: str) -> NoteListing:
+        found = self.listings(note_id)
+        if not found:
+            raise missing_note(note_id)
+        return found[0]
+
     def listed(self) -> list[NoteListing]:
         # The one changed last first.
-        return [
-            note_listing(note)
-            for note in sorted(
-                self.kept_notes(), key=lambda note: (note.text.changed, note.text.id), reverse=True
-            )
-        ]
+        return sorted(
+            self.listings(), key=lambda listing: (listing.changed, listing.id), reverse=True
+        )

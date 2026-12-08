@@ -483,8 +483,15 @@
     background: var(--surface-2);
   }
 
+  /* What stands under the note stands at the width of its words, its ground and rules across the
+     page. */
+  .notes-tabs {
+    margin-inline: max(var(--pad), (100% - var(--measure)) / 2);
+  }
+
   .notes-panel {
     margin-top: 0;
+    padding-inline: max(0px, (100% - var(--measure)) / 2 - var(--pad));
     border-top: 1px solid var(--line);
     overflow: visible;
   }
