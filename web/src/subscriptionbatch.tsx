@@ -1,5 +1,6 @@
 import { useId, useRef, useState } from "react";
 import {
+  pauseSubscription,
   pollSubscription,
   requestReason,
   unsubscribe,
@@ -17,9 +18,9 @@ import {
   UNSUBSCRIBE,
   UNSUBSCRIBING,
   WHAT_GOES,
-  pausedOrResumed,
 } from "./subscriptioncontrols";
 import { isPaused } from "./subscriptionscope";
+import { isGone } from "./subscriptionstate";
 import { ENGLISH_LIST, useWords, type Say, type Words } from "./words";
 import "./subscriptionbatch.css";
 
@@ -76,10 +77,21 @@ const MOVED_OUT: Words<(count: number) => string> = {
   en: (count) =>
     `${count === 1 ? "1 subscription" : `${count} subscriptions`} moved out of folders.`,
 };
-// What a press did not do, to which, and why; those it did not do it to stay ticked.
-const NOT_DONE: Words<(doing: string, which: string) => string> = {
-  zh: (doing, which) => `${doing}：${which}。这些订阅仍然选中。`,
-  en: (doing, which) => `${doing}: ${which}. They are still selected.`,
+// What a press did not do, to which, and why, and which of those stay ticked: every one of them,
+// those named, or none, where all are gone.
+const NOT_DONE: Words<(doing: string, which: string, still: string) => string> = {
+  zh: (doing, which, still) => `${doing}：${which}。${still}`,
+  en: (doing, which, still) => `${doing}: ${which}.${still === "" ? "" : ` ${still}`}`,
+};
+// Why a press was not done to a subscription removed meanwhile, as in another window.
+const GONE: Words = { zh: "已经不在了", en: "no longer there" };
+const ALL_STILL_TICKED: Words<(count: number) => string> = {
+  zh: (count) => (count === 1 ? "这个订阅仍然选中。" : "这些订阅仍然选中。"),
+  en: (count) => (count === 1 ? "It is still selected." : "They are still selected."),
+};
+const STILL_TICKED: Words<(count: number, which: string) => string> = {
+  zh: (_, which) => `${which}仍然选中。`,
+  en: (count, which) => `${which} ${count === 1 ? "is" : "are"} still selected.`,
 };
 const NOT_PAUSED: Words = { zh: "没有暂停", en: "Not paused" };
 const NOT_RESUMED: Words = { zh: "没有继续", en: "Not resumed" };
@@ -89,14 +101,56 @@ const NOT_UNSUBSCRIBED: Words = { zh: "没有取消订阅", en: "Not unsubscribe
 // What a press on several did, to be said once it is done: what it did, or what it did not do.
 export type Said = { failed: boolean; text: string };
 
-type Undone = { title: string; reason: string };
+// A subscription a press was not done to, and why: infonium's reason, or that it is gone.
+type Undone = { title: string; reason: string; gone: boolean };
+
+// How many requests of one press are under way at once, at most.
+const SENT_AT_ONCE = 4;
+
+// Sends a request for each, in their order, as many at once as SENT_AT_ONCE allows, the next as one
+// is answered; and what came of each, in the same order, once all are answered.
+async function sentFew<Value, Answer>(
+  values: readonly Value[],
+  each: (value: Value) => Promise<Answer>,
+): Promise<PromiseSettledResult<Answer>[]> {
+  const waiting = [...values.entries()];
+  const results: PromiseSettledResult<Answer>[] = [];
+  async function sending(): Promise<void> {
+    for (let next = waiting.shift(); next !== undefined; next = waiting.shift()) {
+      const [at, value] = next;
+      results[at] = await each(value).then(
+        (answer): PromiseSettledResult<Answer> => ({ status: "fulfilled", value: answer }),
+        (reason: unknown): PromiseSettledResult<Answer> => ({ status: "rejected", reason }),
+      );
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(SENT_AT_ONCE, values.length) }, sending));
+  return results;
+}
+
+function listedSaid(which: string[], say: Say): string {
+  return say({ zh: which.join("、"), en: ENGLISH_LIST.format(which) });
+}
 
 function undoneSaid(doing: Words, undone: Undone[], say: Say): Said {
-  const which = undone.map(({ title, reason }) =>
-    say({ zh: `“${title}”（${reason}）`, en: `“${title}” (${reason})` }),
-  );
-  const listed = say({ zh: which.join("、"), en: ENGLISH_LIST.format(which) });
-  return { failed: true, text: say(NOT_DONE)(say(doing), listed) };
+  const which = undone.map(({ title, reason, gone }) => {
+    const why = gone ? say(GONE) : reason;
+    return say({ zh: `“${title}”（${why}）`, en: `“${title}” (${why})` });
+  });
+  const still = undone.filter(({ gone }) => !gone);
+  const stillSaid =
+    still.length === 0
+      ? ""
+      : still.length === undone.length
+        ? say(ALL_STILL_TICKED)(still.length)
+        : say(STILL_TICKED)(
+            still.length,
+            listedSaid(
+              still.map(({ title }) => say({ zh: `“${title}”`, en: `“${title}”` })),
+              say,
+            ),
+          );
+  return { failed: true, text: say(NOT_DONE)(say(doing), listedSaid(which, say), stillSaid) };
 }
 
 // The folder all of several are in, none (null) where none of them is in one, or not one
@@ -112,8 +166,9 @@ function commonFolder(ticked: Subscription[], folders: Folder[]): string | null 
 // What is done to the subscriptions ticked, above the table: how many are ticked, and 暂停, or
 // 继续 where every one of them is paused, 移到分类…, 立即检查 and 取消订阅, which asks first, as
 // one subscription's does, saying how many go and what goes with them. Each press is sent for
-// every one of them at once; those it was done to are unticked, and what it did is said, and
-// where it failed for some, which and why, and those stay ticked.
+// every one of them, four at a time at most; those it was done to are unticked, and what it did is
+// said, and where it failed for some, which and why, and those stay ticked; one found gone, removed
+// meanwhile, is said to be no longer there, and leaves.
 export function SubscriptionBatch({
   ticked,
   folders,
@@ -128,7 +183,7 @@ export function SubscriptionBatch({
   placer: Placer;
   // A subscription as the service answered a press on it.
   onAnswer: (subscription: Subscription) => void;
-  // A subscription removed.
+  // A subscription removed, or found gone.
   onLeft: (subscriptionId: string) => void;
   // The subscriptions a press was done to, which are unticked.
   onDone: (subscriptionIds: string[]) => void;
@@ -143,7 +198,8 @@ export function SubscriptionBatch({
   const resume = ticked.length > 0 && ticked.every(isPaused);
   const current = commonFolder(ticked, folders);
 
-  // Sends the press for each, at once, and tells what came of it once every one is answered.
+  // Sends the press for each, four at a time at most, and tells what came of it once every one is
+  // answered.
   function run<Answer>(
     each: (subscription: Subscription) => Promise<Answer>,
     answered: (answer: Answer, subscription: Subscription) => void,
@@ -156,9 +212,10 @@ export function SubscriptionBatch({
     const sent = ticked;
     setWorking(true);
     onSaid(undefined);
-    void Promise.allSettled(sent.map(each)).then((results) => {
+    void sentFew(sent, each).then((results) => {
       const undone: Undone[] = [];
       const did: string[] = [];
+      const gone: string[] = [];
       results.forEach((result, at) => {
         const subscription = sent[at];
         if (subscription === undefined) {
@@ -167,13 +224,21 @@ export function SubscriptionBatch({
         if (result.status === "fulfilled") {
           answered(result.value, subscription);
           did.push(subscription.id);
+        } else if (isGone(result.reason)) {
+          onLeft(subscription.id);
+          gone.push(subscription.id);
+          undone.push({ title: subscription.title, reason: "", gone: true });
         } else {
-          undone.push({ title: subscription.title, reason: requestReason(result.reason) });
+          undone.push({
+            title: subscription.title,
+            reason: requestReason(result.reason),
+            gone: false,
+          });
         }
       });
       setWorking(false);
       setAsking(false);
-      onDone(did);
+      onDone([...did, ...gone]);
       onSaid(
         undone.length > 0
           ? undoneSaid(doing, undone, say)
@@ -186,7 +251,7 @@ export function SubscriptionBatch({
     run(
       (subscription) =>
         resume || !isPaused(subscription)
-          ? pausedOrResumed(subscription, !resume)
+          ? pauseSubscription(subscription.id, !resume)
           : Promise.resolve(subscription),
       onAnswer,
       resume ? RESUMED : PAUSED,

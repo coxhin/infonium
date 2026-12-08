@@ -4,7 +4,7 @@ import { RETRY } from "./commonwords";
 import type { Placer } from "./folders";
 import { Interruption } from "./interruption";
 import { keyboardIsNowhere, useKeyboardHolder } from "./keyboarding";
-import { subscriptionLink, subscriptionsScopeAddress, type SubscriptionsScope } from "./links";
+import { subscriptionsScopeAddress, type SubscriptionsScope } from "./links";
 import type { Watched } from "./loading";
 import type { Order, Tally } from "./sidebarselection";
 import { moveSpace, type SubscriptionsState } from "./spaces";
@@ -93,6 +93,12 @@ function useKnown(folders: Folder[]): ReadonlySet<string> {
   return useMemo(() => new Set(folders.map((folder) => folder.id)), [folders]);
 }
 
+// Whether the scope's subscriptions are told by the folders they are in, which are known once the
+// folders are read: while they are first read, such a scope waits for them.
+function waitsForFolders(scope: SubscriptionsScope, folders: Watched<Folder[]>): boolean {
+  return folders.loaded.state === "loading" && (scope.kind === "folder" || scope.kind === "unfiled");
+}
+
 // One scope, as a row that selects it, marked while it is selected, with how many subscriptions it
 // holds once they are read. 检查失败 is in the colour of failures while it holds any.
 function ScopeRow({
@@ -162,7 +168,9 @@ export function SubscriptionsNav({
   );
   const read = subscriptions.loaded.state === "ready";
   const held = (scope: SubscriptionsScope) =>
-    read ? listed.filter((subscription) => holds(scope, subscription, known)).length : undefined;
+    read && !waitsForFolders(scope, folders)
+      ? listed.filter((subscription) => holds(scope, subscription, known)).length
+      : undefined;
   return (
     <div className="subscriptions-nav" role="group" aria-label={say(SUBSCRIPTIONS_SCOPES)}>
       <ul>
@@ -270,6 +278,7 @@ export function SubscriptionsSpace({
   const [filter, setFilter] = useState("");
   const inScope = all.filter((subscription) => holds(state.scope, subscription, known));
   const shown = inScope.filter((subscription) => matches(subscription, filter));
+  const scopeWaits = waitsForFolders(state.scope, folders);
   const scopeNow = scopeKey(state.scope);
   // The rows ticked, of the scope they were ticked in: another scope starts with none.
   const [ticks, setTicks] = useState({ scope: scopeNow, ids: NONE });
@@ -277,6 +286,8 @@ export function SubscriptionsSpace({
   const ticked = shown.filter((subscription) => tickedIds.has(subscription.id));
   const [said, setSaid] = useState<Said>();
   const [adding, setAdding] = useState(false);
+  // The address typed in the form that subscribes, kept while the form is closed.
+  const typed = useState("");
   const [unplaced, setUnplaced] = useState<{ subscriptionId: string; text: string }>();
   const [again, setAgain] = useState<string>();
   const open = state.open;
@@ -284,6 +295,7 @@ export function SubscriptionsSpace({
   const panelShown = adding || open !== undefined;
   const root = useRef<HTMLElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
+  const spaceHeading = useRef<HTMLHeadingElement>(null);
   const headTick = useRef<HTMLInputElement>(null);
   const addPress = useRef<HTMLButtonElement>(null);
   const holder = useKeyboardHolder(root, heldPartOf);
@@ -334,27 +346,38 @@ export function SubscriptionsSpace({
     setTicks({ scope: scopeNow, ids: NONE });
   }, [scopeNow]);
 
-  // A subscription opened by its address leaves the form, and is shown in the table.
+  // A subscription opened by its address leaves the form, and is shown in the table: the filter is
+  // cleared where it would hide it.
   useEffect(() => {
     if (open === undefined) {
       return;
     }
     setAdding(false);
-    if (opened === undefined || !state.shown) {
-      return;
-    }
-    if (!holds(state.scope, opened, known)) {
-      state.select({ kind: "all" });
-    }
-    if (!matches(opened, filter)) {
+    if (opened !== undefined && state.shown && !matches(opened, filter)) {
       setFilter("");
     }
   }, [open, opened === undefined, state.shown]);
 
+  // And 全部订阅 is chosen where the scope would hide it, which is told once the folders are read:
+  // until then the scope stays, also in the browser.
+  const foldersRead = folders.loaded.state === "ready";
+  useEffect(() => {
+    if (
+      open !== undefined &&
+      opened !== undefined &&
+      state.shown &&
+      foldersRead &&
+      !holds(state.scope, opened, known)
+    ) {
+      state.select({ kind: "all" });
+    }
+  }, [open, opened === undefined, state.shown, foldersRead]);
+
   // The panel's head takes the keyboard as a subscription opens in it, and as the space comes on
   // show with the panel open where the keyboard was left in the space it came from, as by a jump
   // from the reading space; the keyboard goes back where it was asked to once the panel closes,
-  // and the presses on those ticked, gone once none is, hand it to the tick in the table's head.
+  // and the presses on those ticked, gone once none is, hand it to the tick in the table's head;
+  // where the table is gone, as with the scope's last rows removed, it goes to the space's heading.
   useLayoutEffect(() => {
     const cameOnShow = state.shown && !wasShown.current;
     wasShown.current = state.shown;
@@ -374,10 +397,13 @@ export function SubscriptionsSpace({
       const row = root.current?.querySelector<HTMLElement>(
         `tr[data-subscription="${CSS.escape(back)}"] .col-name a`,
       );
-      (back === "add" ? addPress.current : (row ?? headTick.current))?.focus();
+      (back === "add"
+        ? addPress.current
+        : (row ?? headTick.current ?? spaceHeading.current)
+      )?.focus();
     }
     if (holder.current === "batch" && keyboardIsNowhere()) {
-      headTick.current?.focus();
+      (headTick.current ?? spaceHeading.current)?.focus();
     }
   });
 
@@ -391,16 +417,22 @@ export function SubscriptionsSpace({
     }
   }
 
+  // A subscription removed leaves, and its panel, where it is open, closes at once, the address
+  // going back to the scope's in place of the panel's.
+  function leave(subscriptionId: string) {
+    left(subscriptionId);
+    if (open === subscriptionId) {
+      moveSpace(subscriptionsScopeAddress(state.scope), "replace");
+    }
+  }
+
   // The subscription the panel showed is gone: it leaves, and the panel closes, the keyboard going
   // to the row that stood after it, or before it at the end.
   function gone(subscriptionId: string) {
     const at = shown.findIndex((subscription) => subscription.id === subscriptionId);
     const neighbour = shown[at + 1] ?? shown[at - 1];
-    left(subscriptionId);
+    leave(subscriptionId);
     backTo.current = neighbour?.id ?? "";
-    if (open === subscriptionId) {
-      moveSpace(subscriptionsScopeAddress(state.scope), "replace");
-    }
   }
 
   // Escape closes the panel wherever the keyboard is in the window, while the space is on show, but
@@ -438,7 +470,8 @@ export function SubscriptionsSpace({
 
   // A subscription made from the form is put in the folder selected, if one is, and then opens in
   // the panel, which says where putting it failed; one subscribed to already opens as it is, and
-  // the panel says so.
+  // the panel says so. One answered after the window left for another space opens in the panel
+  // kept for when this space is shown again, and the window stays where it is.
   function subscribed(subscription: Subscription) {
     const isAgain = listed.some((held) => held.id === subscription.id);
     const folderId = !isAgain && state.scope.kind === "folder" ? state.scope.folderId : undefined;
@@ -453,7 +486,10 @@ export function SubscriptionsSpace({
       onChanged();
       setAgain(isAgain ? made.id : undefined);
       setAdding(false);
-      location.hash = subscriptionLink(made.id);
+      moveSpace(
+        { page: "subscriptions", place: { kind: "subscription", subscriptionId: made.id } },
+        "push",
+      );
     }
 
     if (folderId === undefined) {
@@ -486,13 +522,15 @@ export function SubscriptionsSpace({
     >
       <div className="feeds-main">
         <div className="feeds-head">
-          <h2>{say(SPACE_NAME)}</h2>
+          <h2 ref={spaceHeading} tabIndex={-1}>
+            {say(SPACE_NAME)}
+          </h2>
           {state.scope.kind !== "all" && (
             <span className="feeds-scope" dir="auto">
               {scopeName(state.scope, listedFolders, say)}
             </span>
           )}
-          {loaded.state === "ready" && (
+          {loaded.state === "ready" && !scopeWaits && (
             <span className="feeds-count">{say(SHOWN)(shown.length, inScope.length)}</span>
           )}
           <button
@@ -511,7 +549,7 @@ export function SubscriptionsSpace({
               folders={listedFolders}
               placer={placer}
               onAnswer={answer}
-              onLeft={left}
+              onLeft={leave}
               onDone={untick}
               onSaid={setSaid}
             />
@@ -541,7 +579,9 @@ export function SubscriptionsSpace({
           </p>
         )}
         {subscriptions.interrupted && <Interruption refusal={subscriptions.refusal} />}
-        {loaded.state === "loading" && <p className="status">{say(READING)}</p>}
+        {(loaded.state === "loading" || (loaded.state === "ready" && scopeWaits)) && (
+          <p className="status">{say(READING)}</p>
+        )}
         {loaded.state === "failed" && (
           <p className="status failed">
             {say(SUBSCRIPTIONS_UNREAD)}
@@ -550,6 +590,7 @@ export function SubscriptionsSpace({
           </p>
         )}
         {loaded.state === "ready" &&
+          !scopeWaits &&
           (listed.length === 0 ? (
             <>
               <p className="status">{say(NO_SUBSCRIPTIONS)}</p>
@@ -585,6 +626,7 @@ export function SubscriptionsSpace({
         <AddingPanel
           heading={heading}
           none={loaded.state === "ready" && listed.length === 0}
+          kept={typed}
           onSubscribed={subscribed}
           onClose={close}
         />

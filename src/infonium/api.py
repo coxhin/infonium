@@ -180,12 +180,15 @@ from infonium.subscriptions.subscription import (
     Follows,
     FollowsChoice,
     HeldItem,
+    PauseChoice,
     Poll,
     PostingNumber,
     ShownPosting,
     SubscriptionDraft,
     Subscriptions,
     Unadmitted,
+    Way,
+    WayChoice,
 )
 from infonium.translation import Progress, TranslatedBlock
 from infonium.translator import TranslationNotAsked, TranslationStanding, Translator
@@ -826,8 +829,9 @@ class NoteView(BaseModel):
 class SubscriptionView(BaseModel):
     # A subscription: the address its reader gave and the feed that address led to, what the
     # feed calls itself and the site it says it belongs to, how it follows the feed, and how
-    # its latest poll stands. The postings are how many it lists; the unseen, how many of
-    # them are items that are read and that the reader has not seen.
+    # its latest poll stands. The postings are how many it lists; the unseen, how many items
+    # its postings stand for that a subscription brought, whichever it was, that are read and
+    # that the reader has not seen.
     id: str
     address: str
     feed: str
@@ -835,6 +839,16 @@ class SubscriptionView(BaseModel):
     site: str | None
     added: AwareDatetime
     follows: Follows
+    resumes: Annotated[
+        Way | None,
+        Field(
+            description=(
+                "The way a paused subscription resumes with: the way it had when it was paused,"
+                " or the one chosen since; listing what is new where it was paused before ways"
+                " were kept. None while it is not paused."
+            )
+        ),
+    ]
     poll: Poll
     postings: int
     unseen: int
@@ -1232,6 +1246,7 @@ def subscription_view(counted: CountedSubscription, placed: Placed) -> Subscript
         site=subscription.site,
         added=subscription.added,
         follows=subscription.follows,
+        resumes=counted.resumes,
         poll=subscription.poll,
         postings=counted.postings,
         unseen=counted.unseen,
@@ -2014,9 +2029,30 @@ def read_subscription(subscription_id: str, owner: Owner) -> SubscriptionView:
 
 @subscriptions.put("/api/subscriptions/{subscription_id}/follows", responses=NOT_IN_LIBRARY)
 def choose_follows(subscription_id: str, choice: FollowsChoice, owner: Owner) -> SubscriptionView:
-    # Sets how the subscription follows its feed from now on.
+    # Sets how the subscription follows its feed from now on. Pausing it keeps the way it had,
+    # which it resumes with, and a way resumes a paused one with that way. The interface pauses,
+    # resumes and chooses a way by the two operations below.
     return subscription_view(
         poller().follow(owner, subscription_id, choice.follows), placed_now(owner)
+    )
+
+
+@subscriptions.put("/api/subscriptions/{subscription_id}/paused", responses=NOT_IN_LIBRARY)
+def pause_subscription(subscription_id: str, choice: PauseChoice, owner: Owner) -> SubscriptionView:
+    # Pauses the subscription, keeping the way it follows its feed for it to resume with, or
+    # resumes it with the way kept; one paused before ways were kept resumes listing what is new.
+    # A subscription paused already, or not paused, stays as it is.
+    return subscription_view(
+        poller().pause(owner, subscription_id, choice.paused), placed_now(owner)
+    )
+
+
+@subscriptions.put("/api/subscriptions/{subscription_id}/way", responses=NOT_IN_LIBRARY)
+def choose_way(subscription_id: str, choice: WayChoice, owner: Owner) -> SubscriptionView:
+    # Sets the way the subscription follows its feed: from now on where it is not paused, and
+    # as the way it resumes with where it is, which leaves it paused.
+    return subscription_view(
+        poller().choose_way(owner, subscription_id, choice.way), placed_now(owner)
     )
 
 
@@ -2049,6 +2085,15 @@ def unsubscribe(subscription_id: str, owner: Owner) -> None:
     # Removes the subscription and the list of its postings. The items it brought stay in the
     # library, in the folder the subscription was in, or in none.
     poller().unsubscribe(owner, subscription_id)
+
+
+@subscriptions.get("/api/subscriptions/{subscription_id}/unseen", responses=NOT_IN_LIBRARY)
+def unseen_items(subscription_id: str, owner: Owner) -> list[str]:
+    # The items the subscription's count of unseen counts, by their ids: those its postings stand
+    # for that a subscription brought, whichever it was, that are read and that the reader has
+    # not seen. Its new items alone are listed from these.
+    with library_store().read_transaction(owner) as transaction:
+        return Subscriptions(transaction).unseen_items(subscription_id)
 
 
 @subscriptions.get("/api/subscriptions/{subscription_id}/postings", responses=NOT_IN_LIBRARY)

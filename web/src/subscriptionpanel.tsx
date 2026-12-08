@@ -1,5 +1,11 @@
 import { useEffect, useId, useState, type ReactNode, type RefObject } from "react";
-import { pollSubscription, type Folder, type ItemEntry, type Subscription } from "./client";
+import {
+  pollSubscription,
+  type Folder,
+  type ItemEntry,
+  type Subscription,
+  type Way,
+} from "./client";
 import { RETRY } from "./commonwords";
 import type { Placer } from "./folders";
 import { Interruption } from "./interruption";
@@ -20,12 +26,10 @@ import {
   Unsubscribe,
   WAYS,
   WAY_NAMES,
-  keepWay,
   useFollowsChoice,
-  useResumingWay,
-  type Way,
+  wayOf,
 } from "./subscriptioncontrols";
-import { SubscribeForm, SubscribingHint } from "./subscriptions";
+import { SubscribeForm, SubscribingHint, type KeptAddress } from "./subscriptions";
 import { shownAddress } from "./subscriptionscope";
 import { checkKey, useSubscriptionState } from "./subscriptionstate";
 import { Moment, toldAhead, toldPast, useNow } from "./when";
@@ -165,8 +169,8 @@ function useToldAgain(again: boolean): boolean {
 }
 
 // The subscription panel, beside the table: what the subscription is and how its checks stand,
-// with 立即检查, 暂停 or 继续 and 取消订阅; how it follows its feed while it is not paused, and the
-// folder it is in; and its newest entries as its feed lists them, an entry read into the library
+// with 立即检查, 暂停 or 继续 and 取消订阅; how it follows its feed, or while it is paused the way
+// it resumes with, and the folder it is in; and its newest entries as its feed lists them, an entry read into the library
 // leading to its item in the reading space, under this subscription there, and at the foot the
 // way to all of them there. Its entries are read as it opens; again closely while something on
 // them is under way, and otherwise each minute or just after the next check; and not at all while
@@ -235,7 +239,6 @@ export function SubscriptionPanel({
   }
 
   const choice = useFollowsChoice(subscriptionId, answered);
-  const resumingWay = useResumingWay(subscriptionId);
 
   useEffect(() => {
     if (present !== undefined) {
@@ -281,9 +284,8 @@ export function SubscriptionPanel({
     );
   }
 
-  const follows = choice.wanted ?? subscription.follows;
-  const paused = follows === "paused";
-  const way: Way = paused ? resumingWay : follows;
+  const paused = choice.wanted.paused ?? subscription.follows === "paused";
+  const way: Way = choice.wanted.way ?? wayOf(subscription);
   const checking = subscription.poll.kind === "underway" || polling.press.state === "asking";
   const knownFolder =
     subscription.folder !== null && folders.some((folder) => folder.id === subscription.folder)
@@ -296,24 +298,6 @@ export function SubscriptionPanel({
   function check() {
     if (!checking) {
       polling.ask(() => pollSubscription(subscriptionId), answered);
-    }
-  }
-
-  // While it is paused, the way chosen is the way 继续 takes up.
-  function chooseWay(chosen: Way) {
-    if (paused) {
-      keepWay(subscriptionId, chosen);
-    } else {
-      choice.choose(chosen);
-    }
-  }
-
-  function pauseOrResume() {
-    if (paused) {
-      choice.choose(resumingWay);
-    } else {
-      keepWay(subscriptionId, way);
-      choice.choose("paused");
     }
   }
 
@@ -347,7 +331,7 @@ export function SubscriptionPanel({
           <button aria-disabled={checking} onClick={check}>
             {say(checking ? CHECKING : CHECK_NOW)}
           </button>
-          <button onClick={pauseOrResume}>{say(paused ? RESUME : PAUSE)}</button>
+          <button onClick={() => choice.pause(!paused)}>{say(paused ? RESUME : PAUSE)}</button>
           <Unsubscribe subscription={subscription} onRemoved={onGone} />
         </div>
         <Refusal press={polling.press} doing={NOT_CHECKED} />
@@ -359,7 +343,11 @@ export function SubscriptionPanel({
           </span>
           <div className="seg" role="group" aria-labelledby={followsId}>
             {WAYS.map((each) => (
-              <button key={each} aria-pressed={each === way} onClick={() => chooseWay(each)}>
+              <button
+                key={each}
+                aria-pressed={each === way}
+                onClick={() => choice.chooseWay(each)}
+              >
                 {say(WAY_NAMES[each])}
               </button>
             ))}
@@ -440,17 +428,19 @@ export function SubscriptionPanel({
   );
 }
 
-// The form that subscribes, in the panel's place: an address, and how many of its newest entries
-// are read at once. What it made is handed on.
+// The form that subscribes, in the panel's place: an address, kept by the space while the form is
+// closed, and how many of its newest entries are read at once. What it made is handed on.
 export function AddingPanel({
   heading,
   none,
+  kept,
   onSubscribed,
   onClose,
 }: {
   heading: RefObject<HTMLHeadingElement | null>;
   // Whether there are no subscriptions yet.
   none: boolean;
+  kept: KeptAddress;
   onSubscribed: (subscription: Subscription) => void;
   onClose: () => void;
 }) {
@@ -465,7 +455,7 @@ export function AddingPanel({
         <Close onClose={onClose} />
       </div>
       <div className="panel-form">
-        <SubscribeForm onSubscribed={onSubscribed} />
+        <SubscribeForm onSubscribed={onSubscribed} kept={kept} />
         {none && <SubscribingHint />}
       </div>
     </section>

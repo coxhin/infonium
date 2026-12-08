@@ -1,5 +1,13 @@
-import { useId, useRef, useState, useSyncExternalStore } from "react";
-import { chooseFollows, requestReason, unsubscribe, type Follows, type Subscription } from "./client";
+import { useId, useRef, useState } from "react";
+import {
+  chooseWay,
+  pauseSubscription,
+  requestReason,
+  unsubscribe,
+  type Follows,
+  type Subscription,
+  type Way,
+} from "./client";
 import { KEEP } from "./commonwords";
 import { usePress, type Press } from "./pressing";
 import { useWords, type Words } from "./words";
@@ -7,8 +15,8 @@ import { useWords, type Words } from "./words";
 // What the subscriptions space does to a subscription, one or several at once: how it follows
 // its feed, pausing and taking it up again, checking it now, and removing it.
 
-// The ways a subscription follows its feed while it is not paused.
-export type Way = Exclude<Follows, "paused">;
+// The ways a subscription follows its feed while it is not paused, one of which a paused one
+// resumes with.
 export const WAYS: readonly Way[] = ["reads", "lists"];
 
 export const WAY_NAMES: Record<Way, Words> = {
@@ -43,41 +51,12 @@ const REFUSED: Words<(doing: string, reason: string) => string> = {
   en: (doing, reason) => `${doing}: ${reason}`,
 };
 
-// The way each subscription followed its feed before it was paused, as this page knows it, which
-// 继续 takes up again. The service keeps only that a subscription is paused: one paused before the
-// page opened is taken up again reading what is new, as a new subscription reads it. A way chosen
-// while a subscription is paused is kept here too, for 继续 to take up.
-const waysBeforePause = new Map<string, Way>();
-const listeners = new Set<() => void>();
-const DEFAULT_WAY: Way = "reads";
-
-function onWays(notify: () => void): () => void {
-  listeners.add(notify);
-  return () => listeners.delete(notify);
-}
-
-export function resumingWay(subscriptionId: string): Way {
-  return waysBeforePause.get(subscriptionId) ?? DEFAULT_WAY;
-}
-
-export function keepWay(subscriptionId: string, way: Way): void {
-  if (waysBeforePause.get(subscriptionId) !== way) {
-    waysBeforePause.set(subscriptionId, way);
-    listeners.forEach((notify) => notify());
-  }
-}
-
-export function useResumingWay(subscriptionId: string): Way {
-  return useSyncExternalStore(onWays, () => resumingWay(subscriptionId));
-}
-
-// Pauses a subscription, keeping the way it followed its feed for 继续, or takes it up again in
-// the way kept.
-export function pausedOrResumed(subscription: Subscription, pause: boolean): Promise<Subscription> {
-  if (pause && subscription.follows !== "paused") {
-    keepWay(subscription.id, subscription.follows);
-  }
-  return chooseFollows(subscription.id, pause ? "paused" : resumingWay(subscription.id));
+// The way the subscription follows its feed, or, while it is paused, the way it resumes with, as
+// the service keeps it.
+export function wayOf(subscription: Subscription): Way {
+  return subscription.follows === "paused"
+    ? (subscription.resumes ?? "lists")
+    : subscription.follows;
 }
 
 export function Refusal({ press, doing }: { press: Press; doing: Words }) {
@@ -89,60 +68,89 @@ export function Refusal({ press, doing }: { press: Press; doing: Words }) {
   ) : null;
 }
 
+// What the reader asked of how the subscription follows its feed, while the service does not
+// hold it yet: that it be paused or resumed, and the way it follows its feed, or resumes with
+// while it is paused.
+export type Wanted = { paused?: boolean; way?: Way };
+
 export type FollowsChoice = {
-  // The choice the reader made last, while the service does not hold it yet.
-  wanted: Follows | undefined;
-  // Why the service refused the last choice it was sent.
+  wanted: Wanted;
+  // Why the service refused the last press it was sent.
   refusal: string | undefined;
-  choose: (follows: Follows) => void;
+  pause: (paused: boolean) => void;
+  chooseWay: (way: Way) => void;
 };
 
-// How the subscription follows its feed, as the reader chooses it. One choice is sent at a time,
-// and a choice made meanwhile, the last of them, is sent once the one before is answered, so that
-// however fast the choices come the service ends up holding the last one, which is on show until
-// it does. Each answer is put on show as it comes.
+// How the subscription follows its feed, as the reader presses it: 暂停 or 继续, and a way, which
+// while it is paused is the way it resumes with and leaves it paused. One press is sent at a
+// time. The presses made meanwhile, the last of each kind, are sent once the one before is
+// answered, the way first, and a press like the last of its kind sent is not sent again: however
+// fast they come, the service ends up holding what was pressed last, which is on show until it
+// does, and nothing pressed of one kind undoes the other kind, as a pause made elsewhere. Each
+// answer is put on show as it comes.
 export function useFollowsChoice(
   subscriptionId: string,
   onAnswer: (subscription: Subscription) => void,
 ): FollowsChoice {
-  const [wanted, setWanted] = useState<Follows>();
+  const [wanted, setWanted] = useState<Wanted>({});
   const [refusal, setRefusal] = useState<string>();
   const sending = useRef(false);
-  const latest = useRef<Follows>(undefined);
+  // The presses made while one was sent, and the last sent of each kind since the reader began
+  // pressing.
+  const waiting = useRef<Wanted>({});
+  const sent = useRef<Wanted>({});
 
-  function send(follows: Follows) {
+  function send(asked: Wanted) {
     sending.current = true;
-    chooseFollows(subscriptionId, follows).then(
+    sent.current = { ...sent.current, ...asked };
+    const request =
+      asked.way !== undefined
+        ? chooseWay(subscriptionId, asked.way)
+        : pauseSubscription(subscriptionId, asked.paused === true);
+    request.then(
       (answer) => {
         onAnswer(answer);
-        answered(follows, undefined);
+        answered(undefined);
       },
-      (error: unknown) => answered(follows, requestReason(error)),
+      (error: unknown) => answered(requestReason(error)),
     );
   }
 
-  function answered(sent: Follows, reason: string | undefined) {
+  function answered(reason: string | undefined) {
     sending.current = false;
     setRefusal(reason);
-    const later = latest.current;
-    if (later !== undefined && later !== sent) {
-      send(later);
+    const { way, paused } = waiting.current;
+    waiting.current = {};
+    const later = [
+      ...(way !== undefined && way !== sent.current.way ? [{ way }] : []),
+      ...(paused !== undefined && paused !== sent.current.paused ? [{ paused }] : []),
+    ];
+    const [next, after] = later;
+    if (next !== undefined) {
+      waiting.current = after ?? {};
+      send(next);
       return;
     }
-    latest.current = undefined;
-    setWanted(undefined);
+    setWanted({});
   }
 
-  function choose(follows: Follows) {
-    latest.current = follows;
-    setWanted(follows);
+  function ask(asked: Wanted) {
+    setWanted((before) => ({ ...before, ...asked }));
     setRefusal(undefined);
-    if (!sending.current) {
-      send(follows);
+    if (sending.current) {
+      waiting.current = { ...waiting.current, ...asked };
+    } else {
+      sent.current = {};
+      send(asked);
     }
   }
 
-  return { wanted, refusal, choose };
+  return {
+    wanted,
+    refusal,
+    pause: (paused) => ask({ paused }),
+    chooseWay: (way) => ask({ way }),
+  };
 }
 
 export function FollowsRefusal({ choice }: { choice: FollowsChoice }) {

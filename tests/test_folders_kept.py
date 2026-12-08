@@ -40,9 +40,10 @@ from tests.test_subscriptions_kept import (
 # the fields that tell an item's media and folder and a subscription's folder, keeps the rows
 # it held, and takes folders and placings as a library made now does.
 OWNERS = (LOCAL_OWNER, OTHER_OWNER)
-# The fields that entries and views of subscriptions have had since folders.
+# The fields that entries and views of subscriptions have had since folders, and the way a
+# paused subscription resumes with, which views have had since.
 ENTRY_FIELDS = frozenset({"media", "folder"})
-VIEW_FIELDS = frozenset({"folder"})
+VIEW_FIELDS = frozenset({"folder", "resumes"})
 
 
 def opened_before_folders(

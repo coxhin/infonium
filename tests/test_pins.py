@@ -13,6 +13,7 @@ from hypothesis import strategies as st
 
 from infonium.library import LIBRARY_FILE, LOCAL_OWNER
 from infonium.note import note_passage_table, note_pin_table, note_table
+from infonium.subscriptions.subscription import resumption_table
 from tests.library_before_digest_styles import DATA_FOLDER
 from tests.library_before_pins import (
     ANSWERS,
@@ -396,9 +397,9 @@ def test_a_library_kept_before_pins_opened_twice_is_as_it_was_opened_once(
     app.stop()
     app.store.close()
     once = defined_tables(file)
-    assert set(once) - set(tables) == {note_pin_table.name}, (
-        f"P5: opening a library kept before pins added other tables than the pins': "
-        f"{sorted(set(once) - set(tables))}"
+    assert set(once) - set(tables) == {note_pin_table.name, resumption_table.name}, (
+        f"P5: opening a library kept before pins added other tables than the pins' and the ways "
+        f"paused subscriptions resume with: {sorted(set(once) - set(tables))}"
     )
     assert {table: once[table] for table in tables} == tables, (
         "P5: opening a library kept before pins changed how one of its tables is defined"

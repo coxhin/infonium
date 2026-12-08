@@ -122,6 +122,12 @@
   letter-spacing: -0.005em;
 }
 
+/* The heading takes the keyboard where the rows it would go back to are gone, for the keys to go
+   on from there; it is no control, and wears no ring. */
+.feeds-head h2:focus {
+  outline: none;
+}
+
 .feeds-scope {
   min-width: 0;
   color: var(--ink-2);

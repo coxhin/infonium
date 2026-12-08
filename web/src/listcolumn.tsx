@@ -1,19 +1,24 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ImportInto } from "./adding";
 import type { Browsing } from "./browsing";
 import { Brand } from "./brand";
-import { requestReason, type ItemEntry, type Subscription } from "./client";
+import {
+  isUnanswered,
+  requestReason,
+  unseenItems,
+  type ItemEntry,
+  type Subscription,
+} from "./client";
 import { CANCEL, OPENING, OPEN_SIDEBAR, RETRY } from "./commonwords";
 import { isNew } from "./entry";
 import { Interruption } from "./interruption";
 import { ItemList } from "./itemlist";
 import { isOverruled, keyboardIsNowhere, useOnLanding } from "./keyboarding";
 import { addressLink, addressNow, readScopeAddress, useAddress } from "./links";
-import type { Loaded } from "./loading";
+import { useWatched, type Loaded, type Watched } from "./loading";
 import type { SidebarLayout } from "./sidebarlayout";
 import {
   MEDIA_CHOICE_NAMES,
-  followed,
   keyOf,
   listed,
   selectionName,
@@ -25,6 +30,7 @@ import { moveSpace, readingPlace, spaceShown, useKeptPlaces } from "./spaces";
 import { withSubscription } from "./subscriptionlist";
 import { SubscribeForm, SubscribingHint } from "./subscriptions";
 import { SubscriptionPane } from "./subscriptionpane";
+import { checkKey } from "./subscriptionstate";
 import { useWords, type Say, type Words } from "./words";
 import "./listcolumn.css";
 
@@ -115,33 +121,39 @@ function failure(read: Read): string {
   return read.loaded.state === "failed" ? read.loaded.reason : "";
 }
 
-// Whether the list of the subscription selected holds its new items alone: from when the reading
-// space's address asks for them (#/read/subscriptions/{id}/new) until the reader lists all of
-// them, the address names the subscription without asking for them, or another is selected. An
-// item opened meanwhile leaves the list as it is. Listing all of them puts the subscription's
-// address in place of one that asks for its new items, without a step of its own.
+// Whether the list of the subscription selected holds its new items alone: while the reading
+// space's address asks for them (#/read/subscriptions/{id}/new), and after, while an item opened
+// from them is open, until the reader lists all of them, the address names a scope, as the
+// subscription's own, or the selection leaves the subscription. The address asks for them however
+// late the selection follows it, as on the reading space's first drawing. Listing all of them puts
+// the subscription's address in place of one that asks for its new items, without a step of its
+// own.
 function useFreshOnly(selection: Selection): { freshOnly: boolean; listAll: () => void } {
   const place = readingPlace(useAddress(), useKeptPlaces());
   const subscriptionId = selection.kind === "subscription" ? selection.subscriptionId : undefined;
-  const [asked, setAsked] = useState(() =>
-    place.kind === "fresh" ? place.subscriptionId : undefined,
-  );
+  // The subscription whose new items the address last asked for, kept for when it asks no more.
+  const [kept, setKept] = useState<string>();
   const placeKey = addressLink({ page: "read", place });
   useEffect(() => {
     if (place.kind === "fresh") {
-      setAsked(place.subscriptionId);
+      setKept(place.subscriptionId);
     } else if (place.kind === "scope") {
-      setAsked(undefined);
+      setKept(undefined);
     }
   }, [placeKey]);
+  const selected = useRef(subscriptionId);
   useEffect(() => {
-    if (asked !== undefined && asked !== subscriptionId) {
-      setAsked(undefined);
+    const before = selected.current;
+    selected.current = subscriptionId;
+    if (before === kept && before !== subscriptionId) {
+      setKept(undefined);
     }
   }, [subscriptionId]);
+  const asked =
+    place.kind === "fresh" ? place.subscriptionId : place.kind === "scope" ? undefined : kept;
 
   function listAll() {
-    setAsked(undefined);
+    setKept(undefined);
     const now = addressNow();
     if (now.page === "read" && now.place.kind === "fresh" && subscriptionId !== undefined) {
       moveSpace(readScopeAddress({ kind: "subscription", subscriptionId }), "replace");
@@ -149,6 +161,37 @@ function useFreshOnly(selection: Selection): { freshOnly: boolean; listAll: () =
   }
 
   return { freshOnly: subscriptionId !== undefined && asked === subscriptionId, listAll };
+}
+
+const NO_ITEMS: ReadonlySet<string> = new Set();
+
+// The items a subscription's count of new items counts, read while its new items alone are listed:
+// as they are first listed, and again as the list of subscriptions sees that count or a check of
+// the subscription change; not while the reading space is out of sight.
+function useUnseen(
+  subscriptionId: string | undefined,
+  listed: Subscription | undefined,
+  resting: boolean,
+): Watched<ReadonlySet<string>> {
+  const load = useCallback(
+    async () =>
+      subscriptionId === undefined ? NO_ITEMS : new Set(await unseenItems(subscriptionId)),
+    [subscriptionId],
+  );
+  const watched = useWatched(load, subscriptionId ?? "", () => false, {
+    unanswered: isUnanswered,
+    resting: resting || subscriptionId === undefined,
+  });
+  const told = listed === undefined ? "" : `${listed.unseen}|${checkKey(listed)}`;
+  const toldBefore = useRef({ subscriptionId, told });
+  useEffect(() => {
+    const before = toldBefore.current;
+    toldBefore.current = { subscriptionId, told };
+    if (before.subscriptionId === subscriptionId && before.told !== told) {
+      watched.readNow();
+    }
+  }, [subscriptionId, told]);
+  return watched;
 }
 
 // The list column: under a head that names the selection and the media and counts the items
@@ -269,15 +312,30 @@ export function ListColumn({
   const { freshOnly, listAll } = useFreshOnly(selection);
   // The subscription selected is not read while another space is on show.
   const resting = spaceShown(useAddress()) !== "read";
+  const paneListed = subscriptionList.find(
+    (subscription) => subscription.id === pane?.subscriptionId,
+  );
+  // Its new items alone are those its count of new items counts, whichever subscription brought
+  // them, but those seen since; they wait for the items and for which those are.
+  const unseen = useUnseen(
+    pane !== undefined && freshOnly ? pane.subscriptionId : undefined,
+    paneListed,
+    resting,
+  );
+  const unseenIds = unseen.loaded.state === "ready" ? unseen.loaded.value : NO_ITEMS;
   const freshEntries = useMemo(
     () =>
       pane !== undefined && freshOnly && entries.state === "ready"
-        ? entries.value.filter(
-            (entry) => followed(entry, present) === pane.subscriptionId && isNew(entry, seen),
-          )
+        ? entries.value.filter((entry) => unseenIds.has(entry.id) && isNew(entry, seen))
         : [],
-    [pane?.subscriptionId, freshOnly, entries, present, seen],
+    [pane?.subscriptionId, freshOnly, entries, unseenIds, seen],
   );
+  const freshLoaded: Loaded<ItemEntry[]> =
+    unseen.loaded.state === "ready"
+      ? entries
+      : unseen.loaded.state === "failed"
+        ? { state: "failed", reason: unseen.loaded.reason }
+        : { state: "loading" };
 
   function onSubscribed(subscription: Subscription) {
     setUnplaced(undefined);
@@ -362,7 +420,7 @@ export function ListColumn({
           resting={resting}
           sought={pane.sought}
           again={pane.again}
-          listed={subscriptionList.find((subscription) => subscription.id === pane.subscriptionId)}
+          listed={paneListed}
           heading={heading}
           selected={selected}
           seen={seen}
@@ -373,17 +431,22 @@ export function ListColumn({
           freshOnly={
             freshOnly
               ? {
-                  count: freshEntries.length,
+                  count:
+                    freshLoaded.state === "ready"
+                      ? freshEntries.length
+                      : freshLoaded.state === "loading"
+                        ? "reading"
+                        : "unread",
                   list: (
                     <ItemList
-                      entries={entries}
+                      entries={freshLoaded}
                       listed={freshEntries}
                       listKey={`${listKey}|new`}
                       importable={false}
                       importInto={undefined}
                       emptyText={say(NO_FRESH)}
-                      interrupted={interrupted}
-                      refusal={refusal}
+                      interrupted={interrupted || unseen.interrupted}
+                      refusal={refusal ?? unseen.refusal}
                       selected={selected}
                       seen={seen}
                       present={present}
@@ -392,7 +455,7 @@ export function ListColumn({
                       placer={placer}
                       onImported={onImported}
                       onEmptied={() => heading.current?.focus()}
-                      onRetry={onChanged}
+                      onRetry={unseen.loaded.state === "failed" ? unseen.readNow : onChanged}
                       onOpenFolder={(folderId) => browsing.select({ kind: "folder", folderId })}
                     />
                   ),
