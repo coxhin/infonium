@@ -345,9 +345,9 @@ def sound_in(directory: Path, token: str) -> AudioTrack:
 
 
 @contextmanager
-def kept_as_heard(audio: AudioTrack, directory: Path) -> Iterator[recording.Keeping]:
+def kept_as_heard(audio: AudioTrack, directory: Path) -> Iterator[recording.KeptSound]:
     # The sound of a recording kept as it is heard, with nothing to code.
-    yield recording.Keeping(audio, None)
+    yield recording.KeptAsHeard(audio)
 
 
 def stood_in(monkeypatch: pytest.MonkeyPatch) -> Recordings:

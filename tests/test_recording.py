@@ -4,6 +4,8 @@ import json
 import statistics
 import struct
 import subprocess
+import time
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
@@ -29,17 +31,23 @@ GAP = "asetpts='if(gte(N,60),PTS+2/TB,PTS)'"
 # Opus in one channel, alone in an MP4 file: sound as the library keeps it, by the name ffprobe
 # gives the reader of such files and the media type the reader is served.
 SPEECH = ("-ac", "1", "-c:a", "libopus", "-f", "mp4")
-# The same, at the rate the library codes speech at and with its index before its sound.
-KEPT_LIKE = ("-b:a", "24k", "-movflags", "+faststart", *SPEECH)
 MP4_FILE = "mov,mp4,m4a,3gp,3g2,mj2"
 KEPT_TYPE = "audio/mp4"
+# Opus coded as the library codes speech, at 24 kilobits a second held near that rate, and
+# written as the library writes it, in an MP4 file with its index before its sound.
+CODED_AS_KEPT = ("-c:a", "libopus", "-b:a", "24k", "-vbr", "constrained")
+WRITTEN_AS_KEPT = ("-movflags", "+faststart", "-f", "mp4")
+# The top of an MP4 file the library writes: its kind, its index, an empty box of room and its
+# sound.
+KEPT_LAYOUT = [b"ftyp", b"moov", b"free", b"mdat"]
 # Each recording as FFmpeg makes it, and how long its sound runs from its first packet to its
-# last: a gap in the times of its packets is kept as silence.
+# last: a gap in the times of its packets is kept as silence. Of the recordings of Opus, each
+# but the first differs in one thing from sound as the library keeps it: its file, its channels,
+# its gap or its rate.
 RECORDINGS = [
     ("sound.m4a", ("-c:a", "aac"), SECONDS),
     ("sound.mp3", ("-c:a", "libmp3lame"), SECONDS),
     ("sound.ogg", ("-c:a", "libvorbis"), SECONDS),
-    ("sound.opus", ("-c:a", "libopus"), SECONDS),
     ("sound.flac", ("-c:a", "flac"), SECONDS),
     ("sound.wav", ("-c:a", "pcm_s16le"), SECONDS),
     ("mp3.wav", ("-c:a", "libmp3lame", "-f", "wav"), SECONDS),
@@ -47,14 +55,16 @@ RECORDINGS = [
     ("gap.m4a", ("-af", GAP, "-c:a", "aac"), SECONDS + 2),
     ("gap.mka", ("-af", GAP, "-c:a", "aac"), SECONDS + 2),
     ("speech.mp4", SPEECH, SECONDS),
-    ("stereo.mp4", ("-ac", "2", "-c:a", "libopus", "-f", "mp4"), SECONDS),
-    ("gap.mp4", ("-af", GAP, *KEPT_LIKE), SECONDS + 2),
+    ("sound.opus", ("-ac", "1", *CODED_AS_KEPT), SECONDS),
+    ("stereo.mp4", ("-ac", "2", *CODED_AS_KEPT, *WRITTEN_AS_KEPT), SECONDS),
+    ("gap.mp4", ("-af", GAP, "-ac", "1", *CODED_AS_KEPT, *WRITTEN_AS_KEPT), SECONDS + 2),
     ("loud.mp4", ("-b:a", "128k", "-movflags", "+faststart", *SPEECH), SECONDS),
 ]
 MADE = [(name, output) for name, output, _ in RECORDINGS]
 # A second of a sound kept for speech holds at most so many bits: those of these recordings,
-# coded at 24 kilobits a second, hold about 25,000 to 40,000 with their index.
-SPEECH_BITS_AT_MOST = 45_000
+# coded at 24 kilobits a second, hold about 22,000 to 29,000 with their index, and 36,000 where
+# the coder does not hold their rate near that.
+SPEECH_BITS_AT_MOST = 32_000
 # A tone begins after silence, at a moment the test draws, in a recording of a rate it draws,
 # and is found where the decoded sound first passes half of its height. A coder's delay that a
 # player failed to undo would move it 6.5 ms for Opus and 23 ms for AAC.
@@ -71,8 +81,13 @@ BYTES_AFTER = b"<html><script></script></html>"
 # A picture so small and so seldom that a video of it and of a sound coded for speech holds no
 # more bits than the sound alone would hold.
 STILL = f"testsrc=size=16x16:rate=1:duration={SECONDS}"
-# A sound so long that its coding cannot end in the moments a test takes to look at it.
-LONG_SOUND = "sine=frequency=440:sample_rate=44100:duration=60"
+# A sound whose coding takes a few seconds, far longer than a test takes to look at it, how long
+# a test waits for a coding to come to a point, and how often it looks.
+LONG_SOUND = "sine=frequency=440:sample_rate=8000:duration=300"
+WAIT_SECONDS = 60.0
+LOOK_SECONDS = 0.02
+# The time a conversion may take, for a test that has a coding run past it.
+SHORT_LIMIT = 0.4
 
 
 def made(folder: Path, name: str, *output: str, inputs: tuple[str, ...] = (SOUND,)) -> Path:
@@ -139,7 +154,29 @@ def top_boxes(file: Path) -> list[bytes]:
 def is_whole(file: Path) -> bool:
     # Whether ffprobe reads a file whole: an MP4 file whose writer has not finished it lacks
     # its index.
-    return subprocess.run(["ffprobe", "-v", "error", str(file)], check=False).returncode == 0
+    read = subprocess.run(["ffprobe", "-v", "error", str(file)], check=False, capture_output=True)
+    return read.returncode == 0
+
+
+def comes_true(condition: Callable[[], bool]) -> bool:
+    # Whether a condition comes true within the time a test waits for a coding.
+    ends_by = time.monotonic() + WAIT_SECONDS
+    while not condition():
+        if time.monotonic() > ends_by:
+            return False
+        time.sleep(LOOK_SECONDS)
+    return True
+
+
+def boxes(*held: tuple[bytes, int]) -> bytes:
+    # The top of an MP4 file: a box of each kind given, holding as many bytes as given.
+    return b"".join(struct.pack(">I4s", 8 + size, kind) + bytes(size) for kind, size in held)
+
+
+def laid_out(*sizes: int) -> bytes:
+    # The top of an MP4 file laid out as the library writes one, each box holding as many bytes
+    # as given.
+    return boxes(*zip(KEPT_LAYOUT, sizes, strict=True))
 
 
 def assert_whole_from_zero(sound: dict[str, Any], called: str, runs: float) -> None:
@@ -163,7 +200,7 @@ def own_folder(parent: Path) -> Path:
 def kept_of(file: Path, folder: Path) -> recording.AudioTrack:
     # The sound the library keeps of a recording, heard and kept in a folder of its own.
     with recording.kept_meanwhile(recording.audio_track(file, folder), folder) as kept:
-        return kept.sound()
+        return kept.coded()
 
 
 def first_loud(file: Path) -> float:
@@ -195,6 +232,10 @@ def test_the_sound_of_a_recording_is_heard_whole_from_zero_without_a_break(
     assert sound["codec_type"] == "audio" and played, (
         f"browsers do not play the sound heard of {name}: {sound['codec_name']}"
     )
+    assert sound["format_name"] == MP4_FILE, (
+        f"the sound heard of {name} is not in an MP4 file, as its name and type say: "
+        f"{sound['format_name']}"
+    )
     assert_whole_from_zero(sound, f"the sound heard of {name}", runs)
     assert abs(recording.audio_length(audio) - runs) <= LENGTH_TOLERANCE, (
         "the length infonium reads of the heard sound is not the sound's"
@@ -202,12 +243,12 @@ def test_the_sound_of_a_recording_is_heard_whole_from_zero_without_a_break(
 
 
 @pytest.mark.parametrize(("name", "output", "runs"), RECORDINGS)
-def test_the_sound_kept_of_a_recording_is_opus_for_speech_index_first_whole_from_zero(
+def test_the_sound_kept_of_a_recording_is_in_the_form_the_library_keeps_sound_in(
     tmp_path: Path, name: str, output: tuple[str, ...], runs: float
 ) -> None:
-    """The sound kept of a recording is Opus in one channel alone in an MP4 file, in no more bits
-    than speech is coded in, with its index before its sound and nothing after it, and it starts
-    at zero and runs whole without a break."""
+    """The sound kept of a recording is in the form the library keeps sound in: Opus in one
+    channel, in no more bits than speech is coded in, alone in an MP4 file laid out as the
+    library writes one and served as such, starting at zero and running whole without a break."""
     kept = kept_of(made(tmp_path, name, *output), own_folder(tmp_path))
     sound = sound_report(kept.file)
     coded = (sound["format_name"], sound["codec_type"], sound["codec_name"], sound["channels"])
@@ -217,10 +258,8 @@ def test_the_sound_kept_of_a_recording_is_opus_for_speech_index_first_whole_from
     assert sound["bit_rate"] <= SPEECH_BITS_AT_MOST, (
         f"a second of the sound kept of {name} holds {sound['bit_rate']} bits"
     )
-    boxes = top_boxes(kept.file)
-    assert boxes.index(b"moov") < boxes.index(b"mdat") and boxes[-1] == b"mdat", (
-        f"the sound kept of {name} does not hold its index before its sound alone: {boxes}"
-    )
+    layout = top_boxes(kept.file)
+    assert layout == KEPT_LAYOUT, f"the sound kept of {name} is laid out as {layout}"
     assert kept.media_type == KEPT_TYPE, f"the sound kept of {name} is served as {kept.media_type}"
     assert_whole_from_zero(sound, f"the sound kept of {name}", runs)
 
@@ -251,11 +290,11 @@ def test_a_kept_sound_read_again_is_kept_as_it_is(
     ("variant", "written"),
     [("index after", INDEX_AFTER), ("fragments", IN_FRAGMENTS), ("bytes after", ())],
 )
-def test_opus_in_one_channel_not_written_as_the_library_writes_it_is_coded_anew(
+def test_opus_in_one_channel_not_written_as_the_library_writes_it_is_kept_written_so(
     tmp_path: Path, variant: str, written: tuple[str, ...]
 ) -> None:
     """A kept sound written again with its index after its sound, with its sound in fragments,
-    or with bytes after its end, is not kept as it came, but coded anew."""
+    or with bytes after its end, is not kept as it came, but written as the library writes one."""
     kept = kept_of(made(tmp_path, "sound.m4a", "-c:a", "aac"), own_folder(tmp_path))
     if written:
         came = rewritten(kept.file, "variant.mp4", *written)
@@ -266,6 +305,8 @@ def test_opus_in_one_channel_not_written_as_the_library_writes_it_is_coded_anew(
     assert again.file.read_bytes() != came.read_bytes(), (
         f"a kept sound written again with {variant} was kept as it came"
     )
+    layout = top_boxes(again.file)
+    assert layout == KEPT_LAYOUT, f"a kept sound written again with {variant} is kept as {layout}"
 
 
 @given(
@@ -298,7 +339,7 @@ def test_a_tone_begins_in_the_kept_sound_when_it_begins_in_the_recording(
     ("coded", "inputs"),
     [
         (("-c:a", "aac"), (PICTURE, SOUND)),
-        (KEPT_LIKE, (STILL, SOUND)),
+        (("-ac", "1", *CODED_AS_KEPT, *WRITTEN_AS_KEPT), (STILL, SOUND)),
     ],
 )
 def test_of_a_video_only_the_sound_is_kept(
@@ -310,23 +351,76 @@ def test_of_a_video_only_the_sound_is_kept(
     audio = recording.audio_track(video, tmp_path)
     assert stream_kinds(audio.file) == ["audio"], f"a video's picture was heard: {coded}"
     with recording.kept_meanwhile(audio, tmp_path) as kept:
-        sound = kept.sound()
+        sound = kept.coded()
     assert stream_kinds(sound.file) == ["audio"], f"a video's picture was kept: {coded}"
 
 
-def test_a_sound_is_coded_while_its_caller_goes_on_and_not_on_once_the_caller_fails(
-    tmp_path: Path,
-) -> None:
-    """The coding of a kept sound goes on while its caller does, and ends when the caller fails
-    before it is done."""
+def test_the_sound_kept_of_a_recording_is_coded_while_its_caller_goes_on(tmp_path: Path) -> None:
+    """The coding of the sound kept of a recording has not ended when its caller is let on, and
+    ends while the caller goes on without asking for the sound."""
     heard = recording.audio_track(
         made(tmp_path, "long.m4a", "-c:a", "aac", inputs=(LONG_SOUND,)), tmp_path
     )
-    with pytest.raises(LookupError), recording.kept_meanwhile(heard, tmp_path) as kept:
-        whole_at_once = is_whole(kept.track.file)
+    kept = tmp_path / recording.KEPT_SOUND_FILE
+    with recording.kept_meanwhile(heard, tmp_path):
+        whole_at_once = is_whole(kept)
+        whole_meanwhile = comes_true(lambda: is_whole(kept))
+    assert not whole_at_once, "the caller of a coding was let on only once the coding had ended"
+    assert whole_meanwhile, f"a coding did not end in {WAIT_SECONDS} s while its caller went on"
+
+
+def test_a_coding_under_way_when_its_caller_fails_is_ended(tmp_path: Path) -> None:
+    """A coding that has begun to write the kept sound when its caller fails is ended, and
+    leaves no whole sound."""
+    heard = recording.audio_track(
+        made(tmp_path, "long.m4a", "-c:a", "aac", inputs=(LONG_SOUND,)), tmp_path
+    )
+    kept = tmp_path / recording.KEPT_SOUND_FILE
+    with pytest.raises(LookupError), recording.kept_meanwhile(heard, tmp_path):
+        begun = comes_true(lambda: kept.exists() and kept.stat().st_size > 0)
         raise LookupError
-    assert not whole_at_once, "the caller of a coding waited for it to end"
-    assert not is_whole(kept.track.file), "a coding went on to its end after its caller failed"
+    assert begun, f"a coding wrote nothing of the kept sound in {WAIT_SECONDS} s"
+    assert not is_whole(kept), "a coding went on to its end after its caller failed"
+
+
+def test_a_coding_that_runs_past_its_time_fails_saying_that_time(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A coding that has not ended within the time a conversion may take, once its caller asks
+    for the kept sound, fails saying that time, however long the caller heard before it asked."""
+    heard = recording.audio_track(
+        made(tmp_path, "long.m4a", "-c:a", "aac", inputs=(LONG_SOUND,)), tmp_path
+    )
+    monkeypatch.setattr(recording, "CONVERSION_LIMIT_SECONDS", SHORT_LIMIT)
+    with (
+        pytest.raises(subprocess.TimeoutExpired) as raised,
+        recording.kept_meanwhile(heard, tmp_path) as kept,
+    ):
+        time.sleep(SHORT_LIMIT / 2)
+        kept.coded()
+    assert raised.value.timeout == SHORT_LIMIT, (
+        f"a coding that ran past {SHORT_LIMIT} s failed saying {raised.value.timeout} s"
+    )
+
+
+@pytest.mark.parametrize(
+    ("layout", "content", "holds"),
+    [
+        ("as the library writes it", laid_out(20, 300, 0, 500), True),
+        ("with something in its room", laid_out(20, 300, 40, 500), False),
+        ("with a box after its sound", laid_out(20, 300, 0, 500) + boxes((b"free", 0)), False),
+        ("with its sound cut short", laid_out(20, 300, 0, 500)[:-100], False),
+        ("ending before its sound", boxes(*zip(KEPT_LAYOUT[:3], (20, 300, 0), strict=True)), False),
+    ],
+)
+def test_only_a_file_laid_out_as_the_library_writes_one_holds_its_index_first(
+    tmp_path: Path, layout: str, content: bytes, holds: bool
+) -> None:
+    file = tmp_path / "boxes.mp4"
+    file.write_bytes(content)
+    assert recording.holds_index_first(file) == holds, (
+        f"a file laid out {layout} was {'not ' if holds else ''}taken for one the library writes"
+    )
 
 
 @pytest.mark.parametrize(("source", "coded"), [("sound.ogg", "libvorbis"), ("sound.m4a", "aac")])

@@ -224,12 +224,12 @@ def uploaded(file: Path, name: str) -> Source:
 
 
 def spoken_readout(
-    extractor: str, announcement: Announcement, transcript: Transcript, kept: recording.Keeping
+    extractor: str, announcement: Announcement, transcript: Transcript, kept: recording.KeptSound
 ) -> SpokenReadout:
     blocks = transcript_blocks(transcript)
     if not blocks:
         raise UnreadableSource(f"no speech in {announcement.title}")
-    sound = kept.sound()
+    sound = kept.coded()
     return SpokenReadout(
         extractor=extractor,
         extracted=Extracted(title=announcement.title, blocks=blocks),
@@ -248,7 +248,7 @@ def recognised_readout(
     # fails the reading before the words are recognised.
     with recording.kept_meanwhile(audio, directory) as kept:
         turns = speaker_turns(heard_turns(audio, engines.speakers))
-        kept.check()
+        kept.raise_failure()
         changes = [turn.start for turn in turns[1:]]
         transcript = speech.transcribe(audio, engines.recogniser, changes)
         return spoken_readout(

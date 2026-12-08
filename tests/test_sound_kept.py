@@ -36,11 +36,11 @@ def test_the_sound_of_a_recording_is_coded_while_it_is_heard(
     @contextmanager
     def coded_meanwhile(
         audio: recording.AudioTrack, directory: Path
-    ) -> Iterator[recording.Keeping]:
+    ) -> Iterator[recording.KeptSound]:
         coder = Thread(target=meeting.wait)
         coder.start()
         try:
-            yield recording.Keeping(audio, None)
+            yield recording.KeptAsHeard(audio)
         finally:
             coder.join()
 
@@ -69,10 +69,12 @@ def test_a_recording_whose_sound_is_not_coded_is_not_read(
     recognised: list[Path] = []
 
     @contextmanager
-    def failed_at_once(audio: recording.AudioTrack, directory: Path) -> Iterator[recording.Keeping]:
+    def failed_at_once(
+        audio: recording.AudioTrack, directory: Path
+    ) -> Iterator[recording.KeptSound]:
         with TemporaryFile() as complaints, subprocess.Popen(FAILING, stderr=complaints) as coder:
             coder.wait()
-            yield recording.Keeping(audio, (coder, complaints))
+            yield recording.CodedForKeeping(audio, coder, complaints)
 
     def transcribe(
         audio: recording.AudioTrack, recogniser: speech.Recogniser, changes: Sequence[float]
