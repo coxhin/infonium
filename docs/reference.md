@@ -199,7 +199,7 @@ Each space keeps its place. The browser remembers each space's scope, as it reme
 
 Choosing a scope in a sidebar replaces the address where it names a scope, so that Back does not step through the scopes chosen; where an item, a note or a subscription is open, the address stays on it. Opening an item, a note or a subscription adds a step, and so does a press on the switch. Back returns to the address before, in whichever space it lies, and shows that space as it was left; Forward goes again.
 
-An import that ends while another space is on show leaves the window and the keyboard there, and opens its item in the reading space for when that is shown again; while the reading space is on show, the item opens at once, a step of its own.
+A space out of sight is out of reach: a menu or a question opened in it closes as another space comes on show, as by Back, Forward or a link followed from the keyboard. An import that ends while another space is on show leaves the window and the keyboard there, and opens its item in the reading space for when that is shown again; while the reading space is on show, the item opens at once, a step of its own.
 
 ### The notes space
 

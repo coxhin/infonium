@@ -47,6 +47,7 @@ import {
   type SubscriptionsScope,
 } from "./links";
 import { LIST_INTERVAL_MS, reasonOf, useWatched, type Loaded, type Watched } from "./loading";
+import { InSight } from "./menu";
 import { useNotebookAsked } from "./notebook";
 import { openKeptNote } from "./notelist";
 import { NotesNav, NotesSpace } from "./notesspace";
@@ -700,7 +701,8 @@ function useScopesStanding({
   }, [loaded, notesKey, subscriptionsKey]);
 }
 
-// A space drawn, or the settings page: on show, or out of sight and reach while another is.
+// A space drawn, or the settings page: on show, or out of sight and reach while another is, with
+// the popups opened in it closed.
 function SpaceRegion({
   space,
   shown,
@@ -712,7 +714,7 @@ function SpaceRegion({
 }) {
   return (
     <div className="space" data-space={space} data-shown={space === shown} inert={space !== shown}>
-      {children}
+      <InSight value={space === shown}>{children}</InSight>
     </div>
   );
 }

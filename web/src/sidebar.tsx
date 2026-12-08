@@ -19,6 +19,7 @@ import { isOverruled, keyboardIsNowhere, useOnLanding, type Landing } from "./ke
 import { SETTINGS_LINK, SPACES, settingsLink, useAddress, type Space } from "./links";
 import type { Watched } from "./loading";
 import { MediaIcon } from "./mediaicon";
+import { InSight } from "./menu";
 import { OrderMenu } from "./ordermenu";
 import { useSidebarDrop } from "./sidebardrop";
 import { SHORTCUT_NAME, type SidebarLayout } from "./sidebarlayout";
@@ -235,11 +236,11 @@ function SettingsGroups({ onChosen }: { onChosen: () => void }) {
 // make a folder, and the order. On the settings page the link back to the space it was opened from
 // stands in the switch's place, and the page's groups under it. The part of a space drawn before
 // stays drawn while another space or the settings page is on show, out of sight and reach, so that
-// it keeps where it was scrolled. Shown as a column, or over the page, where a selection, Escape, a
-// press outside it or the keyboard leaving it closes it, and so do a subscription and the settings
-// begun from it, a group of the settings chosen and the way back from them; over the page it draws
-// the part of what is on show alone. Dragged onto it outside the folders, a subscription or an item
-// leaves its folder.
+// it keeps where it was scrolled, and the popups opened in it close. Shown as a column, or over the
+// page, where a selection, Escape, a press outside it or the keyboard leaving it closes it, and so
+// do a subscription and the settings begun from it, a group of the settings chosen and the way back
+// from them; over the page it draws the part of what is on show alone. Dragged onto it outside the
+// folders, a subscription or an item leaves its folder.
 function SidebarBody({
   overlaid,
   browsing,
@@ -397,7 +398,9 @@ function SidebarBody({
           data-shown={space === spaces.shown}
           inert={space !== spaces.shown}
         >
-          {space === "read" ? readingPart : spaces.navs[space]}
+          <InSight value={space === spaces.shown}>
+            {space === "read" ? readingPart : spaces.navs[space]}
+          </InSight>
         </div>
       ))}
       {spaces.shown === undefined && (
