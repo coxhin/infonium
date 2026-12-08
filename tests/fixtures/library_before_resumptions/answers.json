@@ -1,0 +1,770 @@
+{
+  "owners": {
+    "local": {
+      "items": [
+        {
+          "id": "f2d682163386deee987403717188e7f71d7a5f5130cab02cad27ee9b19dc6a84",
+          "origin": {
+            "kind": "subscribed",
+            "url": "https://pages.test/page/resume-paused-reads-0",
+            "called": "Posting resume-paused-reads-0",
+            "subscription": "968206e12202bf5b96f2179d57dfef78b1a6a10b275af17cede906591baf4308"
+          },
+          "reading": {
+            "kind": "read",
+            "title": "Posting resume-paused-reads-0",
+            "document": "574e626773c7333e0663d5fc93e929105692f11504ade2c29297ce64c61fcf0d",
+            "attempt": {
+              "kind": "settled"
+            }
+          },
+          "seen": null,
+          "media": "web",
+          "folder": null
+        },
+        {
+          "id": "8b9dd4fa6360a923f0c0a46d837286046e00c9f1cac8c20a371914ae733b4214",
+          "origin": {
+            "kind": "subscribed",
+            "url": "https://pages.test/page/resume-lists-0",
+            "called": "Posting resume-lists-0",
+            "subscription": "5d5ae5427cc45eaf3b3a016feca2972a83c34a31274524f9dc5d99f234116a3d"
+          },
+          "reading": {
+            "kind": "unread",
+            "attempt": {
+              "kind": "failed",
+              "reason": "https://pages.test/page/resume-lists-0 answered 404 Not Found"
+            }
+          },
+          "seen": null,
+          "media": null,
+          "folder": null
+        },
+        {
+          "id": "14777a33504bc9af9be43ac21b0f1d01dbac137f8a82b8cd0f5bfd627ccd2c5d",
+          "origin": {
+            "kind": "subscribed",
+            "url": "https://pages.test/page/resume-reads-1",
+            "called": "Posting resume-reads-1",
+            "subscription": "4421610905cf2d812d2aa5dd117416e5ba99873391053b3699900ff2f864f0d9"
+          },
+          "reading": {
+            "kind": "read",
+            "title": "Posting resume-reads-1",
+            "document": "8648d4e5b51c87a94e9ce8137f5bb6248b57fe515adf47edf9a92f5e0ff1600a",
+            "attempt": {
+              "kind": "settled"
+            }
+          },
+          "seen": null,
+          "media": "web",
+          "folder": null
+        },
+        {
+          "id": "63607a6eaf0366a2884000dee8d0f21f216cb9b59cb35b6e18273229e1904e16",
+          "origin": {
+            "kind": "subscribed",
+            "url": "https://pages.test/page/resume-reads-0",
+            "called": "Posting resume-reads-0",
+            "subscription": "4421610905cf2d812d2aa5dd117416e5ba99873391053b3699900ff2f864f0d9"
+          },
+          "reading": {
+            "kind": "read",
+            "title": "Posting resume-reads-0",
+            "document": "7915df26e3b89f377d3fa04e05ebea06fe85ae201b7e05548937f38d181041fd",
+            "attempt": {
+              "kind": "settled"
+            }
+          },
+          "seen": "2026-12-08T07:17:31.250442Z",
+          "media": "web",
+          "folder": null
+        }
+      ],
+      "entries": {
+        "f2d682163386deee987403717188e7f71d7a5f5130cab02cad27ee9b19dc6a84": {
+          "id": "f2d682163386deee987403717188e7f71d7a5f5130cab02cad27ee9b19dc6a84",
+          "origin": {
+            "kind": "subscribed",
+            "url": "https://pages.test/page/resume-paused-reads-0",
+            "called": "Posting resume-paused-reads-0",
+            "subscription": "968206e12202bf5b96f2179d57dfef78b1a6a10b275af17cede906591baf4308"
+          },
+          "reading": {
+            "kind": "read",
+            "title": "Posting resume-paused-reads-0",
+            "document": "574e626773c7333e0663d5fc93e929105692f11504ade2c29297ce64c61fcf0d",
+            "attempt": {
+              "kind": "settled"
+            }
+          },
+          "seen": null,
+          "media": "web",
+          "folder": null
+        },
+        "8b9dd4fa6360a923f0c0a46d837286046e00c9f1cac8c20a371914ae733b4214": {
+          "id": "8b9dd4fa6360a923f0c0a46d837286046e00c9f1cac8c20a371914ae733b4214",
+          "origin": {
+            "kind": "subscribed",
+            "url": "https://pages.test/page/resume-lists-0",
+            "called": "Posting resume-lists-0",
+            "subscription": "5d5ae5427cc45eaf3b3a016feca2972a83c34a31274524f9dc5d99f234116a3d"
+          },
+          "reading": {
+            "kind": "unread",
+            "attempt": {
+              "kind": "failed",
+              "reason": "https://pages.test/page/resume-lists-0 answered 404 Not Found"
+            }
+          },
+          "seen": null,
+          "media": null,
+          "folder": null
+        },
+        "14777a33504bc9af9be43ac21b0f1d01dbac137f8a82b8cd0f5bfd627ccd2c5d": {
+          "id": "14777a33504bc9af9be43ac21b0f1d01dbac137f8a82b8cd0f5bfd627ccd2c5d",
+          "origin": {
+            "kind": "subscribed",
+            "url": "https://pages.test/page/resume-reads-1",
+            "called": "Posting resume-reads-1",
+            "subscription": "4421610905cf2d812d2aa5dd117416e5ba99873391053b3699900ff2f864f0d9"
+          },
+          "reading": {
+            "kind": "read",
+            "title": "Posting resume-reads-1",
+            "document": "8648d4e5b51c87a94e9ce8137f5bb6248b57fe515adf47edf9a92f5e0ff1600a",
+            "attempt": {
+              "kind": "settled"
+            }
+          },
+          "seen": null,
+          "media": "web",
+          "folder": null
+        },
+        "63607a6eaf0366a2884000dee8d0f21f216cb9b59cb35b6e18273229e1904e16": {
+          "id": "63607a6eaf0366a2884000dee8d0f21f216cb9b59cb35b6e18273229e1904e16",
+          "origin": {
+            "kind": "subscribed",
+            "url": "https://pages.test/page/resume-reads-0",
+            "called": "Posting resume-reads-0",
+            "subscription": "4421610905cf2d812d2aa5dd117416e5ba99873391053b3699900ff2f864f0d9"
+          },
+          "reading": {
+            "kind": "read",
+            "title": "Posting resume-reads-0",
+            "document": "7915df26e3b89f377d3fa04e05ebea06fe85ae201b7e05548937f38d181041fd",
+            "attempt": {
+              "kind": "settled"
+            }
+          },
+          "seen": "2026-12-08T07:17:31.250442Z",
+          "media": "web",
+          "folder": null
+        }
+      },
+      "media_types": {
+        "f2d682163386deee987403717188e7f71d7a5f5130cab02cad27ee9b19dc6a84": "text/html",
+        "14777a33504bc9af9be43ac21b0f1d01dbac137f8a82b8cd0f5bfd627ccd2c5d": "text/html",
+        "63607a6eaf0366a2884000dee8d0f21f216cb9b59cb35b6e18273229e1904e16": "text/html"
+      },
+      "subscriptions": [
+        {
+          "id": "c202d672227fbec411c57f3b9810350a4166de991b7ff8ee9bbbba33bc95c873",
+          "address": "https://feeds.test/resume-failing.xml",
+          "feed": "https://feeds.test/resume-failing.xml",
+          "title": "Feed resume-failing",
+          "site": "https://feeds.test/resume-failing",
+          "added": "2026-11-27T08:00:05Z",
+          "follows": "paused",
+          "poll": {
+            "kind": "failed",
+            "at": "2026-11-27T08:00:06Z",
+            "reason": "the feed is not XML any more",
+            "failures": 1,
+            "due": "2026-11-27T09:00:06Z"
+          },
+          "postings": 1,
+          "unseen": 0,
+          "folder": null
+        },
+        {
+          "id": "b02fd4d8a96133d53fac3be2616691a21d9a9c95fa2e954829ae15d5bfb6a637",
+          "address": "https://feeds.test/resume-paused-lists.xml",
+          "feed": "https://feeds.test/resume-paused-lists.xml",
+          "title": "Feed resume-paused-lists",
+          "site": "https://feeds.test/resume-paused-lists",
+          "added": "2026-11-27T08:00:04Z",
+          "follows": "paused",
+          "poll": {
+            "kind": "settled",
+            "at": "2026-11-27T08:00:04Z",
+            "found": 1,
+            "due": "2026-11-27T09:00:04Z"
+          },
+          "postings": 1,
+          "unseen": 0,
+          "folder": null
+        },
+        {
+          "id": "968206e12202bf5b96f2179d57dfef78b1a6a10b275af17cede906591baf4308",
+          "address": "https://feeds.test/resume-paused-reads.xml",
+          "feed": "https://feeds.test/resume-paused-reads.xml",
+          "title": "Feed resume-paused-reads",
+          "site": "https://feeds.test/resume-paused-reads",
+          "added": "2026-11-27T08:00:03Z",
+          "follows": "paused",
+          "poll": {
+            "kind": "settled",
+            "at": "2026-11-27T08:00:03Z",
+            "found": 1,
+            "due": "2026-11-27T09:00:03Z"
+          },
+          "postings": 1,
+          "unseen": 1,
+          "folder": null
+        },
+        {
+          "id": "5d5ae5427cc45eaf3b3a016feca2972a83c34a31274524f9dc5d99f234116a3d",
+          "address": "https://feeds.test/resume-lists.xml",
+          "feed": "https://feeds.test/resume-lists.xml",
+          "title": "Feed resume-lists",
+          "site": "https://feeds.test/resume-lists",
+          "added": "2026-11-27T08:00:02Z",
+          "follows": "lists",
+          "poll": {
+            "kind": "settled",
+            "at": "2026-11-27T08:00:02Z",
+            "found": 2,
+            "due": "2026-11-27T09:00:02Z"
+          },
+          "postings": 2,
+          "unseen": 0,
+          "folder": null
+        },
+        {
+          "id": "4421610905cf2d812d2aa5dd117416e5ba99873391053b3699900ff2f864f0d9",
+          "address": "https://feeds.test/resume-reads.xml",
+          "feed": "https://feeds.test/resume-reads.xml",
+          "title": "Feed resume-reads",
+          "site": "https://feeds.test/resume-reads",
+          "added": "2026-11-27T08:00:01Z",
+          "follows": "reads",
+          "poll": {
+            "kind": "settled",
+            "at": "2026-11-27T08:00:01Z",
+            "found": 3,
+            "due": "2026-11-27T09:00:01Z"
+          },
+          "postings": 3,
+          "unseen": 1,
+          "folder": null
+        }
+      ],
+      "views": {
+        "c202d672227fbec411c57f3b9810350a4166de991b7ff8ee9bbbba33bc95c873": {
+          "id": "c202d672227fbec411c57f3b9810350a4166de991b7ff8ee9bbbba33bc95c873",
+          "address": "https://feeds.test/resume-failing.xml",
+          "feed": "https://feeds.test/resume-failing.xml",
+          "title": "Feed resume-failing",
+          "site": "https://feeds.test/resume-failing",
+          "added": "2026-11-27T08:00:05Z",
+          "follows": "paused",
+          "poll": {
+            "kind": "failed",
+            "at": "2026-11-27T08:00:06Z",
+            "reason": "the feed is not XML any more",
+            "failures": 1,
+            "due": "2026-11-27T09:00:06Z"
+          },
+          "postings": 1,
+          "unseen": 0,
+          "folder": null
+        },
+        "b02fd4d8a96133d53fac3be2616691a21d9a9c95fa2e954829ae15d5bfb6a637": {
+          "id": "b02fd4d8a96133d53fac3be2616691a21d9a9c95fa2e954829ae15d5bfb6a637",
+          "address": "https://feeds.test/resume-paused-lists.xml",
+          "feed": "https://feeds.test/resume-paused-lists.xml",
+          "title": "Feed resume-paused-lists",
+          "site": "https://feeds.test/resume-paused-lists",
+          "added": "2026-11-27T08:00:04Z",
+          "follows": "paused",
+          "poll": {
+            "kind": "settled",
+            "at": "2026-11-27T08:00:04Z",
+            "found": 1,
+            "due": "2026-11-27T09:00:04Z"
+          },
+          "postings": 1,
+          "unseen": 0,
+          "folder": null
+        },
+        "968206e12202bf5b96f2179d57dfef78b1a6a10b275af17cede906591baf4308": {
+          "id": "968206e12202bf5b96f2179d57dfef78b1a6a10b275af17cede906591baf4308",
+          "address": "https://feeds.test/resume-paused-reads.xml",
+          "feed": "https://feeds.test/resume-paused-reads.xml",
+          "title": "Feed resume-paused-reads",
+          "site": "https://feeds.test/resume-paused-reads",
+          "added": "2026-11-27T08:00:03Z",
+          "follows": "paused",
+          "poll": {
+            "kind": "settled",
+            "at": "2026-11-27T08:00:03Z",
+            "found": 1,
+            "due": "2026-11-27T09:00:03Z"
+          },
+          "postings": 1,
+          "unseen": 1,
+          "folder": null
+        },
+        "5d5ae5427cc45eaf3b3a016feca2972a83c34a31274524f9dc5d99f234116a3d": {
+          "id": "5d5ae5427cc45eaf3b3a016feca2972a83c34a31274524f9dc5d99f234116a3d",
+          "address": "https://feeds.test/resume-lists.xml",
+          "feed": "https://feeds.test/resume-lists.xml",
+          "title": "Feed resume-lists",
+          "site": "https://feeds.test/resume-lists",
+          "added": "2026-11-27T08:00:02Z",
+          "follows": "lists",
+          "poll": {
+            "kind": "settled",
+            "at": "2026-11-27T08:00:02Z",
+            "found": 2,
+            "due": "2026-11-27T09:00:02Z"
+          },
+          "postings": 2,
+          "unseen": 0,
+          "folder": null
+        },
+        "4421610905cf2d812d2aa5dd117416e5ba99873391053b3699900ff2f864f0d9": {
+          "id": "4421610905cf2d812d2aa5dd117416e5ba99873391053b3699900ff2f864f0d9",
+          "address": "https://feeds.test/resume-reads.xml",
+          "feed": "https://feeds.test/resume-reads.xml",
+          "title": "Feed resume-reads",
+          "site": "https://feeds.test/resume-reads",
+          "added": "2026-11-27T08:00:01Z",
+          "follows": "reads",
+          "poll": {
+            "kind": "settled",
+            "at": "2026-11-27T08:00:01Z",
+            "found": 3,
+            "due": "2026-11-27T09:00:01Z"
+          },
+          "postings": 3,
+          "unseen": 1,
+          "folder": null
+        }
+      },
+      "postings": {
+        "c202d672227fbec411c57f3b9810350a4166de991b7ff8ee9bbbba33bc95c873": [
+          {
+            "number": 1,
+            "title": "Posting resume-failing-0",
+            "address": "https://pages.test/page/resume-failing-0",
+            "published": null,
+            "admission": {
+              "kind": "unadmitted"
+            }
+          }
+        ],
+        "b02fd4d8a96133d53fac3be2616691a21d9a9c95fa2e954829ae15d5bfb6a637": [
+          {
+            "number": 1,
+            "title": "Posting resume-paused-lists-0",
+            "address": "https://pages.test/page/resume-paused-lists-0",
+            "published": null,
+            "admission": {
+              "kind": "unadmitted"
+            }
+          }
+        ],
+        "968206e12202bf5b96f2179d57dfef78b1a6a10b275af17cede906591baf4308": [
+          {
+            "number": 1,
+            "title": "Posting resume-paused-reads-0",
+            "address": "https://pages.test/page/resume-paused-reads-0",
+            "published": null,
+            "admission": {
+              "kind": "admitted",
+              "item": {
+                "id": "f2d682163386deee987403717188e7f71d7a5f5130cab02cad27ee9b19dc6a84",
+                "origin": {
+                  "kind": "subscribed",
+                  "url": "https://pages.test/page/resume-paused-reads-0",
+                  "called": "Posting resume-paused-reads-0",
+                  "subscription": "968206e12202bf5b96f2179d57dfef78b1a6a10b275af17cede906591baf4308"
+                },
+                "reading": {
+                  "kind": "read",
+                  "title": "Posting resume-paused-reads-0",
+                  "document": "574e626773c7333e0663d5fc93e929105692f11504ade2c29297ce64c61fcf0d",
+                  "attempt": {
+                    "kind": "settled"
+                  }
+                },
+                "seen": null,
+                "media": "web",
+                "folder": null
+              }
+            }
+          }
+        ],
+        "5d5ae5427cc45eaf3b3a016feca2972a83c34a31274524f9dc5d99f234116a3d": [
+          {
+            "number": 2,
+            "title": "Posting resume-lists-0",
+            "address": "https://pages.test/page/resume-lists-0",
+            "published": null,
+            "admission": {
+              "kind": "admitted",
+              "item": {
+                "id": "8b9dd4fa6360a923f0c0a46d837286046e00c9f1cac8c20a371914ae733b4214",
+                "origin": {
+                  "kind": "subscribed",
+                  "url": "https://pages.test/page/resume-lists-0",
+                  "called": "Posting resume-lists-0",
+                  "subscription": "5d5ae5427cc45eaf3b3a016feca2972a83c34a31274524f9dc5d99f234116a3d"
+                },
+                "reading": {
+                  "kind": "unread",
+                  "attempt": {
+                    "kind": "failed",
+                    "reason": "https://pages.test/page/resume-lists-0 answered 404 Not Found"
+                  }
+                },
+                "seen": null,
+                "media": null,
+                "folder": null
+              }
+            }
+          },
+          {
+            "number": 1,
+            "title": "Posting resume-lists-1",
+            "address": "https://pages.test/page/resume-lists-1",
+            "published": null,
+            "admission": {
+              "kind": "unadmitted"
+            }
+          }
+        ],
+        "4421610905cf2d812d2aa5dd117416e5ba99873391053b3699900ff2f864f0d9": [
+          {
+            "number": 3,
+            "title": "Posting resume-reads-0",
+            "address": "https://pages.test/page/resume-reads-0",
+            "published": null,
+            "admission": {
+              "kind": "admitted",
+              "item": {
+                "id": "63607a6eaf0366a2884000dee8d0f21f216cb9b59cb35b6e18273229e1904e16",
+                "origin": {
+                  "kind": "subscribed",
+                  "url": "https://pages.test/page/resume-reads-0",
+                  "called": "Posting resume-reads-0",
+                  "subscription": "4421610905cf2d812d2aa5dd117416e5ba99873391053b3699900ff2f864f0d9"
+                },
+                "reading": {
+                  "kind": "read",
+                  "title": "Posting resume-reads-0",
+                  "document": "7915df26e3b89f377d3fa04e05ebea06fe85ae201b7e05548937f38d181041fd",
+                  "attempt": {
+                    "kind": "settled"
+                  }
+                },
+                "seen": "2026-12-08T07:17:31.250442Z",
+                "media": "web",
+                "folder": null
+              }
+            }
+          },
+          {
+            "number": 2,
+            "title": "Posting resume-reads-1",
+            "address": "https://pages.test/page/resume-reads-1",
+            "published": null,
+            "admission": {
+              "kind": "admitted",
+              "item": {
+                "id": "14777a33504bc9af9be43ac21b0f1d01dbac137f8a82b8cd0f5bfd627ccd2c5d",
+                "origin": {
+                  "kind": "subscribed",
+                  "url": "https://pages.test/page/resume-reads-1",
+                  "called": "Posting resume-reads-1",
+                  "subscription": "4421610905cf2d812d2aa5dd117416e5ba99873391053b3699900ff2f864f0d9"
+                },
+                "reading": {
+                  "kind": "read",
+                  "title": "Posting resume-reads-1",
+                  "document": "8648d4e5b51c87a94e9ce8137f5bb6248b57fe515adf47edf9a92f5e0ff1600a",
+                  "attempt": {
+                    "kind": "settled"
+                  }
+                },
+                "seen": null,
+                "media": "web",
+                "folder": null
+              }
+            }
+          },
+          {
+            "number": 1,
+            "title": "Posting resume-reads-2",
+            "address": "https://pages.test/page/resume-reads-2",
+            "published": null,
+            "admission": {
+              "kind": "unadmitted"
+            }
+          }
+        ]
+      }
+    },
+    "f40a72fa1d8d480882e0fd22d7a26081": {
+      "items": [
+        {
+          "id": "bc7355f1280c4ed6b5603c4aed64e25e36b24acc62aff61b799975ae1561fe79",
+          "origin": {
+            "kind": "subscribed",
+            "url": "https://pages.test/page/resume-their-reads-0",
+            "called": "Posting resume-their-reads-0",
+            "subscription": "f6631655c31d390d5cdbe97f9bb95ae15d512eb654a777dded52d0908f1400ea"
+          },
+          "reading": {
+            "kind": "read",
+            "title": "Posting resume-their-reads-0",
+            "document": "a18c3ecf4db52375df0c2ea4e18fb5b16f917101060f620b209da57239b640f9",
+            "attempt": {
+              "kind": "settled"
+            }
+          },
+          "seen": null,
+          "media": "web",
+          "folder": null
+        },
+        {
+          "id": "9984fad4668fd105d1192c7e91b5a7e6e81991731f98e87ca56eebe8b372a986",
+          "origin": {
+            "kind": "subscribed",
+            "url": "https://pages.test/page/resume-reads-0",
+            "called": "Posting resume-reads-0",
+            "subscription": "dd3b66606e1723bb3c2cb6e2919ae916e7b7765351338e56a2947ea05fb3b077"
+          },
+          "reading": {
+            "kind": "read",
+            "title": "Posting resume-reads-0",
+            "document": "8042ce5462061a5acf5752df83ca441f3157b660656b1e8abfd909a60f84c3b8",
+            "attempt": {
+              "kind": "settled"
+            }
+          },
+          "seen": null,
+          "media": "web",
+          "folder": null
+        }
+      ],
+      "entries": {
+        "bc7355f1280c4ed6b5603c4aed64e25e36b24acc62aff61b799975ae1561fe79": {
+          "id": "bc7355f1280c4ed6b5603c4aed64e25e36b24acc62aff61b799975ae1561fe79",
+          "origin": {
+            "kind": "subscribed",
+            "url": "https://pages.test/page/resume-their-reads-0",
+            "called": "Posting resume-their-reads-0",
+            "subscription": "f6631655c31d390d5cdbe97f9bb95ae15d512eb654a777dded52d0908f1400ea"
+          },
+          "reading": {
+            "kind": "read",
+            "title": "Posting resume-their-reads-0",
+            "document": "a18c3ecf4db52375df0c2ea4e18fb5b16f917101060f620b209da57239b640f9",
+            "attempt": {
+              "kind": "settled"
+            }
+          },
+          "seen": null,
+          "media": "web",
+          "folder": null
+        },
+        "9984fad4668fd105d1192c7e91b5a7e6e81991731f98e87ca56eebe8b372a986": {
+          "id": "9984fad4668fd105d1192c7e91b5a7e6e81991731f98e87ca56eebe8b372a986",
+          "origin": {
+            "kind": "subscribed",
+            "url": "https://pages.test/page/resume-reads-0",
+            "called": "Posting resume-reads-0",
+            "subscription": "dd3b66606e1723bb3c2cb6e2919ae916e7b7765351338e56a2947ea05fb3b077"
+          },
+          "reading": {
+            "kind": "read",
+            "title": "Posting resume-reads-0",
+            "document": "8042ce5462061a5acf5752df83ca441f3157b660656b1e8abfd909a60f84c3b8",
+            "attempt": {
+              "kind": "settled"
+            }
+          },
+          "seen": null,
+          "media": "web",
+          "folder": null
+        }
+      },
+      "media_types": {
+        "bc7355f1280c4ed6b5603c4aed64e25e36b24acc62aff61b799975ae1561fe79": "text/html",
+        "9984fad4668fd105d1192c7e91b5a7e6e81991731f98e87ca56eebe8b372a986": "text/html"
+      },
+      "subscriptions": [
+        {
+          "id": "dd3b66606e1723bb3c2cb6e2919ae916e7b7765351338e56a2947ea05fb3b077",
+          "address": "https://feeds.test/resume-reads.xml",
+          "feed": "https://feeds.test/resume-reads.xml",
+          "title": "Feed resume-reads",
+          "site": "https://feeds.test/resume-reads",
+          "added": "2026-11-27T08:00:06Z",
+          "follows": "paused",
+          "poll": {
+            "kind": "settled",
+            "at": "2026-11-27T08:00:06Z",
+            "found": 3,
+            "due": "2026-11-27T09:00:06Z"
+          },
+          "postings": 3,
+          "unseen": 1,
+          "folder": null
+        },
+        {
+          "id": "f6631655c31d390d5cdbe97f9bb95ae15d512eb654a777dded52d0908f1400ea",
+          "address": "https://feeds.test/resume-their-reads.xml",
+          "feed": "https://feeds.test/resume-their-reads.xml",
+          "title": "Feed resume-their-reads",
+          "site": "https://feeds.test/resume-their-reads",
+          "added": "2026-11-27T08:00:06Z",
+          "follows": "reads",
+          "poll": {
+            "kind": "settled",
+            "at": "2026-11-27T08:00:06Z",
+            "found": 1,
+            "due": "2026-11-27T09:00:06Z"
+          },
+          "postings": 1,
+          "unseen": 1,
+          "folder": null
+        }
+      ],
+      "views": {
+        "dd3b66606e1723bb3c2cb6e2919ae916e7b7765351338e56a2947ea05fb3b077": {
+          "id": "dd3b66606e1723bb3c2cb6e2919ae916e7b7765351338e56a2947ea05fb3b077",
+          "address": "https://feeds.test/resume-reads.xml",
+          "feed": "https://feeds.test/resume-reads.xml",
+          "title": "Feed resume-reads",
+          "site": "https://feeds.test/resume-reads",
+          "added": "2026-11-27T08:00:06Z",
+          "follows": "paused",
+          "poll": {
+            "kind": "settled",
+            "at": "2026-11-27T08:00:06Z",
+            "found": 3,
+            "due": "2026-11-27T09:00:06Z"
+          },
+          "postings": 3,
+          "unseen": 1,
+          "folder": null
+        },
+        "f6631655c31d390d5cdbe97f9bb95ae15d512eb654a777dded52d0908f1400ea": {
+          "id": "f6631655c31d390d5cdbe97f9bb95ae15d512eb654a777dded52d0908f1400ea",
+          "address": "https://feeds.test/resume-their-reads.xml",
+          "feed": "https://feeds.test/resume-their-reads.xml",
+          "title": "Feed resume-their-reads",
+          "site": "https://feeds.test/resume-their-reads",
+          "added": "2026-11-27T08:00:06Z",
+          "follows": "reads",
+          "poll": {
+            "kind": "settled",
+            "at": "2026-11-27T08:00:06Z",
+            "found": 1,
+            "due": "2026-11-27T09:00:06Z"
+          },
+          "postings": 1,
+          "unseen": 1,
+          "folder": null
+        }
+      },
+      "postings": {
+        "dd3b66606e1723bb3c2cb6e2919ae916e7b7765351338e56a2947ea05fb3b077": [
+          {
+            "number": 3,
+            "title": "Posting resume-reads-0",
+            "address": "https://pages.test/page/resume-reads-0",
+            "published": null,
+            "admission": {
+              "kind": "admitted",
+              "item": {
+                "id": "9984fad4668fd105d1192c7e91b5a7e6e81991731f98e87ca56eebe8b372a986",
+                "origin": {
+                  "kind": "subscribed",
+                  "url": "https://pages.test/page/resume-reads-0",
+                  "called": "Posting resume-reads-0",
+                  "subscription": "dd3b66606e1723bb3c2cb6e2919ae916e7b7765351338e56a2947ea05fb3b077"
+                },
+                "reading": {
+                  "kind": "read",
+                  "title": "Posting resume-reads-0",
+                  "document": "8042ce5462061a5acf5752df83ca441f3157b660656b1e8abfd909a60f84c3b8",
+                  "attempt": {
+                    "kind": "settled"
+                  }
+                },
+                "seen": null,
+                "media": "web",
+                "folder": null
+              }
+            }
+          },
+          {
+            "number": 2,
+            "title": "Posting resume-reads-1",
+            "address": "https://pages.test/page/resume-reads-1",
+            "published": null,
+            "admission": {
+              "kind": "unadmitted"
+            }
+          },
+          {
+            "number": 1,
+            "title": "Posting resume-reads-2",
+            "address": "https://pages.test/page/resume-reads-2",
+            "published": null,
+            "admission": {
+              "kind": "unadmitted"
+            }
+          }
+        ],
+        "f6631655c31d390d5cdbe97f9bb95ae15d512eb654a777dded52d0908f1400ea": [
+          {
+            "number": 1,
+            "title": "Posting resume-their-reads-0",
+            "address": "https://pages.test/page/resume-their-reads-0",
+            "published": null,
+            "admission": {
+              "kind": "admitted",
+              "item": {
+                "id": "bc7355f1280c4ed6b5603c4aed64e25e36b24acc62aff61b799975ae1561fe79",
+                "origin": {
+                  "kind": "subscribed",
+                  "url": "https://pages.test/page/resume-their-reads-0",
+                  "called": "Posting resume-their-reads-0",
+                  "subscription": "f6631655c31d390d5cdbe97f9bb95ae15d512eb654a777dded52d0908f1400ea"
+                },
+                "reading": {
+                  "kind": "read",
+                  "title": "Posting resume-their-reads-0",
+                  "document": "a18c3ecf4db52375df0c2ea4e18fb5b16f917101060f620b209da57239b640f9",
+                  "attempt": {
+                    "kind": "settled"
+                  }
+                },
+                "seen": null,
+                "media": "web",
+                "folder": null
+              }
+            }
+          }
+        ]
+      }
+    }
+  }
+}

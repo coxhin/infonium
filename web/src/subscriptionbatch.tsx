@@ -1,5 +1,6 @@
 import { useId, useRef, useState } from "react";
 import {
+  pauseSubscription,
   pollSubscription,
   requestReason,
   unsubscribe,
@@ -17,7 +18,6 @@ import {
   UNSUBSCRIBE,
   UNSUBSCRIBING,
   WHAT_GOES,
-  pausedOrResumed,
 } from "./subscriptioncontrols";
 import { isPaused } from "./subscriptionscope";
 import { ENGLISH_LIST, useWords, type Say, type Words } from "./words";
@@ -186,7 +186,7 @@ export function SubscriptionBatch({
     run(
       (subscription) =>
         resume || !isPaused(subscription)
-          ? pausedOrResumed(subscription, !resume)
+          ? pauseSubscription(subscription.id, !resume)
           : Promise.resolve(subscription),
       onAnswer,
       resume ? RESUMED : PAUSED,

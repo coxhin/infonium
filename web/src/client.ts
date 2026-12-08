@@ -46,6 +46,7 @@ export type NoteDraft = Schemas["NoteDraft"];
 export type LinkedPassage = Schemas["LinkedPassage"];
 export type Subscription = Schemas["SubscriptionView"];
 export type Follows = Schemas["Follows"];
+export type Way = Schemas["Way"];
 export type Poll = Subscription["poll"];
 export type Posting = Schemas["PostingView"];
 export type Admission = Posting["admission"];
@@ -721,12 +722,23 @@ export function readSubscription(subscriptionId: string): Promise<Subscription> 
   );
 }
 
-// Sets how the subscription follows its feed from now on.
-export function chooseFollows(subscriptionId: string, follows: Follows): Promise<Subscription> {
+// Pauses the subscription, keeping the way it follows its feed, or resumes it with the way kept.
+export function pauseSubscription(subscriptionId: string, paused: boolean): Promise<Subscription> {
   return settled(
-    api.PUT("/api/subscriptions/{subscription_id}/follows", {
+    api.PUT("/api/subscriptions/{subscription_id}/paused", {
       params: { path: { subscription_id: subscriptionId } },
-      body: { follows },
+      body: { paused },
+    }),
+  );
+}
+
+// Sets the way the subscription follows its feed: at once, or, while it is paused, once it
+// resumes, which leaves it paused.
+export function chooseWay(subscriptionId: string, way: Way): Promise<Subscription> {
+  return settled(
+    api.PUT("/api/subscriptions/{subscription_id}/way", {
+      params: { path: { subscription_id: subscriptionId } },
+      body: { way },
     }),
   );
 }
