@@ -142,6 +142,24 @@ export interface paths {
         patch: operations["name_speaker_api_documents__document_id__speakers__speaker_id__patch"];
         trace?: never;
     };
+    "/api/flashes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Item Flashes */
+        get: operations["item_flashes_api_flashes_get"];
+        put?: never;
+        /** Ask Flashes */
+        post: operations["ask_flashes_api_flashes_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/folders": {
         parameters: {
             query?: never;
@@ -1138,6 +1156,61 @@ export interface components {
             /** Starts */
             starts: number;
         };
+        /**
+         * FlashCause
+         * @enum {string}
+         */
+        FlashCause: "busy" | "unreachable" | "refused" | "unusable" | "failed";
+        /** FlashFailed */
+        FlashFailed: {
+            cause: components["schemas"]["FlashCause"];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "failed";
+            /** Reason */
+            reason: string;
+        };
+        /** FlashQueued */
+        FlashQueued: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "queued";
+        };
+        /** FlashUnwritten */
+        FlashUnwritten: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "unwritten";
+        };
+        /** FlashWriting */
+        FlashWriting: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "writing";
+        };
+        /** FlashWritten */
+        FlashWritten: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "written";
+            /** Statements */
+            statements: string[];
+        };
+        /** FlashesAsked */
+        FlashesAsked: {
+            /** Items */
+            items: string[];
+        };
         /** FolderDraft */
         FolderDraft: {
             /** Name */
@@ -1279,6 +1352,13 @@ export interface components {
             reading: components["schemas"]["Unread"] | components["schemas"]["Read"];
             /** Seen */
             seen: string | null;
+        };
+        /** ItemFlash */
+        ItemFlash: {
+            /** Flash */
+            flash: components["schemas"]["FlashUnwritten"] | components["schemas"]["FlashQueued"] | components["schemas"]["FlashWriting"] | components["schemas"]["FlashWritten"] | components["schemas"]["FlashFailed"];
+            /** Item */
+            item: string;
         };
         /** ItemHighlights */
         ItemHighlights: {
@@ -1760,6 +1840,8 @@ export interface components {
         Preferences: {
             /** Answering Model */
             answering_model: string;
+            /** Auto Flash */
+            auto_flash: boolean;
             interface_language: components["schemas"]["InterfaceLanguage"];
             /** Reading Language */
             reading_language: string;
@@ -1772,6 +1854,8 @@ export interface components {
         PreferencesChange: {
             /** Answering Model */
             answering_model?: string | null;
+            /** Auto Flash */
+            auto_flash?: boolean | null;
             interface_language?: components["schemas"]["InterfaceLanguage"] | null;
             /** Reading Language */
             reading_language?: string | null;
@@ -2778,6 +2862,89 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Failure"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    item_flashes_api_flashes_get: {
+        parameters: {
+            query: {
+                /** @description The items whose flashes are asked about, by their ids; one id to each of them */
+                items: string[];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ItemFlash"][];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountRefusal"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    ask_flashes_api_flashes_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FlashesAsked"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ItemFlash"][];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountRefusal"];
                 };
             };
             /** @description Validation Error */

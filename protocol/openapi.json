@@ -641,6 +641,127 @@
         "title": "FirstUnderway",
         "type": "object"
       },
+      "FlashCause": {
+        "enum": [
+          "busy",
+          "unreachable",
+          "refused",
+          "unusable",
+          "failed"
+        ],
+        "title": "FlashCause",
+        "type": "string"
+      },
+      "FlashFailed": {
+        "properties": {
+          "cause": {
+            "$ref": "#/components/schemas/FlashCause"
+          },
+          "kind": {
+            "const": "failed",
+            "default": "failed",
+            "title": "Kind",
+            "type": "string"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "cause",
+          "reason"
+        ],
+        "title": "FlashFailed",
+        "type": "object"
+      },
+      "FlashQueued": {
+        "properties": {
+          "kind": {
+            "const": "queued",
+            "default": "queued",
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "title": "FlashQueued",
+        "type": "object"
+      },
+      "FlashUnwritten": {
+        "properties": {
+          "kind": {
+            "const": "unwritten",
+            "default": "unwritten",
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "title": "FlashUnwritten",
+        "type": "object"
+      },
+      "FlashWriting": {
+        "properties": {
+          "kind": {
+            "const": "writing",
+            "default": "writing",
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "title": "FlashWriting",
+        "type": "object"
+      },
+      "FlashWritten": {
+        "properties": {
+          "kind": {
+            "const": "written",
+            "default": "written",
+            "title": "Kind",
+            "type": "string"
+          },
+          "statements": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Statements",
+            "type": "array"
+          }
+        },
+        "required": [
+          "kind",
+          "statements"
+        ],
+        "title": "FlashWritten",
+        "type": "object"
+      },
+      "FlashesAsked": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 100,
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "FlashesAsked",
+        "type": "object"
+      },
       "FolderDraft": {
         "properties": {
           "name": {
@@ -1038,6 +1159,50 @@
           "folder"
         ],
         "title": "ItemEntry",
+        "type": "object"
+      },
+      "ItemFlash": {
+        "properties": {
+          "flash": {
+            "discriminator": {
+              "mapping": {
+                "failed": "#/components/schemas/FlashFailed",
+                "queued": "#/components/schemas/FlashQueued",
+                "unwritten": "#/components/schemas/FlashUnwritten",
+                "writing": "#/components/schemas/FlashWriting",
+                "written": "#/components/schemas/FlashWritten"
+              },
+              "propertyName": "kind"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/FlashUnwritten"
+              },
+              {
+                "$ref": "#/components/schemas/FlashQueued"
+              },
+              {
+                "$ref": "#/components/schemas/FlashWriting"
+              },
+              {
+                "$ref": "#/components/schemas/FlashWritten"
+              },
+              {
+                "$ref": "#/components/schemas/FlashFailed"
+              }
+            ],
+            "title": "Flash"
+          },
+          "item": {
+            "title": "Item",
+            "type": "string"
+          }
+        },
+        "required": [
+          "item",
+          "flash"
+        ],
+        "title": "ItemFlash",
         "type": "object"
       },
       "ItemHighlights": {
@@ -2178,6 +2343,10 @@
             "title": "Answering Model",
             "type": "string"
           },
+          "auto_flash": {
+            "title": "Auto Flash",
+            "type": "boolean"
+          },
           "interface_language": {
             "$ref": "#/components/schemas/InterfaceLanguage"
           },
@@ -2199,7 +2368,8 @@
           "reading_language",
           "translation_model",
           "answering_model",
-          "translate_on_opening"
+          "translate_on_opening",
+          "auto_flash"
         ],
         "title": "Preferences",
         "type": "object"
@@ -2217,6 +2387,17 @@
               }
             ],
             "title": "Answering Model"
+          },
+          "auto_flash": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Auto Flash"
           },
           "interface_language": {
             "anyOf": [
@@ -4145,6 +4326,115 @@
           }
         },
         "summary": "Name Speaker"
+      }
+    },
+    "/api/flashes": {
+      "get": {
+        "operationId": "item_flashes_api_flashes_get",
+        "parameters": [
+          {
+            "description": "The items whose flashes are asked about, by their ids; one id to each of them",
+            "in": "query",
+            "name": "items",
+            "required": true,
+            "schema": {
+              "description": "The items whose flashes are asked about, by their ids; one id to each of them",
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 100,
+              "title": "Items",
+              "type": "array"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ItemFlash"
+                  },
+                  "title": "Response Item Flashes Api Flashes Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountRefusal"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Item Flashes"
+      },
+      "post": {
+        "operationId": "ask_flashes_api_flashes_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FlashesAsked"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ItemFlash"
+                  },
+                  "title": "Response Ask Flashes Api Flashes Post",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountRefusal"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Ask Flashes"
       }
     },
     "/api/folders": {

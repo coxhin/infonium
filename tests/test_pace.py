@@ -14,6 +14,7 @@ from infonium.language_model import (
     LanguageModel,
     Message,
     Side,
+    background_glm_model,
     endable_glm_model,
     glm_model,
 )
@@ -37,6 +38,8 @@ GLM_MODEL = "glm-standin"
 GLM_FLASH = "glm-standin-flash"
 INSTRUCTIONS = "Count the words."
 PROMPT = "fog and rain"
+# What a request sent in the background asks, as a flash's that waits in its queue is sent.
+BACKGROUND_PROMPT = "rain and fog"
 # A pace so quick that only its pauses space the requests.
 UNHURRIED = 600_000
 # Pauses short enough for a test, and the longest twice the first and a little more, so that
@@ -214,3 +217,68 @@ def test_a_reply_that_ends_while_its_request_waits_for_its_turn_sends_nothing(
         f"a reply that ended while its request waited did not end so: {failures}"
     )
     assert len(arrivals) == 1, "a request was sent for a reply that had ended"
+
+
+def test_a_request_sent_in_the_background_takes_no_turn_that_a_readers_request_waits_for(
+    model: ModelStandin,
+) -> None:
+    # One turn a second. A reader's request takes the first; a request in the background, then
+    # another reader's, wait for the second, which the reader's takes; the one in the
+    # background is sent at the third.
+    arrivals: list[tuple[bool, float]] = []
+
+    def respond(asked: Asked) -> Reply:
+        arrivals.append((BACKGROUND_PROMPT in asked.text(), time.monotonic()))
+        return Reply(pieces=[TALLY.model_dump_json()])
+
+    model.reset(respond)
+    pace = Pace(requests_per_minute=60)
+    reader = endable_glm_model(GLM_MODEL, endpoint(pace))
+    background = background_glm_model(GLM_FLASH, endpoint(pace))
+    assert tallied(reader) == TALLY
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        waiting = pool.submit(
+            lambda: background.structured(INSTRUCTIONS, BACKGROUND_PROMPT, Tally).output
+        )
+        time.sleep(0.2)
+        read = pool.submit(tallied, reader)
+        assert (waiting.result(), read.result()) == (TALLY, TALLY)
+    assert [in_background for in_background, _ in arrivals] == [False, False, True], (
+        "a request sent in the background took a turn that a reader's request waited for"
+    )
+    waited = gaps([arrived for _, arrived in arrivals])
+    assert min(waited) >= 1.0 - EARLY, (
+        f"requests to GLM's endpoint came {waited} s apart, at a pace of one a second"
+    )
+
+
+def test_a_request_in_the_background_whose_reply_ends_while_it_waits_for_its_turn_sends_nothing(
+    model: ModelStandin, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(model_connection, "TURN_CHECK_SECONDS", 0.05)
+    arrivals: list[float] = []
+    model.reset(arriving(arrivals, lambda number: False))
+    background = background_glm_model(GLM_FLASH, endpoint(Pace(requests_per_minute=1)))
+    assert tallied(background) == TALLY
+    ending = Ending()
+    failures: list[BaseException] = []
+
+    def replying() -> None:
+        asked = [Message(side=Side.ASKER, text=BACKGROUND_PROMPT)]
+        events = background.replying(INSTRUCTIONS, asked, Tally, [], ending)
+        try:
+            list(events)
+        except ReplyEnded as failure:
+            failures.append(failure)
+
+    reply = threading.Thread(target=replying)
+    reply.start()
+    time.sleep(0.2)
+    ended = time.monotonic()
+    ending.end()
+    reply.join(timeout=5)
+    assert not reply.is_alive() and time.monotonic() - ended < 1.0, (
+        "a reply in the background that ended while its request waited went on waiting"
+    )
+    assert len(failures) == 1, f"a reply in the background that ended did not end so: {failures}"
+    assert len(arrivals) == 1, "a request was sent in the background for a reply that had ended"

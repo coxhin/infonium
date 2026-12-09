@@ -44,6 +44,7 @@ from pydantic import BaseModel, ConfigDict, SecretStr, ValidationError
 from infonium.model_connection import (
     Ending,
     Pace,
+    background_paced_http_client,
     endable_http_client,
     endable_paced_http_client,
     paced_http_client,
@@ -909,6 +910,21 @@ def endable_glm_model(name: str, endpoint: GlmEndpoint) -> LanguageModel:
         timeout=MODEL_TIMEOUT_SECONDS,
         max_retries=0,
         http_client=endable_paced_http_client(endpoint.pace),
+    )
+    return GlmLanguageModel(
+        client=client, name=name, reasoning_effort=endpoint.reasoning_effort(name)
+    )
+
+
+def background_glm_model(name: str, endpoint: GlmEndpoint) -> LanguageModel:
+    # The same, whose requests wait for the turns of the endpoint's pace that no reader's
+    # request waits for: the model of work that waits in a queue.
+    client = OpenAI(
+        base_url=endpoint.base_url,
+        api_key=endpoint.api_key.get_secret_value(),
+        timeout=MODEL_TIMEOUT_SECONDS,
+        max_retries=0,
+        http_client=background_paced_http_client(endpoint.pace),
     )
     return GlmLanguageModel(
         client=client, name=name, reasoning_effort=endpoint.reasoning_effort(name)

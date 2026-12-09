@@ -1,8 +1,9 @@
 # An owner's preferences: the language of the interface, the reading language that
 # translations are made into and digests written in, the models asked where a request names
-# none, and whether opening an item translates it. An owner keeps only what they chose; a
-# preference left unchosen follows its default, so that a change of the setting it defaults to
-# reaches every owner who never chose.
+# none, whether opening an item translates it, and whether the flash of an item a subscription
+# brings is written once it is read in. An owner keeps only what they chose; a preference left
+# unchosen follows its default, so that a change of the setting it defaults to reaches every
+# owner who never chose.
 import sqlalchemy
 from pydantic import BaseModel
 
@@ -25,6 +26,7 @@ preference_table = sqlalchemy.Table(
 
 DEFAULT_INTERFACE_LANGUAGE = InterfaceLanguage.CHINESE
 DEFAULT_TRANSLATE_ON_OPENING = False
+DEFAULT_AUTO_FLASH = False
 
 
 class Chosen(BaseModel):
@@ -35,6 +37,7 @@ class Chosen(BaseModel):
     translation_model: str | None = None
     answering_model: str | None = None
     translate_on_opening: bool | None = None
+    auto_flash: bool | None = None
 
 
 class Preferences(BaseModel):
@@ -44,6 +47,7 @@ class Preferences(BaseModel):
     translation_model: str
     answering_model: str
     translate_on_opening: bool
+    auto_flash: bool
 
 
 class Defaults(BaseModel):
@@ -85,6 +89,7 @@ def applied(chosen: Chosen, defaults: Defaults) -> Preferences:
             if chosen.translate_on_opening is None
             else chosen.translate_on_opening
         ),
+        auto_flash=DEFAULT_AUTO_FLASH if chosen.auto_flash is None else chosen.auto_flash,
     )
 
 

@@ -97,6 +97,7 @@ SERVICE_WORKERS = (
     "namer",
     "translator",
     "translation-request",
+    "flash-writer",
 )
 # How long that work may go on once the service has stopped and the test has let go of all it
 # held.
@@ -255,6 +256,8 @@ def start_app(
     made_poller = api.poller.__wrapped__
     made_language_model = api.language_model.__wrapped__
     made_answering_model = api.answering_model.__wrapped__
+    made_flash_model = api.flash_model.__wrapped__
+    made_flash_queue = api.flash_queue.__wrapped__
     made_glm_pace = api.glm_pace.__wrapped__
 
     def start(
@@ -292,12 +295,18 @@ def start_app(
         monkeypatch.setattr(api, "glm_pace", cache(made_glm_pace))
         monkeypatch.setattr(api, "language_model", cache(made_language_model))
         monkeypatch.setattr(api, "answering_model", cache(made_answering_model))
+        monkeypatch.setattr(api, "flash_model", cache(made_flash_model))
         monkeypatch.setattr(api.settings, "language", language)
-        # The namer takes the provider of models as it stands now: a test that gives it another
-        # model sets the namer's own, for setting the service's provider later does not reach it.
+        # The namer and the queue of flashes take the providers of models as they stand now: a
+        # test that gives either another model sets its own, for setting the service's provider
+        # later does not reach it.
         naming = made_namer()
         monkeypatch.setattr(api, "namer", lambda: naming)
-        reader = intake.Intake(store=store, readers=api.READERS, engines=engines, namer=naming)
+        flashing = made_flash_queue()
+        monkeypatch.setattr(api, "flash_queue", lambda: flashing)
+        reader = intake.Intake(
+            store=store, readers=api.READERS, engines=engines, namer=naming, flashes=flashing
+        )
         monkeypatch.setattr(api, "intake", lambda: reader)
         translating = made_translator()
         monkeypatch.setattr(api, "translator", lambda: translating)
