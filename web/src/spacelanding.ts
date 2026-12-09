@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef } from "react";
-import { nothingPressedYet, pressesSoFar } from "./keyboarding";
+import { keysSoFar, nothingPressedYet, pressesSoFar } from "./keyboarding";
 import type { Layer } from "./phone";
 import type { Page } from "./spaces";
 
@@ -76,6 +76,22 @@ const ITEM_HEADING = "main .reader :is(h1, h2, h3, h4, h5, h6)";
 const ITEM_ROW = '.library li[data-item] > a[aria-current="true"]';
 // What stands in for the item on the phone's third layer while the reader draws it: ‹ at its head.
 const ITEM_BACK = "main .layer-back";
+// What a note on the phone's third layer lands on, once its editor has drawn its head: ‹ there.
+const NOTE_BACK = ".note-head .layer-back";
+
+// The row of an item in the reading list, which the list shows for the item read last.
+function rowOf(itemId: string): string {
+  return `.library li[data-item="${CSS.escape(itemId)}"] > a`;
+}
+
+// Whether a key or the pointer has been pressed since the counts were taken.
+function pressedSince(counts: { presses: number; keys: number }): boolean {
+  return pressesSoFar() !== counts.presses || keysSoFar() !== counts.keys;
+}
+
+function countsNow(): { presses: number; keys: number } {
+  return { presses: pressesSoFar(), keys: keysSoFar() };
+}
 // How long the reader is waited for, to draw the item opened.
 const ITEM_WAIT_MS = 10_000;
 
@@ -125,14 +141,18 @@ function landOn(target: HTMLElement): void {
 }
 
 // While the reader draws the item, the keyboard stands in for it on the item's row, or until the
-// list has drawn that, on the list's heading; it goes on to the row once that is drawn, and to the
-// item's heading once that is, unless it has been moved, or the pointer pressed, meanwhile.
-// Returns what stops the wait.
+// list has drawn that, on the list's heading, or on the phone on ‹ at the item's head; it goes on
+// to the row once that is drawn, and to the item's heading once that is, unless it has been
+// moved, or a key or the pointer pressed, meanwhile. The reader may draw the item in a pane it
+// makes anew, which takes ‹ from the page and leaves the keyboard on the page itself: that is no
+// move of the reader's, and the keyboard lands again. Returns what stops the wait.
 function waitForItem(region: Element, first: HTMLElement): () => void {
-  const pressedThen = pressesSoFar();
+  const counts = countsNow();
   let standIn = first;
   const drawing = new MutationObserver(() => {
-    if (document.activeElement !== standIn || pressesSoFar() !== pressedThen) {
+    const held = document.activeElement;
+    const lost = !standIn.isConnected && (held === null || held === document.body);
+    if ((held !== standIn && !lost) || pressedSince(counts)) {
       stop();
       return;
     }
@@ -142,10 +162,42 @@ function waitForItem(region: Element, first: HTMLElement): () => void {
       landOn(heading);
       return;
     }
-    const row = drawnIn(region, ITEM_ROW);
-    if (row !== undefined && row !== standIn) {
-      landOn(row);
-      standIn = row;
+    const next = drawnIn(region, ITEM_ROW) ?? (lost ? drawnIn(region, ITEM_BACK) : undefined);
+    if (next !== undefined && next !== standIn) {
+      landOn(next);
+      standIn = next;
+    }
+  });
+  const timer = setTimeout(() => stop(), ITEM_WAIT_MS);
+  function stop() {
+    drawing.disconnect();
+    clearTimeout(timer);
+  }
+  drawing.observe(region, { childList: true, subtree: true });
+  return stop;
+}
+
+// On the phone the keyboard waits for what a layer draws after it comes on show, as a note's head
+// once its editor is drawn, and lands on it; where that is drawn anew, as the head is once the
+// note has been read, which leaves the keyboard on the page itself, it lands again. It waits so
+// unless the keyboard has been put somewhere meanwhile, or a key or the pointer pressed. Returns
+// what stops the wait.
+function waitFor(region: Element, selector: string, first: HTMLElement | undefined): () => void {
+  const counts = countsNow();
+  let landed = first;
+  const drawing = new MutationObserver(() => {
+    const held = document.activeElement;
+    const lost =
+      landed !== undefined && !landed.isConnected && (held === null || held === document.body);
+    const moved = landed === undefined ? !keyboardLeft() : held !== landed && !lost;
+    if (moved || pressedSince(counts)) {
+      stop();
+      return;
+    }
+    const found = landed === undefined || lost ? drawnIn(region, selector) : undefined;
+    if (found !== undefined) {
+      landOn(found);
+      landed = found;
     }
   });
   const timer = setTimeout(() => stop(), ITEM_WAIT_MS);
@@ -162,6 +214,7 @@ function land(
   page: Page,
   switched: boolean,
   itemOpen: boolean,
+  readLast: string | undefined,
   layer: Layer | undefined,
 ): (() => void) | undefined {
   const overThePage = firstDrawn(document.body, IN_THE_SIDEBAR_OVER_THE_PAGE);
@@ -182,7 +235,18 @@ function land(
       return item === undefined ? waitForItem(region, standIn) : undefined;
     }
   }
-  const row = page === "read" && layer === 2 ? drawnIn(region, ITEM_ROW) : undefined;
+  if (page === "notes" && layer === 3) {
+    const back = drawnIn(region, NOTE_BACK);
+    if (back !== undefined) {
+      landOn(back);
+    }
+    return waitFor(region, NOTE_BACK, back);
+  }
+  const row =
+    page === "read" && layer === 2
+      ? (drawnIn(region, ITEM_ROW) ??
+        (readLast === undefined ? undefined : drawnIn(region, rowOf(readLast))))
+      : undefined;
   const target = row ?? heading;
   if (target !== undefined) {
     landOn(target);
@@ -197,12 +261,18 @@ function land(
 // editor of a note handed over from the notes space is drawn beside the reader, which would take
 // the keyboard from what the jump opened; where what it landed on is drawn anew meanwhile, as the
 // list's heading is for a selection the address names, it lands again. On the phone it lands as
-// the layer on show changes too.
-export function useKeyboardLanding(page: Page, itemOpen: boolean, layer: Layer | undefined): void {
+// the layer on show changes too, on the reading tab's list on the row of the item open last.
+export function useKeyboardLanding(
+  page: Page,
+  itemId: string | undefined,
+  layer: Layer | undefined,
+): void {
   const at = `${page}|${layer ?? ""}`;
   const before = useRef(at);
-  const open = useRef(itemOpen);
-  open.current = itemOpen;
+  const open = useRef(itemId !== undefined);
+  open.current = itemId !== undefined;
+  const readLast = useRef(itemId);
+  readLast.current = itemId ?? readLast.current;
   useLayoutEffect(() => {
     if (before.current === at) {
       return undefined;
@@ -213,7 +283,7 @@ export function useKeyboardLanding(page: Page, itemOpen: boolean, layer: Layer |
     const landNow = () => {
       if (!nothingPressedYet() && keyboardLeft()) {
         stopWaiting?.();
-        stopWaiting = land(page, switched, open.current, layer);
+        stopWaiting = land(page, switched, open.current, readLast.current, layer);
       }
     };
     if (page === "read") {

@@ -932,7 +932,7 @@ function Spaces({
     settings: settingsGroup === undefined ? 1 : 2,
   };
   useLayerScrollKept(phone, page, atLayer[page], `${addressLink(address)}|${unaddressed ?? ""}`);
-  useKeyboardLanding(page, selected !== undefined, phone ? atLayer[page] : undefined);
+  useKeyboardLanding(page, selected, phone ? atLayer[page] : undefined);
   useScopesFollowed({
     phone,
     address,

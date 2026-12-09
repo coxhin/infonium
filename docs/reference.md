@@ -265,7 +265,7 @@ A jump from one tab to another switches to the tab of what it opens and puts tha
 
 In 订阅's list, 选择 at its head puts a box beside each subscription; the head then says 已选 N 个, between 取消 and 全选. A bar in the tab bar's place holds 暂停, 移到分类…, 立即检查 and 取消订阅, which act on the subscriptions chosen as above the computer's table.
 
-The keyboard reaches the tab bar after the layer on show. As a layer comes on show, the keyboard lands on its heading: a first layer's big title, a list's name, ‹ at a note's head, or in 阅读's list on the row of the item read last. A screen reader hears ‹ as 返回“…”, with the name of the layer above. With accounts on, what each tab keeps is the account's, and is forgotten as the account signs out.
+The keyboard reaches the tab bar after the layer on show. As a layer comes on show, the keyboard lands on its heading: a first layer's big title, a list's name, or ‹ at a note's head once the editor has drawn it. An item lands it on the item's heading once the reader has drawn it, and on ‹ until then. Back in 阅读's list it lands on the row of the item read last, where the list shows it, and else on the list's name. A screen reader hears ‹ as 返回“…”, with the name of the layer above. With accounts on, what each tab keeps is the account's, and is forgotten as the account signs out.
 
 ### The interface in English
 
