@@ -1,5 +1,6 @@
 import errno
 import json
+import logging
 import os
 import shutil
 import socket
@@ -12,16 +13,16 @@ from datetime import timedelta
 from http import HTTPStatus
 from itertools import pairwise
 from pathlib import Path
-from threading import Event
+from threading import Event, Thread
 from typing import Any
 
 import pytest
 import sqlalchemy
 from pydantic import SecretStr
 
-from infonium import api, flashes
+from infonium import api, flashes, library
 from infonium.flashes import asked_flash_table
-from infonium.library import LIBRARY_FILE, LOCAL_OWNER, item_identity
+from infonium.library import LIBRARY_FILE, LOCAL_OWNER, Library, digest_table, item_identity
 from infonium.reasons import MODEL_ENDPOINT, MODEL_FAILED
 from tests.feed_standin import FeedStandin
 from tests.library_before_digest_styles import DATA_FOLDER
@@ -56,6 +57,9 @@ FAILED = "failed"
 # How long a test waits to see that nothing more is asked of the model: a writer that had
 # a flash to write would have asked within a few milliseconds.
 QUIET_SECONDS = 0.5
+# How many times a flash is asked of its model before it fails: once more than the queue
+# pauses between them.
+ATTEMPTS = len(flashes.ATTEMPT_PAUSES_SECONDS) + 1
 # An endpoint that refuses every connection, as one whose service is down does.
 NOWHERE_HOST = "nowhere.test"
 NOWHERE_ENDPOINT = f"http://{NOWHERE_HOST}/v1"
@@ -410,12 +414,12 @@ FAILURES: dict[str, tuple[Reply | Rejection, str, int]] = {
     "asked too often": (
         Rejection(status=HTTPStatus.TOO_MANY_REQUESTS, body='{"error": "too many requests"}'),
         "busy",
-        flashes.ATTEMPTS,
+        ATTEMPTS,
     ),
     "out of capacity": (
         Rejection(status=HTTPStatus.SERVICE_UNAVAILABLE, body='{"error": "no capacity"}'),
         "busy",
-        flashes.ATTEMPTS,
+        ATTEMPTS,
     ),
     "refused": (
         Rejection(status=HTTPStatus.BAD_REQUEST, body='{"error": "the request is refused"}'),
@@ -425,9 +429,18 @@ FAILURES: dict[str, tuple[Reply | Rejection, str, int]] = {
     "failing": (
         Rejection(status=HTTPStatus.INTERNAL_SERVER_ERROR, body='{"error": "it broke"}'),
         "failed",
-        flashes.ATTEMPTS,
+        ATTEMPTS,
     ),
-    "unusable": (Reply(pieces=["Here is the flash you asked for."]), "unusable", flashes.ATTEMPTS),
+    "unusable": (Reply(pieces=["Here is the flash you asked for."]), "unusable", ATTEMPTS),
+    "of no statements": (
+        Reply(
+            pieces=[
+                json.dumps({"sections": [{"title": "快讯", "form": "paragraph", "statements": []}]})
+            ]
+        ),
+        "unusable",
+        ATTEMPTS,
+    ),
 }
 
 
@@ -511,6 +524,203 @@ def test_a_flash_that_failed_is_written_once_it_is_asked_for_again(app: App) -> 
     [state] = settled_flashes(app, [item])
     assert state["flash"] == written(title_of("again")), (
         f"a flash that failed and was asked for again was not written: {state}"
+    )
+
+
+def test_a_fault_of_infoniums_own_in_making_the_model_fails_the_flash_as_failed(
+    app: App, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def made(name: str) -> None:
+        raise TypeError("a fault of infonium's own")
+
+    monkeypatch.setattr(api.flash_queue(), "models", made)
+    [item] = read_items(app, "unmade")
+    asked_for(app, [item])
+    [state] = settled_flashes(app, [item])
+    assert (state["flash"]["kind"], state["flash"].get("cause")) == (FAILED, "failed"), (
+        f"a fault of infonium's own in making the model is not told as a failure: {state}"
+    )
+
+
+# Faults the writers meet.
+
+
+def flash_log(caplog: pytest.LogCaptureFixture, said: str) -> list[logging.LogRecord]:
+    # What the queue logged in the words given, as it logged it.
+    return [record for record in caplog.records if record.msg == said]
+
+
+def kept_flash_documents(app: App) -> list[str]:
+    # The documents that the library keeps a flash of, of every owner.
+    with app.store.every_owner() as across:
+        rows = across.rows(
+            sqlalchemy.select(digest_table.c.document_id).where(digest_table.c.style == FLASH)
+        )
+    return sorted(document for (document,) in rows)
+
+
+def held_document(app: App, item_id: str) -> str:
+    return str(app.client.get(f"/api/items/{item_id}").json()["reading"]["document"])
+
+
+def test_a_flash_written_while_the_librarys_file_is_busy_is_kept_once_it_is_free(
+    start_app: Callable[..., App],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    # Another writer holds the library's file past the wait as the first flash is to be kept:
+    # the flash waits, as written, and is kept once the file is free, without being asked of
+    # the model again; then the queue goes on.
+    monkeypatch.setattr(library, "AWAIT_WRITER", "PRAGMA busy_timeout = 100")
+    monkeypatch.setattr(flashes, "BUSY_PAUSE_SECONDS", 0.2)
+    app = start_app()
+    gate = Event()
+    app.model.reset(holding(gate, lambda title: True))
+    items = read_items(app, "busy", "after-busy")
+    asked_for(app, items)
+    requests_made(app, 1, "the request of the flash kept while the file is busy")
+    with closing(
+        sqlite3.connect(tmp_path / DATA_FOLDER / LIBRARY_FILE, timeout=0, isolation_level=None)
+    ) as other:
+        other.execute("BEGIN IMMEDIATE")
+        gate.set()
+        waited_for(
+            lambda: len(flash_log(caplog, flashes.BUSY)),
+            lambda busy: busy >= 2,
+            "the writer meeting the busy file twice",
+        )
+        assert kinds(flash_states(app, items)) == [WRITING, QUEUED], (
+            "a flash written while the library's file is busy is not told as being written"
+        )
+        other.execute("COMMIT")
+    states = settled_flashes(app, items)
+    assert [state["flash"] for state in states] == [
+        written(title_of("busy")),
+        written(title_of("after-busy")),
+    ], f"the flashes were not written once the library's file was free: {states}"
+    assert asked_titles(app) == [title_of("busy"), title_of("after-busy")], (
+        "a flash kept late for the busy file was asked of the model again"
+    )
+
+
+def test_a_fault_of_infoniums_own_in_keeping_a_flash_fails_it_and_the_queue_goes_on(
+    app: App, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    keep_digest = Library.keep_digest
+    faults: list[str] = []
+
+    def keeping(self: Library, digest: Any) -> None:
+        if not faults:
+            faults.append(digest.document_id)
+            raise RuntimeError("a fault of infonium's own")
+        keep_digest(self, digest)
+
+    monkeypatch.setattr(Library, "keep_digest", keeping)
+    app.model.reset(flash_reply)
+    items = read_items(app, "unkept", "after-unkept")
+    asked_for(app, items)
+    states = settled_flashes(app, items)
+    told = states[0]["flash"]
+    assert (told["kind"], told.get("cause")) == (FAILED, "failed"), (
+        f"a flash that could not be kept for a fault of infonium's own is not told as failed: "
+        f"{told}"
+    )
+    assert states[1]["flash"] == written(title_of("after-unkept")), (
+        f"the queue did not go on after a fault of infonium's own: {states[1]}"
+    )
+    [logged] = flash_log(caplog, flashes.FAULT)
+    assert logged.levelno == logging.ERROR and logged.exc_info is not None, (
+        "a fault of infonium's own is not logged as an error with its traceback"
+    )
+    asked_for(app, items[:1])
+    assert settled_flashes(app, items[:1])[0]["flash"] == written(title_of("unkept")), (
+        "a flash that failed for a fault of infonium's own was not written once asked for again"
+    )
+
+
+def test_a_flash_whose_item_is_gone_by_the_time_its_model_answers_is_let_go_quietly(
+    start_app: Callable[..., App], tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    # The item is deleted for good while its flash is written, as the library is left once it
+    # is: no item, no document, no flash asked for.
+    app = start_app()
+    gate = Event()
+    app.model.reset(holding(gate, lambda title: True))
+    gone, after = read_items(app, "gone", "after-gone")
+    asked_for(app, [gone, after])
+    requests_made(app, 1, "the request of the flash whose item goes")
+    with closing(
+        sqlite3.connect(tmp_path / DATA_FOLDER / LIBRARY_FILE, isolation_level=None)
+    ) as connection:
+        connection.execute("PRAGMA foreign_keys = OFF")
+        connection.execute("BEGIN IMMEDIATE")
+        connection.execute("DELETE FROM asked_flash WHERE item_id = ?", (gone,))
+        connection.execute("DELETE FROM document WHERE item_id = ?", (gone,))
+        connection.execute("DELETE FROM item WHERE id = ?", (gone,))
+        connection.execute("COMMIT")
+    gate.set()
+    [state] = settled_flashes(app, [after])
+    assert state["flash"] == written(title_of("after-gone")), (
+        f"the queue did not go on after the item of a flash being written was gone: {state}"
+    )
+    assert kept_flash_documents(app) == [held_document(app, after)], (
+        "a flash was kept of a document that is gone"
+    )
+    assert len(flash_log(caplog, flashes.GONE)) == 1, "the flash of a gone item was not let go"
+    assert not [
+        record
+        for record in caplog.records
+        if record.name == flashes.__name__ and record.levelno >= logging.WARNING
+    ], "a flash whose item was gone was told as a fault or a failure"
+
+
+def test_a_writer_that_ended_is_replaced_once_flashes_wait_again(app: App) -> None:
+    app.model.reset(flash_reply)
+    ended = Thread(target=lambda: None)
+    ended.start()
+    ended.join()
+    queue = api.flash_queue()
+    with queue.turn:
+        queue.writers[STANDIN_MODEL] = ended
+    [item] = read_items(app, "replaced")
+    asked_for(app, [item])
+    [state] = settled_flashes(app, [item])
+    assert state["flash"] == written(title_of("replaced")), (
+        f"a flash waiting for a model whose writer ended was not written: {state}"
+    )
+
+
+def test_an_item_read_again_while_its_flash_is_written_has_both_flashes_in_its_place(
+    app: App,
+) -> None:
+    # The flash written of the document the item held is kept for that document; the flash of
+    # the document it holds now is written next, before the flashes asked for after it.
+    gate = Event()
+    app.model.reset(holding(gate, lambda title: True))
+    item = app.read("/revised")
+    before = held_document(app, item)
+    [after] = read_items(app, "after-revised")
+    asked_for(app, [item, after])
+    requests_made(app, 1, "the request of the flash of the item read again")
+    response = app.client.post(f"/api/items/{item}/reading")
+    assert response.status_code == HTTPStatus.OK, response.text
+    app.settled(item)
+    now = held_document(app, item)
+    assert now != before, "the item read again holds the document it held"
+    gate.set()
+    states = settled_flashes(app, [item, after])
+    assert [state["flash"] for state in states] == [
+        written("Quillmoor revised"),
+        written(title_of("after-revised")),
+    ], f"the item read again is not told the flash of the document it holds now: {states}"
+    assert asked_titles(app) == [
+        "Quillmoor ledger",
+        "Quillmoor revised",
+        title_of("after-revised"),
+    ], "the flash of the item read again did not keep its place in the queue"
+    assert kept_flash_documents(app) == sorted([before, now, held_document(app, after)]), (
+        "the flash written of the document the item held is not kept for it"
     )
 
 

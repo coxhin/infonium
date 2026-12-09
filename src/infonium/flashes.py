@@ -16,7 +16,7 @@ from typing import Annotated, Literal
 
 import openai
 import sqlalchemy
-from pydantic import AwareDatetime, BaseModel, Field, TypeAdapter
+from pydantic import BaseModel, Field, TypeAdapter
 
 from infonium.citing import numbered_blocks
 from infonium.digest import (
@@ -34,18 +34,22 @@ from infonium.language_model import (
     Replied,
     Side,
     StructuredCompletion,
+    UnreachableModel,
+    UnstructuredCompletion,
 )
 from infonium.languages import reading_language
 from infonium.library import (
     Item,
     Library,
     LibraryStore,
+    NotInLibrary,
     OwnerTransaction,
     Read,
     ReadingKind,
     Subscribed,
     digest_table,
     field_path,
+    is_busy,
     item_table,
     kept_document_id,
     metadata,
@@ -59,12 +63,18 @@ from infonium.recipe import DigestStyle
 
 ASKED_FLASH_FORMAT = 1
 FLASH_STYLE = RecipeChoice(style=DigestStyle.FLASH)
-# How many times a flash is asked of its model before it fails, and how long the queue waits
-# before it asks again after a failure that a wait may mend: the model busy, its endpoint failing
-# or out of reach. A reply that could not be used is asked again at once; a request the endpoint
-# refused is not asked again.
-ATTEMPTS = 3
+# How long the queue waits after a failed attempt of a flash's model before it asks again,
+# where a wait may mend the failure: the model busy, its endpoint failing or out of reach. A
+# flash is asked of its model once more than there are pauses, three times in all, and then
+# fails. A reply that could not be used is asked again at once; a request the endpoint refused
+# is not asked again.
 ATTEMPT_PAUSES_SECONDS = (5.0, 15.0)
+# How long a writer waits before it looks again for a flash to write: where the library's file
+# was busy past the wait, as the poller and the indexer wait a round; and where a fault of
+# infonium's own left a flash waiting, so that a fault that lasts is met once a minute, never
+# without end.
+BUSY_PAUSE_SECONDS = 5.0
+FAULT_PAUSE_SECONDS = 60.0
 # What an endpoint answers while it is too busy to take a request: asked too often, out of
 # capacity for a while, or overloaded, as some endpoints say by a status of their own.
 OVERLOADED = 529
@@ -76,6 +86,13 @@ ASKED_AGAIN = "the flash of item %s is asked of %s again after attempt %d: %s"
 WRITTEN = "the flash of item %s is written by %s"
 NOT_WRITTEN = "the flash of item %s was not written by %s: %s"
 LET_GO = "the flash of item %s is not written: the item holds no document, or a flash already"
+GONE = "the flash of item %s is not kept: the document it was written of is gone"
+NO_STATEMENTS = "the model wrote a flash of no statements"
+FAULT = "the flash of item %s was not written by %s, for a fault of infonium's own"
+UNFAILED = "the flash of item %s could not be kept as failed: it waits till infonium starts again"
+BUSY = "the library's file is busy, so the flashes of %s wait: %s"
+QUEUE_UNREAD = "the flashes that wait for %s could not be read"
+UNWOKEN = "the models that flashes wait for could not be read"
 
 logger = logging.getLogger(__name__)
 
@@ -122,27 +139,24 @@ class FlashCause(StrEnum):
     FAILED = "failed"
 
 
-class QueuedFlash(Tagged):
-    # A flash waiting its turn, to be written in the reading language its owner read in when it
-    # was asked for.
+# A flash asked for, as the library keeps it until it is written: waiting its turn, to be
+# written in the reading language its owner read in when it was asked for; or failed, with why,
+# as the reader of its owner is told.
+class QueuedAsk(Tagged):
     kind: Literal[FlashKind.QUEUED] = FlashKind.QUEUED
     language: str
 
 
-class FailedFlash(Tagged):
-    # A flash whose writing failed: why, as the reader of its owner is told, and when.
+class FailedAsk(Tagged):
     kind: Literal[FlashKind.FAILED] = FlashKind.FAILED
     cause: FlashCause
     reason: str
-    failed: AwareDatetime
 
 
-AskedFlash = Annotated[QueuedFlash | FailedFlash, Field(discriminator="kind")]
+AskedFlash = Annotated[QueuedAsk | FailedAsk, Field(discriminator="kind")]
 ASKED_FLASH: TypeAdapter[AskedFlash] = TypeAdapter(AskedFlash)
 
-asked_kind = sqlalchemy.func.json_extract(
-    asked_flash_table.c.body, field_path((QueuedFlash, "kind"))
-)
+asked_kind = sqlalchemy.func.json_extract(asked_flash_table.c.body, field_path((QueuedAsk, "kind")))
 
 
 # How an item's flash stands, as a list shows it: not written; waiting in the queue; being
@@ -182,6 +196,12 @@ class ItemFlash(BaseModel):
     # An item read in, by its id, and how its flash stands.
     item: str
     flash: FlashState
+
+
+# What making a model raises where infonium lacks what it needs to reach the model's endpoint:
+# GLM's key, for one of GLM's models; for any other, the key that a client of the openai package
+# looks for.
+UNREACHABLE_MODEL = (UnreachableModel, openai.OpenAIError)
 
 
 class UnmadeModel(Exception):
@@ -277,7 +297,7 @@ class AskedFlashes:
             )
         )
 
-    def fail(self, item_id: str, flash: FailedFlash) -> None:
+    def fail(self, item_id: str, flash: FailedAsk) -> None:
         # A flash failed while it waited in the queue; one asked for anew or written meanwhile
         # stays as it is.
         self.connection.execute(
@@ -311,13 +331,55 @@ def held_flash(transaction: OwnerTransaction, item_id: str) -> Read | None:
     return None if written else reading
 
 
+def held_document(transaction: OwnerTransaction, item_id: str) -> tuple[Read, Document] | None:
+    # The reading of an item of the owner's that holds a document without a flash, with that
+    # document; none of any other item, or of one whose document is gone.
+    reading = held_flash(transaction, item_id)
+    if reading is None:
+        return None
+    try:
+        return reading, Library(transaction).owned_document(reading.document)
+    except NotInLibrary:
+        return None
+
+
+def holds(transaction: OwnerTransaction, item_id: str) -> str | None:
+    # The document an item of the owner's holds; none where it holds none, or is gone.
+    found = Library(transaction).sought(item_id)
+    return found[0].reading.document if found and isinstance(found[0].reading, Read) else None
+
+
+def kept_flash(transaction: OwnerTransaction, item_id: str, digest: Digest) -> bool:
+    # A flash written of an item's document is kept for that document, while the library holds
+    # it; whether it was. The flash asked for is let go where the item holds that document
+    # still, or none: an item read again meanwhile waits on in the queue, in the place it was
+    # asked for in, for the flash of the document it holds now.
+    library = Library(transaction)
+    try:
+        library.owned_document(digest.document_id)
+    except NotInLibrary:
+        kept = False
+    else:
+        library.keep_digest(digest)
+        kept = True
+    if holds(transaction, item_id) in {None, digest.document_id}:
+        AskedFlashes(transaction).drop(item_id)
+    return kept
+
+
 def flash_written(transaction: OwnerTransaction, document: Document) -> None:
     # The flash of a document was written for a reader, in the column beside the reader: where
     # its item holds that document still, the item's flash asked for before, waiting or failed,
     # is written now.
-    found = Library(transaction).sought(document.item_id)
-    if found and isinstance(found[0].reading, Read) and found[0].reading.document == document.id:
+    if holds(transaction, document.item_id) == document.id:
         AskedFlashes(transaction).drop(document.item_id)
+
+
+def drafted_statements(draft: DraftDigest) -> bool:
+    # Whether a model's draft says anything: a flash of no statement is no flash.
+    return any(
+        statement.text.strip() for section in draft.sections for statement in section.statements
+    )
 
 
 class FlashQueue:
@@ -329,6 +391,12 @@ class FlashQueue:
     # its attempts go, then kept as failed, and the queue goes on. Stopping the service ends the
     # flash being written, which waits in the queue again, and is written once the service starts
     # again; so does every flash that waited.
+    #
+    # A writer goes on whatever it meets. While the library's file is busy past the wait, the
+    # flash it writes waits on, and the writer looks again after a pause. A fault of infonium's
+    # own fails the flash it met, which the log tells of; a flash that cannot be kept as failed
+    # either waits untouched till the service starts again, so that its model is not asked of it
+    # without end. A writer that ended is replaced the next time flashes come to wait.
     def __init__(
         self,
         store: LibraryStore,
@@ -348,6 +416,9 @@ class FlashQueue:
         # The flashes being written now, by their owners and items: by a writer of the queue,
         # or for a reader who asked for the item's 快讯 in the column beside the reader.
         self.writing: set[tuple[str, str]] = set()
+        # The flashes that could be neither written nor kept as failed, by their owners and
+        # items, which no writer takes again till the service starts again.
+        self.stalled: set[tuple[str, str]] = set()
 
     def preferences(self, transaction: OwnerTransaction) -> Preferences:
         return applied(PreferenceShelf(transaction).chosen(), self.defaults())
@@ -356,7 +427,8 @@ class FlashQueue:
         # The flash of each item named that holds a document without one, and that is neither
         # waiting nor being written, waits in the queue from now on: to be written by the model
         # the owner's digests are written by, in the owner's reading language. One that failed is
-        # asked for again. Whether any came to wait.
+        # asked for again. Whether any came to wait, in which case the caller wakes the queue
+        # once the transaction has ended, as ask_for does.
         preferences = self.preferences(transaction)
         asked = AskedFlashes(transaction)
         with self.turn:
@@ -364,7 +436,7 @@ class FlashQueue:
         place = asked.last_place()
         queued = False
         for item_id in dict.fromkeys(item_ids):
-            if item_id in writing or isinstance(asked.asked(item_id), QueuedFlash):
+            if item_id in writing or isinstance(asked.asked(item_id), QueuedAsk):
                 continue
             if held_flash(transaction, item_id) is None:
                 continue
@@ -373,15 +445,25 @@ class FlashQueue:
                 item_id,
                 preferences.answering_model,
                 place,
-                QueuedFlash(language=preferences.reading_language),
+                QueuedAsk(language=preferences.reading_language),
             )
             queued = True
         return queued
 
+    def ask_for(self, owner: str, item_ids: Sequence[str]) -> list[ItemFlash]:
+        # The flashes of the owner's items named asked for, as ask does, in a transaction of
+        # their own, and written from then on; how each stands then.
+        with self.store.write_transaction(owner) as transaction:
+            queued = self.ask(transaction, item_ids)
+            states = self.states(transaction, item_ids)
+        if queued:
+            self.wake()
+        return states
+
     def read_in(self, transaction: OwnerTransaction, item: Item) -> bool:
         # An item was read in, in the transaction that keeps it: where a subscription brought it
         # and its owner has 自动写快讯 on, its flash waits in the queue from now on, to be written
-        # once the transaction has ended. Whether it came to wait.
+        # once the transaction has ended and the caller wakes the queue. Whether it came to wait.
         if not isinstance(item.origin, Subscribed):
             return False
         if not self.preferences(transaction).auto_flash:
@@ -428,9 +510,9 @@ class FlashQueue:
                 flash = FlashWriting()
             elif asked is not None:
                 match ASKED_FLASH.validate_json(asked):
-                    case QueuedFlash():
+                    case QueuedAsk():
                         flash = FlashQueued()
-                    case FailedFlash(cause=cause, reason=reason):
+                    case FailedAsk(cause=cause, reason=reason):
                         flash = FlashFailed(cause=cause, reason=reason)
             else:
                 flash = FlashUnwritten()
@@ -451,18 +533,28 @@ class FlashQueue:
                 self.turn.notify_all()
 
     def wake(self) -> None:
-        # Each model that flashes wait for has a writer, which looks for one to write.
-        with self.turn:
-            if self.closing.is_set():
-                return
+        # Each model that flashes wait for has a writer, which looks for one to write: a writer
+        # that ended is replaced. Where the models cannot be read, the writers that there are
+        # look again, and a model that has none gets one the next time.
+        try:
             with self.store.every_owner() as across:
                 models = across.rows(
                     sqlalchemy.select(asked_flash_table.c.model)
                     .where(asked_kind == FlashKind.QUEUED)
                     .distinct()
                 )
+        except Exception as fault:
+            if busy(fault):
+                logger.warning(BUSY, "every model", fault)
+            else:
+                logger.error(UNWOKEN, exc_info=fault)
+            models = []
+        with self.turn:
+            if self.closing.is_set():
+                return
             for (model,) in models:
-                if model not in self.writers:
+                writer = self.writers.get(model)
+                if writer is None or not writer.is_alive():
                     writer = Thread(
                         target=self.serve,
                         args=(model,),
@@ -484,10 +576,20 @@ class FlashQueue:
                 ending.end()
             self.turn.notify_all()
 
+    def paused(self, fault: Exception, model: str) -> bool:
+        # Whether the fault a writer met is the library's file busy past the wait; the writer
+        # then waits a while, as the flash it met waits on.
+        if not busy(fault):
+            return False
+        logger.warning(BUSY, model, fault)
+        self.closing.wait(BUSY_PAUSE_SECONDS)
+        return True
+
     def next_job(self, model: str, after: str | None) -> FlashJob | None:
         # The flash a writer of the model writes next: of the owner after the one it wrote for
         # last, in the order of their ids, among those whose flashes wait for it, the one asked
-        # for first. A flash being written for a reader waits till that writing ends.
+        # for first. A flash being written for a reader waits till that writing ends; one that
+        # stalled waits till the service starts again.
         with self.store.every_owner() as across:
             rows = across.rows(
                 sqlalchemy.select(
@@ -500,74 +602,98 @@ class FlashQueue:
             )
         firsts: dict[str, tuple[str, str]] = {}
         for owner, item_id, body in rows:
-            if owner not in firsts and (owner, item_id) not in self.writing:
+            held = (owner, item_id)
+            if owner not in firsts and held not in self.writing and held not in self.stalled:
                 firsts[owner] = (item_id, body)
         if not firsts:
             return None
         owners = sorted(firsts)
         owner = next((each for each in owners if after is not None and each > after), owners[0])
         item_id, body = firsts[owner]
-        language = QueuedFlash.model_validate_json(body).language
+        language = QueuedAsk.model_validate_json(body).language
         return FlashJob(owner=owner, item=item_id, model=model, language=language)
 
     def taken(self, model: str, served: str | None) -> tuple[FlashJob, Ending] | None:
         # The next flash for a writer of the model to write, once one waits, with what ends its
-        # writing; none once the service stops.
-        with self.turn:
-            while not self.closing.is_set():
-                job = self.next_job(model, served)
-                if job is not None:
-                    self.writing.add((job.owner, job.item))
-                    ending = Ending()
-                    self.endings[model] = ending
-                    return job, ending
-                self.turn.wait()
+        # writing; none once the service stops. Where the queue cannot be read, the writer
+        # looks again after a pause.
+        while not self.closing.is_set():
+            try:
+                with self.turn:
+                    while not self.closing.is_set():
+                        job = self.next_job(model, served)
+                        if job is not None:
+                            self.writing.add((job.owner, job.item))
+                            ending = Ending()
+                            self.endings[model] = ending
+                            return job, ending
+                        self.turn.wait()
+            except Exception as fault:
+                if not self.paused(fault, model):
+                    logger.error(QUEUE_UNREAD, model, exc_info=fault)
+                    self.closing.wait(FAULT_PAUSE_SECONDS)
         return None
 
     def serve(self, model: str) -> None:
         # The writer of a model: writes the flashes that wait for it until the service stops.
+        # A fault of infonium's own fails the flash it met, but one the service's stopping
+        # caused, which leaves the flash waiting.
         served: str | None = None
         while (taken := self.taken(model, served)) is not None:
             job, ending = taken
             served = job.owner
             try:
                 self.write(job, ending)
+            except Exception as fault:
+                if not self.closing.is_set() and not self.paused(fault, model):
+                    logger.error(FAULT, job.item, job.model, exc_info=fault)
+                    self.failed(job, fault, FlashCause.FAILED)
             finally:
                 with self.turn:
                     self.writing.discard((job.owner, job.item))
 
     def write(self, job: FlashJob, ending: Ending) -> None:
         # A flash of an item that holds no document any more, or a flash already, is let go
-        # unasked. A failure is kept, but one that the service's stopping caused, which leaves
-        # the flash waiting.
+        # unasked; so is one whose document is gone by the time its model answers. A failure of
+        # the model is kept, but one that the service's stopping caused, which leaves the flash
+        # waiting.
         with self.store.read_transaction(job.owner) as transaction:
-            reading = held_flash(transaction, job.item)
-            document = (
-                None if reading is None else Library(transaction).owned_document(reading.document)
-            )
-        if reading is None or document is None:
+            held = held_document(transaction, job.item)
+        if held is None:
             logger.info(LET_GO, job.item)
             with self.store.transaction(job.owner) as transaction:
                 AskedFlashes(transaction).drop(job.item)
             return
+        reading, document = held
         try:
             digest = self.written(job, reading.title, document, ending)
         except UnmadeModel as unmade:
             self.failed(job, unmade.failure, FlashCause.UNREACHABLE)
             return
-        except Exception as failure:
+        except MODEL_FAILURES as failure:
             if not self.closing.is_set():
                 self.failed(job, failure, cause_of(failure))
             return
-        with self.store.write_transaction(job.owner) as transaction:
-            Library(transaction).keep_digest(digest)
-            AskedFlashes(transaction).drop(job.item)
-        logger.info(WRITTEN, job.item, job.model)
+        if self.kept(job, digest):
+            logger.info(WRITTEN, job.item, job.model)
+        else:
+            logger.info(GONE, job.item)
+
+    def kept(self, job: FlashJob, digest: Digest) -> bool:
+        # The flash written is kept, as kept_flash keeps it, once the library's file is free:
+        # the model is not asked of it again while the file is busy. Whether it was kept.
+        while True:
+            try:
+                with self.store.write_transaction(job.owner) as transaction:
+                    return kept_flash(transaction, job.item, digest)
+            except Exception as fault:
+                if not self.paused(fault, job.model) or self.closing.is_set():
+                    raise
 
     def written(self, job: FlashJob, title: str, document: Document, ending: Ending) -> Digest:
         try:
             model = self.models(job.model)
-        except Exception as failure:
+        except UNREACHABLE_MODEL as failure:
             raise UnmadeModel(failure) from failure
         completion = self.replied(
             model,
@@ -590,16 +716,23 @@ class FlashQueue:
         self, model: LanguageModel, job: FlashJob, instructions: str, prompt: str, ending: Ending
     ) -> StructuredCompletion[DraftDigest]:
         # The model's reply, asked for again after a failure that is worth it, until the last
-        # attempt, whose failure is raised; and at once once the service stops.
+        # attempt, whose failure is raised; and at once once the service stops. A reply of no
+        # statements is one that could not be used.
         attempt = 1
         while True:
             try:
                 replies = model.replying(
                     instructions, [Message(side=Side.ASKER, text=prompt)], DraftDigest, [], ending
                 )
-                return next(event.completion for event in replies if isinstance(event, Replied))
+                completion = next(
+                    event.completion for event in replies if isinstance(event, Replied)
+                )
+                if not drafted_statements(completion.output):
+                    raise UnstructuredCompletion(NO_STATEMENTS)
+                return completion
             except MODEL_FAILURES as failure:
-                if attempt == ATTEMPTS or not is_worth_asking_again(failure) or ending.ended:
+                last = attempt > len(ATTEMPT_PAUSES_SECONDS)
+                if last or not is_worth_asking_again(failure) or ending.ended:
                     raise
                 logger.warning(ASKED_AGAIN, job.item, job.model, attempt, failure_reason(failure))
                 pause = ATTEMPT_PAUSES_SECONDS[attempt - 1]
@@ -608,10 +741,23 @@ class FlashQueue:
             attempt += 1
 
     def failed(self, job: FlashJob, failure: BaseException, cause: FlashCause) -> None:
+        # The flash is kept as failed, with why. While the library's file is busy it waits on,
+        # to be written again after a pause; where it cannot be kept as failed for another
+        # fault, it stalls.
         fault = None if isinstance(failure, MODEL_FAILURES) else failure
         logger.warning(NOT_WRITTEN, job.item, job.model, failure_reason(failure), exc_info=fault)
-        flash = FailedFlash(
-            cause=cause, reason=kept_reason(failure, job.owner), failed=datetime.now(UTC)
-        )
-        with self.store.transaction(job.owner) as transaction:
-            AskedFlashes(transaction).fail(job.item, flash)
+        flash = FailedAsk(cause=cause, reason=kept_reason(failure, job.owner))
+        try:
+            with self.store.transaction(job.owner) as transaction:
+                AskedFlashes(transaction).fail(job.item, flash)
+        except Exception as unkept:
+            if not self.paused(unkept, job.model):
+                logger.error(UNFAILED, job.item, exc_info=unkept)
+                with self.turn:
+                    self.stalled.add((job.owner, job.item))
+                self.closing.wait(FAULT_PAUSE_SECONDS)
+
+
+def busy(fault: Exception) -> bool:
+    # Whether a fault is the library's file held by another writer past the wait.
+    return isinstance(fault, sqlalchemy.exc.OperationalError) and is_busy(fault)

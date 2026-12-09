@@ -77,7 +77,6 @@ from infonium.document import (
     SpeakerName,
     SpeakerNumber,
     Tagged,
-    ToldFailure,
     error_text,
     is_recording,
     speaker_numbers,
@@ -109,6 +108,7 @@ from infonium.language_model import (
     GlmEndpoint,
     LanguageModel,
     UnmeteredCompletion,
+    UnreachableModel,
     UnstructuredCompletion,
     background_glm_model,
     endable_glm_model,
@@ -401,11 +401,6 @@ def account_store() -> AccountStore:
 @cache
 def throttle() -> Throttle:
     return Throttle(clock=partial(datetime.now, UTC))
-
-
-class UnreachableModel(ToldFailure):
-    # infonium lacks what it needs to reach the model's endpoint.
-    pass
 
 
 def offered_models() -> list[str]:
@@ -1598,12 +1593,7 @@ def ask_flashes(asked: FlashesAsked, owner: Owner) -> list[ItemFlash]:
     # nor is being written, waits in the queue to be written in the background by the model
     # that writes the owner's digests, in the owner's reading language; one that failed is
     # asked for again. Answers how each stands then, as GET does.
-    with library_store().write_transaction(owner) as transaction:
-        queued = flash_queue().ask(transaction, asked.items)
-        states = flash_queue().states(transaction, asked.items)
-    if queued:
-        flash_queue().wake()
-    return states
+    return flash_queue().ask_for(owner, asked.items)
 
 
 @app.get("/api/items/{item_id}/translation", responses=NOT_IN_LIBRARY)

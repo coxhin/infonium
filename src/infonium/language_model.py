@@ -41,6 +41,7 @@ from openai.types.responses.response import IncompleteDetails
 from openai.types.shared import ReasoningEffort
 from pydantic import BaseModel, ConfigDict, SecretStr, ValidationError
 
+from infonium.document import ToldFailure
 from infonium.model_connection import (
     Ending,
     Pace,
@@ -164,6 +165,11 @@ class UnstructuredCompletion(Exception):
 
 
 class UnmeteredCompletion(Exception):
+    pass
+
+
+class UnreachableModel(ToldFailure):
+    # infonium lacks what it needs to reach the model's endpoint.
     pass
 
 
@@ -888,44 +894,34 @@ class GlmEndpoint(BaseModel):
         return self.reasoning_efforts.get(name, omit)
 
 
-def glm_model(name: str, endpoint: GlmEndpoint) -> LanguageModel:
+def glm_model_over(
+    name: str, endpoint: GlmEndpoint, retries: int, http_client: httpx2.Client
+) -> LanguageModel:
+    # A model of GLM's endpoint, its requests sent over the client given and as many times
+    # again after a failure as given.
     client = OpenAI(
         base_url=endpoint.base_url,
         api_key=endpoint.api_key.get_secret_value(),
         timeout=MODEL_TIMEOUT_SECONDS,
-        max_retries=MODEL_RETRIES,
-        http_client=paced_http_client(endpoint.pace),
+        max_retries=retries,
+        http_client=http_client,
     )
     return GlmLanguageModel(
         client=client, name=name, reasoning_effort=endpoint.reasoning_effort(name)
     )
+
+
+def glm_model(name: str, endpoint: GlmEndpoint) -> LanguageModel:
+    return glm_model_over(name, endpoint, MODEL_RETRIES, paced_http_client(endpoint.pace))
 
 
 def endable_glm_model(name: str, endpoint: GlmEndpoint) -> LanguageModel:
     # A model of GLM's endpoint whose replies an Ending cuts at once, as endable_openai_model
     # makes one of the other endpoint.
-    client = OpenAI(
-        base_url=endpoint.base_url,
-        api_key=endpoint.api_key.get_secret_value(),
-        timeout=MODEL_TIMEOUT_SECONDS,
-        max_retries=0,
-        http_client=endable_paced_http_client(endpoint.pace),
-    )
-    return GlmLanguageModel(
-        client=client, name=name, reasoning_effort=endpoint.reasoning_effort(name)
-    )
+    return glm_model_over(name, endpoint, 0, endable_paced_http_client(endpoint.pace))
 
 
 def background_glm_model(name: str, endpoint: GlmEndpoint) -> LanguageModel:
     # The same, whose requests wait for the turns of the endpoint's pace that no reader's
     # request waits for: the model of work that waits in a queue.
-    client = OpenAI(
-        base_url=endpoint.base_url,
-        api_key=endpoint.api_key.get_secret_value(),
-        timeout=MODEL_TIMEOUT_SECONDS,
-        max_retries=0,
-        http_client=background_paced_http_client(endpoint.pace),
-    )
-    return GlmLanguageModel(
-        client=client, name=name, reasoning_effort=endpoint.reasoning_effort(name)
-    )
+    return glm_model_over(name, endpoint, 0, background_paced_http_client(endpoint.pace))
