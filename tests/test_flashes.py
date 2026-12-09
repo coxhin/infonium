@@ -21,7 +21,7 @@ import sqlalchemy
 from pydantic import SecretStr
 
 from infonium import api, flashes, library
-from infonium.flashes import asked_flash_table
+from infonium.flashes import AskedFlashes, asked_flash_table
 from infonium.library import LIBRARY_FILE, LOCAL_OWNER, Library, digest_table, item_identity
 from infonium.reasons import MODEL_ENDPOINT, MODEL_FAILED
 from tests.feed_standin import FeedStandin
@@ -29,7 +29,17 @@ from tests.library_before_digest_styles import DATA_FOLDER
 from tests.library_before_pins import KEPT_FILE, OTHER_OWNER
 from tests.model_standin import GLM_KEY, STANDIN_MODEL, Asked, Rejection, Reply, Responder
 from tests.notebook import NOWHERE_ITEM
-from tests.service import LEDGER, SITE, USER_ROLE, App, article, as_owner, given_json, new_owner
+from tests.service import (
+    LEDGER,
+    SETTLE_SECONDS,
+    SITE,
+    USER_ROLE,
+    App,
+    article,
+    as_owner,
+    given_json,
+    new_owner,
+)
 from tests.subscribing import (
     admissions_ended,
     page_posting,
@@ -573,7 +583,7 @@ def test_a_flash_written_while_the_librarys_file_is_busy_is_kept_once_it_is_free
     # the flash waits, as written, and is kept once the file is free, without being asked of
     # the model again; then the queue goes on.
     monkeypatch.setattr(library, "AWAIT_WRITER", "PRAGMA busy_timeout = 100")
-    monkeypatch.setattr(flashes, "BUSY_PAUSE_SECONDS", 0.2)
+    monkeypatch.setattr(flashes, "FILE_BUSY_PAUSE_SECONDS", 0.2)
     app = start_app()
     gate = Event()
     app.model.reset(holding(gate, lambda title: True))
@@ -586,7 +596,7 @@ def test_a_flash_written_while_the_librarys_file_is_busy_is_kept_once_it_is_free
         other.execute("BEGIN IMMEDIATE")
         gate.set()
         waited_for(
-            lambda: len(flash_log(caplog, flashes.BUSY)),
+            lambda: len(flash_log(caplog, flashes.FILE_BUSY)),
             lambda busy: busy >= 2,
             "the writer meeting the busy file twice",
         )
@@ -601,6 +611,87 @@ def test_a_flash_written_while_the_librarys_file_is_busy_is_kept_once_it_is_free
     ], f"the flashes were not written once the library's file was free: {states}"
     assert asked_titles(app) == [title_of("busy"), title_of("after-busy")], (
         "a flash kept late for the busy file was asked of the model again"
+    )
+
+
+def test_a_failure_met_while_the_librarys_file_is_busy_is_kept_once_it_is_free(
+    start_app: Callable[..., App],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    # The model refuses the flash as another writer holds the library's file past the wait: the
+    # failure waits to be kept until the file is free, and the model is asked once.
+    monkeypatch.setattr(library, "AWAIT_WRITER", "PRAGMA busy_timeout = 100")
+    monkeypatch.setattr(flashes, "FILE_BUSY_PAUSE_SECONDS", 0.2)
+    app = start_app()
+    gate = Event()
+
+    def refusing(asked: Asked) -> Rejection:
+        gate.wait(SETTLE_SECONDS)
+        return Rejection(status=HTTPStatus.BAD_REQUEST, body='{"error": "the request is refused"}')
+
+    app.model.reset(refusing)
+    [item] = read_items(app, "refused-busy")
+    asked_for(app, [item])
+    requests_made(app, 1, "the request of the flash refused while the file is busy")
+    with closing(
+        sqlite3.connect(tmp_path / DATA_FOLDER / LIBRARY_FILE, timeout=0, isolation_level=None)
+    ) as other:
+        other.execute("BEGIN IMMEDIATE")
+        gate.set()
+        waited_for(
+            lambda: len(flash_log(caplog, flashes.FILE_BUSY)),
+            lambda busy: busy >= 3,
+            "the writer meeting the busy file three times",
+        )
+        other.execute("COMMIT")
+    [state] = settled_flashes(app, [item])
+    assert (state["flash"]["kind"], state["flash"].get("cause")) == (FAILED, "refused"), (
+        f"a refusal met while the library's file was busy is not kept once it is free: {state}"
+    )
+    assert len(app.model.asked()) == 1, (
+        f"a flash whose failure waited for the busy file was asked of the model "
+        f"{len(app.model.asked())} times"
+    )
+
+
+def test_a_flash_that_could_not_be_kept_as_failed_is_written_once_asked_for_anew(
+    app: App, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    # A flash fails and cannot be kept as failed, so it stalls; its item's 快讯 is written beside
+    # the reader, the item is read again, and its new document's flash asked for is written.
+    monkeypatch.setattr(flashes, "FAULT_PAUSE_SECONDS", 0.1)
+    fail = AskedFlashes.fail
+
+    def unkept(self: AskedFlashes, item_id: str, flash: Any) -> None:
+        raise RuntimeError("a fault of infonium's own")
+
+    monkeypatch.setattr(AskedFlashes, "fail", unkept)
+    app.model.reset(
+        lambda asked: (
+            Rejection(status=HTTPStatus.BAD_REQUEST, body="{}")
+            if titled(asked) == "Quillmoor ledger"
+            else flash_reply(asked)
+        )
+    )
+    item = app.read("/revised")
+    asked_for(app, [item])
+    waited_for(
+        lambda: len(flash_log(caplog, flashes.UNFAILED)),
+        lambda logged: logged == 1,
+        "the flash that could not be kept as failed stalling",
+    )
+    monkeypatch.setattr(AskedFlashes, "fail", fail)
+    app.model.reset(flash_reply)
+    side_flash(app, item)
+    response = app.client.post(f"/api/items/{item}/reading")
+    assert response.status_code == HTTPStatus.OK, response.text
+    app.settled(item)
+    assert kinds(asked_for(app, [item])) == [QUEUED]
+    [state] = settled_flashes(app, [item])
+    assert state["flash"] == written("Quillmoor revised"), (
+        f"the flash of an item that stalled before was not written once asked for anew: {state}"
     )
 
 

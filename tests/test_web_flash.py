@@ -20,7 +20,18 @@ from tests.subscribing import (
     served_feed,
     subscribed,
 )
-from tests.test_flashes import STEP, failing, flash_reply, flash_text, holding, read_items, title_of
+from tests.test_flashes import (
+    STEP,
+    asked_for,
+    failing,
+    flash_reply,
+    flash_text,
+    holding,
+    read_items,
+    requests_made,
+    side_flash,
+    title_of,
+)
 from tests.test_preferences import preferences
 
 # The flash view of the reading space's lists in a browser (docs/reference.md, "Flashes"): the
@@ -30,7 +41,8 @@ from tests.test_preferences import preferences
 # says why and 重试 writes it; the line at a list's top writes every flash its rows lack; and
 # once 自动写快讯 is on in the settings, an item a subscription brings shows its flash with
 # nothing asked. A list asks for flashes only in their view and in sight, each row once as it is
-# scrolled to, and while flashes are on their way one request at a time.
+# scrolled to, and while flashes are on their way one request at a time; and for all of them
+# every minute, so that a flash written elsewhere shows within one.
 APP_PORT = 9076
 WINDOW = ViewportSize(width=1600, height=1000)
 # How long the page has to show what the service tells it: a list asks for its flashes on their
@@ -58,6 +70,8 @@ QUIET_MILLISECONDS = 3000
 TICKS_MILLISECONDS = 4500
 # The notes space's segment of the switch between spaces.
 NOTES_SPACE = 1
+# How far the page's clock is moved on for a list to read all its rows' flashes again.
+A_MINUTE = "01:00"
 # The colour an element's words are drawn in, and the danger colour as the page draws it there.
 COLOURS = (
     "(said) => { const probe = document.createElement('span');"
@@ -315,6 +329,39 @@ def test_in_chrome_a_list_reads_flashes_in_their_view_in_sight_and_each_row_once
         held = len(reads.named)
         page.wait_for_timeout(QUIET_MILLISECONDS)
         assert reads.named[held:] == [], "a list read flashes while another space was on show"
+
+    try:
+        with_chrome(chrome, built, app, look)
+    finally:
+        gate.set()
+
+
+@pytest.mark.chrome
+@pytest.mark.enable_socket
+def test_in_chrome_a_flash_written_elsewhere_shows_within_a_minute_while_another_is_on_its_way(
+    start_app: Callable[..., App], built: Path, chrome: Path
+) -> None:
+    app = start_app()
+    gate = Event()
+    held_title = title_of("held-on")
+    app.model.reset(holding(gate, lambda title: title == held_title))
+    held, elsewhere = read_items(app, "held-on", "elsewhere")
+    asked_for(app, [held])
+    requests_made(app, 1, "the request of the flash held on its way")
+
+    def look(page: Page, base: str) -> None:
+        page.clock.install()
+        opened(page, base, "#/read/all")
+        view_part(page, FLASHES).click()
+        expect(row(page, held)).to_contain_text(WRITING, timeout=SHOWN_MILLISECONDS)
+        unwritten = row(page, elsewhere).get_by_role("button", name=WRITE)
+        expect(unwritten).to_be_visible()
+        # Written in another window, as a list of this page did not ask for it.
+        side_flash(app, elsewhere)
+        page.wait_for_timeout(QUIET_MILLISECONDS)
+        expect(unwritten, "the list read a row whose flash was not on its way").to_be_visible()
+        page.clock.fast_forward(A_MINUTE)
+        shown_flash(page, elsewhere, flash_text(title_of("elsewhere")))
 
     try:
         with_chrome(chrome, built, app, look)
