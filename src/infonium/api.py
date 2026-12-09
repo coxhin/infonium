@@ -58,6 +58,7 @@ from infonium.chat import (
     Unanswered,
 )
 from infonium.citing import numbered_blocks
+from infonium.deletion import SWEEP_INTERVAL, Deletion, ReadingUnderway, TrashSweeper
 from infonium.digest import (
     ChosenStyle,
     Digest,
@@ -142,6 +143,15 @@ from infonium.library_conversation import (
     library_shelf,
     library_turns,
 )
+from infonium.marks import (
+    InTrash,
+    ItemInTrash,
+    Marked,
+    MarkKind,
+    Marks,
+    NotInTrash,
+    ReadingMark,
+)
 from infonium.model_connection import Ending, Pace
 from infonium.note import (
     OPENING_CHARACTERS,
@@ -149,6 +159,7 @@ from infonium.note import (
     NoteDraft,
     NoteListing,
     Notes,
+    PassageId,
     Pinning,
     PinTime,
     ShownNote,
@@ -178,6 +189,7 @@ from infonium.subscriptions.subscription import (
     AdmissionKind,
     Awaited,
     CountedSubscription,
+    Deleted,
     Follows,
     FollowsChoice,
     HeldItem,
@@ -441,6 +453,29 @@ def translator() -> Translator:
     return Translator(store=library_store(), models=language_model)
 
 
+def deletion() -> Deletion:
+    # Made when it is needed, of the service's workers as they are then.
+    return Deletion(
+        store=library_store(),
+        intake=intake(),
+        poller=poller(),
+        translator=translator(),
+        index=block_index(),
+        answering=answering(),
+        pages=kept_pages(),
+    )
+
+
+@cache
+def trash_sweeper() -> TrashSweeper:
+    return TrashSweeper(
+        store=library_store(),
+        deletion=deletion,
+        clock=partial(datetime.now, UTC),
+        interval=SWEEP_INTERVAL,
+    )
+
+
 @asynccontextmanager
 async def running(service: FastAPI) -> AsyncIterator[None]:
     # infonium's own records are kept from INFO up, and written by the root logger to standard
@@ -460,9 +495,11 @@ async def running(service: FastAPI) -> AsyncIterator[None]:
     translator().resume()
     block_index().resume()
     poller().start()
+    trash_sweeper().start()
     yield
-    # The poller hands postings to the intake, so it stops first, and the library is closed
-    # last.
+    # The trash's deletions hold every other worker's turn, so they stop first; the poller hands
+    # postings to the intake, so it stops next, and the library is closed last.
+    trash_sweeper().close()
     poller().close()
     block_index().close()
     intake().close()
@@ -537,17 +574,34 @@ def media_of(media_type: str | None) -> Media | None:
 
 
 class ItemEntry(BaseModel):
-    # An item as a list shows it. It was seen when its reader first had its document on show;
-    # an item that a subscription brought, that is read and was not seen yet, is new to its
-    # reader. Its media is none while no file of it has arrived, or where the file is of
-    # another kind. Its folder is its subscription's while it follows its subscription, and
-    # that of its own placement otherwise.
+    # An item as a list shows it. It was seen when its reader first had its document on show,
+    # marked it or moved it to the trash; an item that a subscription brought, that is read and
+    # was not seen yet, is new to its reader. Its media is none while no file of it has arrived,
+    # or where the file is of another kind. Its folder is its subscription's while it follows
+    # its subscription, and that of its own placement otherwise. Its mark is later or archive,
+    # with when it was set, or none; while it is in the trash, the trash says when it was moved
+    # there and when the service deletes it for good.
     id: str
     origin: Origin
     reading: Reading
     seen: AwareDatetime | None
     media: Media | None
     folder: str | None
+    mark: ReadingMark | None
+    trash: InTrash | None
+
+
+class MarkChoice(BaseModel):
+    # The mark an item takes, or none to clear the one it has.
+    mark: MarkKind | None
+
+
+class MarkPutBack(BaseModel):
+    # An item's mark and when it was seen, as they were before an operation that a reader takes
+    # back: a mark with the time it was set, or none; and when the item was seen, or none where
+    # it was never seen.
+    mark: ReadingMark | None
+    seen: AwareDatetime | None
 
 
 class SpeakersView(BaseModel):
@@ -820,6 +874,12 @@ class NoteView(BaseModel):
     title: str
     markdown: str
     passages: list[LinkedPassage]
+    deleted: list[PassageId] = Field(
+        description=(
+            "The ids of passages the note's Markdown linked to whose items were deleted for good"
+            " since: the note keeps its text, and the links no longer lead anywhere."
+        )
+    )
     made: AwareDatetime
     changed: AwareDatetime
     pinned: PinTime
@@ -873,7 +933,7 @@ class PostingView(BaseModel):
     title: str
     address: str
     published: AwareDatetime | None
-    admission: Annotated[Unadmitted | Awaited | AdmittedItem, Field(discriminator="kind")]
+    admission: Annotated[Unadmitted | Awaited | AdmittedItem | Deleted, Field(discriminator="kind")]
 
 
 def refusal(status: HTTPStatus, detail: str) -> Response:
@@ -914,6 +974,9 @@ app.add_exception_handler(UnreadableFeed, failed(HTTPStatus.BAD_REQUEST))
 app.add_exception_handler(ScheduleStopped, explained(HTTPStatus.SERVICE_UNAVAILABLE))
 app.add_exception_handler(FolderNameTaken, explained(HTTPStatus.CONFLICT))
 app.add_exception_handler(FollowsSubscription, explained(HTTPStatus.CONFLICT))
+app.add_exception_handler(ItemInTrash, explained(HTTPStatus.CONFLICT))
+app.add_exception_handler(NotInTrash, explained(HTTPStatus.CONFLICT))
+app.add_exception_handler(ReadingUnderway, explained(HTTPStatus.CONFLICT))
 
 
 def told_problem(problem: dict[str, Any], owner: str | None) -> dict[str, Any]:
@@ -1031,6 +1094,11 @@ SCHEDULE_STOPPED: dict[int | str, dict[str, Any]] = {
 NAME_TAKEN: dict[int | str, dict[str, Any]] = {HTTPStatus.CONFLICT: {"model": Failure}}
 # An item named follows its subscription, and so is placed only with it.
 FOLLOWING: dict[int | str, dict[str, Any]] = {HTTPStatus.CONFLICT: {"model": Failure}}
+# An item in the trash takes no mark until it is restored.
+IN_TRASH: dict[int | str, dict[str, Any]] = {HTTPStatus.CONFLICT: {"model": Failure}}
+# An item is deleted for good only from the trash, and not while it is being read or a question
+# about it or the library is being answered.
+NOT_DELETABLE: dict[int | str, dict[str, Any]] = {HTTPStatus.CONFLICT: {"model": Failure}}
 # How many postings a list of them holds unless more or fewer are asked for, and at most.
 POSTINGS_LISTED = 50
 MOST_POSTINGS_LISTED = 200
@@ -1208,7 +1276,7 @@ async def answer_ending(request: Request) -> AsyncIterator[Ending]:
 AnswerEnding = Annotated[Ending, Depends(answer_ending)]
 
 
-def entry_of(seen: SeenItem, placed: Placed) -> ItemEntry:
+def entry_of(seen: SeenItem, placed: Placed, marked: Marked) -> ItemEntry:
     item = seen.item
     return ItemEntry(
         id=item.id,
@@ -1217,15 +1285,26 @@ def entry_of(seen: SeenItem, placed: Placed) -> ItemEntry:
         seen=seen.seen,
         media=media_of(seen.media_type),
         folder=placed.item_folder(item),
+        mark=marked.marks.get(item.id),
+        trash=marked.trash.get(item.id),
     )
 
 
 def answered_entry(owner: str, item: Item) -> ItemEntry:
-    # The entry of an item as an operation left it, with when it was seen and where it is.
+    # The entry of an item as an operation left it, with when it was seen, where it is and how
+    # it is marked.
     with library_store().read_transaction(owner) as transaction:
         seen = Library(transaction).seen_as(item)
         placed = Folders(transaction).placed()
-    return entry_of(seen, placed)
+        marked = Marks(transaction).marked()
+    return entry_of(seen, placed, marked)
+
+
+def entry_now(transaction: OwnerTransaction, item_id: str) -> ItemEntry:
+    # The entry of an item as the transaction finds it.
+    library = Library(transaction)
+    seen = library.seen_as(library.item(item_id))
+    return entry_of(seen, Folders(transaction).placed(), Marks(transaction).marked())
 
 
 def placed_now(owner: str) -> Placed:
@@ -1233,6 +1312,13 @@ def placed_now(owner: str) -> Placed:
     # in a transaction of its own.
     with library_store().read_transaction(owner) as transaction:
         return Folders(transaction).placed()
+
+
+def marked_now(owner: str) -> Marked:
+    # How the owner's items are marked, and which are in the trash, for what an operation of the
+    # poller left in a transaction of its own.
+    with library_store().read_transaction(owner) as transaction:
+        return Marks(transaction).marked()
 
 
 def subscription_view(counted: CountedSubscription, placed: Placed) -> SubscriptionView:
@@ -1254,14 +1340,14 @@ def subscription_view(counted: CountedSubscription, placed: Placed) -> Subscript
     )
 
 
-def posting_view(shown: ShownPosting, placed: Placed) -> PostingView:
+def posting_view(shown: ShownPosting, placed: Placed, marked: Marked) -> PostingView:
     match shown.admission:
         case HeldItem(item=item):
-            admission: Unadmitted | Awaited | AdmittedItem = AdmittedItem(
-                item=entry_of(item, placed)
+            admission: Unadmitted | Awaited | AdmittedItem | Deleted = AdmittedItem(
+                item=entry_of(item, placed, marked)
             )
-        case Unadmitted() | Awaited() as waiting:
-            admission = waiting
+        case Unadmitted() | Awaited() | Deleted() as unheld:
+            admission = unheld
     posting = shown.posting
     return PostingView(
         number=shown.number,
@@ -1332,17 +1418,27 @@ def written_digest(
 
 @app.get("/api/items")
 def list_items(owner: Owner) -> list[ItemEntry]:
+    # Every item of the library but those in the trash, the one added last first.
     with library_store().read_transaction(owner) as transaction:
         listed = Library(transaction).seen_items()
         placed = Folders(transaction).placed()
-    return [entry_of(seen, placed) for seen in listed]
+        marked = Marks(transaction).marked()
+    return [entry_of(seen, placed, marked) for seen in listed if seen.item.id not in marked.trash]
+
+
+def restored(owner: str, item: Item) -> Item:
+    # An item its reader adds again comes out of the trash, as it was when it was moved there.
+    with library_store().write_transaction(owner) as transaction:
+        Marks(transaction).restore(item.id)
+    return item
 
 
 @app.post("/api/items")
 def import_link(link: LinkImport, owner: Owner) -> ItemEntry:
-    # A fragment names a place in a page, not another page.
+    # A fragment names a place in a page, not another page. An item in the trash that the link
+    # leads to is restored, and read again.
     item = intake().begin_address(owner, Link(url=urldefrag(str(link.url)).url))
-    return answered_entry(owner, item)
+    return answered_entry(owner, restored(owner, item))
 
 
 @app.post("/api/items/upload", responses=NAMELESS)
@@ -1353,16 +1449,14 @@ def import_upload(file: UploadFile, owner: Owner) -> ItemEntry:
     if not name:
         raise NamelessUpload(NAMELESS_UPLOAD)
     item = intake().begin_upload(owner, name, library_store().staged(file.file))
-    return answered_entry(owner, item)
+    return answered_entry(owner, restored(owner, item))
 
 
 @app.get("/api/items/{item_id}", responses=NOT_IN_LIBRARY)
 def item_entry(item_id: str, owner: Owner) -> ItemEntry:
+    # The item, in the trash or not.
     with library_store().read_transaction(owner) as transaction:
-        library = Library(transaction)
-        seen = library.seen_as(library.item(item_id))
-        placed = Folders(transaction).placed()
-    return entry_of(seen, placed)
+        return entry_now(transaction, item_id)
 
 
 @app.put("/api/items/{item_id}/seen", responses=NOT_IN_LIBRARY)
@@ -1372,7 +1466,110 @@ def see_item(item_id: str, owner: Owner) -> ItemEntry:
     with library_store().transaction(owner) as transaction:
         seen = Library(transaction).see(item_id, datetime.now(UTC))
         placed = Folders(transaction).placed()
-    return entry_of(seen, placed)
+        marked = Marks(transaction).marked()
+    return entry_of(seen, placed, marked)
+
+
+@app.put("/api/items/{item_id}/mark", responses=NOT_IN_LIBRARY | IN_TRASH)
+def mark_item(item_id: str, choice: MarkChoice, owner: Owner) -> ItemEntry:
+    # Gives the item the mark chosen in place of the one it has, and takes it for seen; or
+    # clears its mark, which leaves it as seen as it was. Marking it as it is marked already
+    # keeps when it was marked. An item in the trash is refused.
+    with library_store().write_transaction(owner) as transaction:
+        Marks(transaction).mark(item_id, choice.mark, datetime.now(UTC))
+        return entry_now(transaction, item_id)
+
+
+@app.put("/api/items/{item_id}/marking", responses=NOT_IN_LIBRARY | IN_TRASH)
+def put_back_marking(item_id: str, before: MarkPutBack, owner: Owner) -> ItemEntry:
+    # Puts the item's mark and when it was seen back as they were before an operation that the
+    # reader takes back, exactly as given. An item in the trash is refused.
+    with library_store().write_transaction(owner) as transaction:
+        Marks(transaction).put_back(item_id, before.mark, before.seen)
+        return entry_now(transaction, item_id)
+
+
+@app.put("/api/items/{item_id}/trash", responses=NOT_IN_LIBRARY)
+def trash_item(item_id: str, owner: Owner) -> ItemEntry:
+    # Moves the item to the trash, and takes it for seen: it leaves every list but the trash's,
+    # with its mark and its folders kept for its restoring. An item in the trash already stays
+    # as it was moved there.
+    with library_store().write_transaction(owner) as transaction:
+        Marks(transaction).trash(item_id, datetime.now(UTC))
+        return entry_now(transaction, item_id)
+
+
+@app.delete("/api/items/{item_id}/trash", responses=NOT_IN_LIBRARY)
+def restore_item(item_id: str, owner: Owner) -> ItemEntry:
+    # Takes the item out of the trash as it was when it was moved there: with its mark, in its
+    # folders, and unseen again if it was unseen then. An item not in the trash stays as it is.
+    with library_store().write_transaction(owner) as transaction:
+        Marks(transaction).restore(item_id)
+        return entry_now(transaction, item_id)
+
+
+@app.delete(
+    "/api/items/{item_id}",
+    responses=NOT_IN_LIBRARY | NOT_DELETABLE,
+    status_code=HTTPStatus.NO_CONTENT,
+)
+def delete_item(item_id: str, owner: Owner) -> None:
+    # Deletes an item in the trash for good, with everything the library keeps of it: its
+    # documents and their files, digests, translations, highlights, its conversation and its
+    # rows in the index. Notes that cite it keep their text; their citations of it say it was
+    # deleted. An item not in the trash is refused, and so is one that is being read, or while a
+    # question about it or the library is being answered.
+    deletion().delete(owner, item_id)
+
+
+@app.get("/api/trash")
+def list_trash(owner: Owner) -> list[ItemEntry]:
+    # The items in the trash, the one moved there last first, each saying when the service
+    # deletes it for good.
+    with library_store().read_transaction(owner) as transaction:
+        library = Library(transaction)
+        marked = Marks(transaction).marked()
+        trashed = Marks(transaction).trashed()
+        placed = Folders(transaction).placed()
+        return [entry_of(library.seen_as(library.item(item)), placed, marked) for item in trashed]
+
+
+@app.delete("/api/trash")
+def empty_trash(owner: Owner) -> list[ItemEntry]:
+    # Deletes every item in the trash for good, as deleting each one does; an item that is being
+    # read, or about which a question is being answered, stays. The items left in the trash.
+    with library_store().read_transaction(owner) as transaction:
+        trashed = Marks(transaction).trashed()
+    deletion().delete_each(owner, trashed)
+    return list_trash(owner)
+
+
+@app.get("/api/marked/{mark}")
+def list_marked(mark: MarkKind, owner: Owner) -> list[ItemEntry]:
+    # The items of the mark given, but those in the trash, the one marked last first.
+    with library_store().read_transaction(owner) as transaction:
+        listed = Library(transaction).seen_items()
+        placed = Folders(transaction).placed()
+        marked = Marks(transaction).marked()
+    held = {
+        seen.item.id: seen
+        for seen in listed
+        if seen.item.id not in marked.trash
+        and seen.item.id in marked.marks
+        and marked.marks[seen.item.id].kind == mark
+    }
+    newest = sorted(held, key=lambda item_id: marked.marks[item_id].marked, reverse=True)
+    return [entry_of(held[item_id], placed, marked) for item_id in newest]
+
+
+@app.get("/api/items/{item_id}/citing", responses=NOT_IN_LIBRARY)
+def citing_notes(item_id: str, owner: Owner) -> list[NoteEntry]:
+    # The notes whose passages lie in the item, the one changed last first: those that lose
+    # their citations when the item is deleted for good.
+    with library_store().read_transaction(owner) as transaction:
+        Library(transaction).item(item_id)
+        listed = Notes(transaction).citing(item_id)
+    return [note_entry(note) for note in listed]
 
 
 def speakers_view(transaction: OwnerTransaction, document: Document) -> SpeakersView:
@@ -1822,6 +2019,7 @@ def note_view(shown: ShownNote) -> NoteView:
             )
             for linked in shown.passages
         ],
+        deleted=shown.deleted,
         made=shown.text.made,
         changed=shown.text.changed,
         pinned=shown.pinned,
@@ -2111,17 +2309,20 @@ def subscription_postings(
     with library_store().read_transaction(owner) as transaction:
         page = Subscriptions(transaction).page(subscription_id, before, limit)
         placed = Folders(transaction).placed()
-    return [posting_view(shown, placed) for shown in page]
+        marked = Marks(transaction).marked()
+    return [posting_view(shown, placed, marked) for shown in page]
 
 
 @subscriptions.post(
     "/api/subscriptions/{subscription_id}/postings/{number}/reading", responses=NOT_IN_LIBRARY
 )
 def read_posting(subscription_id: str, number: PostingNumber, owner: Owner) -> PostingView:
-    # Has the posting read at the reader's word: one that is not admitted, or that waits, is
-    # admitted to the library now, and one whose item's reading failed is read again. One
-    # whose item is being read, or is read, is answered as it stands.
-    return posting_view(poller().read_posting(owner, subscription_id, number), placed_now(owner))
+    # Has the posting read at the reader's word: one that is not admitted, that waits, or whose
+    # item was deleted for good, is admitted to the library now, and one whose item's reading
+    # failed is read again, unless the item is in the trash. One whose item is being read, or is
+    # read, is answered as it stands.
+    shown = poller().read_posting(owner, subscription_id, number)
+    return posting_view(shown, placed_now(owner), marked_now(owner))
 
 
 app.include_router(subscriptions)

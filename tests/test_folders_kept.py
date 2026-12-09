@@ -6,6 +6,7 @@ from typing import Any
 
 from infonium.api import Media
 from infonium.library import LIBRARY_FILE, LOCAL_OWNER
+from tests.before_marks import entry_before_marks
 from tests.feed_standin import FeedStandin
 from tests.foldering import (
     entries,
@@ -65,7 +66,7 @@ def without(answer: dict[str, Any], fields: frozenset[str], what: str) -> dict[s
 
 
 def entry_before(entry: dict[str, Any]) -> dict[str, Any]:
-    return without(entry, ENTRY_FIELDS, "an item")
+    return without(entry_before_marks(entry), ENTRY_FIELDS, "an item")
 
 
 def view_before(view: dict[str, Any]) -> dict[str, Any]:

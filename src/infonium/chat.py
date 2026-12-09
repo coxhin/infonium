@@ -188,6 +188,50 @@ class KeptTurns:
     def forget(self) -> None:
         self.connection.execute(sqlalchemy.delete(self.table).where(*self.where()))
 
+    def forget_sources(self, documents: set[str]) -> None:
+        # The citations of documents deleted for good go from the turns that rest on them: a
+        # statement keeps its text and counts those it lost, and an answer no longer names the
+        # documents among its sources.
+        rows = self.connection.execute(
+            sqlalchemy.select(self.table.c.position, self.table.c.body).where(*self.where())
+        ).all()
+        for position, body in rows:
+            turn = Turn.model_validate_json(body)
+            answer = turn.answer
+            if not any(source.document in documents for source in answer.sources) and not any(
+                anchor.document_id in documents
+                for statement in answer.statements
+                for anchor in statement.anchors
+            ):
+                continue
+            statements = [
+                statement.model_copy(
+                    update={
+                        "anchors": [
+                            anchor
+                            for anchor in statement.anchors
+                            if anchor.document_id not in documents
+                        ],
+                        "lost_citations": statement.lost_citations
+                        + sum(anchor.document_id in documents for anchor in statement.anchors),
+                    }
+                )
+                for statement in answer.statements
+            ]
+            sources = [source for source in answer.sources if source.document not in documents]
+            kept = turn.model_copy(
+                update={
+                    "answer": answer.model_copy(
+                        update={"statements": statements, "sources": sources}
+                    )
+                }
+            )
+            self.connection.execute(
+                sqlalchemy.update(self.table)
+                .where(*self.where(), self.table.c.position == position)
+                .values({self.table.c.body: kept.model_dump_json()})
+            )
+
 
 class ConversationBusy(Exception):
     pass

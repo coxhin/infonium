@@ -875,6 +875,17 @@ class Library:
         )
         return self.seen_as(item)
 
+    def keep_seen(self, item_id: str, seen: datetime | None) -> None:
+        # The item was seen at the time given, or never, as an operation that a reader takes
+        # back, or the trash's restoring, puts it back.
+        self.connection.execute(
+            sqlalchemy.delete(seen_table).where(
+                seen_table.c.owner == self.owner, seen_table.c.item_id == item_id
+            )
+        )
+        if seen is not None:
+            self.see(item_id, seen)
+
     def sought(self, item_id: str) -> list[Item]:
         # The item of this id when the library holds it, and nothing when it does not.
         bodies = self.connection.execute(
@@ -1145,6 +1156,28 @@ class LibraryStore:
         with self.engine.begin() as connection:
             if not connection.execute(held).scalar_one():
                 self.snapshot(arrival.snapshot).unlink()
+
+    def release_files(self, snapshots: set[str], pictures: set[str]) -> None:
+        # The files of sources and the pictures that the documents of an item deleted for good
+        # named go, but those that a document of anyone's, or a reading under way, names still.
+        # Its caller keeps every other change to the files and to what names them waiting
+        # meanwhile.
+        with self.engine.begin() as connection:
+            for name in snapshots:
+                held = sqlalchemy.select(
+                    sqlalchemy.exists().where(document_snapshot == name)
+                    | sqlalchemy.exists().where(arrival_snapshot == name)
+                )
+                if not connection.execute(held).scalar_one():
+                    self.snapshot(name).unlink(missing_ok=True)
+            for name in pictures:
+                named = sqlalchemy.select(
+                    sqlalchemy.exists().where(
+                        sqlalchemy.func.instr(document_table.c.body, name) > 0
+                    )
+                )
+                if not connection.execute(named).scalar_one():
+                    self.picture(name).unlink(missing_ok=True)
 
     def upload(self, item_id: str) -> Path:
         # Where an upload waits, under the id of its item, while its reading is under way.

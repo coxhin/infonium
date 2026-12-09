@@ -6,6 +6,8 @@ import { wordsNow, type Words } from "./words";
 
 type Schemas = components["schemas"];
 export type ItemEntry = Schemas["ItemEntry"];
+export type ReadingMark = Schemas["ReadingMark"];
+export type MarkKind = Schemas["MarkKind"];
 export type ItemDocument = Schemas["DocumentView"];
 export type Speakers = Schemas["SpeakersView"];
 export type Block = ItemDocument["blocks"][number];
@@ -701,6 +703,65 @@ export function removeNote(noteId: string): Promise<void> {
 // The reader has the item's document on show; the first time is kept as when it was seen.
 export function seeItem(itemId: string): Promise<ItemEntry> {
   return settled(api.PUT("/api/items/{item_id}/seen", { params: { path: { item_id: itemId } } }));
+}
+
+// Gives an item the mark later or archive in place of the one it has, which sees it, or clears
+// its mark (null). An item in the trash is refused (409).
+export function markItem(itemId: string, mark: MarkKind | null): Promise<ItemEntry> {
+  return settled(
+    api.PUT("/api/items/{item_id}/mark", {
+      params: { path: { item_id: itemId } },
+      body: { mark },
+    }),
+  );
+}
+
+// Puts an item's mark and when it was seen back as they were, as 撤销 does.
+export function putMarkBack(
+  itemId: string,
+  mark: ReadingMark | null,
+  seen: string | null,
+): Promise<ItemEntry> {
+  return settled(
+    api.PUT("/api/items/{item_id}/marking", {
+      params: { path: { item_id: itemId } },
+      body: { mark, seen },
+    }),
+  );
+}
+
+// Moves an item to the trash, which sees it; and restores one from it, as it was.
+export function trashItem(itemId: string): Promise<ItemEntry> {
+  return settled(api.PUT("/api/items/{item_id}/trash", { params: { path: { item_id: itemId } } }));
+}
+
+export function restoreItem(itemId: string): Promise<ItemEntry> {
+  return settled(
+    api.DELETE("/api/items/{item_id}/trash", { params: { path: { item_id: itemId } } }),
+  );
+}
+
+// Deletes an item in the trash for good. One being read, or about which a question is being
+// answered, is refused (409) until that has ended.
+export function deleteItem(itemId: string): Promise<void> {
+  return done(api.DELETE("/api/items/{item_id}", { params: { path: { item_id: itemId } } }));
+}
+
+// The items in the trash, the one moved there last first; and emptying it, which answers those
+// that stay, as one being read.
+export function listTrash(): Promise<ItemEntry[]> {
+  return settled(api.GET("/api/trash"));
+}
+
+export function emptyTrash(): Promise<ItemEntry[]> {
+  return settled(api.DELETE("/api/trash"));
+}
+
+// The notes whose passages lie in an item, the one changed last first.
+export function readCitingNotes(itemId: string): Promise<NoteEntry[]> {
+  return settled(
+    api.GET("/api/items/{item_id}/citing", { params: { path: { item_id: itemId } } }),
+  );
 }
 
 // The subscriptions, the one added last first.

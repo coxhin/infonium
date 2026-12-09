@@ -564,6 +564,12 @@ class KeptPages:
         self.pages: OrderedDict[tuple[str, str], FramedPage] = OrderedDict()
         self.lock = Lock()
 
+    def forget(self, owner: str, documents: list[str]) -> None:
+        # The pages of documents deleted for good are kept no longer.
+        with self.lock:
+            for document_id in documents:
+                self.pages.pop((owner, document_id), None)
+
     def page(self, owner: str, document: Document, origin: Origin, snapshot: Path) -> FramedPage:
         key = (owner, document.id)
         with self.lock:

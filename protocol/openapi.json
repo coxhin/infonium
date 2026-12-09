@@ -322,6 +322,21 @@
         "title": "CustomChoice",
         "type": "object"
       },
+      "Deleted": {
+        "properties": {
+          "kind": {
+            "const": "deleted",
+            "default": "deleted",
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "title": "Deleted",
+        "type": "object"
+      },
       "DigestStyle": {
         "enum": [
           "overview",
@@ -922,6 +937,26 @@
         "title": "HighlightView",
         "type": "object"
       },
+      "InTrash": {
+        "properties": {
+          "deleted": {
+            "format": "date-time",
+            "title": "Deleted",
+            "type": "string"
+          },
+          "trashed": {
+            "format": "date-time",
+            "title": "Trashed",
+            "type": "string"
+          }
+        },
+        "required": [
+          "trashed",
+          "deleted"
+        ],
+        "title": "InTrash",
+        "type": "object"
+      },
       "InterfaceLanguage": {
         "enum": [
           "zh",
@@ -965,6 +1000,16 @@
           "id": {
             "title": "Id",
             "type": "string"
+          },
+          "mark": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReadingMark"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "media": {
             "anyOf": [
@@ -1027,6 +1072,16 @@
               }
             ],
             "title": "Seen"
+          },
+          "trash": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/InTrash"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -1035,7 +1090,9 @@
           "reading",
           "seen",
           "media",
-          "folder"
+          "folder",
+          "mark",
+          "trash"
         ],
         "title": "ItemEntry",
         "type": "object"
@@ -1471,6 +1528,65 @@
         "title": "Lost",
         "type": "object"
       },
+      "MarkChoice": {
+        "properties": {
+          "mark": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MarkKind"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "mark"
+        ],
+        "title": "MarkChoice",
+        "type": "object"
+      },
+      "MarkKind": {
+        "enum": [
+          "later",
+          "archive"
+        ],
+        "title": "MarkKind",
+        "type": "string"
+      },
+      "MarkPutBack": {
+        "properties": {
+          "mark": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReadingMark"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "seen": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Seen"
+          }
+        },
+        "required": [
+          "mark",
+          "seen"
+        ],
+        "title": "MarkPutBack",
+        "type": "object"
+      },
       "Media": {
         "enum": [
           "web",
@@ -1661,6 +1777,16 @@
             "title": "Changed",
             "type": "string"
           },
+          "deleted": {
+            "description": "The ids of passages the note's Markdown linked to whose items were deleted for good since: the note keeps its text, and the links no longer lead anywhere.",
+            "items": {
+              "description": "What a note's Markdown calls one of the note's passages by: a link whose target is 'passage:' followed by this id leads to the passage. The writer of the note chooses it.",
+              "pattern": "^[0-9a-z]{1,32}$",
+              "type": "string"
+            },
+            "title": "Deleted",
+            "type": "array"
+          },
           "edition": {
             "description": "Which writing of a note a draft is, or the note holds. A writer reads a note at one edition and sends its next drafts at the editions after it; a draft is taken only of a later edition than the note holds.",
             "minimum": 1.0,
@@ -1711,6 +1837,7 @@
           "title",
           "markdown",
           "passages",
+          "deleted",
           "made",
           "changed",
           "pinned"
@@ -2122,6 +2249,7 @@
               "mapping": {
                 "admitted": "#/components/schemas/AdmittedItem",
                 "awaited": "#/components/schemas/Awaited",
+                "deleted": "#/components/schemas/Deleted",
                 "unadmitted": "#/components/schemas/Unadmitted"
               },
               "propertyName": "kind"
@@ -2135,6 +2263,9 @@
               },
               {
                 "$ref": "#/components/schemas/AdmittedItem"
+              },
+              {
+                "$ref": "#/components/schemas/Deleted"
               }
             ],
             "title": "Admission"
@@ -2394,6 +2525,24 @@
           "attempt"
         ],
         "title": "Read",
+        "type": "object"
+      },
+      "ReadingMark": {
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/MarkKind"
+          },
+          "marked": {
+            "format": "date-time",
+            "title": "Marked",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "marked"
+        ],
+        "title": "ReadingMark",
         "type": "object"
       },
       "RecipeChoice": {
@@ -4703,6 +4852,66 @@
       }
     },
     "/api/items/{item_id}": {
+      "delete": {
+        "operationId": "delete_item_api_items__item_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "item_id",
+            "required": true,
+            "schema": {
+              "title": "Item Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountRefusal"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Item"
+      },
       "get": {
         "operationId": "item_entry_api_items__item_id__get",
         "parameters": [
@@ -4759,6 +4968,69 @@
           }
         },
         "summary": "Item Entry"
+      }
+    },
+    "/api/items/{item_id}/citing": {
+      "get": {
+        "operationId": "citing_notes_api_items__item_id__citing_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "item_id",
+            "required": true,
+            "schema": {
+              "title": "Item Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/NoteEntry"
+                  },
+                  "title": "Response Citing Notes Api Items  Item Id  Citing Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountRefusal"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Citing Notes"
       }
     },
     "/api/items/{item_id}/conversation": {
@@ -5535,6 +5807,164 @@
           }
         },
         "summary": "Comment Highlight"
+      }
+    },
+    "/api/items/{item_id}/mark": {
+      "put": {
+        "operationId": "mark_item_api_items__item_id__mark_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "item_id",
+            "required": true,
+            "schema": {
+              "title": "Item Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MarkChoice"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ItemEntry"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountRefusal"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Mark Item"
+      }
+    },
+    "/api/items/{item_id}/marking": {
+      "put": {
+        "operationId": "put_back_marking_api_items__item_id__marking_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "item_id",
+            "required": true,
+            "schema": {
+              "title": "Item Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MarkPutBack"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ItemEntry"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountRefusal"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Put Back Marking"
       }
     },
     "/api/items/{item_id}/page": {
@@ -6399,6 +6829,122 @@
         "summary": "Retranslate Block"
       }
     },
+    "/api/items/{item_id}/trash": {
+      "delete": {
+        "operationId": "restore_item_api_items__item_id__trash_delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "item_id",
+            "required": true,
+            "schema": {
+              "title": "Item Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ItemEntry"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountRefusal"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Restore Item"
+      },
+      "put": {
+        "operationId": "trash_item_api_items__item_id__trash_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "item_id",
+            "required": true,
+            "schema": {
+              "title": "Item Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ItemEntry"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountRefusal"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Trash Item"
+      }
+    },
     "/api/languages": {
       "get": {
         "operationId": "languages_offered_api_languages_get",
@@ -6425,6 +6971,58 @@
           }
         },
         "summary": "Languages Offered"
+      }
+    },
+    "/api/marked/{mark}": {
+      "get": {
+        "operationId": "list_marked_api_marked__mark__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "mark",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/MarkKind"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ItemEntry"
+                  },
+                  "title": "Response List Marked Api Marked  Mark  Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountRefusal"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Marked"
       }
     },
     "/api/models": {
@@ -7964,6 +8562,68 @@
           }
         },
         "summary": "Choose Way"
+      }
+    },
+    "/api/trash": {
+      "delete": {
+        "operationId": "empty_trash_api_trash_delete",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ItemEntry"
+                  },
+                  "title": "Response Empty Trash Api Trash Delete",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountRefusal"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          }
+        },
+        "summary": "Empty Trash"
+      },
+      "get": {
+        "operationId": "list_trash_api_trash_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ItemEntry"
+                  },
+                  "title": "Response List Trash Api Trash Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountRefusal"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          }
+        },
+        "summary": "List Trash"
       }
     }
   }

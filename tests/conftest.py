@@ -18,6 +18,7 @@ from sqlalchemy.engine.interfaces import DBAPIConnection
 from sqlalchemy.pool import ConnectionPoolEntry, Pool
 
 from infonium import api, egress, embedding, intake, media, search, speech
+from infonium.deletion import TrashSweeper
 from infonium.language_model import WireApi
 from infonium.library import LibraryStore
 from infonium.settings import Settings
@@ -97,6 +98,7 @@ SERVICE_WORKERS = (
     "namer",
     "translator",
     "translation-request",
+    "trash",
 )
 # How long that work may go on once the service has stopped and the test has let go of all it
 # held.
@@ -248,11 +250,12 @@ def start_app(
 
     sqlalchemy.event.listen(Pool, "connect", note)
     before = service_work()
-    # The service's own providers of its namer, its translator, its poller and its models, called
-    # anew for each start.
+    # The service's own providers of its namer, its translator, its poller, the trash's sweeper
+    # and its models, called anew for each start.
     made_namer = api.namer.__wrapped__
     made_translator = api.translator.__wrapped__
     made_poller = api.poller.__wrapped__
+    made_sweeper = api.trash_sweeper.__wrapped__
     made_language_model = api.language_model.__wrapped__
     made_answering_model = api.answering_model.__wrapped__
     made_glm_pace = api.glm_pace.__wrapped__
@@ -263,6 +266,7 @@ def start_app(
         language: str = api.settings.language,
         poller: Callable[[], Poller] = made_poller,
         folder: str = DATA_FOLDER,
+        sweeper: Callable[[], TrashSweeper] = made_sweeper,
     ) -> App:
         store = LibraryStore(tmp_path / folder)
         monkeypatch.setattr(api, "library_store", lambda: store)
@@ -303,6 +307,10 @@ def start_app(
         monkeypatch.setattr(api, "translator", lambda: translating)
         polling = poller()
         monkeypatch.setattr(api, "poller", lambda: polling)
+        # The trash's deletions by themselves, on the test's library, with the clock and the
+        # interval the maker given gives them.
+        sweeping = sweeper()
+        monkeypatch.setattr(api, "trash_sweeper", lambda: sweeping)
         client = TestClient(api.app)
         client.__enter__()
         started.append(App(client, store, site, model, index))
