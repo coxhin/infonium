@@ -874,7 +874,7 @@ Many routes write a part of theirs into the host of their site's address (`https
 ### The phone's sheets
 
 - The sheets and the action sheets were tried in WebKit as an iPhone 15 Pro, 393 by 659 pixels in Playwright, light and dark, in both interface languages, touch only in emulation and with no screen reader. A drag was made of the pointer events WebKit takes from a mouse, as Playwright moves no finger. There the sheet is 64 pixels high collapsed, 279.5 at half height and 559 at full.
-- Six drags of the handle, recorded in WebKit, drew no frame longer than 33 ms.
+- Drags of the handle recorded in WebKit, 36 of them while other browsers were at work on the same machine, drew no frame longer than 43 ms; a frame took 16 to 24 ms on average over a drag.
 - In Safari with a hardware keyboard, as on an iPad or in a Mac's window 1024 pixels wide or narrower, Space and Page Down page by the whole window while the sheet is open, and skip the lines it covers: in WebKit at 393 by 659 pixels each step is 527 pixels, over 379.5 pixels left uncovered at half height. Chrome pages by what the sheet leaves uncovered.
 - With the text scrolled to its very end, a sheet collapsed leaves the page shorter by the room it took, and the window moves up with it; opened again, the sheet covers the last lines until the text is scrolled down to them.
 - The page under an action sheet is not made inert: the keyboard stays in the sheet, but a screen reader's own cursor can leave it for the page under it.
