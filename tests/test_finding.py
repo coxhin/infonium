@@ -8,17 +8,21 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+import sqlalchemy
 from hypothesis import HealthCheck, assume, given, settings
 from hypothesis import strategies as st
 
-from infonium.document import Paragraph
+from infonium.document import HTML_MEDIA_TYPE, Paragraph, document_of
 from infonium.finding import finder as finder_module
 from infonium.finding.finder import Finder
 from infonium.finding.found import Findings, FoundItem, FoundNote
+from infonium.finding.index import indexed_text_table
 from infonium.finding.ranking import Sought
-from infonium.library import LIBRARY_FILE, LOCAL_OWNER, LibraryStore
+from infonium.library import LIBRARY_FILE, LOCAL_OWNER, LibraryStore, Read, Settled
 from infonium.note import NoteDraft, Notes
-from tests.service import App, article, as_owner, keep_sources, new_owner
+from infonium.shelf import TranslationShelf
+from infonium.translation import Segment, TranslatedBlock
+from tests.service import App, Source, article, as_owner, keep_sources, new_owner
 from tests.translation_standin import Passage, kept_document, plain, translated_whole, translating
 
 # The library's reading language where no owner chose one, and so the language of its
@@ -417,6 +421,99 @@ def test_an_items_hit_opens_at_its_sentence_as_a_citation_does(
     words = item["passage"]["words"]
     marked = [words["text"][hit["start"] : hit["end"]] for hit in words["found"]]
     assert marked == ["wharfinger"], f"the words marked in a hit's passage are {marked}"
+
+
+def index_rows(store: LibraryStore, holder_id: str) -> int:
+    # How many texts of an item or a note the index holds.
+    with store.read_transaction(LOCAL_OWNER) as transaction:
+        return transaction.connection.execute(
+            sqlalchemy.select(sqlalchemy.func.count()).where(
+                indexed_text_table.c.holder_id == holder_id
+            )
+        ).scalar_one()
+
+
+def test_a_note_and_an_item_deleted_leave_nothing_of_theirs_in_the_index(
+    library_alone: tuple[LibraryStore, Finder],
+) -> None:
+    store, finder = library_alone
+    (kept,) = keep_sources(store, LOCAL_OWNER, [("Brackish", ["A brackish pool."])])
+    noted = write_note(store, "Brackish", "A brackish bay.")
+    found = search_all(finder, "brackish")
+    assert (ids_of(found, "item"), ids_of(found, "note")) == ([kept.item], [noted]), (
+        f"an item and a note just kept were not found: {found}"
+    )
+    with store.transaction(LOCAL_OWNER) as transaction:
+        Notes(transaction).remove(noted)
+    # The item's row alone, which only a writer that does not hold to the library's keys can
+    # delete, as in test_an_item_whose_row_is_gone_is_found_no_more.
+    with sqlite3.connect(str(store.engine.url.database)) as connection:
+        connection.execute("DELETE FROM item WHERE id = ?", (kept.item,))
+    found = search_all(finder, "brackish")
+    assert not found.found, f"an item and a note deleted were found: {found}"
+    assert (index_rows(store, kept.item), index_rows(store, noted)) == (0, 0), (
+        "the index kept texts of an item and a note deleted"
+    )
+
+
+def translated_as(store: LibraryStore, source: Source, words: str) -> None:
+    # The source's one block translated into the reading language as the words, in place of any
+    # translation it had.
+    (text,) = source.blocks
+    segment = Segment(start=0, end=len(text), text=words, marks=[])
+    block = TranslatedBlock(block_number=0, model="stand-in", segments=[segment])
+    with store.transaction(LOCAL_OWNER) as transaction:
+        TranslationShelf(transaction).keep_block(source.document, READING_LANGUAGE, block)
+
+
+def test_an_item_is_found_by_its_blocks_translation_as_it_is_written_again_and_thrown_away(
+    library_alone: tuple[LibraryStore, Finder],
+) -> None:
+    store, finder = library_alone
+    (kept,) = keep_sources(store, LOCAL_OWNER, [("Plain", ["A plain source sentence."])])
+    translated_as(store, kept, "omega rendering")
+    assert ids_of(search_all(finder, "omega"), "item") == [kept.item], (
+        "an item was not found by the words of its block's translation"
+    )
+    translated_as(store, kept, "sigma rendering")
+    found = [ids_of(search_all(finder, words), "item") for words in ("omega", "sigma")]
+    assert found == [[], [kept.item]], (
+        f"an item whose block was translated again was found by the earlier words and by the "
+        f"later ones as {found}, not by the later ones alone"
+    )
+    with store.transaction(LOCAL_OWNER) as transaction:
+        TranslationShelf(transaction).discard_blocks(kept.document, READING_LANGUAGE)
+    assert ids_of(search_all(finder, "sigma"), "item") == [], (
+        "an item was found by the words of a translation thrown away"
+    )
+
+
+def test_an_item_read_into_another_document_is_found_by_neither_while_its_change_waits(
+    library_alone: tuple[LibraryStore, Finder], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store, finder = library_alone
+    (kept,) = keep_sources(store, LOCAL_OWNER, [("Dock", ["The wharfinger kept the dock."])])
+    assert ids_of(search_all(finder, "wharfinger"), "item") == [kept.item], (
+        "an item just kept was not found"
+    )
+    with store.library(LOCAL_OWNER) as library:
+        item = library.item(kept.item)
+        document = document_of(
+            item_id=kept.item,
+            extractor="test",
+            snapshot="0" * 64,
+            media_type=HTML_MEDIA_TYPE,
+            blocks=[Paragraph(text="The harbourmaster kept the dock.", marks=[])],
+        )
+        library.keep_document(document, datetime.now(UTC))
+        reading = Read(title=kept.title, document=document.id, attempt=Settled())
+        library.keep_item(item.model_copy(update={"reading": reading}))
+    monkeypatch.setattr(finder_module, "CATCH_UP_SECONDS", 0.0)
+    waiting = search_all(finder, "wharfinger")
+    assert waiting.building and not waiting.found, (
+        f"an item that holds another document was found by the earlier one's words while the "
+        f"index had not taken it in: {waiting}"
+    )
 
 
 def timed_search(finder: Finder, query: str) -> tuple[Findings, float]:
