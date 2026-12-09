@@ -82,6 +82,8 @@ const BUILDING_AGAIN_MS = 2000;
 const WIDEST = 640;
 const MARGIN = 8;
 const GAP = 4;
+// How many characters the service searches for at most.
+const QUERY_CHARACTERS = 200;
 // What Tab moves to in the panel, after the box.
 const TABBABLE = 'button:not(:disabled), [tabindex]:not([tabindex="-1"])';
 // What takes typed words, where / is a character typed and not the way to the search.
@@ -505,6 +507,7 @@ export function SearchBox({
         placeholder={say(BOX)}
         autoComplete="off"
         spellCheck={false}
+        maxLength={QUERY_CHARACTERS}
         value={query}
         onChange={(event) => {
           keep({ query: event.target.value });
