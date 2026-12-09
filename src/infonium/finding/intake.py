@@ -276,3 +276,13 @@ def take_change(transaction: OwnerTransaction, change: Change) -> None:
                 take_note(transaction, change.subject)
             case ChangeKind.TRANSLATION:
                 take_translated_block(transaction, change)
+
+
+def set_aside(transaction: OwnerTransaction, change: Change) -> None:
+    # A change that cannot be taken in goes from those that wait without being taken in: the index
+    # keeps what it took in of the row before, until the row is written again and so noted again.
+    transaction.connection.execute(
+        sqlalchemy.delete(change_table).where(
+            change_table.c.owner == transaction.owner, change_table.c.id == change.id
+        )
+    )

@@ -804,7 +804,8 @@ Many routes write a part of theirs into the host of their site's address (`https
 - The words found in a note are marked in its text, not in its title, and are read from the first 20 of its lines that hold any: a note of 250,000 lines that each hold the word, as many lines as a note holds, was searched in 0.72 seconds.
 - A link in a note whose words run past 500 characters, or whose address runs past 2,000, is read as words, address and all, by the search and by the list of notes alike: so a line of brackets that close nothing costs a reading in proportion to its length, 0.78 seconds for 500,000 of them.
 - The phone has no search of its own yet: the box stands at the head of the sidebar opened over the page.
-- When another writer holds the library's file past 30 seconds, the index waits a round and a search reads it as it is. Any other fault of the index stops every search until infonium starts again.
+- A search waits for the library's file no longer than the 0.1 seconds it may take changes in for: while another writer holds the file, it reads the index as it is and says that the index is still being built. A search with a change waiting while another writer held the file for 4 seconds took 4.1 seconds before, and takes 0.1 seconds now. The worker waits for the file up to 30 seconds, then a round.
+- A change whose row does not hold what it should, as a translation whose body is not a translated block, is set aside: the log names the row as an error, the index keeps what it took in of the row before, and every other row and account is searched on. The row is taken in again once it is written again, as mending it by hand does; starting infonium again does not take it in. Any other fault of the index stops every search until infonium starts again.
 
 ### Subscriptions
 

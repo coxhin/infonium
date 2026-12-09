@@ -1,16 +1,17 @@
 import logging
 from concurrent.futures import Future, ThreadPoolExecutor
+from math import ceil
 from threading import Event
 from time import monotonic
 
 import sqlalchemy
-from pydantic import NonNegativeInt, PositiveInt, validate_call
+from pydantic import NonNegativeInt, PositiveInt, ValidationError, validate_call
 
 from infonium.finding.changes import Change, change_table
 from infonium.finding.found import Findings, FoundItem, FoundNote, found_items, found_notes
 from infonium.finding.hits import sought_parts
 from infonium.finding.index import Holder, has_words
-from infonium.finding.intake import take_change
+from infonium.finding.intake import set_aside, take_change
 from infonium.finding.ranking import (
     SOUGHT_HOLDERS,
     Sought,
@@ -18,7 +19,7 @@ from infonium.finding.ranking import (
     rank_order,
     ranked_holders,
 )
-from infonium.library import LibraryStore, is_busy
+from infonium.library import WRITER_PATIENCE_MILLISECONDS, LibraryStore, is_busy
 from infonium.search import SearchQuery
 
 # How many changes are taken in at a time, by the worker in a round and by a search before it
@@ -36,11 +37,17 @@ TAKING_SECONDS = 0.1
 GIVING_WAY_SECONDS = 0.1
 # How long a search takes in the owner's changes that wait before it reads, so that a note
 # written just before is found, and a library whose index is being built is searched as far as
-# it is built.
+# it is built. Its wait for the library's file, which another writer may hold, is part of it.
 CATCH_UP_SECONDS = 0.1
+MILLISECONDS_PER_SECOND = 1000
 # How many items and notes a page of a search gives by default, and at most.
 FOUND_PER_PAGE = 20
 MOST_FOUND = 50
+SET_ASIDE = (
+    "the index cannot take in the %s row %s (language %r, block %s) of owner %s, which does not "
+    "hold what it should: the change is set aside and the index keeps what it took in of the row "
+    "before; the row is taken in again as soon as it is written again, as mending it does"
+)
 FINDING_FAILED = (
     "searching the library's items and notes has failed; infonium must be started again"
 )
@@ -124,9 +131,26 @@ class Finder:
             logger.warning("the library's file is busy, so indexing waits a round: %s", error.orig)
             return False
 
-    def take(self, change: Change) -> None:
-        with self.store.write_transaction(change.owner) as transaction:
-            take_change(transaction, change)
+    def take(
+        self, change: Change, patience_milliseconds: int = WRITER_PATIENCE_MILLISECONDS
+    ) -> None:
+        # A row that does not hold what it should is no fault of the index's: its change is set
+        # aside, and the index is kept for every other row and every other owner.
+        with self.store.write_transaction(change.owner, patience_milliseconds) as transaction:
+            try:
+                with transaction.connection.begin_nested():
+                    take_change(transaction, change)
+            except ValidationError as error:
+                logger.error(
+                    SET_ASIDE,
+                    change.kind,
+                    change.subject,
+                    change.language,
+                    change.block_number,
+                    change.owner,
+                    exc_info=error,
+                )
+                set_aside(transaction, change)
 
     def give_way(self) -> None:
         # The worker rests once it has taken changes in for TAKING_SECONDS since it last rested.
@@ -146,13 +170,13 @@ class Finder:
 
     def catch_up(self, owner: str) -> bool:
         # The owner's changes that wait, taken in for as long as a search may wait; whether none
-        # waits then. A library's file that another writer holds past its wait leaves them to the
-        # worker.
+        # waits then. A library's file that another writer holds past that time leaves them to
+        # the worker.
         deadline = monotonic() + CATCH_UP_SECONDS
         try:
             waiting = self.owner_waiting(owner)
-            while waiting and monotonic() < deadline:
-                self.take(waiting.pop(0))
+            while waiting and (left := deadline - monotonic()) > 0:
+                self.take(waiting.pop(0), ceil(left * MILLISECONDS_PER_SECOND))
                 waiting = waiting or self.owner_waiting(owner)
         except sqlalchemy.exc.OperationalError as error:
             if not is_busy(error):
