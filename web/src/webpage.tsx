@@ -147,7 +147,9 @@ export function WebpageView({
   onLost,
 }: ViewContext) {
   const say = useWords();
-  const pageBlocks = useLoaded(() => readPageBlocks(entry.id), entry.id);
+  // How many times the page was asked for afresh, as the view came on show again after a failure.
+  const [tries, setTries] = useState(0);
+  const pageBlocks = useLoaded(() => readPageBlocks(entry.id), `${entry.id} ${tries}`);
   const frame = useRef<HTMLIFrameElement>(null);
   const [failure, setFailure] = useState<string>();
   // The page asked for again, at an address of its own whose pass is new.
@@ -288,6 +290,21 @@ export function WebpageView({
       bringReaderToTop(frame.current);
     }
   }, [onShow, measured]);
+
+  // A failure is not kept: the view on show again asks for the page afresh, as what failed, a
+  // connection or a pass, may hold no longer.
+  const onShowBefore = useRef(onShow);
+  useLayoutEffect(() => {
+    const cameOnShow = onShow && !onShowBefore.current;
+    onShowBefore.current = onShow;
+    if (cameOnShow && failed !== undefined) {
+      askedAgain.current = false;
+      setAskedAgainAt(undefined);
+      setFailure(undefined);
+      setRevealed(false);
+      setTries((count) => count + 1);
+    }
+  }, [onShow, failed]);
 
   // A passage pointed at while the page cannot be shown is lost, said once for each act of
   // pointing, and again when the view comes on show again.

@@ -11,6 +11,7 @@ import {
   toldByPage,
   type Answer,
   type BlockSpan,
+  type Hello,
   type Box,
   type Glows,
   type PageState,
@@ -23,9 +24,10 @@ import type { Standing } from "./standing";
 import { SEGMENT_GAP } from "./translated";
 
 // The reader's side of the talk with the agent of a kept page (pagemessages.ts): the hello taken
-// from the frame alone, once for each address the frame is given, and answered with a port; what
-// the page is to show, told part by part as it changes; and what the page tells, taken as far as
-// it is something the reader asked for.
+// from the frame alone, once for each address the frame is given and once more each time its page
+// says it goes, as when the frame is loaded again, and answered with a port; what the page is to
+// show, told part by part as it changes; and what the page tells, taken as far as it is something
+// the reader asked for.
 
 // The frame's page is told the port in a message to whatever its origin is: the page's origin is
 // one of its own, which no other origin names, so no other would deliver it.
@@ -36,6 +38,10 @@ const ANSWERED_WITHIN = 200;
 // How long after the frame's page has loaded its agent may still say hello, in milliseconds;
 // past it, the frame holds something else.
 const HELLO_GRACE = 1000;
+// How long a hello heard while the page before it is still talked with waits for that page to
+// say it goes, in milliseconds: Safari's engine delivers a reloaded page's hello first, and the
+// word of the page it replaces at once after. Past it, the hello has replaced the page.
+const LEFT_WITHIN = 200;
 const PARTS: Exclude<StatePart, "view">[] = ["app", "document", "writing", "highlights", "pointed"];
 
 // The colours a kept page's glow takes, which tokens.css names among the reader's. One the
@@ -141,6 +147,10 @@ export class PageTalk {
   // talk goes on over once one has come.
   private awaited = false;
   private port: MessagePort | undefined;
+  // A hello heard from the frame before the page talked with has said it goes, and the wait for
+  // that page's word.
+  private early: Hello | undefined;
+  private earlyWait = 0;
   // What the page is to show, and what of it it was last told, by part.
   private wanted: { parts: Omit<PageState, "view">; onShow: boolean } | undefined;
   private told: Partial<PageState> = {};
@@ -213,6 +223,11 @@ export class PageTalk {
       this.frameSized.observe(frame);
     }
     this.frame = frame;
+    this.revealed = false;
+    this.awaiting(frame);
+  }
+
+  private awaiting(frame: HTMLIFrameElement): void {
     this.awaited = true;
     frame.style.visibility = "hidden";
   }
@@ -313,6 +328,8 @@ export class PageTalk {
   // Forgets the page the frame held, and all it said.
   private drop(): void {
     clearTimeout(this.unanswered);
+    clearTimeout(this.earlyWait);
+    this.early = undefined;
     this.port?.close();
     this.port = undefined;
     this.awaited = false;
@@ -324,22 +341,27 @@ export class PageTalk {
     this.letGo();
   }
 
-  // The hello is heard from the frame's window alone, once for each time its page is asked for:
-  // a page that says hello after it, as another document in the frame, has replaced the page.
+  // The hello is heard from the frame's window alone, once for each time its page is asked for or
+  // has said it goes: a page that says hello after it, as another document in the frame, has
+  // replaced the page.
   private readonly hello = (event: MessageEvent): void => {
-    const frame = this.frame;
-    const view = frame?.contentWindow ?? null;
+    const view = this.frame?.contentWindow ?? null;
     const hello = helloOf(event.data);
-    if (frame === null || view === null || event.source !== view || hello === undefined) {
+    if (view === null || event.source !== view || hello === undefined) {
       return;
     }
-    if (!this.awaited) {
-      if (this.port !== undefined) {
+    if (this.awaited) {
+      this.answer(hello, view);
+    } else if (this.port !== undefined && this.early === undefined) {
+      this.early = hello;
+      this.earlyWait = window.setTimeout(() => {
         this.drop();
         this.heardBy.onFailed("replaced");
-      }
-      return;
+      }, LEFT_WITHIN);
     }
+  };
+
+  private answer(hello: Hello, view: Window): void {
     this.awaited = false;
     clearTimeout(this.unanswered);
     if (hello.item !== this.latest.itemId) {
@@ -354,7 +376,7 @@ export class PageTalk {
     if (this.wanted !== undefined) {
       this.show(this.wanted.parts, this.wanted.onShow);
     }
-  };
+  }
 
   private heard(data: unknown): void {
     const told = toldByPage(data);
@@ -399,10 +421,20 @@ export class PageTalk {
       case TO_READER.unfollowed:
         this.following = false;
         break;
-      case TO_READER.left:
+      case TO_READER.left: {
+        // The page goes, as when the frame is loaded again: the page that comes in its place may
+        // say hello once more, and is held to it as the first was; its hello may have come first.
+        const early = this.early;
+        const view = this.frame?.contentWindow ?? null;
         this.drop();
-        this.heardBy.onFailed("replaced");
+        if (this.frame !== null) {
+          this.awaiting(this.frame);
+        }
+        if (early !== undefined && view !== null) {
+          this.answer(early, view);
+        }
         break;
+      }
       case undefined:
         break;
     }

@@ -13,6 +13,7 @@ from playwright.sync_api import (
     ViewportSize,
     sync_playwright,
 )
+from playwright.sync_api import TimeoutError as PlaywrightTimeout
 
 from tests.built_app import app_and_service, built_into, listening
 from tests.service import App
@@ -22,6 +23,7 @@ from tests.service import App
 APP_PORT = 9058
 WINDOW = ViewportSize(width=1600, height=1000)
 ORIGINAL = re.compile("^(原件|Original)$")
+TEXT = re.compile("^(文本|Text)$")
 SHOWN_MILLISECONDS = 15_000
 PARAGRAPHS = 30
 ARTICLE = "".join(
@@ -33,6 +35,11 @@ ARTICLE = "".join(
 ARTICLE_PAGE = (
     "<!DOCTYPE html><html><head><title>A Kept Article</title></head><body><article>"
     f"<h1>A Kept Article</h1>{ARTICLE}</article></body></html>"
+)
+OTHER_PAGE = (
+    "<!DOCTYPE html><html><head><title>Another Article</title></head><body><article>"
+    f"<h1>Another Article</h1>{ARTICLE.replace('kept article', 'other article')}</article>"
+    "</body></html>"
 )
 # Whether the kept page is on show: its frame shown, and the line that says it is being opened
 # gone.
@@ -88,6 +95,21 @@ TEXTS_COUNTED = """(texts) => {
   };
 }"""
 TEXTS_READ = "() => window.textsRead"
+# What the frame's visibility comes to, each time the reader sets it, kept in the reader's window.
+VISIBILITY_KEPT = """() => {
+  const frame = document.querySelector("iframe.webpage-frame");
+  window.visibilities = [];
+  new MutationObserver(() => window.visibilities.push(frame.style.visibility))
+    .observe(frame, { attributes: true, attributeFilter: ["style"] });
+}"""
+# The page in the frame is loaded again from within, as Chrome's "Reload frame" does; or the frame
+# is sent to another address, which only a script that ran in the page past its policy could do.
+RELOADED = "() => setTimeout(() => location.reload(), 0)"
+SENT = "(address) => setTimeout(() => { location.href = address; }, 0)"
+FAILED = ".webpage-failed"
+SHOWN_AGAIN_OR_FAILED = (
+    "() => window.visibilities.length >= 2 || document.querySelector('.webpage-failed') !== null"
+)
 # How long the reader takes to hear what the page tells and to do what it does about it.
 HEARD_MILLISECONDS = 300
 SELECTION_MENU = ".selection-actions"
@@ -114,6 +136,14 @@ def opened_original(page: Page, base: str, item: str) -> None:
     page.goto(f"{base}/#/items/{item}")
     page.get_by_role("tab", name=ORIGINAL).click()
     page.wait_for_function(SHOWN, timeout=SHOWN_MILLISECONDS)
+
+
+def came_to(page: Page, state: str) -> bool:
+    try:
+        page.wait_for_function(state, timeout=SHOWN_MILLISECONDS)
+    except PlaywrightTimeout:
+        return False
+    return True
 
 
 def kept_frame(page: Page) -> Frame:
@@ -215,3 +245,74 @@ def test_in_chrome_a_selection_told_with_more_stretches_than_blocks_is_let_go_un
     texts = block_texts(app, item)
     with listening(app_and_service(built), APP_PORT) as base, chrome_browser(chrome) as browser:
         lets_go_of_a_selection_of_more_stretches_than_blocks(browser, base, item, texts)
+
+
+def shows_its_page_again_when_the_frame_is_loaded_again(
+    browser: Browser, base: str, item: str
+) -> None:
+    page = browser.new_page(viewport=WINDOW)
+    try:
+        opened_original(page, base, item)
+        page.evaluate(VISIBILITY_KEPT)
+        kept_frame(page).evaluate(RELOADED)
+        page.wait_for_function(SHOWN_AGAIN_OR_FAILED, timeout=SHOWN_MILLISECONDS)
+        failures = page.locator(FAILED).count()
+        shown = came_to(page, SHOWN)
+        visibilities = page.evaluate("() => window.visibilities")
+        words = kept_frame(page).evaluate("() => document.body.innerText") if shown else ""
+    finally:
+        page.close()
+    assert failures == 0, "the frame loaded again was told as a failure"
+    assert shown and visibilities == ["hidden", ""], (
+        f"the frame loaded again was not hidden until its page showed: {visibilities}"
+    )
+    assert "Paragraph 1 of the kept article" in words, "the frame loaded again shows another page"
+
+
+def asks_afresh_for_a_page_that_failed(browser: Browser, base: str, item: str, other: str) -> None:
+    # The frame sent to another item's page tells a failure, which 文本 and 原件 again take away.
+    page = browser.new_page(viewport=WINDOW)
+    try:
+        opened_original(page, base, item)
+        kept_frame(page).evaluate(SENT, other)
+        page.locator(FAILED).wait_for(timeout=SHOWN_MILLISECONDS)
+        told = page.locator(FAILED).inner_text()
+        page.get_by_role("tab", name=TEXT).click()
+        page.get_by_role("tab", name=ORIGINAL).click()
+        shown = came_to(page, SHOWN)
+        failures = page.locator(FAILED).count()
+        words = kept_frame(page).evaluate("() => document.body.innerText") if shown else ""
+    finally:
+        page.close()
+    assert "取回的不是这一篇" in told or "not this item's" in told, f"the failure told is {told!r}"
+    assert failures == 0, "the failure was kept when 原件 was shown again"
+    assert "Paragraph 1 of the kept article" in words, "原件 shown again shows another page"
+
+
+def other_items_address(app: App, base: str) -> str:
+    # Whole, as the page's own base address, its site's, would lead a path elsewhere.
+    other = app.read_page("another-article", OTHER_PAGE.encode())
+    placing = app.client.get(f"/api/items/{other}/page/blocks", params={"origin": base}).json()
+    return f"{base}{placing['address']}"
+
+
+@pytest.mark.chrome
+@pytest.mark.enable_socket
+def test_in_chrome_the_page_loaded_again_is_shown_again_and_a_failure_is_not_kept(
+    app: App, built: Path, chrome: Path
+) -> None:
+    item = app.read_page("kept-article", ARTICLE_PAGE.encode())
+    with listening(app_and_service(built), APP_PORT) as base, chrome_browser(chrome) as browser:
+        shows_its_page_again_when_the_frame_is_loaded_again(browser, base, item)
+        asks_afresh_for_a_page_that_failed(browser, base, item, other_items_address(app, base))
+
+
+@pytest.mark.webkit
+@pytest.mark.enable_socket
+def test_in_safaris_engine_the_page_loaded_again_is_shown_again_and_a_failure_is_not_kept(
+    app: App, built: Path, webkit: Browser
+) -> None:
+    item = app.read_page("kept-article", ARTICLE_PAGE.encode())
+    with listening(app_and_service(built), APP_PORT) as base:
+        shows_its_page_again_when_the_frame_is_loaded_again(webkit, base, item)
+        asks_afresh_for_a_page_that_failed(webkit, base, item, other_items_address(app, base))

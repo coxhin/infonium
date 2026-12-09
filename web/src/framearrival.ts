@@ -17,7 +17,8 @@ const ASKED_AGAIN_MS = 20_000;
 // arrive, as other browsers tell at once. Reached, the page, which may have been lost on the way,
 // is asked for again after a while, once, by `askAgain`; and where it still does not come, it did
 // not arrive. `onUnarrived` is told so, once. `shows` tells whether the page has arrived, as its
-// agent has said hello, and is asked before each request.
+// agent has said hello, and is asked before each request; a page that goes after it arrived, as
+// when the frame is loaded again, is watched for anew.
 export function useFrameArrival(
   watching: boolean,
   itemId: string,
@@ -47,8 +48,12 @@ export function useFrameArrival(
       }
     }
     const probes = setInterval(() => {
+      // A page that has arrived may go again, as when the frame is loaded again: its arrival is
+      // watched from the last time it was seen.
       if (latest.current.shows()) {
-        clearInterval(probes);
+        since = Date.now();
+        askedAgain = false;
+        unreached = 0;
         return;
       }
       if (probing) {
