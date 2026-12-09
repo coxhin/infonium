@@ -1,4 +1,5 @@
 from collections.abc import Callable
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -6,9 +7,12 @@ import pytest
 from playwright.sync_api import BrowserContext, Locator, Page, Request, expect, sync_playwright
 
 from infonium import api
+from infonium.accounts.account import AccountStore
+from infonium.accounts.throttle import Throttle
 from infonium.subscriptions.feed import UnreadableFeed
 from tests.built_app import app_and_service, built_into, listening
-from tests.feed_standin import FeedStandin
+from tests.feed_standin import Clock, FeedStandin
+from tests.library_before_digest_styles import DATA_FOLDER
 from tests.service import App
 from tests.subscribing import (
     admissions_ended,
@@ -20,15 +24,19 @@ from tests.subscribing import (
     subscription_path,
     waited_for,
 )
+from tests.test_notes import note_draft, written
 
 # The app laid out for a phone (docs/reference.md, "On a phone"), in Safari's engine as an iPhone
 # 15 Pro, against the service with its stand-ins: the tabs at the window's foot and what they tell;
 # the layers of a tab, gone into by a press and out of by the back press at a layer's head and by
-# Back; a tab's place kept while
-# others are shown, and shown again without a request to the service; the tab on show pressed; a
-# list, an item and a group of the settings opened cold by their addresses, and reloaded; a jump
-# from a subscription's entry to the reading tab, with the back press and Back after it; and two
-# subscriptions chosen and paused at once.
+# Back, from the bare address too; a tab's place kept while others are shown, and shown again
+# without a request to the service; the tab on show pressed, on a layer with an address and on
+# one without; a list, an item and a group of the settings opened cold by their addresses, and
+# reloaded; a jump from a subscription's entry to the reading tab, with the back press and Back
+# after it; where the keyboard lands as an item or a note is opened and left; no blank under a
+# short list after every tab was shown; two subscriptions chosen and paused at once, the keyboard
+# and Escape in the choosing, and the choosing ended as the list empties. And with accounts, a
+# note being written as the session ends, left, and shown again by the notice.
 APP_PORT = 9071
 DEVICE = "iPhone 15 Pro"
 # How long a layer takes to ask what it shows the first time and to draw it, and how long after a
@@ -60,6 +68,16 @@ ESSAY_PAGE = (
 # A press on a link leaves the keyboard where it was, as Safari's does.
 LAYER = "() => document.querySelector('.app').dataset.layer"
 SHOWN = "() => document.querySelector('.app').dataset.space ?? 'settings'"
+# How far the page reaches below the window: nothing where all it shows fits in the window.
+BELOW = "() => document.documentElement.scrollHeight - innerHeight"
+NOTE_TITLE = "A Note Kept on a Phone"
+ADMIN = "admin"
+PASSWORD = "a ferry at nine"
+# What is typed in a new note while the session that keeps it ends, and what the list says of it.
+WORDS = "Words typed as the session ended"
+NOT_KEPT = "新笔记\uff0c还没有保存"
+# How long the editor takes to try to keep what was typed, and to be refused.
+REFUSED_MILLISECONDS = 10_000
 
 
 @pytest.fixture(scope="module")
@@ -216,24 +234,6 @@ def goes_in_and_out(page: Page, base: str) -> None:
     assert layer(page) == "1", "Back did not leave the import"
 
 
-def keeps_each_tabs_place(page: Page, base: str, made: dict[str, str]) -> None:
-    # The essay scrolled in the reading tab, the notes tab's list opened, the subscriptions tab
-    # shown; then the reading tab again, and the notes tab: each as it was left, asking nothing.
-    item_link = f"#/items/{made['essay']}"
-    page.goto(f"{base}/{item_link}")
-    page.locator("main p", has_text=f"Paragraph {PARAGRAPHS} of").wait_for()
-    page.locator("main p", has_text=f"Paragraph {SCROLLED_PARAGRAPH} of").evaluate(
-        "(block) => scrollTo(0, block.getBoundingClientRect().top + scrollY - 200)"
-    )
-    page.wait_for_timeout(SETTLE_MILLISECONDS)
-    top = page.evaluate("scrollY")
-    assert top > 0, "the essay did not scroll"
-    asked = Asked(page)
-    tab(page, NOTES).click()
-    arrived(page, "#/notes")
-    page.locator(".phone-home a.notes-scope").first.click()
-    arrived(page, "#/notes/all")
-    tab(page, SUBSCRIPTIONS).click()
 def steps_from_the_bare_address(page: Page, base: str) -> None:
     # Opened at the bare address, which shows the reading tab's first layer as #/read does: the
     # back press on a list gone into goes back, as Back does; the tab on show takes no step there;
@@ -271,6 +271,24 @@ def steps_from_the_bare_address(page: Page, base: str) -> None:
         page.wait_for_timeout(SETTLE_MILLISECONDS)
 
 
+def keeps_each_tabs_place(page: Page, base: str, made: dict[str, str]) -> None:
+    # The essay scrolled in the reading tab, the notes tab's list opened, the subscriptions tab
+    # shown; then the reading tab again, and the notes tab: each as it was left, asking nothing.
+    item_link = f"#/items/{made['essay']}"
+    page.goto(f"{base}/{item_link}")
+    page.locator("main p", has_text=f"Paragraph {PARAGRAPHS} of").wait_for()
+    page.locator("main p", has_text=f"Paragraph {SCROLLED_PARAGRAPH} of").evaluate(
+        "(block) => scrollTo(0, block.getBoundingClientRect().top + scrollY - 200)"
+    )
+    page.wait_for_timeout(SETTLE_MILLISECONDS)
+    top = page.evaluate("scrollY")
+    assert top > 0, "the essay did not scroll"
+    asked = Asked(page)
+    tab(page, NOTES).click()
+    arrived(page, "#/notes")
+    page.locator(".phone-home a.notes-scope").first.click()
+    arrived(page, "#/notes/all")
+    tab(page, SUBSCRIPTIONS).click()
     arrived(page, "#/subscriptions")
     for which, link, at in ((READ, item_link, "3"), (NOTES, "#/notes/all", "2")):
         held = len(asked.paths)
@@ -351,12 +369,53 @@ def jumps_from_an_entry(page: Page, base: str, made: dict[str, str]) -> None:
     )
 
 
+def lands_the_keyboard(page: Page, base: str, made: dict[str, str], note: str) -> None:
+    # Enter on an item's row: the keyboard on the item's heading, and still there once the reader
+    # has drawn it; the back press: on the item's row. Enter on a note's row: on the back press
+    # at the note's head, once the editor has drawn it.
+    page.goto(f"{base}/#/read/all")
+    row = page.locator(f".library li[data-item='{made['essay']}'] > a")
+    row.focus()
+    page.keyboard.press("Enter")
+    heading = page.locator("main").get_by_role("heading", name=ESSAY_TITLE)
+    expect(heading).to_be_focused()
+    page.wait_for_timeout(SETTLE_MILLISECONDS)
+    expect(heading).to_be_focused()
+    back_press(page).click()
+    expect(row).to_be_focused()
+    page.goto(f"{base}/#/notes/all")
+    note_row = page.locator(f".notes-list a[href='#/notes/{note}']")
+    note_row.focus()
+    page.keyboard.press("Enter")
+    expect(back_press(page)).to_have_accessible_name("返回“全部笔记”")
+    expect(back_press(page)).to_be_focused()
+    page.wait_for_timeout(SETTLE_MILLISECONDS)
+    expect(back_press(page)).to_be_focused()
+
+
+def leaves_no_blank_under_a_short_list(page: Page, base: str, made: dict[str, str]) -> None:
+    # Every tab shown in turn, a list of each, and then a short one again: the page ends where
+    # what it shows does, with nothing of the layers out of sight stretching it.
+    short = f"#/read/subscriptions/{made['gamma']}"
+    page.goto(f"{base}/#/read")
+    page.wait_for_timeout(SETTLE_MILLISECONDS)
+    tour = ("#/read", short, "#/notes", "#/notes/all", "#/subscriptions", "#/subscriptions/all")
+    for link in (*tour, "#/settings", "#/read", short):
+        page.evaluate("(link) => { location.hash = link; }", link)
+        arrived(page, link)
+        assert page.evaluate(BELOW) <= 0, f"the page runs on below what {link} shows"
+
+
 def pauses_two(page: Page, base: str, app: App, made: dict[str, str]) -> None:
-    # 选择 in the list of every subscription; two ticked; 暂停 in the bar that stands in the tab
-    # bar's place.
+    # 选择 in the list of every subscription, which hands the keyboard to 取消; two ticked; 暂停
+    # in the bar that stands in the tab bar's place; 取消, which hands it back to 选择; and
+    # Escape, which ends the choosing as 取消 does.
     page.goto(f"{base}/#/subscriptions/all")
     page.locator(".subscription-rows li").nth(len(FEEDS) - 1).wait_for()
-    page.get_by_role("button", name="选择", exact=True).click()
+    select = page.get_by_role("button", name="选择", exact=True)
+    cancel = page.get_by_role("button", name="取消", exact=True)
+    select.click()
+    expect(cancel).to_be_focused()
     bar = page.locator(".select-bar")
     expect(bar).to_be_visible()
     expect(page.locator(".tab-bar")).to_be_hidden()
@@ -370,9 +429,35 @@ def pauses_two(page: Page, base: str, app: App, made: dict[str, str]) -> None:
         "the subscriptions paused",
     )
     assert paused == {made["alpha"], made["beta"]}, f"{paused} were paused"
-    page.get_by_role("button", name="取消", exact=True).click()
+    cancel.click()
     expect(bar).to_be_hidden()
     expect(page.locator(".tab-bar")).to_be_visible()
+    expect(select).to_be_focused()
+    select.click()
+    expect(bar).to_be_visible()
+    page.keyboard.press("Escape")
+    expect(bar).to_be_hidden()
+    expect(select).to_be_focused()
+
+
+def chooses_until_none_is_left(page: Page, base: str, app: App) -> None:
+    # The paused two chosen in the list of the paused, and resumed: the list is left empty, and
+    # the choosing ends, with what was done said under it.
+    page.goto(f"{base}/#/subscriptions/paused")
+    page.locator(".subscription-rows li").nth(1).wait_for()
+    page.get_by_role("button", name="选择", exact=True).click()
+    for title in (PAPERS, BLOG):
+        page.get_by_role("checkbox", name=f"选中“{title}”").check()
+    bar = page.locator(".select-bar")
+    bar.get_by_role("button", name="继续", exact=True).click()
+    waited_for(
+        lambda: [view for view in listed(app) if view["follows"] == "paused"],
+        lambda views: views == [],
+        "the subscriptions resumed",
+    )
+    expect(bar).to_be_hidden()
+    expect(page.locator(".tab-bar")).to_be_visible()
+    expect(page.locator(".feeds-said")).to_have_text("已继续 2 个订阅。")
 
 
 @pytest.mark.webkit
@@ -382,6 +467,7 @@ def test_in_safaris_engine_a_phone_has_tabs_with_layers_that_keep_their_place(
 ) -> None:
     app = start_app(poller=feeds.poller)
     made = library(app, feeds)
+    note = written(app, note_draft(NOTE_TITLE, "The words of the note.", []))["id"]
     with listening(app_and_service(built), APP_PORT) as base, sync_playwright() as playwright:
         if not Path(playwright.webkit.executable_path).exists():
             pytest.skip("Playwright's WebKit not found: run uv run playwright install webkit")
@@ -391,10 +477,104 @@ def test_in_safaris_engine_a_phone_has_tabs_with_layers_that_keep_their_place(
             context = browser.new_context(**device)
             tells_from_its_tabs(context.new_page(), base, app, made)
             goes_in_and_out(context.new_page(), base)
+            steps_from_the_bare_address(context.new_page(), base)
             keeps_each_tabs_place(context.new_page(), base, made)
             opens_cold(context, base, made)
             jumps_from_an_entry(context.new_page(), base, made)
+            lands_the_keyboard(context.new_page(), base, made, note)
+            leaves_no_blank_under_a_short_list(context.new_page(), base, made)
             pauses_two(context.new_page(), base, app, made)
+            chooses_until_none_is_left(context.new_page(), base, app)
         finally:
             browser.close()
-            steps_from_the_bare_address(context.new_page(), base)
+
+
+def signs_in(page: Page, base: str, first: bool) -> None:
+    # Through the entrance, and the first time past the welcome an account sees once.
+    page.goto(f"{base}/")
+    page.get_by_label("名字").fill(ADMIN)
+    page.get_by_label("密码", exact=True).fill(PASSWORD)
+    page.keyboard.press("Enter")
+    if first:
+        start = page.get_by_role("button", name="开始使用")
+        expect(start).to_be_visible()
+        start.click()
+    expect(tab(page, READ)).to_be_visible()
+
+
+def writes_as_the_session_ends(page: Page, context: BrowserContext) -> None:
+    # A new note begun in the notes tab, and words typed in it, as the session ends: the editor
+    # tries to keep them, is refused, and the notice that the session ended comes.
+    tab(page, NOTES).click()
+    arrived(page, "#/notes")
+    page.get_by_role("button", name="新建笔记").locator("visible=true").click()
+    editor = page.locator(".notes-middle [contenteditable=true]")
+    editor.click()
+    context.clear_cookies()
+    page.keyboard.type(WORDS)
+    expect(page.locator(".ended-notice")).to_be_visible(timeout=REFUSED_MILLISECONDS)
+
+
+@pytest.mark.webkit
+@pytest.mark.enable_socket
+def test_in_safaris_engine_a_phone_shows_again_the_note_being_written_as_the_session_ended(
+    start_app: Callable[..., App],
+    feeds: FeedStandin,
+    built: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # The note left by another tab while an item is open in the reading tab, and by Back:
+    # 显示这篇笔记 in the notice shows it in the notes tab with the words typed, which the list
+    # shows as a note not yet kept meanwhile.
+    monkeypatch.setattr(api.settings, "accounts", True)
+    store = AccountStore(tmp_path / DATA_FOLDER)
+    monkeypatch.setattr(api, "account_store", lambda: store)
+    throttle = Throttle(clock=Clock(datetime.now(UTC)))
+    monkeypatch.setattr(api, "throttle", lambda: throttle)
+    store.add(ADMIN, PASSWORD, datetime.now(UTC))
+    app = start_app(poller=feeds.poller)
+    signed = app.client.post("/api/session", json={"name": ADMIN, "password": PASSWORD})
+    assert signed.status_code == 200, signed.text
+    essay = app.read_page("phone-essay", ESSAY_PAGE.encode())
+    try:
+        with listening(app_and_service(built), APP_PORT) as base, sync_playwright() as playwright:
+            if not Path(playwright.webkit.executable_path).exists():
+                pytest.skip("Playwright's WebKit not found: run uv run playwright install webkit")
+            browser = playwright.webkit.launch()
+            try:
+                device: dict[str, Any] = playwright.devices[DEVICE]
+                for by_a_tab in (True, False):
+                    context = browser.new_context(**device)
+                    page = context.new_page()
+                    signs_in(page, base, first=by_a_tab)
+                    if by_a_tab:
+                        page.evaluate("(link) => { location.hash = link; }", f"#/items/{essay}")
+                        page.locator("main").get_by_role("heading", name=ESSAY_TITLE).wait_for()
+                    writes_as_the_session_ends(page, context)
+                    if by_a_tab:
+                        tab(page, READ).click()
+                        arrived(page, f"#/items/{essay}")
+                    else:
+                        page.go_back()
+                        arrived(page, "#/notes")
+                        assert layer(page) == "1", "Back did not leave the note"
+                        # The notice stands over the first layer's head on a phone.
+                        page.evaluate("location.hash = '#/notes/all'")
+                        arrived(page, "#/notes/all")
+                        expect(page.locator(".notes-list")).to_contain_text(NOT_KEPT)
+                    expect(page.get_by_text(WORDS)).to_be_hidden()
+                    page.get_by_role("button", name="显示这篇笔记").click()
+                    page.wait_for_timeout(SETTLE_MILLISECONDS)
+                    assert page.evaluate(SHOWN) == "notes" and layer(page) == "3", (
+                        "the notice did not show the note"
+                    )
+                    expect(page.locator(".notes-middle [contenteditable=true]")).to_contain_text(
+                        WORDS
+                    )
+                    expect(page.get_by_text(WORDS)).to_be_visible()
+                    context.close()
+            finally:
+                browser.close()
+    finally:
+        store.close()
