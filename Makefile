@@ -31,8 +31,10 @@ check:
 	pnpm --dir web exec tsc --noEmit
 	uv run infonium-protocol | diff - protocol/openapi.json
 	pnpm --dir web exec openapi-typescript ../protocol/openapi.json | diff - web/src/protocol.d.ts
-	built=$$(mktemp -d) && pnpm --dir web exec vite build --config vite.agent.config.ts \
-		--logLevel warn --outDir "$$built" && diff "$$built/pageagent.js" src/infonium/pageagent.js \
+	built=$$(mktemp -d); \
+	pnpm --dir web exec vite build --config vite.agent.config.ts --logLevel warn --outDir "$$built" \
+		|| { echo "web/src/pageagent does not build: see above"; rm -rf "$$built"; exit 1; }; \
+	diff "$$built/pageagent.js" src/infonium/pageagent.js \
 		|| { echo "src/infonium/pageagent.js is not what web/src/pageagent builds: run make agent"; \
 		rm -rf "$$built"; exit 1; }; rm -rf "$$built"
 	uv run pytest -q tests/test_web_look.py tests/test_web_storage.py

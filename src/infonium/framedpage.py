@@ -46,7 +46,12 @@ from infonium.library import Link, Origin, Subscribed, Upload
 # infonium's one script in a kept page (web/src/pageagent, built by `make agent`), which the page
 # is served with in its head, and which alone it lets run, by the hash of its text.
 AGENT_FILE = "pageagent.js"
-PAGE_AGENT = files("infonium").joinpath(AGENT_FILE).read_text(encoding="utf-8")
+try:
+    PAGE_AGENT = files("infonium").joinpath(AGENT_FILE).read_text(encoding="utf-8")
+except FileNotFoundError:
+    raise RuntimeError(
+        f"src/infonium/{AGENT_FILE}, the script of every kept page, is missing: run make agent"
+    ) from None
 AGENT_SOURCE = f"'sha256-{base64.b64encode(hashlib.sha256(PAGE_AGENT.encode()).digest()).decode()}'"
 # What the browser is told of a page, by the headers it is served with and by the page itself:
 # no script runs in it but infonium's agent, no plugin or frame, no form is sent from it, and
