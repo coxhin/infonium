@@ -801,7 +801,8 @@ Many routes write a part of theirs into the host of their site's address (`https
 - Only the translations into the reading language are searched. The box takes at most 200 characters, and at most 12 parts of what it holds are sought.
 - An item whose first reading is under way or failed is not found, not even by its title, until it holds a document.
 - A hit in a translation sets the switch to 译文, which stays so for the items opened after it.
-- The words found in a note are marked in its text, not in its title.
+- The words found in a note are marked in its text, not in its title, and are read from the first 20 of its lines that hold any: a note of 250,000 lines that each hold the word, as many lines as a note holds, was searched in 0.72 seconds.
+- A link in a note whose words run past 500 characters, or whose address runs past 2,000, is read as words, address and all, by the search and by the list of notes alike: so a line of brackets that close nothing costs a reading in proportion to its length, 0.78 seconds for 500,000 of them.
 - The phone has no search of its own yet: the box stands at the head of the sidebar opened over the page.
 - When another writer holds the library's file past 30 seconds, the index waits a round and a search reads it as it is. Any other fault of the index stops every search until infonium starts again.
 

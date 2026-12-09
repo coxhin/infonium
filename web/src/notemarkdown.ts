@@ -67,7 +67,9 @@ const SENTENCE_END = /[。！？!?]|\.(?=\s|$)/;
 const SAYS_NOTHING = /^(?:```|---|&nbsp;)/;
 // A link the start of a note's Markdown ends inside, its words or its address cut off.
 const CUT_LINK = /!?\[[^\]\n]*(?:\]\([^)\n]*)?$/;
-const LINK = /!?\[([^\]]*)\]\([^)]*\)/g;
+// A link, its words and its address read so far at most, as the service reads them (note.py), so
+// that a line of brackets that close nothing costs a reading in proportion to its length.
+const LINK = /!?\[([^\]]{0,500})\]\([^)]{0,2000}\)/g;
 const BLOCK_MARKERS = /^\s*(?:#{1,6}\s+|>\s*|[-+*]\s+|\d{1,9}[.)]\s+)*/;
 const MARKS = /\\(.)|[`*_~]/g;
 const ENTITIES: Record<string, string> = { "&amp;": "&", "&lt;": "<", "&gt;": ">" };

@@ -44,8 +44,13 @@ REPEATED_ID = "each passage of a note has an id of its own"
 # What a line of a note's Markdown says, as the editor shows it (web/src/notemarkdown.ts): a
 # link's words without where it leads, no marks of a block at its head, of emphasis or of code,
 # and the characters that &amp;, &lt; and &gt; stand for. A fence of code, a rule and an empty
-# paragraph say nothing.
-NOTE_LINK = re.compile(r"!?\[([^\]]*)\]\([^)]*\)")
+# paragraph say nothing. A link is read with words and an address of so many characters at most,
+# as the editor reads it, so that a line of brackets that close nothing costs a reading in
+# proportion to its length rather than its square; a longer link is read as words, address and
+# all.
+LINK_WORDS = 500
+LINK_ADDRESS = 2000
+NOTE_LINK = re.compile(rf"!?\[([^\]]{{0,{LINK_WORDS}}})\]\([^)]{{0,{LINK_ADDRESS}}}\)")
 BLOCK_MARKERS = re.compile(r"^\s*(?:#{1,6}\s+|>\s*|[-+*]\s+|\d{1,9}[.)]\s+)*")
 INLINE_MARKS = re.compile(r"\\(.)|[`*_~]")
 ENTITIES = {"&amp;": "&", "&lt;": "<", "&gt;": ">"}

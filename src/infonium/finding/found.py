@@ -7,7 +7,7 @@ from infonium.anchor import Anchor
 from infonium.document import Tagged, TextRange
 from infonium.finding.hits import MarkedText, Needle, excerpt, found_in, sentence_holding
 from infonium.finding.index import Holder, Place, indexed_text_table
-from infonium.finding.ranking import RankedHolder
+from infonium.finding.ranking import MOST_MARKED_TEXTS, RankedHolder
 from infonium.library import (
     TIMESTAMP,
     Item,
@@ -29,9 +29,7 @@ from infonium.note import (
 
 # What a search shows of each item and note it found.
 
-# What is read of a note for the words to mark in it: this many of its texts that hold words of
-# the query at most, and this many words they hold.
-MOST_MARKED_TEXTS = 20
+# How many words of a note's texts that hold words of the query are marked in it at most.
 MOST_MARKED_WORDS = 20
 SOURCE = "source"
 

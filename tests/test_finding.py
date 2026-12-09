@@ -14,7 +14,7 @@ from hypothesis import strategies as st
 from infonium.document import Paragraph
 from infonium.finding import finder as finder_module
 from infonium.finding.finder import Finder
-from infonium.finding.found import Findings, FoundItem
+from infonium.finding.found import Findings, FoundItem, FoundNote
 from infonium.finding.ranking import Sought
 from infonium.library import LIBRARY_FILE, LOCAL_OWNER, LibraryStore
 from infonium.note import NoteDraft, Notes
@@ -43,6 +43,10 @@ AROUND = ("№1 ", " №2.")
 # The tables, the triggers and the words tables of the search, as a library kept before there
 # was a search has none of them.
 SEARCH_TABLES = "finding_%"
+# How long a search may take, the taking in of what it finds among it, whatever one note or one
+# text holds: what costs the square of its length takes several times as long at the lengths
+# the tests give.
+LONGEST_SEARCH_SECONDS = 1.0
 
 
 def searched(app: App, query: str, **asked: str | int) -> dict[str, Any]:
@@ -413,6 +417,60 @@ def test_an_items_hit_opens_at_its_sentence_as_a_citation_does(
     words = item["passage"]["words"]
     marked = [words["text"][hit["start"] : hit["end"]] for hit in words["found"]]
     assert marked == ["wharfinger"], f"the words marked in a hit's passage are {marked}"
+
+
+def timed_search(finder: Finder, query: str) -> tuple[Findings, float]:
+    started = time.monotonic()
+    findings = search_all(finder, query)
+    return findings, time.monotonic() - started
+
+
+def test_a_note_of_many_lines_that_hit_is_searched_in_the_time_its_length_takes(
+    library_alone: tuple[LibraryStore, Finder],
+) -> None:
+    store, finder = library_alone
+    lines = 20_000
+    noted = write_note(store, "Log", "\n".join(["a"] * lines))
+    # The note is taken in first, so that the search alone is timed.
+    search_all(finder, "unwritten")
+    findings, taken = timed_search(finder, "a")
+    assert taken < LONGEST_SEARCH_SECONDS, (
+        f"a note of {lines} lines that hit was searched in {taken:.1f} s"
+    )
+    [note] = findings.found
+    assert isinstance(note, FoundNote) and (note.id, note.words) == (noted, ["a"]), (
+        f"the note was not found as it hits: {note}"
+    )
+
+
+def test_a_note_of_brackets_that_close_nothing_is_taken_in_in_the_time_its_length_takes(
+    library_alone: tuple[LibraryStore, Finder],
+) -> None:
+    store, finder = library_alone
+    for line in ("[" * 64_000, "[.](" * 64_000):
+        noted = write_note(store, "Brackets", f"wharf {line}")
+        findings, taken = timed_search(finder, "wharf")
+        assert taken < LONGEST_SEARCH_SECONDS, (
+            f"a note of {line[:8]} and so on was taken in in {taken:.1f} s"
+        )
+        assert noted in ids_of(findings, "note"), f"a note of {line[:8]} and so on was not found"
+
+
+def test_a_text_that_ends_in_a_long_run_of_full_stops_is_searched_in_the_time_its_length_takes(
+    library_alone: tuple[LibraryStore, Finder],
+) -> None:
+    store, finder = library_alone
+    text = "Alpha " + "." * 20_000
+    (kept,) = keep_sources(store, LOCAL_OWNER, [("Stops", [text])])
+    noted = write_note(store, "Stops", text)
+    search_all(finder, "unwritten")
+    findings, taken = timed_search(finder, "alpha")
+    assert taken < LONGEST_SEARCH_SECONDS, (
+        f"an item and a note that end in 20,000 full stops were searched in {taken:.1f} s"
+    )
+    assert (ids_of(findings, "item"), ids_of(findings, "note")) == ([kept.item], [noted]), (
+        f"an item and a note that end in full stops were not found: {findings}"
+    )
 
 
 def made_before_search(folder: Path) -> tuple[list[str], list[str]]:

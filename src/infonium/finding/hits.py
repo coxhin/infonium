@@ -39,7 +39,8 @@ WORD_CUT_REACH = 15
 SPACE = re.compile(r"\s")
 # What ends a sentence: a full stop, question or exclamation mark of Chinese or Japanese wherever
 # it stands, one of Latin script before white space, and the end of a line; with the quotation
-# marks and brackets that close after it.
+# marks and brackets that close after it. A run of Latin marks is tried from its first mark alone,
+# so that a long run that no white space follows costs its length rather than its square.
 UNSPACED_ENDS = re.escape(
     "\N{IDEOGRAPHIC FULL STOP}\N{FULLWIDTH EXCLAMATION MARK}\N{FULLWIDTH QUESTION MARK}"
 )
@@ -50,7 +51,7 @@ CLOSERS = re.escape(
     "\N{FULLWIDTH RIGHT PARENTHESIS}\N{RIGHT BLACK LENTICULAR BRACKET}"
     "\N{RIGHT DOUBLE ANGLE BRACKET}"
 )
-SENTENCE_END = re.compile(rf"[{UNSPACED_ENDS}]+[{CLOSERS}]*|[.!?]+[{CLOSERS}]*(?=\s)|\n")
+SENTENCE_END = re.compile(rf"[{UNSPACED_ENDS}]+[{CLOSERS}]*|(?<![.!?])[.!?]+[{CLOSERS}]*(?=\s)|\n")
 
 
 class Token(BaseModel):

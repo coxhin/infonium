@@ -41,6 +41,12 @@ TITLED = "titled"
 HIT_TEXTS = "hit_texts"
 RECENCY = "recency"
 LISTED_IDS = ","
+HIT_LISTS = "hit_lists"
+NUMBER = "number_in_holder"
+# How many of a note's texts that hold words of the query are read for the words to mark in it,
+# at most: those it was given first, so that a note of many such lines costs a search no more
+# than a note of a few.
+MOST_MARKED_TEXTS = 20
 
 # Which of the owner's items a search finds: every one that holds the document it was taken into
 # the index with. Items that a search must not find, as those in a trash, are left out here.
@@ -160,13 +166,15 @@ def ranked_holders(
         .having(sqlalchemy.func.count() == len(parts))
         .cte(HOLDERS)
     )
-    return held_ranks(transaction, holders, best_texts(per_text, len(parts)))
+    return held_ranks(
+        transaction, holders, best_texts(per_text, len(parts)), marked_texts(per_text)
+    )
 
 
 def best_texts(per_text: sqlalchemy.CTE, parts: int) -> sqlalchemy.CTE:
     # Each holder's texts in the order they show the hit: those that hold more parts of the query
     # first, a title last, then the better match. With each, whether the holder's title holds
-    # every part, and the texts of a note that hold any.
+    # every part.
     holder = (per_text.c.holder, per_text.c.holder_id)
     title = per_text.c.place == Place.TITLE
     return sqlalchemy.select(
@@ -182,16 +190,41 @@ def best_texts(per_text: sqlalchemy.CTE, parts: int) -> sqlalchemy.CTE:
         sqlalchemy.func.max(title & (per_text.c[HELD] == parts))
         .over(partition_by=holder)
         .label(TITLED),
-        sqlalchemy.func.group_concat(
-            sqlalchemy.case((per_text.c.holder == Holder.NOTE, per_text.c.id))
-        )
-        .over(partition_by=holder)
-        .label(HIT_TEXTS),
     ).cte(BEST)
 
 
+def marked_texts(per_text: sqlalchemy.CTE) -> sqlalchemy.CTE:
+    # The first texts of each note that hold any part of the query, by their ids, listed once for
+    # the note: a list on each of its texts would cost a search the square of their number.
+    numbered = (
+        sqlalchemy.select(
+            per_text.c.holder,
+            per_text.c.holder_id,
+            per_text.c.id,
+            sqlalchemy.func.row_number()
+            .over(partition_by=(per_text.c.holder, per_text.c.holder_id), order_by=per_text.c.id)
+            .label(NUMBER),
+        )
+        .where(per_text.c.holder == Holder.NOTE)
+        .subquery()
+    )
+    return (
+        sqlalchemy.select(
+            numbered.c.holder,
+            numbered.c.holder_id,
+            sqlalchemy.func.group_concat(numbered.c.id).label(HIT_TEXTS),
+        )
+        .where(numbered.c[NUMBER] <= MOST_MARKED_TEXTS)
+        .group_by(numbered.c.holder, numbered.c.holder_id)
+        .cte(HIT_LISTS)
+    )
+
+
 def held_ranks(
-    transaction: OwnerTransaction, holders: sqlalchemy.CTE, best: sqlalchemy.CTE
+    transaction: OwnerTransaction,
+    holders: sqlalchemy.CTE,
+    best: sqlalchemy.CTE,
+    listed: sqlalchemy.CTE,
 ) -> list[RankedHolder]:
     # The holders that the owner's library holds as they were taken in: an item that holds the
     # same document still, and a search may find, and a note.
@@ -203,7 +236,7 @@ def held_ranks(
             holders.c[SCORE],
             best.c[TITLED],
             best.c.id,
-            best.c[HIT_TEXTS],
+            listed.c[HIT_TEXTS],
             sqlalchemy.func.coalesce(item_table.c.added, kept_changed).label(RECENCY),
         )
         .select_from(holders)
@@ -213,6 +246,12 @@ def held_ranks(
                 best.c.holder == holders.c.holder,
                 best.c.holder_id == holders.c.holder_id,
                 best.c[ORDER] == 1,
+            ),
+        )
+        .outerjoin(
+            listed,
+            sqlalchemy.and_(
+                listed.c.holder == holders.c.holder, listed.c.holder_id == holders.c.holder_id
             ),
         )
         .outerjoin(
