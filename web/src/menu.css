@@ -260,6 +260,13 @@
   content: none;
 }
 
+/* A row that says under its name what it does, as a style of digest does, reads from its start,
+   as lines of text do. */
+.popup.action-sheet .action-group [role="menuitem"]:has(.description) {
+  justify-content: flex-start;
+  text-align: start;
+}
+
 .popup.action-sheet .choices {
   display: flex;
   flex-direction: column;
