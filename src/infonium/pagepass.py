@@ -37,7 +37,8 @@ PASS_SHAPE = re.compile(r"(?P<fields>[A-Za-z0-9_-]+)\.(?P<signature>[A-Za-z0-9_-
 # An origin as a browser names its own, scheme, host and a port other than the scheme's own,
 # written in small letters: the address of the page host, and the app's that a pass names. A
 # slash after it is no path. Its letters are ASCII alone, which a header can carry: in either
-# case, a pattern of Unicode would take ſ for s and İ for i.
+# case, a pattern of Unicode would take the long s (U+017F) for s and the dotted capital I
+# (U+0130) for i.
 NO_ORIGIN = "no_web_origin"
 NOT_AN_ORIGIN = (
     "{given!r} is not the origin of a web site: give http:// or https:// and a host, with a port"

@@ -114,8 +114,9 @@ def test_the_app_names_its_own_origin_and_nothing_else(app: App) -> None:
         "https://infonium.test:99999",
         "https://infonium.test; script-src *",
         "https://a.test https://b.test",
-        "https://exampleſ.test",
-        "https://İnfonium.test",
+        # The long s and the dotted capital I, which a pattern of Unicode takes for s and i.
+        "https://example\u017f.test",
+        "https://\u0130nfonium.test",
     ):
         answer = app.client.get(BLOCKS_PATH.format(item_id=item_id), params={"origin": given})
         assert answer.status_code == HTTPStatus.UNPROCESSABLE_ENTITY, (
