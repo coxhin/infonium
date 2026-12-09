@@ -75,7 +75,7 @@ import { ReaderPane } from "./readerpane";
 import { ReadItem, type ReadEntry } from "./reading";
 import { EarlierLine, NOT_REREADING, type Rereading, type Revising } from "./revisions";
 import type { Seat } from "./seat";
-import { SettingsHome, SettingsPage } from "./settingspage";
+import { SettingsHome, SettingsPage, useSettingsGroups } from "./settingspage";
 import { useKeyboardLanding } from "./spacelanding";
 import { SeatingProvider, SideColumn, useCannotShow, useSeating } from "./side";
 import { SideFoldProvider } from "./sidefold";
@@ -704,10 +704,17 @@ function subscriptionsLayer(place: SubscriptionsPlace, unaddressed: Unaddressed 
 }
 
 // The group of the settings page the settings tab stands at: the window's, while it is at the
-// page, else the one the tab was left at.
-function settingsGroupOf(window: Address, keptLink: string): SettingsGroup | undefined {
+// page, else the one the tab was left at, where the page shows that group to whom it is for; an
+// address of a group it does not show, as of the invite codes to an account not the admin's,
+// stands at the page's top, the settings tab's first layer on the phone.
+function settingsGroupOf(
+  window: Address,
+  keptLink: string,
+  shown: readonly SettingsGroup[],
+): SettingsGroup | undefined {
   const at = window.page === "settings" ? window : addressOf(keptLink);
-  return at.page === "settings" ? at.group : undefined;
+  const group = at.page === "settings" ? at.group : undefined;
+  return group !== undefined && shown.includes(group) ? group : undefined;
 }
 
 // Whether the last check of a subscription failed, as the switch and the rail tell it: of one
@@ -911,7 +918,7 @@ function Spaces({
   const drawn = useDrawn(shown);
   const settingsDrawn = useSettingsDrawn(phone, page);
   const keptSettings = useKeptSettings();
-  const settingsGroup = settingsGroupOf(address, keptSettings);
+  const settingsGroup = settingsGroupOf(address, keptSettings, useSettingsGroups());
   const unaddressed = useUnaddressed();
   const readList = useReadList(read, browsing.selection);
   const folderList = browsing.folders.loaded.state === "ready" ? browsing.folders.loaded.value : [];
