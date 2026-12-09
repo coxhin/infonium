@@ -263,7 +263,7 @@ The addresses are those of [Spaces and addresses](#spaces-and-addresses): `#/rea
 
 A jump from one tab to another switches to the tab of what it opens and puts that above the list it belongs to there: a posting pressed in a subscription's panel opens in 阅读 above its subscription's list, and 打开 ↗ beside a note opens its item above the list 阅读 keeps. ‹ then goes to that list, and Back to where the jump started. 去设置 opens the group 模型 in 设置.
 
-In 订阅's list, 选择 at its head puts a box beside each subscription; the head then says 已选 N 个, with 取消. A bar in the tab bar's place holds 暂停, 移到分类…, 立即检查 and 取消订阅, which act on the subscriptions chosen as above the computer's table.
+In 订阅's list, 选择 at its head puts a box beside each subscription; the head then says 已选 N 个, between 取消 and 全选. A bar in the tab bar's place holds 暂停, 移到分类…, 立即检查 and 取消订阅, which act on the subscriptions chosen as above the computer's table.
 
 The keyboard reaches the tab bar after the layer on show. As a layer comes on show, the keyboard lands on its heading: a first layer's big title, a list's name, ‹ at a note's head, or in 阅读's list on the row of the item read last. A screen reader hears ‹ as 返回“…”, with the name of the layer above. With accounts on, what each tab keeps is the account's, and is forgotten as the account signs out.
 
@@ -863,6 +863,7 @@ Many routes write a part of theirs into the host of their site's address (`https
 - The tabs and their layers were tried in WebKit as an iPhone 15 Pro and an iPhone SE, upright and on their side, and in Chrome at 1024 by 768 pixels, light and dark, in both interface languages, with accounts off and on, as the admin and as another account; touch only in emulation, and with no screen reader. The room the home indicator and a phone's rounded sides take cannot be emulated, so the tab bar's room for them was not seen.
 - On a phone on its side the reader's third layer leaves about 145 pixels for the text, between the layer's bar, the reader's bar, the column beside the reader folded to its bar and the tab bar.
 - As an iPhone SE the reader's bar takes two rows, and the model's name beside the side column's tabs is cut short.
+- In English, as an iPhone SE held upright, the bar that acts on the subscriptions chosen takes two rows, 103 pixels high, with Unsubscribe alone on the second.
 - The settings group 模型 opened alone says 模型 twice: as the layer's title and as the group's heading.
 - ‹ that opens the layer above as a step of its own, after a jump, adds a step: Back from there returns to the layer ‹ was pressed on.
 
