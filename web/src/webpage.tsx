@@ -130,6 +130,20 @@ const acts = {
   },
 };
 
+// The passage pointed at as the page is told of it, by the number of a new act of pointing.
+function toldPointing(pointed: Pointed | undefined): PageState["pointed"] {
+  return pointed === undefined
+    ? null
+    : {
+        act: acts.next(),
+        spans: pointed.anchors.map((anchor) => ({
+          block: anchor.block_number,
+          start: anchor.start,
+          end: anchor.end,
+        })),
+      };
+}
+
 // A web article as the page it was read from, kept and inert, in the frame: in its source, its
 // translation in the place of each block's text, or each block followed by its translation. A
 // passage pointed at glows and is brought into view in the frame, and one whose blocks have no
@@ -216,19 +230,13 @@ export function WebpageView({
     () => ({ marked: marking.marked, opened: marking.opened ?? null, handed: handing }),
     [marking.marked, marking.opened, handing],
   );
-  const pointing = useMemo(() => {
-    const act = acts.next();
-    return pointed === undefined
-      ? null
-      : {
-          act,
-          spans: pointed.anchors.map((anchor) => ({
-            block: anchor.block_number,
-            start: anchor.start,
-            end: anchor.end,
-          })),
-        };
-  }, [pointed]);
+  // The passage pointed at as the page was last told of it. It is made anew, with a new act's
+  // number, once the view is drawn with another passage pointed at, and not while the view is
+  // drawn, as a drawing may be made twice or thrown away.
+  const pointing = useRef<{ of: Pointed | undefined; told: PageState["pointed"] }>({
+    of: undefined,
+    told: null,
+  });
 
   useEffect(() => {
     talk.begin();
@@ -244,13 +252,16 @@ export function WebpageView({
 
   useLayoutEffect(() => {
     talk.update({ itemId: entry.id, blocks, marking, handing });
+    if (pointing.current.of !== pointed) {
+      pointing.current = { of: pointed, told: toldPointing(pointed) };
+    }
     if (placed !== undefined) {
       const parts: Omit<PageState, "view"> = {
         app,
         document: placed,
         writing,
         highlights,
-        pointed: pointing,
+        pointed: pointing.current.told,
       };
       talk.show(parts, onShow);
     }
