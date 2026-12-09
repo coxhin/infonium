@@ -18,21 +18,29 @@ export function reasonOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-// Loads again whenever the key changes; a result that arrives for an earlier key is dropped.
+const LOADING = { state: "loading" } as const;
+
+// Loads again whenever the key changes; a result that arrives for an earlier key is dropped, and
+// what was read for an earlier key is not given out while the new one is read, so that nothing is
+// drawn of it under the new key, as a frame asked for its page again at the address read before.
 export function useLoaded<Value>(load: () => Promise<Value>, key: string): Loaded<Value> {
-  const [loaded, setLoaded] = useState<Loaded<Value>>({ state: "loading" });
+  const [loaded, setLoaded] = useState<{ key: string; loaded: Loaded<Value> }>({
+    key,
+    loaded: LOADING,
+  });
   useEffect(() => {
     let current = true;
-    setLoaded({ state: "loading" });
+    setLoaded({ key, loaded: LOADING });
     load().then(
-      (value) => current && setLoaded({ state: "ready", value }),
-      (error: unknown) => current && setLoaded({ state: "failed", reason: reasonOf(error) }),
+      (value) => current && setLoaded({ key, loaded: { state: "ready", value } }),
+      (error: unknown) =>
+        current && setLoaded({ key, loaded: { state: "failed", reason: reasonOf(error) } }),
     );
     return () => {
       current = false;
     };
   }, [key]);
-  return loaded;
+  return loaded.key === key ? loaded.loaded : LOADING;
 }
 
 export type Watched<Value> = {
