@@ -102,7 +102,7 @@ export function movedAmong(event: KeyboardEvent<HTMLElement>, items: HTMLElement
 
 // Moves the keyboard in a dialog, by Tab and Shift+Tab, to the part after or before the one it
 // is on, round the ends, so that it stays in the dialog until the dialog is left.
-function tabbedInDialog(event: KeyboardEvent<HTMLElement>, own: HTMLElement): void {
+export function tabbedInDialog(event: KeyboardEvent<HTMLElement>, own: HTMLElement): void {
   const parts = [...own.querySelectorAll<HTMLElement>(TABBABLE)];
   const at = parts.indexOf(document.activeElement as HTMLElement);
   const step = event.shiftKey ? -1 : 1;

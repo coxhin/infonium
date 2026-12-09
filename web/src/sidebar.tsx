@@ -8,6 +8,7 @@ import {
   type MouseEvent,
   type ReactNode,
 } from "react";
+import { openAddPanel } from "./addpanel";
 import { Brand } from "./brand";
 import type { Browsing } from "./browsing";
 import type { Folder, Subscription } from "./client";
@@ -22,7 +23,7 @@ import { MediaIcon } from "./mediaicon";
 import { InSight } from "./menu";
 import { OrderMenu } from "./ordermenu";
 import { useSidebarDrop } from "./sidebardrop";
-import { SHORTCUT_NAME, type SidebarLayout } from "./sidebarlayout";
+import { SHORTCUT_NAME, sidebarOpenerNow, type SidebarLayout } from "./sidebarlayout";
 import { MEDIA_CHOICES, MEDIA_CHOICE_NAMES, keyOf, type Selection } from "./sidebarselection";
 import { SidebarTree } from "./sidebartree";
 import { SETTINGS_GROUP_NAMES, goToGroup, useSettingsGroups } from "./settingspage";
@@ -53,7 +54,6 @@ const WITH_SHORTCUT: Words<(name: string) => string> = {
 };
 const MEDIA: Words = { zh: "类型", en: "Type" };
 const DROP_OUT: Words = { zh: "放在这里，移出分类", en: "Drop here to move it out of its folder" };
-const SUBSCRIBE: Words = { zh: "＋ 订阅", en: "+ Subscribe" };
 const MAKE_FOLDER: Words = { zh: "＋ 分类", en: "+ Folder" };
 // The press of the rail that opens the sidebar, the sign of the space or the page on show, by its
 // name and what it tells.
@@ -62,6 +62,9 @@ const OPEN: Words<(shown: string) => string> = {
   en: (shown) => `Open sidebar: ${shown}`,
 };
 const SPACES_NAME: Words = { zh: "空间", en: "Spaces" };
+// The press that opens the add panel: in the sidebar its sign and its name, on the rail its sign
+// alone, heard and shown on hover by the name.
+const ADD: Words = { zh: "添加", en: "Add" };
 // The link from the settings page back to the space it was opened from, as it is heard; the arrow
 // before it is drawn alone.
 const BACK_TO: Record<Space, Words> = {
@@ -230,17 +233,18 @@ function SettingsGroups({ onChosen }: { onChosen: () => void }) {
   );
 }
 
-// The whole sidebar: the app's name and the press that folds it in the bar at its head, the switch
-// between the spaces, what the space on show selects, and at its foot the settings. The reading
-// space's part is the media and the tree, and its foot also holds the presses that subscribe and
-// make a folder, and the order. On the settings page the link back to the space it was opened from
-// stands in the switch's place, and the page's groups under it. The part of a space drawn before
-// stays drawn while another space or the settings page is on show, out of sight and reach, so that
-// it keeps where it was scrolled, and the popups opened in it close. Shown as a column, or over the
-// page, where a selection, Escape, a press outside it or the keyboard leaving it closes it, and so
-// do a subscription and the settings begun from it, a group of the settings chosen and the way back
-// from them; over the page it draws the part of what is on show alone. Dragged onto it outside the
-// folders, a subscription or an item leaves its folder.
+// The whole sidebar: the app's name and the press that folds it in the bar at its head; under it,
+// in every space, the row of tools, which holds 「＋ 添加」; the switch between the spaces, what the
+// space on show selects, and at its foot the settings. The reading space's part is the media and
+// the tree, and its foot also holds the press that makes a folder, and the order. On the settings
+// page the link back to the space it was opened from stands in the switch's place, and the page's
+// groups under it. The part of a space drawn before stays drawn while another space or the
+// settings page is on show, out of sight and reach, so that it keeps where it was scrolled, and the
+// popups opened in it close. Shown as a column, or over the page, where a selection, Escape, a
+// press outside it or the keyboard leaving it closes it, and so do the add panel and the settings
+// begun from it, a group of the settings chosen and the way back from them; over the page it draws
+// the part of what is on show alone. Dragged onto it outside the folders, a subscription or an item
+// leaves its folder.
 function SidebarBody({
   overlaid,
   browsing,
@@ -295,10 +299,15 @@ function SidebarBody({
     }
   }
 
-  function subscribe() {
-    browsing.startSubscribing();
+  // The add panel opens over every space, the sidebar laid over the page closed first; the keyboard
+  // goes back from the panel to the press that opened the sidebar, the one it opened from being
+  // gone with the sidebar.
+  function add(event: MouseEvent<HTMLButtonElement>) {
     if (overlaid) {
       layout.close();
+      openAddPanel(sidebarOpenerNow());
+    } else {
+      openAddPanel(event.currentTarget);
     }
   }
 
@@ -379,6 +388,14 @@ function SidebarBody({
           <Sign of="sidebar" />
         </button>
       </div>
+      {spaces.shown !== undefined && (
+        <div className="sidebar-tools">
+          <button className="primary sidebar-add" onClick={add}>
+            <Sign of="add" />
+            {say(ADD)}
+          </button>
+        </div>
+      )}
       {spaces.shown === undefined ? (
         <SettingsBack
           space={spaces.last}
@@ -428,9 +445,6 @@ function SidebarBody({
               />
             )}
             <div className="foot-row">
-              <button className="quiet" onClick={subscribe}>
-                {say(SUBSCRIBE)}
-              </button>
               <button ref={makeButton} className="quiet" onClick={startNaming}>
                 {say(MAKE_FOLDER)}
               </button>
@@ -519,7 +533,8 @@ function ReadingPart({
 // space, with what the space tells: the reading space its count of new items, the subscriptions
 // space a red dot while a check failed. The sign of the space on show is lit, and a press on it
 // opens the whole sidebar over what is right of it; a press on another goes to that space, where it
-// was left. At its foot stands the sign of the settings, which opens them and closes the sidebar
+// was left. Under the signs, in every space, ＋ opens the add panel. At its foot stands the sign of
+// the settings, which opens them and closes the sidebar
 // opened over the page; it is lit on the settings page, where a press on it opens the sidebar. A
 // drag that comes over the rail opens the sidebar to be dropped on. A row of the sidebar the
 // keyboard is sent to is not drawn while it is folded: the keyboard lands on the lit press, whose
@@ -625,6 +640,16 @@ function Rail({
           );
         })}
       </ul>
+      {shown !== undefined && (
+        <button
+          className="rail-add icon"
+          aria-label={say(ADD)}
+          title={say(ADD)}
+          onClick={(event) => openAddPanel(event.currentTarget)}
+        >
+          <Sign of="add" />
+        </button>
+      )}
       {shown === undefined ? (
         <button className="rail-settings icon" {...opening(say(SETTINGS_PAGE))}>
           <Sign of="settings" />
