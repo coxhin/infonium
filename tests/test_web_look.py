@@ -384,7 +384,9 @@ def declared_in(*stylesheets: Path) -> set[str]:
 
 def test_every_variable_used_is_given() -> None:
     sheets = [*STYLESHEETS, STYLESHEET_FOLDER / TOKENS]
-    scripts = [path for pattern in ("*.ts", "*.tsx") for path in STYLESHEET_FOLDER.glob(pattern)]
+    # The page agent's scripts too (src/pageagent), whose rules the kept page draws with.
+    scripts = [path for pattern in ("*.ts", "*.tsx") for path in STYLESHEET_FOLDER.rglob(pattern)]
+    assert any(path.parent.name == "pageagent" for path in scripts)
     given = declared_in(*sheets) | {
         name
         for path in scripts
