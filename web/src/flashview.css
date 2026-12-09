@@ -1,0 +1,136 @@
+/* The flash view of the reading space's lists (flashview.tsx). */
+
+/* The switch between titles and flashes, at the right end of a list's head, after its count
+   where it has one, and in a subscription's head before its ⋯. Its parts are smaller than a
+   bar's, beside the list's name. */
+.list-views {
+  flex: none;
+  display: flex;
+  margin-left: auto;
+}
+
+.list-count + .list-views {
+  margin-left: 0;
+}
+
+.library .subscription-bar > .list-views + .icon {
+  margin-left: 0;
+}
+
+.list-views .seg > button {
+  padding-inline: 0.5rem;
+  font-size: var(--fs-s);
+}
+
+/* A row's flash, under the line on its item and part of what the row opens: as wide as the
+   title, its lines wrapped. */
+.library ul.items .flash-text {
+  display: block;
+  margin-top: 0.25rem;
+  color: var(--ink-2);
+  font-size: var(--fs-s);
+  line-height: 1.55;
+  white-space: normal;
+}
+
+/* How a row's flash stands where it is not written, under the line on its item and in line with
+   its title: past the row's edge, its media's sign and the room after it. The row's link leaves
+   less room under its words, as the line stands there. */
+.library ul.items .flash-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.5rem;
+  padding: 0 var(--row-overhang) 0.4375rem calc(var(--row-overhang) + 1.5rem);
+  color: var(--ink-3);
+  font-size: var(--fs-s);
+  line-height: 1.4;
+}
+
+.library ul.items li:has(> .flash-line) > a {
+  padding-bottom: 0.25rem;
+}
+
+@media (pointer: coarse), (hover: none) {
+  .library ul.items li:has(> .flash-line) > a {
+    padding-bottom: 0.375rem;
+  }
+
+  .library ul.items .flash-line {
+    padding-bottom: 0.8125rem; /* 13px, as a row's words stand from its foot there */
+  }
+}
+
+/* On a washed row the words that say how the flash stands are a step stronger, as the line on
+   the item is. */
+@media (hover: hover) {
+  .library ul.items li:hover .flash-state {
+    color: var(--ink-2);
+  }
+}
+
+.library ul.items li:has(> a[aria-current="true"]) .flash-state {
+  color: var(--ink-2);
+}
+
+.flash-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+}
+
+.flash-failed {
+  color: var(--failure);
+}
+
+/* The ring that turns beside a flash being written; still, for a reader who asked for less
+   motion. */
+.flash-turning {
+  flex: none;
+  width: 0.75rem;
+  height: 0.75rem;
+  border: 1.5px solid var(--line-2);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: flash-turn var(--flash-turn) linear infinite;
+}
+
+@keyframes flash-turn {
+  to {
+    transform: rotate(1turn);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .flash-turning {
+    animation: none;
+  }
+}
+
+/* The line at a list's top, over its rows: how many rows of the page have no flash, the press
+   that asks for them and the way to the setting; washed, and as wide as the rows. */
+.library .flash-page-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.375rem 0.625rem;
+  margin: 0 calc(-1 * var(--row-overhang)) 0.5rem;
+  padding: 0.375rem var(--row-overhang);
+  border-radius: var(--r-row);
+  background: var(--hover);
+  color: var(--ink-2);
+  font-size: var(--fs-s);
+}
+
+/* The press and the way to the setting keep together, at the line's right end, or under how
+   many where the line is too narrow for both. */
+.flash-page-presses {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+  margin-left: auto;
+}
+
+.flash-page-line .flash-failed {
+  flex-basis: 100%;
+}

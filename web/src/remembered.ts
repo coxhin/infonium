@@ -19,8 +19,9 @@ import {
 } from "./sidebarselection";
 
 // What the browser remembers of the panes: of the sidebar the selection, the media, the order, the
-// folders folded and whether it is folded, the scope of the notes space and of the subscriptions
-// space, and whether the column beside the reader is folded. Each is read once, when the app
+// folders folded and whether it is folded, whether the lists of the reading space show titles or
+// flashes, the scope of the notes space and of the subscriptions space, and whether the column
+// beside the reader is folded. Each is read once, when the app
 // opens, and kept again whenever it changes. The windows of one browser share what it keeps: a
 // window opened or loaded again starts from the choices made last in any of them, while a window
 // that stays open is not moved by a choice made in another.
@@ -28,6 +29,7 @@ const SELECTION = kept("selection");
 const NOTES_SCOPE = kept("notesScope");
 const SUBSCRIPTIONS_SCOPE = kept("subscriptionsScope");
 const MEDIA = kept("media");
+const LIST_VIEW = kept("listView");
 const ORDER = kept("sidebarOrder");
 const FOLDED_FOLDERS = kept("foldedFolders");
 // Whether the panes are folded is the device's, and stays when an account signs out.
@@ -35,6 +37,11 @@ const SIDEBAR = kept("sidebar");
 const SIDE_COLUMN = kept("sideColumn");
 
 const ORDERS: Order[] = ["name", "new"];
+
+// What the lists of the reading space show of each item read in: its title and where it came from
+// alone, or its flash under them as well.
+export type ListView = "titles" | "flashes";
+const LIST_VIEWS: ListView[] = ["titles", "flashes"];
 
 // Whether the reader folded the sidebar, or the column beside the reader, or unfolded it; none
 // until they choose, when the width of the window decides.
@@ -143,6 +150,10 @@ export function useRememberedSubscriptionsScope(
 
 export function useRememberedMedia(): [MediaChoice, (media: MediaChoice) => void] {
   return useRemembered(MEDIA, oneOf(MEDIA_CHOICES, "any"), (media) => media);
+}
+
+export function useRememberedListView(): [ListView, (view: ListView) => void] {
+  return useRemembered(LIST_VIEW, oneOf(LIST_VIEWS, "titles"), (view) => view);
 }
 
 export function useRememberedOrder(): [Order, (order: Order) => void] {

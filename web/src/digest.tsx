@@ -24,6 +24,7 @@ import {
   type CitationNumbers,
   type Citing,
 } from "./citing";
+import { onFlashWritten, tellFlashBegun, tellFlashesChanged } from "./listflashes";
 import { useLoaded } from "./loading";
 import { MenuItem, Popup, useToggled } from "./menu";
 import { NOTE_GUTTER, NoteDown, statementTaking } from "./notedown";
@@ -34,6 +35,8 @@ import { FORMAT_LANGUAGES, useWords, type Words } from "./words";
 import "./digest.css";
 
 const CUSTOM = "custom" satisfies DigestStyle;
+// The 快讯 style, whose digest is the item's flash in the reading space's lists.
+const FLASH = "flash" satisfies DigestStyle;
 // The most characters a custom style's instructions may have, as the service holds them to.
 const CUSTOM_INSTRUCTIONS_CHARACTERS = 2000;
 const SAID_SOMETHING = /\S/;
@@ -467,6 +470,30 @@ function Digests({
     }
   }, []);
 
+  // A flash of the item that a list saw written, as one the queue wrote, is its 快讯 here.
+  useEffect(
+    () =>
+      onFlashWritten((written) => {
+        if (written !== itemId) {
+          return;
+        }
+        readDigests(itemId).then(
+          (digests) => {
+            const flash = digests.find((digest) => digest.style === FLASH);
+            if (flash !== undefined) {
+              setKept((before) =>
+                before.get(FLASH)?.written === flash.written
+                  ? before
+                  : new Map(before).set(FLASH, flash),
+              );
+            }
+          },
+          () => undefined,
+        );
+      }),
+    [itemId],
+  );
+
   function choose(style: DigestStyle) {
     KEPT_STYLE.keep(style);
     setPicked(style);
@@ -483,6 +510,10 @@ function Digests({
     const writing = writeDigest(itemId, asked, model);
     setWritings((before) => new Map(before).set(asked.style, writing));
     follow(asked.style, writing.end);
+    if (asked.style === FLASH) {
+      tellFlashBegun(itemId);
+      writing.end.then(tellFlashesChanged);
+    }
   }
 
   const lastChosen = KEPT_STYLE.read();

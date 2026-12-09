@@ -1,7 +1,8 @@
 import { memo, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
-import type { ItemEntry } from "./client";
+import type { Flash, ItemEntry } from "./client";
 import { MOVE_TO_FOLDER } from "./commonwords";
 import { endDrag, startDrag } from "./dragging";
+import { FlashLine, FlashText } from "./flashview";
 import { itemLink } from "./links";
 import { MediaIcon, MediaTag, NO_MEDIA_NAME } from "./mediaicon";
 import { isMenuKey, openingAt, openingOfContextMenu, type Opening } from "./menu";
@@ -72,10 +73,11 @@ function ItemTitle({
 
 // The row of an item: the sign of its media, its title, and under that where it came from, when,
 // where the list knows it, how a reading of it stands where that is not done, and its media again
-// as a tag. A hand-added item can be moved between folders by the row's ⋯, by the pointer's other
-// button on the row, or by dragging it onto the sidebar; of any other the row says why it does not
-// move. Drawn again only when its own values change, so that a list of thousands is not drawn
-// again as more of it is.
+// as a tag; in a list's flash view, under those its flash, or how its flash stands with the press
+// that asks for it (flashview.tsx). A hand-added item can be moved between folders by the row's ⋯,
+// by the pointer's other button on the row, or by dragging it onto the sidebar; of any other the
+// row says why it does not move. Drawn again only when its own values change, so that a list of
+// thousands is not drawn again as more of it is.
 export const ItemRow = memo(function ItemRow({
   entry,
   title,
@@ -88,6 +90,8 @@ export const ItemRow = memo(function ItemRow({
   onMenu,
   published,
   posting,
+  flash,
+  onFlash,
 }: {
   entry: ItemEntry;
   title: string;
@@ -105,6 +109,9 @@ export const ItemRow = memo(function ItemRow({
   published?: { at: string; told: string } | undefined;
   // Its entry's number in the subscription's list it stands in.
   posting?: number | undefined;
+  // Its flash, in a list's flash view, and what asks for it.
+  flash?: Flash | undefined;
+  onFlash?: ((itemId: string) => Promise<void>) | undefined;
 }) {
   const say = useWords();
   const movable = unmovable === undefined;
@@ -169,6 +176,7 @@ export const ItemRow = memo(function ItemRow({
             </span>
             {entry.media !== null && <MediaTag media={entry.media} />}
           </small>
+          {flash?.kind === "written" && <FlashText statements={flash.statements} />}
         </span>
       </a>
       {movable ? (
@@ -182,6 +190,9 @@ export const ItemRow = memo(function ItemRow({
         <span id={describedId} className="heard">
           {unmovable}
         </span>
+      )}
+      {flash !== undefined && flash.kind !== "written" && onFlash !== undefined && (
+        <FlashLine itemId={entry.id} flash={flash} onAsk={onFlash} />
       )}
     </li>
   );

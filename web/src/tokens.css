@@ -204,6 +204,8 @@
   --brand-left: calc((var(--w-rail) - 1px - var(--brand-mark-w)) / 2); /* 6.7px */
   /* The smallest type of all, for what a row says again at its end in a few letters. */
   --fs-tag: 0.625rem; /* 10px */
+  /* How long the ring beside a flash being written takes to turn once. */
+  --flash-turn: 1s;
 
   /* The reader. */
 

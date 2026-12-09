@@ -38,6 +38,13 @@ const ON_OPENING = {
     en: "On: an item opened with the switch on Translation or Both is translated at once. Off: opening translates nothing; an item is translated when you press Translation or Both in it, or Translate in the status line.",
   },
 };
+const AUTO_FLASH = {
+  heading: { zh: "自动写快讯", en: "Write flashes automatically" },
+  line: {
+    zh: "开：订阅带来的新来源读进来后，就在后台写好快讯。关：在列表里按「写快讯」时再写。",
+    en: "On: once an item a subscription brings is read in, its flash is written in the background. Off: a flash is written when you press Write flash in a list.",
+  },
+};
 const ON = { zh: "开", en: "On" };
 const OFF = { zh: "关", en: "Off" };
 const READING_THEM = { zh: "正在读取设置…", en: "Reading the settings…" };
@@ -127,6 +134,7 @@ export type PreferenceParts = {
   readingLanguage: ReactNode;
   models: ReactNode;
   onOpening: ReactNode;
+  autoFlash: ReactNode;
 };
 
 function oneAfterAnother(parts: PreferenceParts): ReactNode {
@@ -136,13 +144,15 @@ function oneAfterAnother(parts: PreferenceParts): ReactNode {
       {parts.readingLanguage}
       {parts.models}
       {parts.onOpening}
+      {parts.autoFlash}
     </>
   );
 }
 
 // The groups of the preferences: the interface's language, the language of translations and
-// digests, the models, and whether opening an item translates it, one after another or as the
-// page arranges them. Why a choice was refused is not said again once they are left.
+// digests, the models, whether opening an item translates it, and whether the flashes of the
+// items subscriptions bring are written by themselves, one after another or as the page arranges
+// them. Why a choice was refused is not said again once they are left.
 export function PreferenceGroups({
   arranged = oneAfterAnother,
 }: {
@@ -154,6 +164,7 @@ export function PreferenceGroups({
   const interfaceRefused = useRefused("interface_language");
   const readingRefused = useRefused("reading_language");
   const onOpeningRefused = useRefused("translate_on_opening");
+  const autoFlashRefused = useRefused("auto_flash");
   const reading = useReadingLanguages();
   const translationChoice = useModelChoice("translation");
   const answeringChoice = useModelChoice("answering");
@@ -247,6 +258,26 @@ export function PreferenceGroups({
             ]}
             chosen={preferences.translate_on_opening}
             onChoose={(on) => changePreferences({ translate_on_opening: on })}
+          />
+        )}
+      </Group>
+    ),
+    autoFlash: (
+      <Group
+        heading={say(AUTO_FLASH.heading)}
+        line={say(AUTO_FLASH.line)}
+        refused={autoFlashRefused}
+      >
+        {({ labelledBy, describedBy }) => (
+          <Parts
+            labelledBy={labelledBy}
+            describedBy={describedBy}
+            parts={[
+              { value: true, name: say(ON) },
+              { value: false, name: say(OFF) },
+            ]}
+            chosen={preferences.auto_flash}
+            onChoose={(on) => changePreferences({ auto_flash: on })}
           />
         )}
       </Group>

@@ -21,13 +21,15 @@ const DEVICE_NAMES = [
   "zoom.text",
 ] as const;
 // The account's, for the browser: what the sidebar shows, in what order, and its folders folded;
-// the scope the sidebar of the notes space and of the subscriptions space selects; the digest
-// style chosen last and the custom style's instructions written last; the preferences the service
-// last answered, for the other windows, and the models this browser chose before the service kept
-// them; and whom all this is kept for.
+// whether the reading space's lists show titles or flashes; the scope the sidebar of the notes
+// space and of the subscriptions space selects; the digest style chosen last and the custom
+// style's instructions written last; the preferences the service last answered, for the other
+// windows, and the models this browser chose before the service kept them; and whom all this is
+// kept for.
 const ACCOUNT_NAMES = [
   "selection",
   "media",
+  "listView",
   "sidebarOrder",
   "foldedFolders",
   "notesScope",

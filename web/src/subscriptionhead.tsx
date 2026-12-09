@@ -1,8 +1,10 @@
 import type { ReactNode, RefObject } from "react";
 import { seeSubscription, type Subscription } from "./client";
+import { ListViewSwitch } from "./flashview";
 import { subscriptionLink } from "./links";
 import { MenuItem, Popup, useToggled } from "./menu";
 import { usePress, type Press } from "./pressing";
+import type { ListView } from "./remembered";
 import { CHECK_NOW, CHECKING, Refusal } from "./subscriptioncontrols";
 import { Moment, toldAhead, toldPast } from "./when";
 import { useWords, type Words } from "./words";
@@ -64,14 +66,17 @@ const PAUSED_LINE: Words = {
 };
 
 // The list column's head for a subscription selected in the reading space: its title, linking to
-// its site, and its ⋯, which checks it now or leads to its settings in the subscriptions space.
-// While the subscription is read, the head names it as the list of subscriptions does.
+// its site, the switch between its list's titles and flashes, and its ⋯, which checks it now or
+// leads to its settings in the subscriptions space. While the subscription is read, the head
+// names it as the list of subscriptions does.
 export function SubscriptionBar({
   subscriptionId,
   title,
   site,
   checking,
   heading,
+  view,
+  onChooseView,
   onCheck,
 }: {
   subscriptionId: string;
@@ -79,6 +84,8 @@ export function SubscriptionBar({
   site: string | null;
   checking: boolean;
   heading: RefObject<HTMLHeadingElement | null>;
+  view: ListView;
+  onChooseView: (view: ListView) => void;
   onCheck: () => void;
 }) {
   const say = useWords();
@@ -96,6 +103,7 @@ export function SubscriptionBar({
           </a>
         )}
       </h2>
+      <ListViewSwitch view={view} onChoose={onChooseView} />
       <button
         className="icon"
         aria-label={say(MORE)(title)}

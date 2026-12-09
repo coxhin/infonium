@@ -11,11 +11,13 @@ import {
 } from "./client";
 import { CANCEL, OPENING, OPEN_SIDEBAR, RETRY } from "./commonwords";
 import { isNew } from "./entry";
+import { ListViewSwitch } from "./flashview";
 import { Interruption } from "./interruption";
 import { ItemList } from "./itemlist";
 import { isOverruled, keyboardIsNowhere, useOnLanding } from "./keyboarding";
 import { addressLink, addressNow, readScopeAddress, useAddress } from "./links";
 import { useWatched, type Loaded, type Watched } from "./loading";
+import { useRememberedListView } from "./remembered";
 import type { SidebarLayout } from "./sidebarlayout";
 import {
   MEDIA_CHOICE_NAMES,
@@ -198,7 +200,8 @@ function useUnseen(
 // listed, the items the sidebar selected, with adding by an address or a file where the selection
 // takes it; or the subscription selected, under a head of its own, with what it brought whatever
 // the media, or with its new items alone where the address asks for them; or the form that
-// subscribes. A list that rests on a list that cannot be read says so, and why, in place of
+// subscribes. Every list shows its items by their titles or with their flashes, as the reader last
+// chose in this browser at the head of any of them. A list that rests on a list that cannot be read says so, and why, in place of
 // a wrong list. In one column, where no sidebar stands beside it, it has a bar at its head with
 // the app's mark and name and the press that opens the sidebar over the page.
 export function ListColumn({
@@ -263,6 +266,7 @@ export function ListColumn({
   );
 
   const subscribing = browsing.subscribing;
+  const [listView, chooseListView] = useRememberedListView();
   const name = subscribing ? say(SUBSCRIBE) : selectionName(selection, folderMap, say);
   const listKey = `${keyOf(selection)}|${media}`;
   const view = useRef<HTMLDivElement>(null);
@@ -382,6 +386,7 @@ export function ListColumn({
           {listsItems && isRead && listedEntries.length > 0 && (
             <span className="list-count">{say(ITEMS)(listedEntries.length)}</span>
           )}
+          {listsItems && <ListViewSwitch view={listView} onChoose={chooseListView} />}
           {subscribing && (
             <button className="quiet" onClick={browsing.stopSubscribing}>
               {say(CANCEL)}
@@ -428,6 +433,8 @@ export function ListColumn({
           placer={placer}
           subscriptionTitles={subscriptionTitles}
           subscriptionFolders={subscriptionFolders}
+          listView={listView}
+          onChooseListView={chooseListView}
           freshOnly={
             freshOnly
               ? {
@@ -457,6 +464,8 @@ export function ListColumn({
                       onEmptied={() => heading.current?.focus()}
                       onRetry={unseen.loaded.state === "failed" ? unseen.readNow : onChanged}
                       onOpenFolder={(folderId) => browsing.select({ kind: "folder", folderId })}
+                      view={listView}
+                      resting={resting}
                     />
                   ),
                 }
@@ -493,6 +502,8 @@ export function ListColumn({
               onEmptied={() => heading.current?.focus()}
               onRetry={onChanged}
               onOpenFolder={(folderId) => browsing.select({ kind: "folder", folderId })}
+              view={listView}
+              resting={resting}
             />
           )}
         </div>

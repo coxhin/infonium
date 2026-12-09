@@ -146,6 +146,7 @@ export function SettingsPage({ group }: { group: SettingsGroup | undefined }) {
               <SettingsPart group="reading">
                 {parts.readingLanguage}
                 {parts.onOpening}
+                {parts.autoFlash}
               </SettingsPart>
               <SettingsPart group="models">{parts.models}</SettingsPart>
             </>
