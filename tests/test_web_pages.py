@@ -46,9 +46,10 @@ APP_PORT = 9861
 RENDERER_FILES = "/pdfjs/"
 CHARACTER_MAP = "/pdfjs/cmaps/UniGB-UCS2-H.bcmap"
 # The folders of pdf.js's package that the reader names to pdf.js (pages.tsx: cMapUrl,
-# standardFontDataUrl, wasmUrl and iccUrl), and files of the package outside them.
+# standardFontDataUrl, wasmUrl and iccUrl), the package as the app has it installed, and files of
+# the package outside those folders.
 RENDERER_FOLDERS = ("cmaps", "standard_fonts", "wasm", "iccs")
-RENDERER_PACKAGE = WEB / "node_modules" / "pdfjs-dist"
+INSTALLED_RENDERER = WEB / "node_modules" / "pdfjs-dist"
 OUTSIDE_THE_FOLDERS = ("package.json", "README.md")
 # What pdf.js fetches from those folders: as data, its character maps, fonts, WebAssembly and
 # colour profile, which the dev server serves as the package holds them; as modules, the
@@ -59,9 +60,9 @@ FETCHED_AS_DATA = (".bcmap", ".pfb", ".ttf", ".wasm", ".icc")
 FETCHED_AS_MODULES = (".js",)
 NEVER_FETCHED = "LICENSE"
 MODULE_TYPE = "text/javascript"
-# Vite's dev server, on a port of its own, with the port it would ask the service on, which
-# nothing here asks.
-DEV_PORT = 9863
+# Vite's dev server, on a port of the loopback that nothing held as it was chosen, so that a run
+# never meets another program on it, and told a port to ask the service on, which nothing here
+# asks.
 DEV_API_PORT = 9864
 DEV_START_SECONDS = 30.0
 DEV_STOP_SECONDS = 10.0
@@ -280,7 +281,7 @@ def files_in(folder: Path) -> dict[str, bytes]:
 
 
 def package_folder(folder: str) -> dict[str, bytes]:
-    files = files_in(RENDERER_PACKAGE / folder)
+    files = files_in(INSTALLED_RENDERER / folder)
     assert files, f"pdf.js's package holds nothing in {folder}, which the reader names to it"
     return files
 
@@ -306,15 +307,23 @@ def test_a_build_holds_each_folder_of_pdfjs_that_the_reader_names_as_the_package
     assert not unlike, f"the build's pdfjs/ is not as pdf.js's package holds it: {unlike}"
 
 
-def until_listening(server: subprocess.Popen[bytes], said: IO[bytes]) -> None:
+def unheld_port() -> int:
+    # A port of the loopback that nothing holds as it is asked.
+    with socket.socket() as probe:
+        probe.bind((LOOPBACK, 0))
+        port: int = probe.getsockname()[1]
+    return port
+
+
+def until_listening(server: subprocess.Popen[bytes], said: IO[bytes], port: int) -> None:
     deadline = time.monotonic() + DEV_START_SECONDS
     while True:
-        with contextlib.suppress(OSError), socket.create_connection((LOOPBACK, DEV_PORT)):
+        with contextlib.suppress(OSError), socket.create_connection((LOOPBACK, port)):
             return
         if server.poll() is not None or time.monotonic() > deadline:
             said.seek(0)
             pytest.fail(
-                f"vite's dev server did not start on port {DEV_PORT}:\n{said.read().decode()}",
+                f"vite's dev server did not start on port {port}:\n{said.read().decode()}",
                 pytrace=False,
             )
         time.sleep(POLL_SECONDS)
@@ -337,12 +346,10 @@ def dev_server() -> Iterator[str]:
     vite = WEB / "node_modules" / "vite" / "bin" / "vite.js"
     if node is None or not vite.exists():
         pytest.skip("node or the app's own packages not found: run make install")
-    with socket.socket() as probe:
-        if probe.connect_ex((LOOPBACK, DEV_PORT)) == 0:
-            pytest.fail(f"port {DEV_PORT}, which the test's dev server is to take, is in use")
+    port = unheld_port()
     with TemporaryFile() as said:
         server = subprocess.Popen(
-            [node, str(vite), "--host", LOOPBACK, "--port", str(DEV_PORT), "--strictPort"],
+            [node, str(vite), "--host", LOOPBACK, "--port", str(port), "--strictPort"],
             cwd=WEB,
             env={**os.environ, "API_PORT": str(DEV_API_PORT)},
             stdout=said,
@@ -350,8 +357,8 @@ def dev_server() -> Iterator[str]:
             start_new_session=True,
         )
         try:
-            until_listening(server, said)
-            yield f"http://{LOOPBACK}:{DEV_PORT}"
+            until_listening(server, said, port)
+            yield f"http://{LOOPBACK}:{port}"
         finally:
             stop(server)
 
@@ -387,7 +394,7 @@ def test_the_dev_server_serves_each_folder_of_pdfjs_that_the_reader_names_and_no
             name
             for name in OUTSIDE_THE_FOLDERS
             if client.get(f"{RENDERER_FILES}{name}").content
-            == (RENDERER_PACKAGE / name).read_bytes()
+            == (INSTALLED_RENDERER / name).read_bytes()
         ]
     assert not unknown, (
         f"files of a kind the test does not know are in pdf.js's folders, to be told how pdf.js "
