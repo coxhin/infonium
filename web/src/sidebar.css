@@ -1,12 +1,12 @@
-/* The sidebar: the app's name and the press that folds it in the bar at its head, the switch
-   between the spaces, the media, the tree, which scrolls, and the presses at its foot; as a
-   column of the app, as a rail, or over the page. Its rows are one line each, a name cut where it
+/* The sidebar: the app's name and the press that folds it in the bar at its head, the row of its
+   tools, the switch between the spaces, the media, the tree, which scrolls, and the presses at
+   its foot; as a column of the app, as a rail, or over the page. Its rows are one line each, a name cut where it
    is long with the whole of it on hover. Each part has a row of its own, so that the tree takes
    what room is left whether or not a refusal stands over it. */
 .sidebar {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: auto auto auto auto minmax(0, 1fr) auto;
+  grid-template-rows: auto auto auto auto auto minmax(0, 1fr) auto;
   overflow: hidden;
   background: var(--ruled-ground);
   border-right: 1px solid var(--line);
@@ -54,15 +54,31 @@
   margin: 0;
 }
 
-.sidebar > .space-switch {
+/* The row of the sidebar's tools under its head, the same in every space and on the settings page:
+   the search's box (searchbox.css), which takes what room the row leaves it. */
+.sidebar-tools {
   grid-row: 2;
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  margin: 0.5rem 0.5rem 0;
+}
+
+@media (pointer: coarse) {
+  .sidebar-tools {
+    margin-inline: 0.375rem;
+  }
+}
+
+.sidebar > .space-switch {
+  grid-row: 3;
 }
 
 /* On the settings page the link back to the space it was opened from stands in the switch's place,
    as high as the switch, in the colour of links; under it the page's groups, one row each, drawn as
    the rows of the sidebar's tree are, under a heading of their own. */
 .sidebar > .settings-back {
-  grid-row: 2;
+  grid-row: 3;
   display: flex;
   align-items: center;
   gap: 0.375rem;
@@ -144,7 +160,7 @@
 }
 
 .sidebar-space:not([data-space="read"]) > * {
-  grid-row: 3 / 6;
+  grid-row: 4 / 7;
   min-height: 0;
   overflow-y: auto;
 }
@@ -152,7 +168,7 @@
 /* The media, a choice of four that the arrow keys move through: each part its sign alone, its
    name heard and on hover. */
 .media-choice {
-  grid-row: 3;
+  grid-row: 4;
   margin: 0.625rem 0.5rem 0.5rem;
 }
 
@@ -174,13 +190,13 @@
 }
 
 .sidebar .sidebar-said {
-  grid-row: 4;
+  grid-row: 5;
   margin: 0 0.75rem 0.5rem;
   font-size: var(--fs-s);
 }
 
 .sidebar-scroll {
-  grid-row: 5;
+  grid-row: 6;
   position: relative;
   min-height: 0;
   overflow-y: auto;
@@ -414,7 +430,7 @@
 }
 
 .sidebar-foot {
-  grid-row: 6;
+  grid-row: 7;
   position: relative;
   display: flex;
   flex-direction: column;
@@ -629,6 +645,12 @@ a.rail-space {
   position: absolute;
   top: 0.3125rem;
   right: 0.3125rem;
+}
+
+/* The press of the search stands under the signs of the spaces, apart from them. */
+.rail .rail-search {
+  flex: none;
+  margin-top: 0.5rem;
 }
 
 /* The press that opens the settings stands at the rail's foot. */
