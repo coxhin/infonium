@@ -1,7 +1,16 @@
 from pathlib import Path
 
 import pytest
-from playwright.sync_api import Browser, Locator, Page, Route, ViewportSize, expect, sync_playwright
+from playwright.sync_api import (
+    Browser,
+    FilePayload,
+    Locator,
+    Page,
+    Route,
+    ViewportSize,
+    expect,
+    sync_playwright,
+)
 
 from infonium.library import LOCAL_OWNER
 from tests.built_app import app_and_service, built_into, listening
@@ -155,7 +164,7 @@ def leaves_the_window_where_an_import_ends(page: Page, base: str, app: App) -> N
     page.wait_for_timeout(SETTLE_MILLISECONDS)
     page.locator(".sidebar-add").click()
     page.locator("dialog.add-panel input[type=file]").set_input_files(
-        files=[{"name": IMPORTED_FILE, "mimeType": "text/html", "buffer": IMPORTED_PAGE}]
+        files=FilePayload(name=IMPORTED_FILE, mimeType="text/html", buffer=IMPORTED_PAGE)
     )
     for _ in range(HOLD_POLLS):
         if held:

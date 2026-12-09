@@ -61,6 +61,12 @@ DROPPED = "dropped-notes.html"
 DROPPED_TITLE = "Dropped notes"
 # A feed's opening, which a look tells from what a page or a file opens with.
 FEED_OPENING = b"<?xml version='1.0'?><rss version='2.0'><channel></channel></rss>"
+# The most presses of Tab that go round the panel, and what the keyboard is on, in the panel.
+TAB_ROUND = 12
+KEYBOARD_ON = """(panel) => {
+  const on = document.activeElement;
+  return on?.closest(panel) ? `${on.tagName} ${on.className} ${on.textContent.trim()}` : null;
+}"""
 # Drops a file on the panel, as a file dragged from the computer is dropped.
 DROP = """([name, content]) => {
   const carried = new DataTransfer();
@@ -221,12 +227,19 @@ def subscription_selected(page: Page, subscription_id: object) -> None:
 
 
 def keeps_the_keyboard(page: Page) -> None:
-    # Tab goes round the panel's controls and never leaves it.
-    for _ in range(12):
+    # Tab goes from the field round the panel's controls, one after another, and back to the
+    # field, never leaving the panel.
+    walked: list[str | None] = []
+    for _ in range(TAB_ROUND):
         page.keyboard.press("Tab")
-        assert page.evaluate(f"document.activeElement?.closest('{PANEL}') !== null"), (
-            "Tab took the keyboard out of the open panel"
-        )
+        walked.append(page.evaluate(KEYBOARD_ON, PANEL))
+        if page.evaluate(f"document.activeElement?.matches('{FIELD}') ?? false"):
+            break
+    assert None not in walked, f"Tab took the keyboard out of the open panel: {walked}"
+    assert len(set(walked)) == len(walked) > 2, f"Tab did not go round the panel: {walked}"
+    assert page.evaluate(f"document.activeElement?.matches('{FIELD}') ?? false"), (
+        f"Tab did not come back to the field: {walked}"
+    )
 
 
 def reads_an_article_then_follows_its_site(app: App, feeds: FeedStandin) -> Callable[..., None]:

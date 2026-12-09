@@ -1004,7 +1004,15 @@ export function AddPanel({
               }}
             />
           </form>
-          <input ref={fileField} type="file" hidden accept={UPLOADABLE} onChange={chosenFile} />
+          {/* Out of Tab's round: 选择文件… opens it. */}
+          <input
+            ref={fileField}
+            type="file"
+            hidden
+            tabIndex={-1}
+            accept={UPLOADABLE}
+            onChange={chosenFile}
+          />
           {given()}
           <div className="add-said" role="status">
             {addingSaid()}
