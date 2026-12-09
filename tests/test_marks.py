@@ -1046,6 +1046,10 @@ def test_one_accounts_marks_and_trash_are_neither_seen_nor_changed_by_another(
         assert answered(theirs.get(path), f"another account listing {path}") == [], (
             f"another account is shown the first's {path}"
         )
+    named = theirs.post(DELETIONS, json={"items": [later, trashed_one]})
+    assert answered(named, "another account deleting the first's items") == [], (
+        "another account deleting the first's items is shown them"
+    )
     assert {item: entry_of(app, item) for item in (later, trashed_one)} == before, (
         "another account changed the first's marks or trash"
     )
