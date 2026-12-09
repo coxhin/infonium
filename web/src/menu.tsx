@@ -32,6 +32,12 @@ export type Opening = {
 
 // How far a popup keeps from the edges of the window, in pixels.
 const MARGIN = 8;
+// How long after a question rises as an action sheet the presses that answer it are not heard, in
+// milliseconds: the second press of a double press, made where the first was, as on the menu's row
+// that asked the question, falls on the row that answers it in the same place.
+const UNHEARD_MS = 500;
+// The presses that answer a question, 取消 apart.
+const ANSWERS = ".choices > button";
 const MENU_ITEM = '[role^="menuitem"]:not([aria-disabled="true"])';
 // What Tab moves to in a dialog: its fields and presses, in the order they stand, but for those
 // that the arrows reach.
@@ -194,8 +200,11 @@ let sheetsStanding = 0;
 // under its name, or a menu's own heading, and 取消 in a block of its own below the group (menu.css).
 // A press on 取消 or on the page dimmed leaves it, as Escape does, for the control that opened it;
 // the dimmed page takes every press while it stands, and the keyboard goes round its parts as in a
-// popup. A question's own press that declines it gives way to 取消 there. Opened in one column, it
-// stays an action sheet while the window changes its size and stays one column.
+// popup. A question's own press that declines it gives way to 取消 there, and the presses that answer
+// it are not heard for a moment after it rises, from the finger or the keyboard alike, so that a
+// press made twice does not answer it unread; 取消, the dimmed page and a field are heard at once.
+// Opened in one column, it stays an action sheet while the window changes its size and stays one
+// column.
 export function Popup({
   opening,
   role,
@@ -216,6 +225,14 @@ export function Popup({
   const own = useRef<HTMLDivElement>(null);
   const [rises] = useState(isOneColumn);
   const [follows] = useState(() => rises && sheetsStanding > 0);
+  const [answerable, setAnswerable] = useState(!(rises && asks));
+  useEffect(() => {
+    if (answerable) {
+      return undefined;
+    }
+    const waiting = setTimeout(() => setAnswerable(true), UNHEARD_MS);
+    return () => clearTimeout(waiting);
+  }, []);
   // A popup stands over the page, outside the part it was opened in, and would stay there, with
   // the keyboard, over the space shown after Back or a link followed from the keyboard, though
   // nothing of the space it came from is to be reached: it goes as its part goes out of sight, in
@@ -321,7 +338,20 @@ export function Popup({
         <>
           <div className="action-scrim" aria-hidden="true" onClick={() => onLeave(true)} />
           <div className="action-body">
-            <div className="action-group">
+            <div
+              className="action-group"
+              data-unheard={answerable ? undefined : ""}
+              onClickCapture={(event) => {
+                if (
+                  !answerable &&
+                  event.target instanceof Element &&
+                  event.target.closest(ANSWERS) !== null
+                ) {
+                  event.preventDefault();
+                  event.stopPropagation();
+                }
+              }}
+            >
               <p className="action-title" aria-hidden="true">
                 {label}
               </p>

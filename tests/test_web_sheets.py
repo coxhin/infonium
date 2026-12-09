@@ -2,7 +2,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from playwright.sync_api import FloatRect, Locator, Page, ViewportSize, sync_playwright
+from playwright.sync_api import FloatRect, Locator, Page, Request, ViewportSize, sync_playwright
 
 from tests.built_app import app_and_service, built_into, listening
 from tests.notebook import passage
@@ -16,13 +16,18 @@ from tests.test_notes import note_draft, notes, written
 # citation pressed in the digest at full height brings it down to half, the passage glowing in view
 # above it. A row's ⋯ rises as an action sheet over where the phone's bar of tabs stands, which
 # 取消 and Escape close, the keyboard back on the ⋯; deleting a note is asked in an action sheet
-# too, and deletes the note. A drag is made of the pointer events WebKit takes from a mouse:
-# Playwright moves no touch, and the sheet follows any pointer alike.
+# too, with the keyboard on 取消: 取消 and the dimmed page send nothing, a second press made where
+# the first asked the question answers nothing while it rises, and 删除 pressed once it has risen
+# deletes the note. A drag is made of the pointer events WebKit takes from a mouse: Playwright
+# moves no touch, and the sheet follows any pointer alike.
 APP_PORT = 9072
 DEVICE = "iPhone 15 Pro"
 # The height the bar of tabs at a phone's foot is told to have, as the app sets it while the bar
 # stands.
 TABS_HEIGHT = 49
+# How long after the first press of a double press the second is made, in milliseconds: as a
+# finger makes it, long after the question has risen, and before it may be answered.
+DOUBLE_PRESS_MS = 250
 PARAGRAPHS = 40
 FAR = 30
 ESSAY = "".join(
@@ -225,9 +230,21 @@ def a_rows_menu_rises(page: Page) -> None:
     )
 
 
-def deleting_a_note_rises(page: Page, base: str, app: App, note: str) -> None:
-    page.goto(f"{base}/#/notes/{note}")
-    page.locator(".notes-middle .note-text").wait_for()
+def sent_by(page: Page) -> list[str]:
+    # What the page asks of the service that changes the library, from now on.
+    sent: list[str] = []
+
+    def heard(request: Request) -> None:
+        if request.method != "GET" and "/api/" in request.url:
+            sent.append(f"{request.method} {request.url.split('/api/', 1)[1]}")
+
+    page.on("request", heard)
+    return sent
+
+
+def asked_to_delete(page: Page) -> Locator:
+    # The note's ⋯ pressed, and 删除… in the menu that rises: the question that rises in its place,
+    # with the keyboard on 取消.
     page.locator(".note-more").tap()
     rises_over_the_tabs(page).get_by_role("menuitem", name="删除…").tap()
     question = page.locator("body > .popup.question.action-sheet")
@@ -235,12 +252,52 @@ def deleting_a_note_rises(page: Page, base: str, app: App, note: str) -> None:
     assert question.get_attribute("role") == "dialog"
     assert question.get_attribute("aria-modal") == "true"
     rises_over_the_tabs(page)
+    assert question.locator(".action-cancel").evaluate(
+        "(cancel) => cancel === document.activeElement"
+    ), "the question did not give the keyboard to 取消"
+    return question
+
+
+def answerable(question: Locator) -> None:
+    # The presses that answer a question are heard a moment after it has risen; 取消 and the
+    # dimmed page are heard at once.
+    question.locator(".action-group:not([data-unheard])").wait_for()
+
+
+def deleting_a_note_rises(page: Page, base: str, app: App, note: str) -> None:
+    page.goto(f"{base}/#/notes/{note}")
+    page.locator(".notes-middle .note-text").wait_for()
+    sent = sent_by(page)
+    question = asked_to_delete(page)
     assert question.get_by_role("button", name="保留").count() == 0 or not (
         question.get_by_role("button", name="保留").is_visible()
     ), "the question offers 保留 beside 取消"
+    question.locator(".action-cancel").tap()
+    question.wait_for(state="detached")
+    asked_to_delete(page)
+    page.touchscreen.tap(window(page)["width"] / 2, 40)
+    question.wait_for(state="detached")
+    assert sent == [], f"取消 or the dimmed page sent {sent}"
+    # Pressed twice where 删除… stands, the second press falling on the question's 删除 in the
+    # same place.
+    page.locator(".note-more").tap()
+    menu = rises_over_the_tabs(page).get_by_role("menuitem", name="删除…")
+    place = box(menu)
+    x, y = place["x"] + place["width"] / 2, place["y"] + place["height"] / 2
+    page.touchscreen.tap(x, y)
+    page.wait_for_timeout(DOUBLE_PRESS_MS)
+    assert page.evaluate(
+        "([x, y]) => document.elementFromPoint(x, y)?.closest('.choices > button.danger') != null",
+        [x, y],
+    ), "the second press does not fall on the question's 删除"
+    page.touchscreen.tap(x, y)
+    answerable(question)
+    assert question.is_visible(), "the second press answered the question"
+    assert sent == [], f"the second press sent {sent}"
     question.get_by_role("button", name="删除", exact=True).tap()
     question.wait_for(state="detached")
     page.wait_for_function("() => location.hash === '#/notes'")
+    assert sent == [f"DELETE notes/{note}"], f"删除 sent {sent}"
     assert all(listed["id"] != note for listed in notes(app)), "the note was not deleted"
 
 
