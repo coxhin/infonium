@@ -2,6 +2,7 @@ import base64
 import json
 import logging
 import math
+import re
 import stat
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
@@ -12,7 +13,7 @@ from urllib.parse import parse_qs, urlsplit
 import pytest
 
 from infonium import api
-from infonium.accesslog import ACCESS_LOGGER, HIDDEN
+from infonium.accesslog import ACCESS_LOGGER
 from infonium.library import LOCAL_OWNER
 from infonium.pagepass import (
     KEY_BYTES,
@@ -207,19 +208,24 @@ def test_the_servers_line_of_a_page_asked_for_holds_no_pass(
     app: App, caplog: pytest.LogCaptureFixture
 ) -> None:
     # As uvicorn writes it, over a real connection: the address a page was asked at, with the
-    # parameter that carried the pass and without the pass.
+    # parameter that carried the pass, first or after another, and the one word hidden where the
+    # pass stood, up to the space that ends the address.
     item_id = app.read("/reader")
     address = str(blocks_of(app, item_id)["address"])
     given = pass_of(address)
+    addresses = [address, f"{urlsplit(address).path}?from=list&{api.PASS_PARAMETER}={given}"]
     access = logging.getLogger(ACCESS_LOGGER)
     with app.served() as served, caplog.at_level(logging.INFO, logger=ACCESS_LOGGER):
         access.addHandler(caplog.handler)
         try:
-            answer = served.get(address)
+            answers = [served.get(asked) for asked in addresses]
         finally:
             access.removeHandler(caplog.handler)
-    assert answer.status_code == HTTPStatus.OK, f"the page was not served: {answer.text}"
-    [line] = [record.getMessage() for record in caplog.records if record.name == ACCESS_LOGGER]
-    assert given not in line and f"{api.PASS_PARAMETER}={HIDDEN}" in line, (
-        f"the server's line of the page asked for is {line!r}"
+    assert [answer.status_code for answer in answers] == [HTTPStatus.OK] * len(addresses), (
+        f"the pages were not served: {[answer.text for answer in answers]}"
+    )
+    lines = [record.getMessage() for record in caplog.records if record.name == ACCESS_LOGGER]
+    held = [re.findall(rf"[?&]{api.PASS_PARAMETER}=([^ &]*)", line) for line in lines]
+    assert all(given not in line for line in lines) and held == [["hidden"]] * len(addresses), (
+        f"the server's lines of the pages asked for are {lines!r}"
     )
