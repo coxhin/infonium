@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { READER_INPUT } from "./hearing";
-import { READER, scrollerOf, scrolls, uncovered, viewOf } from "./scrolling";
+import { measureAgainstFoot, READER, scrollerOf, scrolls, uncovered, viewOf } from "./scrolling";
 
 // A frame never shorter than this, in pixels, however little of the window is left for it:
 // enough for a few lines of a page. A phone in one column, 390 by 844 pixels with the column
@@ -112,7 +112,8 @@ export function bringIntoFrame(frame: HTMLIFrameElement, view: Window, passage: 
 // above the frame in the reader, and above what is held at the foot: the reader's status line, or
 // the column held at the foot of the window; measured again whenever any of it changes size, as
 // when that column is folded, and whenever something in the reader comes or goes, as a note over
-// the frame or, where the window takes another layout, the status line under it.
+// the frame or, where the window takes another layout, the status line under it; and, where that
+// column is a sheet, the moment it is told to go to another height (scrolling.ts).
 export function useFrameHeight(
   frame: RefObject<HTMLIFrameElement | null>,
   onShow: boolean,
@@ -147,10 +148,12 @@ export function useFrameHeight(
     const changed = new MutationObserver(observe);
     changed.observe(reader, { childList: true });
     addEventListener("resize", measure);
+    const settledFoot = measureAgainstFoot(measure);
     return () => {
       resized.disconnect();
       changed.disconnect();
       removeEventListener("resize", measure);
+      settledFoot();
     };
   }, [frame, onShow]);
   return height;

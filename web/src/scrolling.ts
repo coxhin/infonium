@@ -46,6 +46,25 @@ export function holdAtFoot(element: Element, settled: SettledTop | undefined): v
   }
 }
 
+// What measures itself against what is held at the window's foot, measured again the moment it is
+// told to settle elsewhere: before the page is laid out with the room it leaves under the text, so
+// that what fills the window, as the kept page's frame, takes its new size in that same layout, and
+// the window keeps its place where the page grows shorter by as much.
+const measuredAgainstFoot = new Set<() => void>();
+
+// Measures again whenever what is held at the foot is told to settle elsewhere, until the returned
+// function is called.
+export function measureAgainstFoot(measure: () => void): () => void {
+  measuredAgainstFoot.add(measure);
+  return () => measuredAgainstFoot.delete(measure);
+}
+
+// Tells that what is held at the window's foot is to settle elsewhere, once its settled top gives
+// the new place (holdAtFoot).
+export function footSettles(): void {
+  measuredAgainstFoot.forEach((measure) => measure());
+}
+
 // The two lines, in the coordinates of the window, between which a scroller around the element,
 // its nearest unless another is given, shows it uncovered. They are the edges of what the scroller
 // shows, or of the sticky elements held at them: one before the element at the top, as the head of

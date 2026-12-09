@@ -6,7 +6,7 @@ import {
   type KeyboardEvent,
   type RefObject,
 } from "react";
-import { holdAtFoot } from "./scrolling";
+import { footSettles, holdAtFoot } from "./scrolling";
 import { useWords, type Words } from "./words";
 import "./heard.css";
 import "./sheet.css";
@@ -136,8 +136,11 @@ export function useSheet(stands: boolean, text: string): Sheet {
   // What held the keyboard last outside the sheet, in the space the sheet stands in.
   const left = useRef<HTMLElement | undefined>(undefined);
 
+  // What is measured against the sheet is measured again where it settles, before the page is laid
+  // out with it there (scrolling.ts).
   function to(next: SheetHeight) {
     going.current = next;
+    footSettles();
     setHeight(next);
     setMoved(next);
   }
@@ -324,11 +327,12 @@ export function useSheet(stands: boolean, text: string): Sheet {
           : 0;
       const next = settledAt(element.getBoundingClientRect().height, speed, done.heights);
       // The height the sheet settles at is drawn in the same frame as the finger's is let go,
-      // so that it springs there from where the finger left it.
+      // so that it springs there from where the finger left it; what is measured against it is
+      // measured first, while the page is laid out as it was.
+      to(next);
       element.setAttribute("data-sheet", next);
       element.removeAttribute(DRAGGING);
       element.style.height = "";
-      to(next);
     };
     document.addEventListener("pointerup", letGo, { signal });
     document.addEventListener("pointercancel", letGo, { signal });
