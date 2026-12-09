@@ -25,6 +25,7 @@ from pydantic import (
     Field,
     HttpUrl,
     StrictBool,
+    StringConstraints,
 )
 from pydantic_core import PydanticCustomError
 from starlette._utils import get_route_path
@@ -597,10 +598,17 @@ class MarkChoice(BaseModel):
     mark: MarkKind | None
 
 
+# The most items one request names to delete for good, far more than a trash is likely to hold:
+# each id named costs the request a turn of the workers and a transaction, deleted or not.
+MOST_DELETED_AT_ONCE = 5000
+# An item's id, as item_identity makes it.
+ItemId = Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{64}$")]
+
+
 class TrashDeletion(BaseModel):
     # The items in the trash to delete for good, by their ids: those the question asked before
     # it named, and no other.
-    items: list[str]
+    items: list[ItemId] = Field(max_length=MOST_DELETED_AT_ONCE)
 
 
 class MarkedEntry(BaseModel):

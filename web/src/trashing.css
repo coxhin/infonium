@@ -7,7 +7,17 @@
   font-size: var(--fs-s);
 }
 
-/* 清空回收站 at the end of the list's head, after the count, as small as the head's words. */
+/* 清空回收站 at the end of the list's head, after the count, as small as the head's words. Where
+   the head has no room for it beside the heading, the type chosen and the count, as in English
+   with a type chosen in a list column of 271 pixels, it goes to a line of its own under the
+   heading, and the head grows by that line, so that the heading and the press are both whole. */
+.library .list-head:has(> .trash-empty) {
+  flex-wrap: wrap;
+  align-content: center;
+  row-gap: 0.25rem;
+  padding-block: 0.5rem;
+}
+
 .library .list-head .trash-empty {
   flex: none;
   min-height: 1.5rem;

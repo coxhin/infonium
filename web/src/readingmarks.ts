@@ -214,11 +214,14 @@ const DELETED_EACH: Words<(count: number) => string> = {
   en: (count) => (count === 1 ? "1 item deleted for good" : `${count} items deleted for good`),
 };
 // Of the items named, those that stayed in the trash, and those that had left it, as restored
-// from another window, which are not deleted.
+// from another window, which are not deleted. Why one stayed, as its reading or a question about
+// it, or a fault, the answer does not tell.
 const LEFT_IN_TRASH: Words<(count: number) => string> = {
-  zh: (count) => `有 ${count} 篇正在读取或正被提问，没有删除，还在回收站里；完成后再删一次。`,
+  zh: (count) => `有 ${count} 篇没有删除，还在回收站里；请稍后再删一次。`,
   en: (count) =>
-    `${count === 1 ? "1 item is" : `${count} items are`} being read or asked about, and stayed in the trash; delete again once that is done.`,
+    count === 1
+      ? "1 item was not deleted and is still in the trash; try again later."
+      : `${count} items were not deleted and are still in the trash; try again later.`,
 };
 const LEFT_THE_TRASH: Words<(count: number) => string> = {
   zh: (count) => `有 ${count} 篇已经不在回收站里，没有删除。`,

@@ -3452,8 +3452,10 @@
         "properties": {
           "items": {
             "items": {
+              "pattern": "^[0-9a-f]{64}$",
               "type": "string"
             },
+            "maxItems": 5000,
             "title": "Items",
             "type": "array"
           }

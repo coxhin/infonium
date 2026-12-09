@@ -771,6 +771,33 @@ def test_only_the_items_named_are_deleted_from_the_trash(app: App) -> None:
         assert ids(app, TRASH) == [theirs], "another owner's item named was deleted for good"
 
 
+def test_a_deletion_naming_too_many_items_or_what_is_no_items_id_is_refused(app: App) -> None:
+    """Requirement 7: a request that names more items to delete for good than the service takes
+    at once, or names one by what is not an item's id, is refused as malformed, and deletes
+    nothing of what it names."""
+    item = app.read_page("marks-capped", article("Capped", (HARBOUR,)))
+    trashed(app, item)
+    unknown = [f"{number:064x}" for number in range(api.MOST_DELETED_AT_ONCE)]
+    for named, what in (
+        ([item, *unknown], "more items than the service takes at once"),
+        ([item, "no-such-item"], "what is no item's id"),
+        ([item, item.upper()], "an id in capitals"),
+        ([item, f"{item}0"], "an id too long"),
+    ):
+        answer = app.client.post(DELETIONS, json={"items": named})
+        assert answer.status_code == HTTPStatus.UNPROCESSABLE_ENTITY, (
+            f"a deletion naming {what} was answered {answer.status_code}: {answer.text[:200]}"
+        )
+    assert ids(app, TRASH) == [item], "a refused deletion deleted an item it named"
+    assert (
+        answered(
+            app.client.post(DELETIONS, json={"items": unknown}), "deleting as many as are taken"
+        )
+        == []
+    ), "a deletion naming as many items as the service takes at once was refused"
+    assert ids(app, TRASH) == [item], "a deletion that did not name an item deleted it"
+
+
 def test_an_item_restored_and_trashed_again_during_a_sweep_is_kept_its_time(
     start_app: Callable[..., App], monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -843,6 +870,56 @@ def test_files_a_failed_release_left_are_released_by_the_next_sweep(
     api.trash_sweeper().sweep()
     assert not snapshot.exists(), "the next sweep did not release the files a failure left"
     assert release_records(app) == 0, "files released are still written down to release"
+
+
+def test_files_written_down_under_names_that_cannot_be_read_hold_back_no_other_release(
+    start_app: Callable[..., App],
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Requirement 6: a release written down whose names cannot be read is logged with its cause
+    and left; the sweep releases the files of the others and deletes what is due all the
+    same."""
+    clock = Clock(datetime.now(UTC))
+    app = start_app(sweeper=sweeping(clock, SWEEP_INTERVAL))
+    item = app.read_page("marks-unread-names", article("Released", (HARBOUR,)))
+    snapshot = app.store.snapshot(snapshot_of(app, entry_of(app, item)["reading"]["document"]))
+    due = app.read_page("marks-due-past-names", article("Due", (LANTERN,)))
+    trashed(app, item)
+    release = LibraryStore.release_files
+    refusals = [OSError("the disk refuses to remove a file")]
+
+    def releasing(store: LibraryStore, snapshots: set[str], pictures: set[str]) -> None:
+        if refusals:
+            raise refusals.pop()
+        release(store, snapshots, pictures)
+
+    monkeypatch.setattr(LibraryStore, "release_files", releasing)
+    deleted(app, item)
+    with app.store.engine.begin() as connection:
+        owner = connection.execute(sqlalchemy.select(release_table.c.owner)).scalar_one()
+        unread = f"{0:064x}"
+        connection.execute(
+            sqlalchemy.insert(release_table).values(
+                id=uuid4().hex,
+                owner=owner,
+                item_id=unread,
+                snapshots="not a list of names",
+                pictures="[]",
+                format=1,
+            )
+        )
+    moved = instant(trashed(app, due)["trash"]["trashed"])
+    clock.move_to(moved + TRASH_KEPT)
+    with caplog.at_level(logging.ERROR, logger="infonium.deletion"):
+        assert api.trash_sweeper().sweep() == [due], (
+            "a sweep past a release that cannot be read did not delete what is due"
+        )
+    assert not snapshot.exists(), "a release that cannot be read held back another's files"
+    assert release_records(app) == 1, "a release that cannot be read was not left for later"
+    assert any(
+        unread in record.getMessage() and record.exc_info is not None for record in caplog.records
+    ), "a release that cannot be read is not logged with its cause"
 
 
 def test_one_items_failed_deletion_leaves_it_for_a_later_round_and_the_sweep_goes_on(

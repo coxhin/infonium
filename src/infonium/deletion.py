@@ -24,7 +24,7 @@
 # rows, in the same transaction, and crossed out once the files are released, so that files a
 # failure or a stop left are released at the next sweep.
 import logging
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Sequence
 from concurrent import futures
 from concurrent.futures import Future, ThreadPoolExecutor
 from contextlib import ExitStack, contextmanager
@@ -179,8 +179,9 @@ def written_release(transaction: OwnerTransaction, item_id: str, forgotten: Forg
     return release
 
 
-def releases_left(every_owner: AcrossOwners) -> list[Release]:
-    rows = every_owner.rows(
+def releases_left(every_owner: AcrossOwners) -> Sequence[sqlalchemy.Row[str, str, str, str, str]]:
+    # As they are kept: the names are read one release at a time, as each is released.
+    return every_owner.rows(
         sqlalchemy.select(
             release_table.c.id,
             release_table.c.owner,
@@ -189,16 +190,16 @@ def releases_left(every_owner: AcrossOwners) -> list[Release]:
             release_table.c.pictures,
         )
     )
-    return [
-        Release(
-            id=release_id,
-            owner=owner,
-            item_id=item_id,
-            snapshots=set(NAMES.validate_json(snapshots)),
-            pictures=set(NAMES.validate_json(pictures)),
-        )
-        for release_id, owner, item_id, snapshots, pictures in rows
-    ]
+
+
+def release_of(release_id: str, owner: str, item_id: str, snapshots: str, pictures: str) -> Release:
+    return Release(
+        id=release_id,
+        owner=owner,
+        item_id=item_id,
+        snapshots=set(NAMES.validate_json(snapshots)),
+        pictures=set(NAMES.validate_json(pictures)),
+    )
 
 
 def addresses_of(item: Item) -> list[str]:
@@ -413,15 +414,16 @@ class Deletion:
         # them; one that fails again is left for the next sweep.
         with self.store.every_owner() as every_owner:
             left = releases_left(every_owner)
-        for release in left:
+        for release_id, owner, item_id, snapshots, pictures in left:
             try:
+                release = release_of(release_id, owner, item_id, snapshots, pictures)
                 with self.quiesced():
                     self.release(release)
             except Exception:
                 logger.exception(
                     "the files of item %s of %s, deleted for good, are left for the next sweep",
-                    release.item_id,
-                    release.owner,
+                    item_id,
+                    owner,
                 )
 
 
