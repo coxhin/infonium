@@ -237,11 +237,12 @@
 
   /* A choice among a few, as one track with a thumb that slides under the chosen part. The
      class goes on the element whose children are the parts: buttons that say which is chosen
-     by aria-selected, aria-pressed or aria-checked, or labels around a checked field. The
-     parts are equal in width, so that the thumb's place is the chosen part's number: how many
-     parts there are (--of) and which is chosen (--at) are read from the markup below, for up
-     to six parts. A :has may not stand inside a :has, so the checked field of a label is
-     reached as a descendant within the one :has. */
+     by aria-selected, aria-pressed or aria-checked, labels around a checked field, or links
+     of which the one to the page on show says so by aria-current. The parts are equal in
+     width, so that the thumb's place is the chosen part's number: how many parts there are
+     (--of) and which is chosen (--at) are read from the markup below, for up to six parts. A
+     :has may not stand inside a :has, so the checked field of a label is reached as a
+     descendant within the one :has. */
   .seg {
     --of: 1;
     --at: 0;
@@ -273,7 +274,7 @@
       opacity var(--t1);
   }
 
-  .seg > :is(button, label) {
+  .seg > :is(button, label, a) {
     position: relative;
     display: inline-flex;
     align-items: center;
@@ -285,6 +286,7 @@
     border-radius: calc(var(--r-ctl) - 2px);
     background: none;
     color: var(--ink-2);
+    text-decoration: none;
     white-space: nowrap;
     cursor: pointer;
     transition:
@@ -293,7 +295,7 @@
   }
 
   @media (hover: hover) {
-    .seg > :is(button, label):hover {
+    .seg > :is(button, label, a):hover {
       background: none;
       color: var(--ink);
     }
@@ -301,12 +303,13 @@
 
   /* A part goes down as quickly as any button does: its own transition above would otherwise
      outweigh the shared press, which stands earlier at the same weight. */
-  .seg > :is(button, label):active {
+  .seg > :is(button, label, a):active {
     transform: scale(var(--press));
     transition-duration: var(--t1);
   }
 
-  .seg > :is([aria-selected="true"], [aria-pressed="true"], [aria-checked="true"], :has(:checked)) {
+  .seg > :is([aria-selected="true"], [aria-pressed="true"], [aria-checked="true"], :has(:checked)),
+  .seg > [aria-current="page"] {
     color: var(--ink);
     font-weight: 600;
   }
@@ -317,32 +320,39 @@
     transform: none;
   }
 
-  .seg:not(:has(> :is([aria-selected="true"], [aria-pressed="true"], [aria-checked="true"]), > label :checked))::before {
+  .seg:not(
+      :has(
+        > :is([aria-selected="true"], [aria-pressed="true"], [aria-checked="true"]),
+        > [aria-current="page"],
+        > label :checked
+      )
+    )::before {
     opacity: 0;
   }
 
-  .seg:has(> :is(button, label):nth-of-type(2)) {
+  .seg:has(> :is(button, label, a):nth-of-type(2)) {
     --of: 2;
   }
 
-  .seg:has(> :is(button, label):nth-of-type(3)) {
+  .seg:has(> :is(button, label, a):nth-of-type(3)) {
     --of: 3;
   }
 
-  .seg:has(> :is(button, label):nth-of-type(4)) {
+  .seg:has(> :is(button, label, a):nth-of-type(4)) {
     --of: 4;
   }
 
-  .seg:has(> :is(button, label):nth-of-type(5)) {
+  .seg:has(> :is(button, label, a):nth-of-type(5)) {
     --of: 5;
   }
 
-  .seg:has(> :is(button, label):nth-of-type(6)) {
+  .seg:has(> :is(button, label, a):nth-of-type(6)) {
     --of: 6;
   }
 
   .seg:has(
       > :nth-of-type(2):is([aria-selected="true"], [aria-pressed="true"], [aria-checked="true"]),
+      > :nth-of-type(2)[aria-current="page"],
       > label:nth-of-type(2) :checked
     ) {
     --at: 1;
@@ -350,6 +360,7 @@
 
   .seg:has(
       > :nth-of-type(3):is([aria-selected="true"], [aria-pressed="true"], [aria-checked="true"]),
+      > :nth-of-type(3)[aria-current="page"],
       > label:nth-of-type(3) :checked
     ) {
     --at: 2;
@@ -357,6 +368,7 @@
 
   .seg:has(
       > :nth-of-type(4):is([aria-selected="true"], [aria-pressed="true"], [aria-checked="true"]),
+      > :nth-of-type(4)[aria-current="page"],
       > label:nth-of-type(4) :checked
     ) {
     --at: 3;
@@ -364,6 +376,7 @@
 
   .seg:has(
       > :nth-of-type(5):is([aria-selected="true"], [aria-pressed="true"], [aria-checked="true"]),
+      > :nth-of-type(5)[aria-current="page"],
       > label:nth-of-type(5) :checked
     ) {
     --at: 4;
@@ -371,6 +384,7 @@
 
   .seg:has(
       > :nth-of-type(6):is([aria-selected="true"], [aria-pressed="true"], [aria-checked="true"]),
+      > :nth-of-type(6)[aria-current="page"],
       > label:nth-of-type(6) :checked
     ) {
     --at: 5;

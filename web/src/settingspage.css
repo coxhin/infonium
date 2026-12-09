@@ -1,6 +1,24 @@
-/* The settings page, in the reader's place: its title in the reader's bar, where it takes the room
-   before the press that folds the column beside the reader, and under it the groups, one to a
-   preference (preferencegroups.css), in a column no wider than the text being read is set. */
+/* The settings page, right of the sidebar: its title in a bar held at the head of the page while
+   the groups scroll under it, as the reader's head is held, and under it the groups, one to a
+   preference (preferencegroups.css), in a column no wider than the text being read is set. A group
+   brought into view stands under the bar. */
+.settings-pane {
+  scroll-padding-top: var(--bar-h);
+  background: var(--surface);
+}
+
+.settings-bar {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  height: var(--bar-h);
+  padding: 0 var(--pad);
+  border-bottom: 1px solid var(--line);
+  background: var(--surface);
+}
+
 .settings-title {
   flex: 1;
   min-width: 0;
@@ -13,6 +31,12 @@
   white-space: nowrap;
 }
 
+/* The title the page took the keyboard to as the app loaded, before anything was pressed, wears no
+   ring until it gives the keyboard up: the browser rings it then, though no key moved it. */
+.settings-title[data-quiet]:focus-visible {
+  outline: none;
+}
+
 .settings-page {
   max-width: calc(var(--measure) + 4rem);
   margin: 0 auto;
@@ -20,8 +44,20 @@
   animation: var(--arrive);
 }
 
-/* In one column the page stands under the list column, as wide as the window. */
+/* A rule between two groups, as between two settings in a group (settinggroup.css). */
+.settings-part + .settings-part {
+  margin-top: 1.5rem;
+  padding-top: 1.5rem;
+  border-top: 1px solid var(--line);
+}
+
+/* In one column the page follows the bar that opens the sidebar, as wide as the window, and the
+   window scrolls it. */
 @media (width <= 64rem) {
+  .settings-bar {
+    position: static;
+  }
+
   .settings-page {
     padding: 1.25rem var(--pad) 4rem;
   }

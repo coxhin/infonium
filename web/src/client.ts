@@ -46,6 +46,7 @@ export type NoteDraft = Schemas["NoteDraft"];
 export type LinkedPassage = Schemas["LinkedPassage"];
 export type Subscription = Schemas["SubscriptionView"];
 export type Follows = Schemas["Follows"];
+export type Way = Schemas["Way"];
 export type Poll = Subscription["poll"];
 export type Posting = Schemas["PostingView"];
 export type Admission = Posting["admission"];
@@ -669,6 +670,20 @@ export function rewriteNote(noteId: string, draft: NoteDraft, leaving = false): 
   );
 }
 
+// Pins the note, or unpins it, and answers it as the list of notes gives it. A note pinned
+// already keeps when it was pinned; neither changes the note's text, its edition or when it was
+// changed, so a writer of the note goes on from the edition it holds.
+export function pinNote(noteId: string, pinned: boolean): Promise<NoteEntry> {
+  return settled(
+    reached(
+      api.PUT("/api/notes/{note_id}/pinned", {
+        params: { path: { note_id: noteId } },
+        body: { pinned },
+      }),
+    ),
+  );
+}
+
 export function removeNote(noteId: string): Promise<void> {
   return done(
     reached(api.DELETE("/api/notes/{note_id}", { params: { path: { note_id: noteId } } })),
@@ -699,12 +714,23 @@ export function readSubscription(subscriptionId: string): Promise<Subscription> 
   );
 }
 
-// Sets how the subscription follows its feed from now on.
-export function chooseFollows(subscriptionId: string, follows: Follows): Promise<Subscription> {
+// Pauses the subscription, keeping the way it follows its feed, or resumes it with the way kept.
+export function pauseSubscription(subscriptionId: string, paused: boolean): Promise<Subscription> {
   return settled(
-    api.PUT("/api/subscriptions/{subscription_id}/follows", {
+    api.PUT("/api/subscriptions/{subscription_id}/paused", {
       params: { path: { subscription_id: subscriptionId } },
-      body: { follows },
+      body: { paused },
+    }),
+  );
+}
+
+// Sets the way the subscription follows its feed: at once, or, while it is paused, once it
+// resumes, which leaves it paused.
+export function chooseWay(subscriptionId: string, way: Way): Promise<Subscription> {
+  return settled(
+    api.PUT("/api/subscriptions/{subscription_id}/way", {
+      params: { path: { subscription_id: subscriptionId } },
+      body: { way },
     }),
   );
 }
@@ -731,6 +757,16 @@ export function seeSubscription(subscriptionId: string): Promise<Subscription> {
 export function unsubscribe(subscriptionId: string): Promise<void> {
   return done(
     api.DELETE("/api/subscriptions/{subscription_id}", {
+      params: { path: { subscription_id: subscriptionId } },
+    }),
+  );
+}
+
+// The items the subscription's count of new items counts, by their ids: those its postings stand
+// for that a subscription brought, whichever it was, read and not yet seen.
+export function unseenItems(subscriptionId: string): Promise<string[]> {
+  return settled(
+    api.GET("/api/subscriptions/{subscription_id}/unseen", {
       params: { path: { subscription_id: subscriptionId } },
     }),
   );

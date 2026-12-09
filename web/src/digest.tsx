@@ -29,6 +29,7 @@ import { MenuItem, Popup, useToggled } from "./menu";
 import { NOTE_GUTTER, NoteDown, statementTaking } from "./notedown";
 import { Sign } from "./signs";
 import { boldPieces, StatementWords } from "./statementwords";
+import { ToSettings } from "./tosettings";
 import { FORMAT_LANGUAGES, useWords, type Words } from "./words";
 import "./digest.css";
 
@@ -323,6 +324,7 @@ function StylePane({
         <p className="status failed">
           {say(WRITING_FAILED)}
           {writing.reason}
+          <ToSettings reason={writing.reason} />
         </p>
       )}
       {busy ? (

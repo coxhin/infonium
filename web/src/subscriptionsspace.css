@@ -1,0 +1,196 @@
+/* The subscriptions space: its scopes in the sidebar, one row each, drawn as the rows of the
+   sidebar's tree are, with how many subscriptions each holds at the row's end; and right of the
+   sidebar the table, with the panel beside it while one is open. Beside a sidebar the table and
+   the panel each scroll by themselves; in one column the window scrolls, and the panel lies over
+   the table (subscriptionpanel.css). */
+.subscriptions-nav {
+  padding: 0.125rem 0.5rem 0.625rem;
+}
+
+.subscriptions-nav ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.subscriptions-nav h2 {
+  margin: 0.75rem 0.5rem 0.25rem;
+  color: var(--ink-3);
+  font-size: var(--fs-xs);
+  font-weight: 400;
+}
+
+.subscriptions-scope {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  width: 100%;
+  min-height: var(--row-h);
+  padding: 0 0.5rem;
+  border: 0;
+  border-radius: var(--r-row);
+  background: none;
+  color: var(--ink-2);
+  text-align: left;
+}
+
+.subscriptions-scope .scope-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.subscriptions-scope .scope-held {
+  flex: none;
+  color: var(--ink-3);
+  font-size: var(--fs-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+@media (hover: hover) {
+  .subscriptions-scope:hover {
+    background: var(--hover);
+    color: var(--ink);
+  }
+
+  .subscriptions-scope:hover .scope-held {
+    color: var(--ink-2);
+  }
+}
+
+.subscriptions-scope[aria-current="true"] {
+  background: var(--active);
+  color: var(--ink);
+  font-weight: 600;
+}
+
+/* On the wash of the scope selected the count is a step stronger, as the faintest words would
+   fall short of their contrast there. */
+.subscriptions-scope[aria-current="true"] .scope-held {
+  color: var(--ink-2);
+  font-weight: 400;
+}
+
+.subscriptions-scope[data-failing="true"],
+.subscriptions-scope[data-failing="true"] .scope-held {
+  color: var(--failure);
+}
+
+@media (pointer: coarse) {
+  .subscriptions-scope {
+    min-height: 2.75rem; /* 44px */
+  }
+}
+
+/* Right of the sidebar: the table, and the panel beside it while one is open. */
+.space > .subscriptions-space {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  overflow: hidden;
+  background: var(--surface);
+}
+
+.space > .subscriptions-space[data-panel="open"] {
+  grid-template-columns: minmax(0, 1fr) var(--w-panel);
+}
+
+.feeds-main {
+  container: feeds / inline-size;
+  min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 1.5rem 2rem 3rem;
+}
+
+/* The space's name, the scope's where it is not every subscription, how many the table shows,
+   and ＋ 订阅 at the right end. */
+.feeds-head {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.625rem;
+  margin-bottom: 0.75rem;
+}
+
+.feeds-head h2 {
+  margin: 0;
+  font-size: var(--fs-h2);
+  font-weight: 650;
+  letter-spacing: -0.005em;
+}
+
+/* The heading takes the keyboard where the rows it would go back to are gone, for the keys to go
+   on from there; it is no control, and wears no ring. */
+.feeds-head h2:focus {
+  outline: none;
+}
+
+.feeds-scope {
+  min-width: 0;
+  color: var(--ink-2);
+  font-size: var(--fs-title);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.feeds-count {
+  color: var(--ink-3);
+  font-size: var(--fs-s);
+  font-variant-numeric: tabular-nums;
+}
+
+.feeds-add {
+  align-self: center;
+  margin-left: auto;
+}
+
+/* What is done to the rows ticked at the left, and the filter at the right, in one line that keeps
+   its height whether rows are ticked or not. */
+.feeds-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: calc(var(--ctl-h) + 0.5rem);
+  margin-bottom: 0.5rem;
+}
+
+.feeds-filter {
+  width: min(16rem, 100%);
+  margin-left: auto;
+}
+
+.feeds-said {
+  margin: 0 0 0.5rem;
+  font-size: var(--fs-s);
+}
+
+.feeds-said:empty {
+  margin: 0;
+}
+
+.feeds-hint {
+  margin: 0.75rem 0 0;
+  color: var(--ink-3);
+  font-size: var(--fs-s);
+}
+
+.feeds-main > .status button {
+  margin-left: 0.5rem;
+}
+
+/* In one column the window scrolls the space, which flows as a page does. */
+@media (width <= 64rem) {
+  .space > .subscriptions-space {
+    display: block;
+    overflow: visible;
+  }
+
+  .feeds-main {
+    overflow: visible;
+    padding: 1rem var(--pad) 2rem;
+  }
+}

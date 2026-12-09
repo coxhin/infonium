@@ -8,6 +8,7 @@ import { isMenuKey, openingAt, openingOfContextMenu, type Opening } from "./menu
 import { NewDot, NewHeard } from "./newmarks";
 import { RowMenu } from "./rowmenu";
 import { ITEM_MEDIA_NAMES } from "./sidebarselection";
+import { Moment } from "./when";
 import { useWords, type Words } from "./words";
 import "./heard.css";
 
@@ -69,11 +70,12 @@ function ItemTitle({
   );
 }
 
-// The row of an item: the sign of its media, its title, and under that where it came from, how a
-// reading of it stands where that is not done, and its media again as a tag. A hand-added item can
-// be moved between folders by the row's ⋯, by the pointer's other button on the row, or by dragging
-// it onto the sidebar; of any other the row says why it does not move. Drawn again only when its
-// own values change, so that a list of thousands is not drawn again as more of it is.
+// The row of an item: the sign of its media, its title, and under that where it came from, when,
+// where the list knows it, how a reading of it stands where that is not done, and its media again
+// as a tag. A hand-added item can be moved between folders by the row's ⋯, by the pointer's other
+// button on the row, or by dragging it onto the sidebar; of any other the row says why it does not
+// move. Drawn again only when its own values change, so that a list of thousands is not drawn
+// again as more of it is.
 export const ItemRow = memo(function ItemRow({
   entry,
   title,
@@ -84,6 +86,8 @@ export const ItemRow = memo(function ItemRow({
   describedId,
   menuOpen,
   onMenu,
+  published,
+  posting,
 }: {
   entry: ItemEntry;
   title: string;
@@ -96,6 +100,11 @@ export const ItemRow = memo(function ItemRow({
   describedId: string;
   menuOpen: boolean;
   onMenu: (entry: ItemEntry, opening: Opening) => void;
+  // When it came out, and that told as the list tells it, where the list knows it: a
+  // subscription's list, from its feed.
+  published?: { at: string; told: string } | undefined;
+  // Its entry's number in the subscription's list it stands in.
+  posting?: number | undefined;
 }) {
   const say = useWords();
   const movable = unmovable === undefined;
@@ -116,7 +125,11 @@ export const ItemRow = memo(function ItemRow({
   }
 
   return (
-    <li data-item={entry.id} className={movable ? "has-menu" : undefined}>
+    <li
+      data-item={entry.id}
+      data-posting={posting}
+      className={movable ? "has-menu" : undefined}
+    >
       <a
         href={itemLink(entry.id)}
         className={fresh ? "new" : undefined}
@@ -145,6 +158,12 @@ export const ItemRow = memo(function ItemRow({
             <span className="source" dir="auto" title={source}>
               {source}
             </span>
+            {published !== undefined && (
+              <span className="when">
+                {" · "}
+                <Moment at={published.at} told={published.told} />
+              </span>
+            )}
             <span className={attempt.kind === "failed" ? "attempt failed" : "attempt"}>
               {say(ATTEMPT_NOTES[attempt.kind])}
             </span>

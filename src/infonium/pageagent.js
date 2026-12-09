@@ -448,10 +448,11 @@
 	function levelName(prefix, level) {
 		return `${prefix}-${level}`;
 	}
-	function levelRules(prefix, declarations) {
+	function levelRules(prefix, declarations, scope) {
+		const within = scope === void 0 ? "" : `${scope} `;
 		return Array.from({ length: LEVELS }, (_, index) => {
 			const level = index + 1;
-			return `::highlight(${levelName(prefix, level)}) { ${declarations(level / LEVELS)} }`;
+			return `${within}::highlight(${levelName(prefix, level)}) { ${declarations(level / LEVELS)} }`;
 		}).join("\n");
 	}
 	var PERCENT$1 = 100;

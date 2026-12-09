@@ -1,0 +1,192 @@
+/* The table of subscriptions: a ruled box, one row each, the name taking the room the other
+   columns leave, each of which has a width of its own. A row is washed under the pointer, ticked
+   rows in the accent's wash, the one whose panel is open more. Where the room is short, as beside
+   the panel or on a phone, the columns that matter least are left out: how each follows its feed
+   first, then its folder and its count of entries, then when it was checked, leaving how it
+   stands. */
+.subscription-table {
+  width: 100%;
+  table-layout: fixed;
+  border: 1px solid var(--line);
+  border-radius: var(--r-pop);
+  border-spacing: 0;
+  overflow: hidden;
+}
+
+.subscription-table th {
+  padding: 0.5rem 0.625rem;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface-2);
+  color: var(--ink-3);
+  font-size: var(--fs-xs);
+  font-weight: 500;
+  text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.subscription-table td {
+  padding: 0.5rem 0.625rem;
+  border-bottom: 1px solid var(--line);
+  vertical-align: middle;
+}
+
+.subscription-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.subscription-table tbody tr {
+  cursor: pointer;
+  transition: background-color var(--t1);
+}
+
+@media (hover: hover) {
+  .subscription-table tbody tr:hover {
+    background: var(--hover);
+  }
+}
+
+.subscription-table tbody tr[data-ticked="true"] {
+  background: var(--accent-tint);
+}
+
+.subscription-table tbody tr[data-open="true"] {
+  background: var(--active);
+}
+
+/* The faintest words would fall short of their contrast on a washed row, so there they are a step
+   stronger. */
+.subscription-table tbody tr:is([data-ticked="true"], [data-open="true"]) .subscription-address {
+  color: var(--ink-2);
+}
+
+.subscription-table .col-tick {
+  width: 2.5rem;
+  padding: 0;
+}
+
+/* The tick takes a press anywhere in its cell. */
+.subscription-table .col-tick label {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 2.75rem;
+  cursor: pointer;
+}
+
+.subscription-table .col-tick input {
+  margin: 0;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+.subscription-table .col-name a {
+  display: block;
+  color: inherit;
+  text-decoration: none;
+}
+
+.subscription-table .col-name a:focus-visible {
+  border-radius: var(--r-row);
+  outline-offset: 1px;
+}
+
+.subscription-name,
+.subscription-address {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.subscription-name {
+  font-weight: 600;
+}
+
+.subscription-address {
+  color: var(--ink-3);
+  font: var(--fs-xs) / 1.5 var(--font-mono);
+}
+
+.subscription-table .col-folder {
+  width: 7rem;
+  color: var(--ink-2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.subscription-table .col-follows {
+  width: 9rem;
+  color: var(--ink-2);
+}
+
+/* The English names of the ways are longer: each keeps to a line. */
+.subscription-table:lang(en) .col-follows {
+  width: 13rem;
+}
+
+.subscription-table .col-checked {
+  width: 9.5rem;
+  color: var(--ink-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.subscription-table .standing.failed {
+  color: var(--failure);
+}
+
+.subscription-table :is(.col-entries, .col-fresh) {
+  width: 4.5rem;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.subscription-table td.col-entries {
+  color: var(--ink-2);
+}
+
+.subscription-table td.col-fresh a {
+  font-weight: 600;
+}
+
+/* Beside the panel, which tells how the subscription follows its feed, or the form, the table
+   leaves that out. */
+.subscriptions-space[data-panel="open"] .subscription-table .col-follows {
+  display: none;
+}
+
+@container feeds (width < 48rem) {
+  .subscription-table .col-follows {
+    display: none;
+  }
+}
+
+@container feeds (width < 56rem) {
+  .subscription-table:lang(en) .col-follows {
+    display: none;
+  }
+}
+
+@container feeds (width < 38rem) {
+  .subscription-table :is(.col-folder, .col-entries) {
+    display: none;
+  }
+}
+
+@container feeds (width < 30rem) {
+  .subscription-table .col-checked {
+    width: 6rem;
+  }
+
+  .subscription-table .col-checked :is(time, [aria-hidden="true"]) {
+    display: none;
+  }
+
+  .subscription-table .col-fresh {
+    width: 3.5rem;
+  }
+}

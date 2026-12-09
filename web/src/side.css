@@ -9,7 +9,7 @@
    that takes the keyboard as it unfolds would scroll it sideways to show itself. What is heard and
    not seen is placed by the column, or it would stand past its edge, where the page would be a
    little wider for it. */
-.app > .side {
+.space > .side {
   position: relative;
   overflow: clip;
   background: var(--ruled-ground);
@@ -96,7 +96,7 @@
     --drawer-h: max(50vh, min(15.75rem, 100dvh - var(--head-covers, var(--bar-h)) - 3.25rem));
   }
 
-  .app > .side {
+  .space > .side {
     position: sticky;
     bottom: 0;
     z-index: 2;
@@ -110,7 +110,7 @@
     border-left: 0;
   }
 
-  .app > .side[data-folded="true"] {
+  .space > .side[data-folded="true"] {
     height: auto;
   }
 

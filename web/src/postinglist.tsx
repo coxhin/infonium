@@ -1,5 +1,5 @@
-import { useRef, type KeyboardEvent, type ReactNode } from "react";
-import { readPosting, type Posting, type Subscription } from "./client";
+import { useRef, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
+import { readPosting, type ItemEntry, type Posting, type Subscription } from "./client";
 import { PARTS_APART, RETRY } from "./commonwords";
 import { isNew } from "./entry";
 import { itemLink } from "./links";
@@ -13,13 +13,14 @@ import { useWords, type Words } from "./words";
 import "./heard.css";
 
 const READ: Words = { zh: "读取", en: "Read" };
+const LISTED: Words = { zh: "只列出", en: "Only listed" };
 const AWAITED: Words = { zh: "等待读取", en: "Waiting to be read" };
 const READING_FAILED: Words = { zh: "读取失败", en: "Reading failed" };
 const WHY: Words = { zh: "：", en: ": " };
 const READING: Words = { zh: "读取中…", en: "Reading…" };
 const NOT_READ: Words = { zh: "没有读取：", en: "Not read: " };
-const NO_POSTINGS: Words = { zh: "这个订阅源现在没有条目。", en: "This feed has no items now." };
-const POSTINGS: Words = { zh: "条目", en: "Items" };
+export const NO_POSTINGS: Words = { zh: "这个订阅源现在没有条目。", en: "This feed has no items now." };
+export const POSTINGS: Words = { zh: "条目", en: "Items" };
 const LOADING: Words = { zh: "正在载入…", en: "Loading…" };
 // The press that brings older postings: as many as it brings, and how many there are left.
 const OLDER: Words<(brought: number, left: number) => string> = {
@@ -37,17 +38,26 @@ function actOnEnter(event: KeyboardEvent<HTMLLIElement>) {
   }
 }
 
+// Whether a press on a link opens it in the page, not in another tab or window.
+export function opensHere(event: MouseEvent): boolean {
+  return (
+    event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey
+  );
+}
+
 // A posting the list shows, its title over a line of when it was published and what has come of
 // it: its item, read, as a link to the reader, with its media; its item being read, or failed with
 // the reason and a press to try again; waiting its turn; or only listed, with a press that has it
-// read now. The posting whose item is open in the reader is marked, whatever its reading.
-function PostingRow({
+// read now. The posting whose item is open in the reader is marked, whatever its reading. An item
+// opened here in the page is told first, for the reading space to select what it is opened under.
+export function PostingRow({
   subscriptionId,
   posting,
   selected,
   seen,
   now,
   onPosting,
+  onOpen,
 }: {
   subscriptionId: string;
   posting: Posting;
@@ -55,6 +65,7 @@ function PostingRow({
   seen: ReadonlySet<string>;
   now: Date;
   onPosting: (posting: Posting) => void;
+  onOpen?: (item: ItemEntry) => void;
 }) {
   const say = useWords();
   const { press, ask } = usePress();
@@ -68,12 +79,19 @@ function PostingRow({
     const item = admission.item;
     const fresh = isNew(item, seen);
     return (
-      <li data-item={item.id} ref={row} tabIndex={-1} onKeyDown={actOnEnter}>
+      <li
+        data-item={item.id}
+        data-posting={posting.number}
+        ref={row}
+        tabIndex={-1}
+        onKeyDown={actOnEnter}
+      >
         <a
           href={itemLink(item.id)}
           className={fresh ? "posting new" : "posting"}
           aria-current={item.id === selected}
           title={posting.title}
+          onClick={(event) => opensHere(event) && onOpen?.(item)}
         >
           <span className="posting-title">
             {fresh && <NewDot />}
@@ -112,6 +130,7 @@ function PostingRow({
   let action: ReactNode;
   switch (admission.kind) {
     case "unadmitted":
+      state = say(LISTED);
       action = (
         <button aria-disabled={press.state === "asking"} onClick={readNow}>
           {say(READ)}
@@ -145,7 +164,13 @@ function PostingRow({
   }
   const item = admission.kind === "admitted" ? admission.item.id : undefined;
   return (
-    <li data-item={item} ref={row} tabIndex={-1} onKeyDown={actOnEnter}>
+    <li
+      data-item={item}
+      data-posting={posting.number}
+      ref={row}
+      tabIndex={-1}
+      onKeyDown={actOnEnter}
+    >
       <div className="posting" aria-current={item !== undefined && item === selected}>
         <span className="posting-title" title={posting.title}>
           {posting.title}
@@ -153,7 +178,7 @@ function PostingRow({
         <small>
           <span>
             {published}
-            {published !== false && state !== undefined && " · "}
+            {published !== false && " · "}
             {state}
           </span>
         </small>
@@ -169,46 +194,20 @@ function PostingRow({
   );
 }
 
-// The postings read of a subscription so far, the newest first, with the press that brings
-// older ones while there are older ones.
-export function PostingList({
-  subscription,
-  postings,
-  selected,
-  seen,
+// The press that brings older postings, while there are older ones than those read, and why the
+// last time it was pressed it brought none.
+export function OlderPostings({
+  left,
   older,
   onOlder,
-  onPosting,
 }: {
-  subscription: Subscription;
-  postings: Posting[];
-  selected: string | undefined;
-  seen: ReadonlySet<string>;
+  left: number;
   older: OlderReading;
   onOlder: () => void;
-  onPosting: (posting: Posting) => void;
 }) {
   const say = useWords();
-  const now = useNow();
-  if (postings.length === 0) {
-    return <p className="status">{say(NO_POSTINGS)}</p>;
-  }
-  const left = subscription.postings - postings.length;
   return (
     <>
-      <ul className="postings" aria-label={say(POSTINGS)}>
-        {postings.map((posting) => (
-          <PostingRow
-            key={posting.number}
-            subscriptionId={subscription.id}
-            posting={posting}
-            selected={selected}
-            seen={seen}
-            now={now}
-            onPosting={onPosting}
-          />
-        ))}
-      </ul>
       {left > 0 && (
         <button
           className="older quiet"
@@ -229,3 +228,44 @@ export function PostingList({
     </>
   );
 }
+
+// The postings read of a subscription, the newest first, as the feed lists them; or that the
+// feed lists none now.
+export function PostingList({
+  subscription,
+  postings,
+  selected,
+  seen,
+  onPosting,
+  onOpen,
+}: {
+  subscription: Subscription;
+  postings: Posting[];
+  selected: string | undefined;
+  seen: ReadonlySet<string>;
+  onPosting: (posting: Posting) => void;
+  onOpen?: (item: ItemEntry) => void;
+}) {
+  const say = useWords();
+  const now = useNow();
+  if (postings.length === 0) {
+    return <p className="status">{say(NO_POSTINGS)}</p>;
+  }
+  return (
+    <ul className="postings" aria-label={say(POSTINGS)}>
+      {postings.map((posting) => (
+        <PostingRow
+          key={posting.number}
+          subscriptionId={subscription.id}
+          posting={posting}
+          selected={selected}
+          seen={seen}
+          now={now}
+          onPosting={onPosting}
+          onOpen={onOpen}
+        />
+      ))}
+    </ul>
+  );
+}
+

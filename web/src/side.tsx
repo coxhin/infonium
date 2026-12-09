@@ -17,9 +17,11 @@ import { Announcer } from "./announce";
 import { openedFrom } from "./menu";
 import { MODEL_WORDS, ModelMenu, useModelChoice } from "./modelchoice";
 import { NotebookPanel, useNotebookAsked } from "./notebook";
+import { tookTurn, useTurn } from "./notes";
 import { isOneColumn, useOneColumn, useWidthPassed } from "./windowwidth";
 import type { Seat, Unshown } from "./seat";
 import { SIDE_COLUMN_ID, SIDE_FOLD_CONTROL, useSideFold } from "./sidefold";
+import { TabRow } from "./tabrow";
 import { useWords, wordsNow, type Words } from "./words";
 import "./side.css";
 
@@ -176,12 +178,15 @@ export function SideColumn({
   seated,
   unshown,
   pointer,
+  reading,
   onOpen,
 }: {
   selected: string | undefined;
   seated: Seat | undefined;
   unshown: Unshown | undefined;
   pointer: Pointer;
+  // Whether the reading space is on show, as the app draws the address.
+  reading: boolean;
   onOpen: (itemId: string) => void;
 }) {
   const say = useWords();
@@ -243,6 +248,26 @@ export function SideColumn({
     }
   });
 
+  // A turn from the notes space to a passage of a note (jump ②) is taken once the reading space is
+  // on show: the 笔记 tab comes on show, unfolded, with the note open in it, and the passage glows
+  // once the reader shows the item at the link the turn went to.
+  const turned = useTurn();
+  useEffect(() => {
+    if (turned === undefined || !reading) {
+      return;
+    }
+    setChosen("notes");
+    if (oneColumn) {
+      setFolded(false);
+    } else {
+      column.unfoldAsked();
+    }
+    if (turned.anchors !== undefined) {
+      citing.awaitOpening(turned.anchors, turned.itemId);
+    }
+    tookTurn(turned);
+  }, [turned, reading]);
+
   // A window made narrower or wider takes the column from no reader who has the keyboard in it or in
   // a popup of it, as in a question half asked: where its other layout would have it folded, it is
   // unfolded.
@@ -286,21 +311,18 @@ export function SideColumn({
     >
       <div ref={inside} className="side-in" inert={hidden}>
         <div className="side-head">
-          <div className="tabs seg" role="tablist">
-            {(Object.keys(TAB_NAMES) as Tab[]).map((name) => (
-              <button
-                key={name}
-                id={tabId(name)}
-                role="tab"
-                aria-selected={tab === name}
-                aria-controls={panelId(name)}
-                disabled={selected === undefined && ITEM_TABS.has(name)}
-                onClick={() => choose(name)}
-              >
-                {say(TAB_NAMES[name])}
-              </button>
-            ))}
-          </div>
+          <TabRow
+            className="tabs seg"
+            tabs={(Object.keys(TAB_NAMES) as Tab[]).map((name) => ({
+              name,
+              tabId: tabId(name),
+              panelId: panelId(name),
+              label: say(TAB_NAMES[name]),
+              disabled: selected === undefined && ITEM_TABS.has(name),
+            }))}
+            chosen={tab}
+            onChoose={choose}
+          />
           <ModelMenu
             choice={answeringChoice}
             label={say(MODEL_WORDS.answering.label)}
@@ -358,6 +380,7 @@ export function SideColumn({
             selected={selected}
             seat={seat}
             shown={tab === "notes"}
+            reading={reading}
             citing={citing}
             onOpen={openAt}
           />

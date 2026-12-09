@@ -3,7 +3,8 @@ import type { Opener } from "./chat";
 import type { Citing } from "./citing";
 import { ItemHighlights, LibraryHighlights } from "./highlightlists";
 import { useOpenedHighlight } from "./highlights";
-import { useShownNote } from "./notes";
+import { NotedFoot, NotedInto } from "./notedinto";
+import { useShownNote, useTurn } from "./notes";
 import { NotesPanel } from "./notespanel";
 import type { Seat } from "./seat";
 import { useWords, type Words } from "./words";
@@ -36,19 +37,24 @@ export function useNotebookAsked(onAsked: () => void): void {
   useChanged(shownNote, (next) => next !== undefined && onAsked());
 }
 
-// The notebook beside the reader: the reader's highlights, of the item on show or of every
-// item, and the notes. It lives as long as the column, so the part chosen stays while items
-// come and go.
+// The notebook beside the reader: which note the next excerpt goes into, the reader's highlights,
+// of the item on show or of every item, and the notes, and the way to open that note in the notes
+// space. It lives as long as the column, so the part chosen stays while items come and go. A turn
+// from the notes space to a passage of a note brings the notes on show, the note open in them,
+// whether the column was drawn before or is drawn for the turn.
 export function NotebookPanel({
   selected,
   seat,
   shown,
+  reading,
   citing,
   onOpen,
 }: {
   selected: string | undefined;
   seat: Seat | undefined;
   shown: boolean;
+  // Whether the reading space is on show, as the app draws the address.
+  reading: boolean;
   citing: Citing;
   onOpen: Opener;
 }) {
@@ -58,10 +64,17 @@ export function NotebookPanel({
   const shownNote = useShownNote();
   useChanged(opened, (next) => next !== undefined && setPart("highlights"));
   useChanged(shownNote, (next) => next !== undefined && setPart("notes"));
+  const turned = useTurn();
+  useLayoutEffect(() => {
+    if (turned !== undefined) {
+      setPart("notes");
+    }
+  }, [turned]);
   const highlightsShown = shown && part === "highlights";
 
   return (
     <div className="notebook">
+      <NotedInto onShow={() => setPart("notes")} />
       <div className="parts seg" role="group" aria-label={say(PARTS)}>
         {(Object.keys(PART_NAMES) as Part[]).map((name) => (
           <button key={name} aria-pressed={part === name} onClick={() => setPart(name)}>
@@ -83,8 +96,9 @@ export function NotebookPanel({
         )}
       </div>
       <div className="notebook-part" hidden={part !== "notes"}>
-        <NotesPanel seat={seat} citing={citing} onOpen={onOpen} />
+        <NotesPanel seat={seat} reading={reading} citing={citing} onOpen={onOpen} />
       </div>
+      <NotedFoot />
     </div>
   );
 }

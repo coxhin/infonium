@@ -37,11 +37,11 @@
     scroll-padding-block: var(--head-covers, 0px) var(--foot-covers, 0px);
   }
 
-  html:has(:is(.reading-head, .app > .library):focus-within) {
+  html:has(:is(.reading-head, .space > .library):focus-within) {
     scroll-padding-top: 0;
   }
 
-  html:has(.app > .side:focus-within) {
+  html:has(.space > .side:focus-within) {
     scroll-padding-bottom: 0;
   }
 }

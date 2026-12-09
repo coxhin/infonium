@@ -36,10 +36,10 @@ from infonium.subscriptions.subscription import (
     SubscriptionDraft,
     Subscriptions,
     Unadmitted,
+    Way,
     due_subscriptions,
     failures_in_a_row,
     first_of_each_key,
-    followed,
     is_subscribed_reading_underway,
     longest_awaited,
     poll_failed,
@@ -387,10 +387,24 @@ class Poller:
                 return Subscriptions(transaction).counted(subscription_id)
 
     def follow(self, owner: str, subscription_id: str, follows: Follows) -> CountedSubscription:
-        with self.turn, self.store.transaction(owner) as transaction:
+        with self.turn, self.store.write_transaction(owner) as transaction:
             subscriptions = Subscriptions(transaction)
             subscription = subscriptions.subscription(subscription_id)
-            subscriptions.keep(followed(subscription, follows, self.clock()))
+            subscriptions.follow(subscription, follows, self.clock())
+            return subscriptions.counted(subscription_id)
+
+    def pause(self, owner: str, subscription_id: str, paused: bool) -> CountedSubscription:
+        with self.turn, self.store.write_transaction(owner) as transaction:
+            subscriptions = Subscriptions(transaction)
+            subscription = subscriptions.subscription(subscription_id)
+            subscriptions.pause(subscription, paused, self.clock())
+            return subscriptions.counted(subscription_id)
+
+    def choose_way(self, owner: str, subscription_id: str, way: Way) -> CountedSubscription:
+        with self.turn, self.store.write_transaction(owner) as transaction:
+            subscriptions = Subscriptions(transaction)
+            subscription = subscriptions.subscription(subscription_id)
+            subscriptions.choose_way(subscription, way, self.clock())
             return subscriptions.counted(subscription_id)
 
     def unsubscribe(self, owner: str, subscription_id: str) -> None:

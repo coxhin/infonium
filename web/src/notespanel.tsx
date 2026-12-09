@@ -13,7 +13,7 @@ import type { Citing } from "./citing";
 import type { NoteEntry } from "./client";
 import { ADD_TO_NOTE, RETRY } from "./commonwords";
 import { reasonOf } from "./loading";
-import { failureText, onSessions, strandedNotes } from "./notekeeping";
+import { failureText, onSessions, strandedNotes, useHeld } from "./notekeeping";
 import {
   dropNote,
   EMPTY_NOTE,
@@ -32,8 +32,12 @@ import { CLOCK, DAY_OF_ANOTHER_YEAR, DAY_OF_THIS_YEAR } from "./when";
 import { FORMAT_LANGUAGES, useWords, type Say, type Words } from "./words";
 import "./notes.css";
 
-// The editor is fetched when a note is first opened.
-const NoteEditor = lazy(() => import("./noteeditor"));
+// The editor is fetched when a note is first opened, here or in the notes space, by one loader
+// for both: once fetched it is drawn at once in either. A place with a loader of its own would
+// wait for it a moment as it first takes a note from the other, and React would draw the editor
+// a while before it puts it on the page, which TipTap takes for an editor never put there: it
+// ends that editor, and what the place does with it as it is put on the page fails.
+export const NoteEditor = lazy(() => import("./noteeditor"));
 
 // When a note was changed: the day and the time in this year, the date in another. Chinese
 // writes the day in figures, 12/3 13:05, and English as the app's other times are told
@@ -59,7 +63,6 @@ const SOURCES: Words<(count: number) => string> = {
   en: (count) =>
     count === 0 ? "No citations" : count === 1 ? "Cites 1 item" : `Cites ${count} items`,
 };
-const UNTITLED_NOTE: Words = { zh: "无题笔记", en: "Untitled note" };
 const CITES_THIS_ITEM: Words = { zh: "· 引自本篇", en: "· Cites this item" };
 const DELETE_NOTE: Words<(name: string) => string> = {
   zh: (name) => `删除笔记“${name}”`,
@@ -92,6 +95,10 @@ const NOTES: Words = { zh: "笔记", en: "Notes" };
 const BACK_TO_LIST: Words = { zh: "← 笔记列表", en: "← Notes" };
 const EDITOR_FAILED: Words = { zh: "编辑器出错：", en: "The editor failed: " };
 const LOADING_EDITOR: Words = { zh: "正在载入编辑器…", en: "Loading the editor…" };
+const WRITTEN_IN_SPACE: Words = {
+  zh: "这篇笔记正在笔记空间里写。",
+  en: "This note is being written in the notes space.",
+};
 
 type Doing = { state: "idle" } | { state: "underway" } | { state: "failed"; reason: string };
 const IDLE: Doing = { state: "idle" };
@@ -108,10 +115,7 @@ function useNoteName(entry: NoteEntry): { name: string; titled: boolean } {
   if (entry.title.trim() !== "") {
     return { name: entry.title, titled: true };
   }
-  if (words.state === "ready") {
-    return { name: words.value === "" ? say(EMPTY_NOTE) : words.value, titled: false };
-  }
-  return { name: say(UNTITLED_NOTE), titled: false };
+  return { name: words === "" ? say(EMPTY_NOTE) : words, titled: false };
 }
 
 function NoteRow({ entry, here }: { entry: NoteEntry; here: boolean }) {
@@ -229,58 +233,78 @@ function NoteList({ seat }: { seat: Seat | undefined }) {
 function EditorFailure({ reason }: { reason: string }) {
   const say = useWords();
   return (
-    <div className="notes">
-      <button className="quiet" onClick={() => openNote(undefined)}>
-        {say(BACK_TO_LIST)}
-      </button>
-      <p className="status failed">
-        {say(EDITOR_FAILED)}
-        {reason}
-      </p>
-    </div>
+    <>
+      {say(EDITOR_FAILED)}
+      {reason}
+    </>
   );
 }
 
-// An editor that could not be fetched, or failed while it was on show, is replaced by the
-// reason, with the way back to the list.
-class EditorBoundary extends Component<{ children: ReactNode }, { reason: string | undefined }> {
+// A note's editor, in the notebook and in the notes space: one that could not be fetched, or
+// failed while it was on show, is replaced by why, framed as the place it stands in frames it. A
+// place that draws more of the note than the editor is told that it failed.
+export class EditorBoundary extends Component<
+  { children: ReactNode; failed: (why: ReactNode) => ReactNode; onFailed?: () => void },
+  { reason: string | undefined }
+> {
   state: { reason: string | undefined } = { reason: undefined };
 
   static getDerivedStateFromError(error: unknown): { reason: string } {
     return { reason: reasonOf(error) };
   }
 
+  componentDidCatch(): void {
+    this.props.onFailed?.();
+  }
+
   render(): ReactNode {
-    return this.state.reason === undefined ? (
-      this.props.children
-    ) : (
-      <EditorFailure reason={this.state.reason} />
-    );
+    return this.state.reason === undefined
+      ? this.props.children
+      : this.props.failed(<EditorFailure reason={this.state.reason} />);
   }
 }
 
 // The notes of the library, in the notebook: a list of them, and the one that is open, in its
 // editor. A link of a note that leads to a passage is shown through the column's citing where
-// the passage lies in the item on show, and by opening its item otherwise.
+// the passage lies in the item on show, and by opening its item otherwise. A note open here and in
+// the notes space is written in one of the two: here while the reading space is on show, or while
+// the notes space has not taken it.
 export function NotesPanel({
   seat,
+  reading,
   citing,
   onOpen,
 }: {
   seat: Seat | undefined;
+  reading: boolean;
   citing: Citing;
   onOpen: Opener;
 }) {
   const say = useWords();
   const opened = useOpenedNote();
   const openings = useOpenings();
+  const held = useHeld("side", opened, reading);
   if (opened === undefined) {
     return <NoteList seat={seat} />;
   }
+  if (!held) {
+    return <p className="status notes-waiting">{say(WRITTEN_IN_SPACE)}</p>;
+  }
+  // An editor that failed says why, with the way back to the list.
   return (
-    <EditorBoundary key={openings}>
+    <EditorBoundary
+      key={openings}
+      failed={(why) => (
+        <div className="notes">
+          <button className="quiet" onClick={() => openNote(undefined)}>
+            {say(BACK_TO_LIST)}
+          </button>
+          <p className="status failed">{why}</p>
+        </div>
+      )}
+    >
       <Suspense fallback={<p className="status notes-waiting">{say(LOADING_EDITOR)}</p>}>
-        <NoteEditor noteId={opened} seat={seat} citing={citing} onOpen={onOpen} />
+        <NoteEditor noteId={opened} place={{ kind: "side", seat, citing, onOpen }} />
       </Suspense>
     </EditorBoundary>
   );

@@ -1,4 +1,12 @@
-import { Component, useEffect, useRef, useState, type ReactNode } from "react";
+import {
+  Component,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactElement,
+  type ReactNode,
+} from "react";
 import { useVisitor, useVisitorAsked } from "./account";
 import {
   isUnanswered,
@@ -9,39 +17,85 @@ import {
   readRevisionDocument,
   seeItem,
   type Account,
+  type Folder,
   type ItemDocument,
   type ItemEntry,
   type ItemRevisions,
   type Revision,
+  type Subscription,
 } from "./client";
 import { ArrivedPages } from "./arrival";
 import { EndedNotice } from "./endednotice";
-import { OPENING } from "./commonwords";
+import { OPENING, OPEN_SIDEBAR } from "./commonwords";
 import { fetchFormulaSetting, formulasReadyFor } from "./formula";
 import { fetchRenderer } from "./pages";
+import { Brand } from "./brand";
 import { ListColumn } from "./listcolumn";
-import { itemLink, linkedItem, linkOf, SETTINGS_LINK, useLink } from "./links";
+import {
+  addressLink,
+  itemLink,
+  linkOf,
+  notesScopeAddress,
+  readScopeAddress,
+  SETTINGS_LINK,
+  subscriptionsScopeAddress,
+  useAddress,
+  type Address,
+  type NotesScope,
+  type ReadPlace,
+  type Space,
+  type SubscriptionsScope,
+} from "./links";
 import { LIST_INTERVAL_MS, reasonOf, useWatched, type Loaded, type Watched } from "./loading";
+import { InSight } from "./menu";
+import { useNotebookAsked } from "./notebook";
 import { openKeptNote } from "./notelist";
+import { NotesNav, NotesSpace } from "./notesspace";
 import { readKeptLastNoted } from "./notes";
 import { isBeingRead } from "./entry";
 import { useRevisions } from "./itemrevisions";
-import { useBrowsing } from "./browsing";
+import { useBrowsing, type Browsing } from "./browsing";
 import { usePreferencesKept } from "./preferences";
 import { ReaderPane } from "./readerpane";
 import { ReadItem, type ReadEntry } from "./reading";
 import { EarlierLine, NOT_REREADING, type Rereading, type Revising } from "./revisions";
 import type { Seat } from "./seat";
 import { SettingsPage } from "./settingspage";
+import { useKeyboardLanding } from "./spacelanding";
 import { SeatingProvider, SideColumn, useCannotShow, useSeating } from "./side";
 import { SideFoldProvider } from "./sidefold";
 import { Sidebar } from "./sidebar";
-import { useSidebarLayout } from "./sidebarlayout";
+import { useSidebarLayout, type SidebarLayout } from "./sidebarlayout";
+import { keyOf, sameSelection, type Selection } from "./sidebarselection";
+import { Sign } from "./signs";
+import {
+  moveSpace,
+  notesPlace,
+  readingPlace,
+  readingPlaceNow,
+  readKeptPlaces,
+  scrolledWhenLeft,
+  spaceShown,
+  subscriptionsPlace,
+  useKeptPlaces,
+  useLastSpace,
+  type NotesState,
+  type Page,
+  type Places,
+  type SubscriptionsState,
+} from "./spaces";
+import { isFailing } from "./subscriptionscope";
+import { SubscriptionsNav, SubscriptionsSpace } from "./subscriptionsspace";
+import {
+  useRememberedNotesScope,
+  useRememberedSubscriptionsScope,
+} from "./remembered";
 import { ServiceUnanswered } from "./serviceunanswered";
 import { SignInPage } from "./signinpage";
 import { PDF_MEDIA_TYPE } from "./views";
 import { WelcomePage } from "./welcomepage";
 import { useWords, type Say, type Words } from "./words";
+import "./spaces.css";
 
 const STILL_READING: Words = {
   zh: "这一篇还在读取，读完后才能打开这段引文。",
@@ -337,8 +391,12 @@ function ReadPane({
       return;
     }
     setRereading({ ...rereading, state: "settled", after: reading.document });
-    if (linkedItem(location.hash)?.revision !== undefined) {
-      location.hash = itemLink(entry.id);
+    const place = readingPlaceNow();
+    if (place.kind === "item" && place.revision !== undefined) {
+      moveSpace(
+        { page: "read", place: { kind: "item", itemId: entry.id, revision: undefined } },
+        "push",
+      );
     }
   }, [rereading, reading]);
 
@@ -475,47 +533,401 @@ function useSeeing(seated: Seat | undefined, entries: Watched<ItemEntry[]>): Rea
   return seen;
 }
 
-// The sidebar and the list column, which share the state of browsing: what the sidebar has
-// selected, and what it is drawn from. It is kept here, apart from the reader's, so that a press
-// in either draws these two columns alone.
-function BrowsingColumns({
-  entries,
-  seen,
-  selected,
-  onImported,
+// The scope an address of the reading space names, if it names one.
+function readScopeNamed(place: ReadPlace): Selection | undefined {
+  switch (place.kind) {
+    case "scope":
+      return place.scope;
+    case "fresh":
+      return { kind: "subscription", subscriptionId: place.subscriptionId };
+    default:
+      return undefined;
+  }
+}
+
+// The scope the place of the notes space names, where the window is at it or it was kept, if it
+// names one; and that of the subscriptions space.
+function notesScopeNamed(window: Address, kept: Places): NotesScope | undefined {
+  const place = window.page === "notes" ? window.place : kept.notes;
+  return place?.kind === "scope" ? place.scope : undefined;
+}
+
+function subscriptionsScopeNamed(window: Address, kept: Places): SubscriptionsScope | undefined {
+  const place = window.page === "subscriptions" ? window.place : kept.subscriptions;
+  return place?.kind === "scope" ? place.scope : undefined;
+}
+
+// The spaces drawn so far, the one on show among them: a space is drawn the first time it is
+// shown, and stays drawn, while another space or the settings page is on show too.
+function useDrawn(shown: Space | undefined): ReadonlySet<Space> {
+  const [drawn, setDrawn] = useState<ReadonlySet<Space>>(() => new Set(shown ? [shown] : []));
+  if (shown === undefined || drawn.has(shown)) {
+    return drawn;
+  }
+  const more = new Set(drawn).add(shown);
+  setDrawn(more);
+  return more;
+}
+
+// In one column the window scrolls, not the panes: a space shown again is scrolled where the
+// window was when the space was left, and one shown for the first time from its top. The settings
+// page scrolls the window to the group it is at itself.
+function useWindowScrollKept(page: Page): void {
+  const before = useRef(page);
+  useLayoutEffect(() => {
+    if (before.current !== page) {
+      before.current = page;
+      if (page !== "settings") {
+        scrollTo({ top: scrolledWhenLeft(page) ?? 0, behavior: "instant" });
+      }
+    }
+  }, [page]);
+}
+
+// Whether the last check of a subscription failed, as the switch and the rail tell it: of one
+// that the subscriptions space's 检查失败 lists, which leaves out one that is paused.
+function anyCheckFailed(subscriptions: Watched<Subscription[]>): boolean {
+  const loaded = subscriptions.loaded;
+  return loaded.state === "ready" && loaded.value.some(isFailing);
+}
+
+// Each space's scope and its address go together. An address that names a scope, as one the window
+// goes back to, selects it in its space; a scope selected, by a press or by the app, takes the
+// place of the scope the space's address names, without a step of its own, and leaves an address
+// that names something open as it is.
+function useScopesFollowed({
+  address,
+  read,
+  browsing,
+  notes,
+  notesScope,
+  keepNotesScope,
+  subscriptions,
+  subscriptionsScope,
+  keepSubscriptionsScope,
 }: {
-  entries: Watched<ItemEntry[]>;
-  seen: ReadonlySet<string>;
-  selected: string | undefined;
-  onImported: (entry: ItemEntry) => void;
+  address: Address;
+  read: ReadPlace;
+  browsing: Browsing;
+  notes: ReturnType<typeof notesPlace>;
+  notesScope: NotesScope;
+  keepNotesScope: (scope: NotesScope) => void;
+  subscriptions: ReturnType<typeof subscriptionsPlace>;
+  subscriptionsScope: SubscriptionsScope;
+  keepSubscriptionsScope: (scope: SubscriptionsScope) => void;
+}): void {
+  const notesKey = addressLink(notesScopeAddress(notesScope));
+  const subscriptionsKey = addressLink(subscriptionsScopeAddress(subscriptionsScope));
+  useEffect(() => {
+    if (address.page === "read") {
+      const named = readScopeNamed(address.place);
+      if (named !== undefined && !sameSelection(named, browsing.selection)) {
+        browsing.select(named);
+      }
+    } else if (
+      address.page === "notes" &&
+      address.place.kind === "scope" &&
+      addressLink(address) !== notesKey
+    ) {
+      keepNotesScope(address.place.scope);
+    } else if (
+      address.page === "subscriptions" &&
+      address.place.kind === "scope" &&
+      addressLink(address) !== subscriptionsKey
+    ) {
+      keepSubscriptionsScope(address.place.scope);
+    }
+  }, [address]);
+
+  useEffect(() => {
+    const named = readScopeNamed(read);
+    if (named !== undefined && !sameSelection(named, browsing.selection)) {
+      moveSpace(readScopeAddress(browsing.selection), "replace");
+    }
+  }, [keyOf(browsing.selection)]);
+
+  useEffect(() => {
+    if (notes.kind === "scope" && addressLink(notesScopeAddress(notes.scope)) !== notesKey) {
+      moveSpace(notesScopeAddress(notesScope), "replace");
+    }
+  }, [notesKey]);
+
+  useEffect(() => {
+    if (
+      subscriptions.kind === "scope" &&
+      addressLink(subscriptionsScopeAddress(subscriptions.scope)) !== subscriptionsKey
+    ) {
+      moveSpace(subscriptionsScopeAddress(subscriptionsScope), "replace");
+    }
+  }, [subscriptionsKey]);
+}
+
+// Whether a scope of the notes or the subscriptions space stands, of the folders read: one that
+// names a folder stands while that folder is there.
+function standsAmong(scope: NotesScope | SubscriptionsScope, folders: Folder[]): boolean {
+  return scope.kind !== "folder" || folders.some((folder) => folder.id === scope.folderId);
+}
+
+// A scope of the notes or the subscriptions space that names a folder no longer there, as one
+// dissolved here or in another window, or one that never was, gives way to the space's every-note
+// or every-subscription scope once the folders are read, as the reading space's selection gives
+// way to every item: so does the scope the browser keeps, and the address that names it, in its
+// place, and the space's place the tab keeps (useScopesFollowed).
+function useScopesStanding({
+  folders,
+  notesScope,
+  keepNotesScope,
+  subscriptionsScope,
+  keepSubscriptionsScope,
+}: {
+  folders: Watched<Folder[]>;
+  notesScope: NotesScope;
+  keepNotesScope: (scope: NotesScope) => void;
+  subscriptionsScope: SubscriptionsScope;
+  keepSubscriptionsScope: (scope: SubscriptionsScope) => void;
+}): void {
+  const loaded = folders.loaded;
+  const notesKey = addressLink(notesScopeAddress(notesScope));
+  const subscriptionsKey = addressLink(subscriptionsScopeAddress(subscriptionsScope));
+  useEffect(() => {
+    if (loaded.state !== "ready") {
+      return;
+    }
+    if (!standsAmong(notesScope, loaded.value)) {
+      keepNotesScope({ kind: "all" });
+    }
+    if (!standsAmong(subscriptionsScope, loaded.value)) {
+      keepSubscriptionsScope({ kind: "all" });
+    }
+  }, [loaded, notesKey, subscriptionsKey]);
+}
+
+// A space drawn, or the settings page: on show, or out of sight and reach while another is, with
+// the popups opened in it closed.
+function SpaceRegion({
+  space,
+  shown,
+  children,
+}: {
+  space: Page;
+  shown: Page;
+  children: ReactNode;
 }) {
-  const [openedAtStart] = useState(selected);
-  const browsing = useBrowsing(entries, seen, openedAtStart);
-  const layout = useSidebarLayout();
   return (
-    <>
-      <Sidebar browsing={browsing} layout={layout} />
-      <ListColumn
-        entries={entries.loaded}
-        interrupted={entries.interrupted}
-        refusal={entries.refusal}
-        selected={selected}
-        seen={seen}
-        browsing={browsing}
-        layout={layout}
-        onImported={onImported}
-        onChanged={entries.readNow}
-      />
-    </>
+    <div className="space" data-space={space} data-shown={space === shown} inert={space !== shown}>
+      <InSight value={space === shown}>{children}</InSight>
+    </div>
   );
 }
 
-// The four panes. In the reader's place stands the item the link opens, or the settings page.
-function Panes() {
+// The bar at the head of a space other than the reading space in one column, where no sidebar
+// stands beside it: the press that opens the sidebar over the page, and the app's mark and name,
+// as the list column has them in the reading space.
+function SpaceBar({ layout }: { layout: SidebarLayout }) {
   const say = useWords();
-  const link = useLink();
-  const linked = linkedItem(link);
-  const selected = linked?.itemId;
+  return (
+    <div className="space-bar">
+      <button
+        className="sidebar-opener icon"
+        aria-label={say(OPEN_SIDEBAR)}
+        aria-expanded={layout.overlaid}
+        title={say(OPEN_SIDEBAR)}
+        onClick={(event) => layout.open(event.currentTarget)}
+      >
+        <Sign of="list" />
+      </button>
+      <h1>
+        <Brand />
+      </h1>
+    </div>
+  );
+}
+
+// The sidebar, and right of it each space drawn so far, the one the window is at on show, or over
+// them all the settings page while the window is at it. The state of browsing the library is read
+// here, above the spaces, once: the reading space's sidebar and list column share it with the other
+// spaces, and it is kept while they switch. The reader and the column beside it are made by the app
+// and stand here as they are, so that a press in the sidebar or in a list draws neither again.
+function Spaces({
+  address,
+  kept,
+  entries,
+  seen,
+  selected,
+  reader,
+  side,
+  onImported,
+}: {
+  address: Address;
+  kept: Places;
+  entries: Watched<ItemEntry[]>;
+  seen: ReadonlySet<string>;
+  selected: string | undefined;
+  reader: ReactElement;
+  side: ReactElement;
+  onImported: (entry: ItemEntry) => void;
+}) {
+  const page = address.page;
+  const shown = spaceShown(address);
+  const last = useLastSpace();
+  const read = readingPlace(address, kept);
+  const [openedAtStart] = useState(selected);
+  const [readNamed] = useState(() => readScopeNamed(read));
+  const browsing = useBrowsing(entries, seen, openedAtStart, readNamed);
+  const layout = useSidebarLayout();
+  const [notesNamed] = useState(() => notesScopeNamed(address, kept));
+  const [notesScope, keepNotesScope] = useRememberedNotesScope(notesNamed);
+  const [subscriptionsNamed] = useState(() => subscriptionsScopeNamed(address, kept));
+  const [subscriptionsScope, keepSubscriptionsScope] =
+    useRememberedSubscriptionsScope(subscriptionsNamed);
+  const notes = notesPlace(address, kept, notesScope);
+  const subscriptions = subscriptionsPlace(address, kept, subscriptionsScope);
+  const drawn = useDrawn(shown);
+  useWindowScrollKept(page);
+  useKeyboardLanding(page, selected !== undefined);
+  useScopesFollowed({
+    address,
+    read,
+    browsing,
+    notes,
+    notesScope,
+    keepNotesScope,
+    subscriptions,
+    subscriptionsScope,
+    keepSubscriptionsScope,
+  });
+  useScopesStanding({
+    folders: browsing.folders,
+    notesScope,
+    keepNotesScope,
+    subscriptionsScope,
+    keepSubscriptionsScope,
+  });
+
+  // A scope chosen in the sidebar laid over the page closes it, as a selection does.
+  function closing<Scope>(keep: (scope: Scope) => void): (scope: Scope) => void {
+    return (scope) => {
+      keep(scope);
+      if (layout.overlaid) {
+        layout.close();
+      }
+    };
+  }
+
+  const notesState: NotesState = {
+    shown: shown === "notes",
+    scope: notesScope,
+    select: closing(keepNotesScope),
+    open: notes.kind === "note" ? notes.noteId : undefined,
+  };
+  const subscriptionsState: SubscriptionsState = {
+    shown: shown === "subscriptions",
+    scope: subscriptionsScope,
+    select: closing(keepSubscriptionsScope),
+    open: subscriptions.kind === "subscription" ? subscriptions.subscriptionId : undefined,
+  };
+  const links = {
+    read: addressLink({ page: "read", place: read }),
+    notes: addressLink({ page: "notes", place: notes }),
+    subscriptions: addressLink({ page: "subscriptions", place: subscriptions }),
+  };
+
+  // A note asked to be shown, as by the notice of an ended session, is shown in the column beside
+  // the reader: from another space, the window goes to the reading space where it was left.
+  useNotebookAsked(() => {
+    if (shown !== "read") {
+      location.hash = links.read;
+    }
+  });
+
+  return (
+    <div className="app" data-space={shown}>
+      <Sidebar
+        browsing={browsing}
+        layout={layout}
+        spaces={{
+          shown,
+          last,
+          links,
+          drawn,
+          status: { fresh: browsing.tally.fresh, failed: anyCheckFailed(browsing.subscriptions) },
+          navs: {
+            notes: <NotesNav state={notesState} folders={browsing.folders} entries={entries} />,
+            subscriptions: (
+              <SubscriptionsNav
+                state={subscriptionsState}
+                subscriptions={browsing.subscriptions}
+                folders={browsing.folders}
+                tally={browsing.tally}
+                order={browsing.order}
+              />
+            ),
+          },
+        }}
+      />
+      {drawn.has("read") && (
+        <SpaceRegion space="read" shown={page}>
+          <ListColumn
+            entries={entries.loaded}
+            interrupted={entries.interrupted}
+            refusal={entries.refusal}
+            selected={selected}
+            seen={seen}
+            browsing={browsing}
+            layout={layout}
+            onImported={onImported}
+            onChanged={entries.readNow}
+          />
+          {reader}
+          {side}
+        </SpaceRegion>
+      )}
+      {drawn.has("notes") && (
+        <SpaceRegion space="notes" shown={page}>
+          {layout.width === "narrow" && <SpaceBar layout={layout} />}
+          <NotesSpace state={notesState} folders={browsing.folders} entries={entries} />
+        </SpaceRegion>
+      )}
+      {drawn.has("subscriptions") && (
+        <SpaceRegion space="subscriptions" shown={page}>
+          {layout.width === "narrow" && <SpaceBar layout={layout} />}
+          <SubscriptionsSpace
+            state={subscriptionsState}
+            subscriptions={browsing.subscriptions}
+            folders={browsing.folders}
+            tally={browsing.tally}
+            placer={browsing.placer}
+            order={browsing.order}
+            seen={seen}
+            left={browsing.left}
+            onOpenItem={browsing.selectAt}
+            onChanged={entries.readNow}
+          />
+        </SpaceRegion>
+      )}
+      {address.page === "settings" && (
+        <SpaceRegion space="settings" shown={page}>
+          {layout.width === "narrow" && <SpaceBar layout={layout} />}
+          <PaneBoundary key={SETTINGS_LINK}>
+            <SettingsPage group={address.group} />
+          </PaneBoundary>
+        </SpaceRegion>
+      )}
+    </div>
+  );
+}
+
+// The app's panes, by the address the window is at: the spaces, the reading space's reader with the
+// item it has open, and the settings page. What the reader and the column beside it show is decided
+// here, where the item is followed as the reader shows it.
+function Shell() {
+  const say = useWords();
+  const address = useAddress();
+  const kept = useKeptPlaces();
+  const shown = spaceShown(address);
+  const place = readingPlace(address, kept);
+  const opened = place.kind === "item" ? place : undefined;
+  const selected = opened?.itemId;
   const [imports, setImports] = useState(0);
   // The list is read again at once after an import, a reading started again in the reader, and
   // a press in the list column that changes what the library holds; and every minute while
@@ -525,7 +937,11 @@ function Panes() {
     unanswered: isUnanswered,
   });
   const { seating, seated, unshown, pointer } = useSeating();
-  const seen = useSeeing(seated?.itemId === selected ? seated : undefined, entries);
+  // An item is seen as its reader is on show, and not while another space is.
+  const seen = useSeeing(
+    shown === "read" && seated?.itemId === selected ? seated : undefined,
+    entries,
+  );
 
   // The column shows the passage a citation opens the item for, once the item's reader is on
   // show.
@@ -533,52 +949,63 @@ function Panes() {
     location.hash = itemLink(itemId);
   }
 
+  // An import opens its item in the reading space: in the window, while that space is on show,
+  // and else where the space is kept, for when it is shown again, so that an import that ends
+  // after the reader went to another space leaves the window and the keyboard there.
   function openImported(entry: ItemEntry) {
     setImports(imports + 1);
     entries.readNow();
-    location.hash = itemLink(entry.id);
+    moveSpace(
+      { page: "read", place: { kind: "item", itemId: entry.id, revision: undefined } },
+      "push",
+    );
   }
+
+  const reader =
+    selected === undefined ? (
+      <Notice failed={false}>{say(NOTHING_OPEN)}</Notice>
+    ) : (
+      // An import may have started the open item's reading again, so the pane is rebuilt
+      // after every import and reads the item again.
+      <PaneBoundary key={`${selected}:${imports}`}>
+        <ItemPane itemId={selected} revision={opened?.revision} onReading={entries.readNow} />
+      </PaneBoundary>
+    );
+  const side = (
+    <SideColumn
+      selected={selected}
+      seated={seated}
+      unshown={unshown}
+      pointer={pointer}
+      reading={shown === "read"}
+      onOpen={openItem}
+    />
+  );
 
   return (
     <SeatingProvider value={seating}>
-      <div className="app">
-        <BrowsingColumns
-          entries={entries}
-          seen={seen}
-          selected={selected}
-          onImported={openImported}
-        />
-        {link === SETTINGS_LINK ? (
-          <PaneBoundary key={SETTINGS_LINK}>
-            <SettingsPage />
-          </PaneBoundary>
-        ) : selected === undefined ? (
-          <Notice failed={false}>{say(NOTHING_OPEN)}</Notice>
-        ) : (
-          // An import may have started the open item's reading again, so the pane is rebuilt
-          // after every import and reads the item again.
-          <PaneBoundary key={`${selected}:${imports}`}>
-            <ItemPane itemId={selected} revision={linked?.revision} onReading={entries.readNow} />
-          </PaneBoundary>
-        )}
-        <SideColumn
-          selected={selected}
-          seated={seated}
-          unshown={unshown}
-          pointer={pointer}
-          onOpen={openItem}
-        />
-      </div>
+      <Spaces
+        address={address}
+        kept={kept}
+        entries={entries}
+        seen={seen}
+        selected={selected}
+        reader={reader}
+        side={side}
+        onImported={openImported}
+      />
     </SeatingProvider>
   );
 }
 
 // The library of whom the app is for: the panes, or for an account not yet welcomed, the welcome
 // in their place. Its preferences are kept from the first.
-// What this tab kept of its notes: the one open, and the one an excerpt was put into last.
-function readKeptNotes(): true {
+// What this tab kept: the note open, the note an excerpt was put into last, and where each space
+// was last.
+function readKeptForTab(): true {
   openKeptNote();
   readKeptLastNoted();
+  readKeptPlaces();
   return true;
 }
 
@@ -594,7 +1021,7 @@ function Library({
   // Read as the library is first drawn, before anything in it reads them, and in the same pass:
   // a pass of its own would let the question of whom the page is for go before the panes'
   // requests (account.ts, useVisitorAsked).
-  useState(readKeptNotes);
+  useState(readKeptForTab);
   usePreferencesKept();
   return (
     <>
@@ -605,7 +1032,7 @@ function Library({
         <WelcomePage name={account.name} />
       ) : (
         <SideFoldProvider>
-          <Panes />
+          <Shell />
         </SideFoldProvider>
       )}
     </>

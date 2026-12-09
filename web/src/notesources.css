@@ -1,0 +1,137 @@
+/* The sources a note cites, beside it in the notes space: each item in a ruled box as a
+   highlight's entry is, its kind, its title and the way to open it at its head, and under it the
+   passages the note cites, each a quotation that is pressed to look at it, washed in the colour of
+   what is pointed at while it is marked. */
+.cited {
+  padding: 0.75rem var(--pad) 3rem;
+}
+
+.cited-none {
+  margin: 1rem var(--pad);
+}
+
+.cited-item {
+  padding: 0.625rem 0.75rem 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: var(--r-ctl);
+  transition: border-color var(--t1);
+}
+
+.cited-item + .cited-item {
+  margin-top: 0.625rem;
+}
+
+@media (hover: hover) {
+  .cited-item:hover {
+    border-color: var(--line-2);
+  }
+}
+
+.cited-item > header {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+}
+
+.cited-kind {
+  flex: none;
+  color: var(--ink-3);
+}
+
+.cited-kind .media-tag {
+  margin: 0;
+  padding: 0;
+}
+
+.cited-item h3 {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  font-size: var(--fs-ui);
+  font-weight: 600;
+  line-height: var(--lh-ui);
+}
+
+.cited-open {
+  flex: none;
+  color: var(--accent-ink);
+  font-size: var(--fs-s);
+  text-decoration: underline;
+  text-decoration-color: transparent;
+  text-underline-offset: 3px;
+  white-space: nowrap;
+  transition:
+    text-decoration-color var(--t1),
+    transform var(--t2) var(--spring);
+}
+
+@media (hover: hover) {
+  .cited-open:hover {
+    text-decoration-color: currentColor;
+  }
+}
+
+.cited-open:active {
+  transform: scale(var(--press));
+  transition-duration: var(--t1);
+}
+
+.cited-item ul {
+  list-style: none;
+  margin: 0.5rem 0 0;
+  padding: 0;
+}
+
+.cited-item li + li {
+  margin-top: 0.375rem;
+}
+
+/* A passage: its words as a quotation, ruled at the left, as wide as the box. It gives as a row
+   does. A passage the item has lost since is faded, as a highlight's lost words are. */
+.cited-passage {
+  display: block;
+  width: 100%;
+  min-height: 0;
+  margin: 0;
+  padding: 0.25rem 0.5rem;
+  border: 0;
+  border-left: 2px solid var(--line-2);
+  border-radius: 0;
+  background: none;
+  color: var(--ink);
+  font-size: var(--fs-digest);
+  line-height: var(--lh-digest);
+  text-align: start;
+  white-space: pre-line;
+  transition:
+    background-color var(--t1),
+    border-color var(--t1),
+    transform var(--t2) var(--spring);
+}
+
+@media (hover: hover) {
+  .cited-passage:hover {
+    border-left-color: var(--accent);
+    background: var(--hover);
+  }
+}
+
+.cited-passage[aria-pressed="true"] {
+  border-left-color: var(--accent);
+  background: var(--found);
+}
+
+.cited-passage:active {
+  transform: scale(var(--press-row));
+  transition-duration: var(--t1);
+}
+
+.cited-item li[data-standing="lost"] .cited-passage:not([aria-pressed="true"]) {
+  color: var(--ink-3);
+}
+
+.cited-standing {
+  margin: 0.25rem 0 0 0.625rem;
+  color: var(--ink-3);
+  font-size: var(--fs-xs);
+}

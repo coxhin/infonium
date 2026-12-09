@@ -48,15 +48,24 @@ export function stateWord(subscription: Subscription, say: Say): string | undefi
   return subscription.poll.kind === "failed" ? say(CHECK_FAILED) : undefined;
 }
 
+// The address typed in a form that subscribes, kept where the form is drawn from, and what keeps
+// another.
+export type KeptAddress = [string, (address: string) => void];
+
 // Subscribing to an address: the address, how many of the newest postings are read at once,
-// and what came of it. The answer is handed on; a refusal is said under the field.
+// and what came of it. The answer is handed on; a refusal is said under the field. The address
+// typed is kept where it is given one to keep it in, while the form is closed, until a
+// subscription is made from it.
 export function SubscribeForm({
   onSubscribed,
+  kept,
 }: {
   onSubscribed: (subscription: Subscription) => void;
+  kept?: KeptAddress;
 }) {
   const say = useWords();
-  const [address, setAddress] = useState("");
+  const own = useState("");
+  const [address, setAddress] = kept ?? own;
   const [admitted, setAdmitted] = useState(ADMITTED_AT_FIRST);
   const { press, ask } = usePress();
   const fieldId = useId();

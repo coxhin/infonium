@@ -7,9 +7,11 @@ import { useEffect, useLayoutEffect, useRef, type RefObject } from "react";
 // The element the keyboard was on last, and how many presses of the pointer the page has had. A
 // press makes the element none until the keyboard lands on one: a press on the reader's text
 // leaves the keyboard on the page itself, where its keys scroll what was pressed, and that is
-// the reader's doing, not a row that went.
+// the reader's doing, not a row that went. And whether a key or the pointer has been pressed
+// since the page was loaded.
 let lastHeld: Element | null = null;
 let presses = 0;
+let touched = false;
 document.addEventListener("focusin", (event) => {
   if (event.target instanceof Element) {
     lastHeld = event.target;
@@ -20,9 +22,27 @@ document.addEventListener(
   () => {
     lastHeld = null;
     presses += 1;
+    touched = true;
   },
   true,
 );
+document.addEventListener(
+  "keydown",
+  () => {
+    touched = true;
+  },
+  true,
+);
+
+export function pressesSoFar(): number {
+  return presses;
+}
+
+// Whether nothing has been pressed since the page was loaded: the browser rings what takes the
+// keyboard then, as it does what a key moved it to.
+export function nothingPressedYet(): boolean {
+  return !touched;
+}
 
 // Whether the keyboard has nowhere to be: the element that held it went from the page with it.
 export function keyboardIsNowhere(): boolean {

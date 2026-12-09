@@ -1,7 +1,8 @@
 import { Glow, glowColour, levelRules } from "./glowing";
+import { READER } from "./scrolling";
 
 // The reader's own glow, drawn in its window in --glow, which tokens.css names among the
-// reader's colours.
+// reader's colours, and over the reader's words alone, as its highlights are (textmarks.css).
 const GLOW_PREFIX = "anchor";
 const readerGlow = new Glow({ registry: CSS.highlights, Highlight });
 const rules = new CSSStyleSheet();
@@ -9,6 +10,7 @@ rules.replaceSync(
   levelRules(
     GLOW_PREFIX,
     (strength) => `background-color: ${glowColour("var(--glow)", strength)}; color: inherit;`,
+    READER,
   ),
 );
 document.adoptedStyleSheets = [...document.adoptedStyleSheets, rules];

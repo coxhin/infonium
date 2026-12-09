@@ -472,8 +472,9 @@ def timestamp_text(instant: datetime) -> str:
     return str(TIMESTAMP.dump_python(instant, mode="json"))
 
 
-def seen_time(kept: str | None) -> datetime | None:
-    # When an item was seen, as the library keeps it where the item was.
+def kept_time(kept: str | None) -> datetime | None:
+    # A time as the library keeps it where there may be none: when an item was seen, where it
+    # was, or when a note was pinned, where it is.
     return None if kept is None else TIMESTAMP.validate_python(kept)
 
 
@@ -496,7 +497,7 @@ def seen_item(body: str, seen: str | None, noted: str | None) -> SeenItem:
     # document it holds, each as it is kept.
     item = Item.model_validate_json(body)
     return SeenItem(
-        item=item, seen=seen_time(seen), media_type=kept_media_type(item.reading, noted)
+        item=item, seen=kept_time(seen), media_type=kept_media_type(item.reading, noted)
     )
 
 
@@ -854,7 +855,7 @@ class Library:
             )
         ).scalar_one_or_none()
         return SeenItem(
-            item=item, seen=seen_time(seen), media_type=kept_media_type(item.reading, noted)
+            item=item, seen=kept_time(seen), media_type=kept_media_type(item.reading, noted)
         )
 
     def see(self, item_id: str, at: datetime) -> SeenItem:

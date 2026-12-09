@@ -1,7 +1,8 @@
 /* The sidebar, folded to a rail or unfolded to a column of its own; the list column; the reader;
    and the column beside the reader, which folds to nothing (--beside). Folding and unfolding the
    first or the last changes its width over a while, eased and never sprung: a column that bounces
-   shakes the text beside it. */
+   shakes the text beside it. The three panes right of the sidebar are the reading space's, and
+   another space stands over all three (spaces.css). */
 .app {
   --beside: var(--w-panel);
   display: grid;
@@ -14,11 +15,12 @@
   grid-template-columns: var(--w-side) var(--w-list) minmax(0, 1fr) var(--beside);
 }
 
-.app:has(> .side[data-column="folded"]) {
+.app:has(> .space > .side[data-column="folded"]) {
   --beside: 0px;
 }
 
-.app > * {
+.app > :where(:not(.space)),
+.space:where(.app > *) > * {
   min-height: 0;
   overflow-y: auto;
 }
@@ -415,7 +417,8 @@ main > .status:not(.failed) {
     height: auto;
   }
 
-  .app > * {
+  .app > :where(:not(.space)),
+  .space:where(.app > *) > * {
     overflow-y: visible;
   }
 
@@ -427,7 +430,7 @@ main > .status:not(.failed) {
 
   /* The list column is at most this high, its views scrolling inside it, so that an item it
      opens shows right under it and the list keeps its place while the item is read. */
-  .app > .library {
+  .space > .library {
     max-height: 60vh;
   }
 }

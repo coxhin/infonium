@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { readReadingLanguages, requestReason, type ReadingLanguages } from "./client";
 import { TRY_AGAIN } from "./commonwords";
 import { movedAmong } from "./menu";
@@ -121,10 +121,33 @@ function LanguageRows({
   );
 }
 
+// Each group of the preferences, for a page to put in the order and the parts it shows them in.
+export type PreferenceParts = {
+  interfaceLanguage: ReactNode;
+  readingLanguage: ReactNode;
+  models: ReactNode;
+  onOpening: ReactNode;
+};
+
+function oneAfterAnother(parts: PreferenceParts): ReactNode {
+  return (
+    <>
+      {parts.interfaceLanguage}
+      {parts.readingLanguage}
+      {parts.models}
+      {parts.onOpening}
+    </>
+  );
+}
+
 // The groups of the preferences: the interface's language, the language of translations and
-// digests, the models, and whether opening an item translates it. Why a choice was refused is
-// not said again once they are left.
-export function PreferenceGroups() {
+// digests, the models, and whether opening an item translates it, one after another or as the
+// page arranges them. Why a choice was refused is not said again once they are left.
+export function PreferenceGroups({
+  arranged = oneAfterAnother,
+}: {
+  arranged?: (parts: PreferenceParts) => ReactNode;
+}) {
   const say = useWords();
   const { preferences, unread } = usePreferencesHeld();
   // Each group says why a choice of its own was refused; the model rows say their own.
@@ -148,8 +171,8 @@ export function PreferenceGroups() {
       </p>
     );
   }
-  return (
-    <>
+  return arranged({
+    interfaceLanguage: (
       <Group heading={say(INTERFACE.heading)} line={say(INTERFACE.line)} refused={interfaceRefused}>
         {({ labelledBy, describedBy }) => (
           <Parts
@@ -161,6 +184,8 @@ export function PreferenceGroups() {
           />
         )}
       </Group>
+    ),
+    readingLanguage: (
       <Group heading={say(READING.heading)} line={say(READING.line)} refused={readingRefused}>
         {({ labelledBy, describedBy }) =>
           reading.languages === undefined ? (
@@ -179,6 +204,8 @@ export function PreferenceGroups() {
           )
         }
       </Group>
+    ),
+    models: (
       <Group heading={say(MODELS.heading)} line={say(MODELS.line)} refused={undefined}>
         {() =>
           translationChoice.offered === undefined ? (
@@ -203,6 +230,8 @@ export function PreferenceGroups() {
           )
         }
       </Group>
+    ),
+    onOpening: (
       <Group
         heading={say(ON_OPENING.heading)}
         line={say(ON_OPENING.line)}
@@ -221,6 +250,6 @@ export function PreferenceGroups() {
           />
         )}
       </Group>
-    </>
-  );
+    ),
+  });
 }

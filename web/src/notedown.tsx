@@ -197,17 +197,20 @@ function pressTitle(shape: NoteDownShape, leftOut: number, say: Say): string | u
 // the press, so that the field closing cannot move the control from under the pointer before the
 // press ends. A press by the keyboard finds it here already. While it writes, the control
 // takes no press but keeps the keyboard, as a disabled button would not, so that Enter presses
-// it again once it is done or has failed.
+// it again once it is done or has failed. A control given its own way to put excerpts down, as the
+// notes space puts them at the cursor of the note on show, offers no way to view the note.
 export function NoteDown({
   taking,
   label,
   shape = "words",
   kind = "icon",
+  put,
 }: {
   taking: Taking;
   label: string;
   shape?: NoteDownShape;
   kind?: NoteDownKind;
+  put?: PutDown;
 }) {
   const say = useWords();
   const [noting, setNoting] = useState<Noting>({ state: "idle" });
@@ -232,7 +235,10 @@ export function NoteDown({
     setNoting({ state: "writing" });
     const before = noting.state === "failed" ? noting.noted : undefined;
     try {
-      const noted = await inTurn((putExcerpt) => noteFrom(pending, taken, before, putExcerpt));
+      const noted = await inTurn(
+        (putExcerpt) => noteFrom(pending, taken, before, putExcerpt),
+        put,
+      );
       setNoting({ state: "noted", noted, leftOut });
       announce(wordsNow(NOTED_ANNOUNCED)(noted.title, wordsNow(LEFT_OUT_NOTE)(leftOut)));
     } catch (error) {
@@ -268,9 +274,11 @@ export function NoteDown({
       {noting.state === "noted" && (
         <span className="notedown-said">
           {say(NOTED_SAID)(noting.noted.title, say(LEFT_OUT_NOTE)(noting.leftOut))}
-          <button className="notedown-show bare" onClick={() => showNote(noting.noted.noteId)}>
-            {say(VIEW)}
-          </button>
+          {put === undefined && (
+            <button className="notedown-show bare" onClick={() => showNote(noting.noted.noteId)}>
+              {say(VIEW)}
+            </button>
+          )}
         </span>
       )}
       {noting.state === "failed" && (

@@ -6,7 +6,12 @@ import {
   type ReactNode,
   type RefObject,
 } from "react";
-import { anchorsOf, type Highlight, type ItemHighlights as HeldHighlights } from "./client";
+import {
+  anchorsOf,
+  type Anchors,
+  type Highlight,
+  type ItemHighlights as HeldHighlights,
+} from "./client";
 import type { Opener } from "./chat";
 import type { Citing } from "./citing";
 import { choseInList, HighlightEntry, type EntryActions } from "./highlightentry";
@@ -19,10 +24,11 @@ import {
   useOpenedHighlight,
   type Opened,
 } from "./highlights";
-import { itemLink } from "./links";
+import { itemLink, revisionLink } from "./links";
 import type { Loaded } from "./loading";
+import type { PutDown } from "./notes";
 import type { Seat } from "./seat";
-import { useWords, type Words } from "./words";
+import { useWords, wordsNow, type Words } from "./words";
 
 const HOW_TO_MARK: Words = {
   zh: "在原文里选中一段文字，按出现的「高亮」就能标上；标上的段落会列在这里，可以写批注，也可以记到笔记。",
@@ -55,6 +61,7 @@ const LIBRARY_UNMARKED: Words<(howTo: string) => string> = {
   en: (howTo) => `The library has no highlights yet. Open an item. ${howTo}`,
 };
 const LIBRARY_LIST: Words = { zh: "库里各篇的高亮", en: "Highlights of every item in the library" };
+const NO_NOTE_OPEN: Words = { zh: "没有打开的笔记", en: "No note is open" };
 const HIGHLIGHTS: Words<(count: number) => string> = {
   zh: (count) => `${count} 条`,
   en: (count) => (count === 1 ? "1 highlight" : `${count} highlights`),
@@ -103,18 +110,18 @@ function useEntryActions(
   );
 }
 
-// The entries of one item's highlights, in the order the service gives them.
+// The entries of one item's highlights, in the order the service gives them. A list that shows a
+// highlight's passage in the item on show tells which is pressed by the column's citing; one that
+// opens the item does not.
 function Entries({
   highlights,
   citing,
-  pressable,
   opened,
   shown,
   actions,
 }: {
   highlights: Highlight[];
-  citing: Citing;
-  pressable: boolean;
+  citing: Citing | undefined;
   opened: Opened | undefined;
   shown: boolean;
   actions: EntryActions;
@@ -127,7 +134,7 @@ function Entries({
       <HighlightEntry
         key={highlight.id}
         highlight={highlight}
-        pressed={pressable ? first !== undefined && citing.isPressed(first) : undefined}
+        pressed={citing === undefined ? undefined : first !== undefined && citing.isPressed(first)}
         opened={isOpened}
         opening={isOpened && shown ? opened : undefined}
         actions={actions}
@@ -229,7 +236,6 @@ export function ItemHighlights({
             <Entries
               highlights={value}
               citing={citing}
-              pressable
               opened={opened}
               shown={shown}
               actions={actions}
@@ -268,23 +274,23 @@ function LibraryHighlightsBody({
   }
 }
 
-// Every item's highlights, by item, with no item open; read again each time it comes on show.
-// Pressing a highlight opens its item at it.
-export function LibraryHighlights({
-  citing,
+// Every item's highlights, by item, read again each time the list is chosen, which is each time
+// it comes on show unless said otherwise; an entry does what the list it stands in has it do.
+function LibraryList({
   shown,
-  onOpen,
+  chosen = shown,
+  list,
+  actions,
 }: {
-  citing: Citing;
   shown: boolean;
-  onOpen: Opener;
+  chosen?: boolean;
+  list: RefObject<HTMLDivElement | null>;
+  actions: EntryActions;
 }) {
   const say = useWords();
-  const library = useLibraryHighlights(shown);
+  const library = useLibraryHighlights(chosen, shown);
   const behind = useHighlightsBehind(undefined);
   const opened = useOpenedHighlight();
-  const list = useRef<HTMLDivElement>(null);
-  const actions = useEntryActions(() => ({ citing, onOpen }), list);
   return (
     <ListPlace label={say(LIBRARY_LIST)} list={list} behind={behind}>
       <LibraryHighlightsBody library={library}>
@@ -298,8 +304,7 @@ export function LibraryHighlights({
               <ul className="highlights">
                 <Entries
                   highlights={held.highlights}
-                  citing={citing}
-                  pressable={false}
+                  citing={undefined}
                   opened={opened}
                   shown={shown}
                   actions={actions}
@@ -311,4 +316,68 @@ export function LibraryHighlights({
       </LibraryHighlightsBody>
     </ListPlace>
   );
+}
+
+// Every item's highlights, by item, with no item open beside the reader. Pressing a highlight
+// opens its item at it.
+export function LibraryHighlights({
+  citing,
+  shown,
+  onOpen,
+}: {
+  citing: Citing;
+  shown: boolean;
+  onOpen: Opener;
+}) {
+  const list = useRef<HTMLDivElement>(null);
+  const actions = useEntryActions(() => ({ citing, onOpen }), list);
+  return <LibraryList shown={shown} list={list} actions={actions} />;
+}
+
+// Every item's highlights, by item, in the notes space, read as the list is chosen, and not again
+// as the space comes on show. Pressing a highlight turns to the reading space at it, as a
+// highlight marked in a revision that the item has lost turns to that revision; 记到笔记 puts it as
+// the space puts excerpts, at the cursor of the note on show.
+export function SpaceHighlights({
+  chosen,
+  shown,
+  onTurn,
+  put,
+}: {
+  chosen: boolean;
+  shown: boolean;
+  onTurn: (itemId: string, anchors: Anchors, link: string) => void;
+  put: PutDown | undefined;
+}) {
+  const list = useRef<HTMLDivElement>(null);
+  const latest = useRef({ onTurn, put });
+  useLayoutEffect(() => {
+    latest.current = { onTurn, put };
+  });
+  const actions = useMemo<EntryActions>(
+    () => ({
+      press(highlight) {
+        if (highlight.standing.kind === "found") {
+          const anchors = anchorsOf(highlight.standing.passage);
+          latest.current.onTurn(highlight.item, anchors, itemLink(highlight.item));
+        }
+      },
+      openRevision(highlight) {
+        latest.current.onTurn(
+          highlight.item,
+          anchorsOf(highlight.passage),
+          revisionLink(highlight.item, highlight.revision),
+        );
+      },
+      removed() {
+        list.current?.focus();
+      },
+      put: (excerpt) =>
+        latest.current.put === undefined
+          ? Promise.reject(new Error(wordsNow(NO_NOTE_OPEN)))
+          : latest.current.put(excerpt),
+    }),
+    [],
+  );
+  return <LibraryList shown={shown} chosen={chosen} list={list} actions={actions} />;
 }

@@ -50,7 +50,7 @@ from tests.conversation import answered_turn, asking
 from tests.feed_standin import Clock, FeedStandin
 from tests.library_before_digest_styles import DATA_FOLDER
 from tests.model_standin import MODEL_HOST, Rejection
-from tests.notebook import passage
+from tests.notebook import passage, refusal
 from tests.service import OVERVIEW, SITE, App, keep_sources
 from tests.subscribing import served_feed, subscribed
 from tests.test_chat import conversation_path, says
@@ -284,6 +284,47 @@ def test_what_one_account_keeps_and_asks_is_out_of_anothers_reach(
     assert theirs.get("/api/conversation").json()["turns"] == [], "another account's questions"
     assert theirs.get("/api/preferences").json() == defaults(), (
         "another account does not have the default preferences"
+    )
+
+
+def test_one_accounts_pin_is_neither_seen_nor_changed_by_another(served: Served) -> None:
+    """P4 of the pins brief: an account pinning or unpinning a note of another's library is
+    refused as a note that is not there is, and is shown neither that note nor its pin; each
+    account's pin stays as it was left."""
+    app, now = served.app, datetime.now(UTC)
+    mine, theirs = app.client, served.browser(THERE)
+    registered(mine, served.code(now), "ada")
+    registered(theirs, served.code(now), "bea")
+
+    def note_of(browser: TestClient, title: str) -> str:
+        draft = {"edition": 1, "title": title, "markdown": "", "passages": []}
+        written = browser.post("/api/notes", json=draft)
+        assert written.status_code == HTTPStatus.OK, f"a note was refused: {written.text}"
+        return str(written.json()["id"])
+
+    def pinned(browser: TestClient, note: str, pin: bool) -> httpx2.Response:
+        return browser.put(f"/api/notes/{note}/pinned", json={"pinned": pin})
+
+    hers, own = note_of(mine, "Hers"), note_of(theirs, "Theirs")
+    her_entry = pinned(mine, hers, True).json()
+    their_entry = pinned(theirs, own, True).json()
+    assert her_entry["pinned"] and their_entry["pinned"], "an account could not pin its note"
+    for pin in (True, False):
+        of_hers = refusal(pinned(theirs, hers, pin), hers)
+        of_none = refusal(pinned(theirs, "nowhere", pin), "nowhere")
+        assert of_hers[0] == HTTPStatus.NOT_FOUND, (
+            f"another account {'pinning' if pin else 'unpinning'} the first's note was answered "
+            f"{of_hers}"
+        )
+        assert of_hers == of_none, (
+            "another account's pinning of the first's note is told apart from a note that is not "
+            f"there: {of_hers} against {of_none}"
+        )
+    assert theirs.get("/api/notes").json() == [their_entry], (
+        "another account is shown the first's note or pin, or its own pin changed"
+    )
+    assert mine.get("/api/notes").json() == [her_entry], (
+        "another account changed the first's pin, or is shown among its notes"
     )
 
 
