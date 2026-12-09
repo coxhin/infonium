@@ -150,7 +150,10 @@ export function useSheet(stands: boolean, text: string): Sheet {
     }
   }, [stands]);
 
-  // The sheet's top, where it settles, covers what the window shows.
+  // The sheet's top, where it settles, covers what the window shows. At full height it covers what
+  // the page leaves room for at half, the text keeping its place under it (sheet.css), so what is
+  // measured against it is measured as against the sheet at half height: the kept page's frame,
+  // sized while the sheet is at full height, is not left the shortest a frame is at half.
   useLayoutEffect(() => {
     const element = own.current;
     if (!stands || element === null) {
@@ -159,7 +162,8 @@ export function useSheet(stands: boolean, text: string): Sheet {
     holdAtFoot(element, () =>
       element.getClientRects().length === 0
         ? undefined
-        : element.getBoundingClientRect().bottom - heightsOf(element)[going.current],
+        : element.getBoundingClientRect().bottom -
+          heightsOf(element)[going.current === "full" ? "half" : going.current],
     );
     return () => holdAtFoot(element, undefined);
   }, [stands]);
