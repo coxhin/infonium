@@ -166,6 +166,16 @@
   line-height: 1.4;
 }
 
+/* On the phone the row of a note being made, while it is not on show, is a press that shows it. */
+button.notes-row {
+  width: 100%;
+  min-height: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  text-align: start;
+}
+
 .notes-row > span,
 .notes-row > small {
   display: block;
@@ -216,7 +226,7 @@
   color: var(--ink-2);
 }
 
-.notes-list li:has(> a:active) {
+.notes-list li:has(> :is(a, button):active) {
   transform: scale(var(--press-row));
   transition-duration: var(--t1);
 }

@@ -3,7 +3,7 @@ import type { Folder, ItemEntry, NoteEntry } from "./client";
 import { RETRY } from "./commonwords";
 import { SpaceHighlights } from "./highlightlists";
 import { Interruption } from "./interruption";
-import { addressLink, noteLink, type NotesScope } from "./links";
+import { addressLink, addressNow, noteLink, type NotesScope } from "./links";
 import type { Watched } from "./loading";
 import { byName } from "./nameorder";
 import { NoteMenu, PinPress } from "./noteactions";
@@ -14,12 +14,13 @@ import {
   forget,
   onBorn,
   textOf,
+  unbornNote,
   useHeld,
   useSession,
 } from "./notekeeping";
 import { dropNote, noteName, rereadNotes, startWriting, useNoteEntries } from "./notelist";
 import { firstSentence } from "./notemarkdown";
-import { putAtCursor, turnToReading, type PutDown } from "./notes";
+import { putAtCursor, turnToReading, useShownNote, type PutDown } from "./notes";
 import {
   countsOf,
   folderOfItems,
@@ -34,9 +35,10 @@ import { EditorBoundary, NoteEditor } from "./notespanel";
 import { LayerBack, LayerBar, LayerInSight, PhoneHome, usePhoneLayers } from "./phone";
 import { Sign } from "./signs";
 import { moveSpace, notesListAddress, type NotesState } from "./spaces";
-import { replaceAddress, stepInto, useUnaddressed } from "./stepping";
+import { hashNow, replaceAddress, stepInto, unaddressedNow, useUnaddressed } from "./stepping";
 import { TabRow } from "./tabrow";
 import { Moment, toldDay, useNow } from "./when";
+import { isOneColumn } from "./windowwidth";
 import { useWords, type Say, type Words } from "./words";
 import "./notesspace.css";
 
@@ -318,20 +320,32 @@ function NoteRow({ entry, open, now }: { entry: NoteEntry; open: boolean; now: D
   );
 }
 
-// The note being made by ＋ 新建, until the library keeps it: open, and listed first.
-function DraftRow({ noteId }: { noteId: string }) {
+// The note being made by ＋ 新建, until the library keeps it: open, and listed first. On the phone,
+// where it is listed while it is not on show, its row is a press that shows it again.
+function DraftRow({ noteId, onOpen }: { noteId: string; onOpen: (() => void) | undefined }) {
   const say = useWords();
   const session = useSession(noteId);
   const text = session?.state === "ready" ? textOf(session) : undefined;
   const title = text?.title.trim() ?? "";
+  const told = (
+    <>
+      <span className={title === "" ? "name untitled" : "name"} dir="auto">
+        {title === "" ? say(UNTITLED) : title}
+      </span>
+      <small>{say(BEING_MADE)}</small>
+    </>
+  );
   return (
     <li>
-      <span className="notes-row" aria-current="page">
-        <span className={title === "" ? "name untitled" : "name"} dir="auto">
-          {title === "" ? say(UNTITLED) : title}
+      {onOpen === undefined ? (
+        <span className="notes-row" aria-current="page">
+          {told}
         </span>
-        <small>{say(BEING_MADE)}</small>
-      </span>
+      ) : (
+        <button type="button" className="notes-row" onClick={onOpen}>
+          {told}
+        </button>
+      )}
     </li>
   );
 }
@@ -368,6 +382,7 @@ function NotesList({
   made,
   shownId,
   onNew,
+  onDraft,
 }: {
   state: NotesState;
   scopeTitle: string;
@@ -378,6 +393,8 @@ function NotesList({
   made: string | undefined;
   shownId: string | undefined;
   onNew: () => void;
+  // Shows the note being made again, where it is listed while it is not on show.
+  onDraft: (() => void) | undefined;
 }) {
   const say = useWords();
   const notes = useNoteEntries();
@@ -435,7 +452,7 @@ function NotesList({
       {notes.state === "ready" && waitsForItems && <ItemsAwaited entries={entries} />}
       {(rows.length > 0 || drafting !== undefined) && (
         <ul>
-          {drafting !== undefined && <DraftRow noteId={drafting} />}
+          {drafting !== undefined && <DraftRow noteId={drafting} onOpen={onDraft} />}
           {rows.map((entry) => (
             <NoteRow key={entry.id} entry={entry} open={entry.id === shownId} now={now} />
           ))}
@@ -517,15 +534,23 @@ export function NotesSpace({
   useEffect(rereadNotes, []);
 
   // A note made by ＋ 新建 that the library keeps takes its address, as one opened from the list.
+  // On the phone it does so where it is on show, or where its tab was left for another while it
+  // was; one left within its tab is listed by its own row once it is kept, and the window stays
+  // where it is.
   useEffect(
     () =>
       onBorn((unborn, noteId) => {
         const making = drafted.current;
-        if (making?.noteId === unborn) {
+        const followed =
+          making?.noteId === unborn &&
+          (!isOneColumn() || unaddressedNow() === "note" || addressNow().page !== "notes");
+        if (followed) {
           moveSpace(
             { page: "notes", place: { kind: "note", noteId } },
             making.stepped ? "replace" : "push",
           );
+        } else {
+          setDraft((now) => (now === unborn ? undefined : now));
         }
       }),
     [],
@@ -548,29 +573,81 @@ export function NotesSpace({
   }, [state.open]);
 
   // On the phone the step of the note being made is gone, as by back, ‹ or another tab: the note
-  // goes from sight, and is forgotten where nothing was written in it. Left within the tab, it
-  // takes no address once it is kept, which would take the window back to it; left for another
-  // tab, the tab is kept at it once it is, for when the window comes back.
+  // goes from sight, and is forgotten where nothing was written in it. One written in stays the
+  // note being made until the library keeps it, listed first, so that its row, or the notice of an
+  // ended session, shows it again. Left within the tab, it takes no address once it is kept,
+  // which would take the window back to it; left for another tab, the tab is kept at it once it
+  // is, for when the window comes back. The window's own address tells which: it has moved as the
+  // step is left, before the space hears that it is shown or not.
   useEffect(() => {
     if (layers === undefined || making || draft === undefined || state.open !== undefined) {
       return;
     }
     if (blankAndUnborn(draft)) {
       forget(draft);
+      setDraft(undefined);
+      drafted.current = undefined;
+      return;
     }
-    if (state.shown) {
+    if (addressNow().page === "notes") {
       drafted.current = undefined;
     }
-    setDraft(undefined);
+    if (!unbornNote(draft)) {
+      setDraft(undefined);
+    }
   }, [making]);
+
+  // Back in the tab with the note being made not on show, the window stays where it is as the
+  // library keeps it.
+  useEffect(() => {
+    if (layers !== undefined && state.shown && !making) {
+      drafted.current = undefined;
+    }
+  }, [state.shown]);
+
+  // Laid out for a computer, a note being made that the phone listed is shown as ＋ 新建 shows
+  // one there, and takes its address once it is kept.
+  useEffect(() => {
+    if (layers === undefined && draft !== undefined && unbornNote(draft)) {
+      drafted.current ??= { noteId: draft, stepped: false };
+    }
+  }, [layers === undefined]);
+
+  // The note the notice of an ended session asks to show, where the library does not keep it yet:
+  // on the phone the tab shows it as the note being made, once the tab is on show (app.tsx).
+  const asked = useShownNote();
+  const resuming = useRef<string>(undefined);
+  useEffect(() => {
+    if (layers !== undefined && asked !== undefined && unbornNote(asked.noteId)) {
+      resuming.current = asked.noteId;
+    }
+  }, [asked]);
+  useEffect(() => {
+    const noteId = resuming.current;
+    if (noteId !== undefined && state.shown) {
+      resuming.current = undefined;
+      if (!making || draft !== noteId) {
+        resume(noteId);
+      }
+    }
+  }, [asked, state.shown]);
 
   // A step of a note being made that shows none, as after a reload, shows the tab's layer at its
   // address instead.
   useEffect(() => {
     if (making && draft === undefined) {
-      replaceAddress(location.hash);
+      replaceAddress(hashNow());
     }
   }, [making, draft === undefined]);
+
+  // Shows a note being made again, a step of its own as ＋ took one.
+  function resume(noteId: string) {
+    drafted.current = { noteId, stepped: true };
+    setDraft(noteId);
+    if (!making) {
+      stepInto("note");
+    }
+  }
 
   function startNew() {
     if (layers !== undefined) {
@@ -679,6 +756,11 @@ export function NotesSpace({
           made={made}
           shownId={shownId}
           onNew={startNew}
+          onDraft={
+            layers !== undefined && !making && draft !== undefined
+              ? () => resume(draft)
+              : undefined
+          }
         />
       </LayerInSight>
       <LayerInSight layer={3}>

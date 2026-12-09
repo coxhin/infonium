@@ -52,6 +52,7 @@ import {
 import { LIST_INTERVAL_MS, reasonOf, useWatched, type Loaded, type Watched } from "./loading";
 import { InSight } from "./menu";
 import { useNotebookAsked } from "./notebook";
+import { unbornNote } from "./notekeeping";
 import { openKeptNote } from "./notelist";
 import { NotesNav, NotesSpace, notesScopeName } from "./notesspace";
 import { readKeptLastNoted } from "./notes";
@@ -997,8 +998,21 @@ function Spaces({
   const status = { fresh: browsing.tally.fresh, failed: anyCheckFailed(browsing.subscriptions) };
 
   // A note asked to be shown, as by the notice of an ended session, is shown in the column beside
-  // the reader: from another space, the window goes to the reading space where it was left.
-  useNotebookAsked(() => {
+  // the reader: from another space, the window goes to the reading space where it was left. On the
+  // phone that column stands with an item open alone: a note the library does not keep yet is
+  // shown in the notes tab as the note being made (notesspace.tsx), and another, with no item
+  // open in the reading tab, at its address there.
+  useNotebookAsked((noteId) => {
+    if (phone && noteId !== undefined && unbornNote(noteId)) {
+      if (shown !== "notes") {
+        location.hash = links.notes;
+      }
+      return;
+    }
+    if (phone && noteId !== undefined && read.kind !== "item") {
+      location.hash = addressLink({ page: "notes", place: { kind: "note", noteId } });
+      return;
+    }
     if (shown !== "read") {
       location.hash = links.read;
     }
