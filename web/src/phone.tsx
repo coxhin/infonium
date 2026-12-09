@@ -8,12 +8,12 @@ import {
   type ReactNode,
 } from "react";
 import { SETTINGS_PAGE } from "./commonwords";
-import { SETTINGS_LINK, type Space } from "./links";
+import { READ_LINK, SETTINGS_LINK, type Space } from "./links";
 import { InSight } from "./menu";
 import { Sign } from "./signs";
 import type { Page } from "./spaces";
 import { SPACE_NAMES, SpaceMarks, spaceHeardAs, type SpaceStatus } from "./spaceswitch";
-import { replaceAddress, takenFrom, unaddressedNow } from "./stepping";
+import { hashNow, replaceAddress, takenFrom, unaddressedNow } from "./stepping";
 import { useWords, type Words } from "./words";
 import "./phone.css";
 
@@ -46,7 +46,7 @@ const TAB_SIGNS = {
 } as const;
 // The address of each tab's first layer.
 export const HOME_LINKS: Readonly<Record<Page, string>> = {
-  read: "#/read",
+  read: READ_LINK,
   notes: "#/notes",
   subscriptions: "#/subscriptions",
   settings: SETTINGS_LINK,
@@ -251,7 +251,15 @@ export function TabBar({
               space === undefined ? undefined : spaceHeardAs(space, status, !current, say)
             }
             onClick={(event) => {
-              if (current && location.hash === link && followedHere(event)) {
+              if (!current || !followedHere(event)) {
+                return;
+              }
+              // A layer without an address of its own is closed to the first layer, as ‹ closes
+              // it, with no step of its own; the first layer itself is scrolled to its top.
+              if (unaddressedNow() !== undefined) {
+                event.preventDefault();
+                goUp(link);
+              } else if (hashNow() === link) {
                 event.preventDefault();
                 scrollTo({ top: 0 });
               }
@@ -285,13 +293,43 @@ addEventListener(
   { passive: true },
 );
 
+// What the reader does that ends a wait to scroll the window back: a move of the page of their own.
+const OWN_MOVES = ["pointerdown", "keydown", "wheel", "touchmove"] as const;
+// How long a layer drawn anew is waited for to grow tall enough to be scrolled back where it was.
+const GROWTH_WAIT_MS = 3000;
+// What ends the wait under way, if any.
+let stopGrowthWait: (() => void) | undefined;
+
+// Scrolls the window to a place it cannot reach yet, as a layer drawn anew is short until what it
+// shows is drawn, once the page has grown to reach it, unless the reader moves the page first.
+function scrollOnceGrown(top: number): () => void {
+  const grown = new ResizeObserver(() => {
+    if (document.documentElement.scrollHeight - innerHeight >= top) {
+      stop();
+      scrollTo({ top, behavior: "instant" });
+    }
+  });
+  const timer = setTimeout(stop, GROWTH_WAIT_MS);
+  function stop() {
+    grown.disconnect();
+    clearTimeout(timer);
+    OWN_MOVES.forEach((move) => removeEventListener(move, stop, { capture: true }));
+  }
+  grown.observe(document.documentElement);
+  OWN_MOVES.forEach((move) => addEventListener(move, stop, { capture: true, passive: true }));
+  return stop;
+}
+
 // On the phone the window scrolls, and the app, not the browser, scrolls it as a layer comes on
 // show, also by Back and Forward: back where the layer was left, where it shows what it showed
-// then, and else to its top. On a computer the panes scroll, and the browser restores nothing.
+// then, and else to its top. A layer drawn anew, as an item gone back to, is scrolled back once
+// it has grown tall enough. On a computer the panes scroll, and the browser restores nothing.
 export function useLayerScrollKept(phone: boolean, page: Page, layer: Layer, shows: string): void {
   const slot = `${page}:${layer}`;
   useLayoutEffect(() => {
     history.scrollRestoration = phone ? "manual" : "auto";
+    stopGrowthWait?.();
+    stopGrowthWait = undefined;
     if (!phone) {
       showing = undefined;
       return;
@@ -302,6 +340,10 @@ export function useLayerScrollKept(phone: boolean, page: Page, layer: Layer, sho
       return;
     }
     const kept = scrolledAt.get(slot);
-    scrollTo({ top: kept?.shows === shows ? kept.top : 0, behavior: "instant" });
+    const top = kept?.shows === shows ? kept.top : 0;
+    scrollTo({ top, behavior: "instant" });
+    if (scrollY < top - 1) {
+      stopGrowthWait = scrollOnceGrown(top);
+    }
   }, [phone, slot, shows]);
 }

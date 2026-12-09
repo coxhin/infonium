@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from "react";
+import { READ_LINK } from "./links";
 
 // The steps of the tab's history. Each step notes the link of the step it was taken from, so that
 // the phone's ‹ can tell whether Back lands where it leads (phone.tsx): a step made by a link
@@ -50,8 +51,15 @@ function onChange(notify: () => void): () => void {
   };
 }
 
+// The link of a step: the empty address opens the reading space with nothing open, as its link
+// does, and is noted as that link, so that a step taken from it is known to be taken from there.
 function hashOf(url: string): string {
-  return new URL(url).hash;
+  return new URL(url).hash || READ_LINK;
+}
+
+// The link of the step the window is at, as a step is noted.
+export function hashNow(): string {
+  return location.hash || READ_LINK;
 }
 
 // The step the app opens at is noted as taken from nowhere known; one gone back or forward to
@@ -98,7 +106,7 @@ export function useUnaddressed(): Unaddressed | undefined {
 // where the address is the one the window is at.
 export function replaceAddress(link: string): void {
   const stamp = { from: takenFrom() ?? null };
-  if (link !== location.hash) {
+  if (link !== hashNow()) {
     replacing = { link, stamp };
     location.replace(link);
   } else if (unaddressedNow() !== undefined) {
@@ -109,7 +117,7 @@ export function replaceAddress(link: string): void {
 
 // Takes a step into a layer without an address, at the address the window is at.
 export function stepInto(layer: Unaddressed): void {
-  history.pushState(stateWith({ from: location.hash, layer }), "");
+  history.pushState(stateWith({ from: hashNow(), layer }), "");
   tell();
 }
 

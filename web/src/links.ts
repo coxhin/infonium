@@ -71,6 +71,8 @@ export type Address =
 export type SpaceAddress = Exclude<Address, { page: "settings" }>;
 
 export const NOTHING_OPEN: SpaceAddress = { page: "read", place: { kind: "none" } };
+// The link of the reading space with nothing open, which the empty address opens too.
+export const READ_LINK = "#/read";
 // The link of the settings page, at its top.
 export const SETTINGS_LINK = "#/settings";
 
@@ -243,7 +245,7 @@ function spacePlaceLink(space: string, place: NotesPlace | SubscriptionsPlace): 
 function readLink(place: ReadPlace): string {
   switch (place.kind) {
     case "none":
-      return `#/${READ}`;
+      return READ_LINK;
     case "scope":
       return readScopeLink(place.scope);
     case "fresh": {

@@ -19,7 +19,7 @@ import {
 } from "./links";
 import type { Watched } from "./loading";
 import type { Tally } from "./sidebarselection";
-import { replaceAddress, unaddressedNow } from "./stepping";
+import { hashNow, replaceAddress, unaddressedNow } from "./stepping";
 import { isOneColumn } from "./windowwidth";
 
 // The spaces: which one the window shows, where each stands, and what the shell gives each.
@@ -239,7 +239,7 @@ export function moveSpace(address: SpaceAddress, step: Step): void {
   if (addressNow().page !== address.page) {
     keepPlace(address);
   } else if (step === "push" && unaddressedNow() === undefined) {
-    if (location.hash !== link) {
+    if (hashNow() !== link) {
       location.hash = link;
     }
   } else {

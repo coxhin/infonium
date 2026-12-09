@@ -234,6 +234,43 @@ def keeps_each_tabs_place(page: Page, base: str, made: dict[str, str]) -> None:
     page.locator(".phone-home a.notes-scope").first.click()
     arrived(page, "#/notes/all")
     tab(page, SUBSCRIPTIONS).click()
+def steps_from_the_bare_address(page: Page, base: str) -> None:
+    # Opened at the bare address, which shows the reading tab's first layer as #/read does: the
+    # back press on a list gone into goes back, as Back does; the tab on show takes no step there;
+    # and the import, a layer without an address of its own, is closed by the back press and by
+    # the tab on show alike, each going back.
+    page.goto(f"{base}/")
+    page.wait_for_timeout(SETTLE_MILLISECONDS)
+    assert layer(page) == "1"
+    _, steps = where(page)
+    page.locator(".reading-home [role=treeitem]", has_text=PAPERS).first.click()
+    page.wait_for_function("() => location.hash.startsWith('#/read/subscriptions/')")
+    page.wait_for_timeout(SETTLE_MILLISECONDS)
+    list_link, _ = where(page)
+    back_press(page).click()
+    arrived(page, "")
+    assert layer(page) == "1" and where(page) == ("", steps + 1), "the back press took a step"
+    page.go_forward()
+    arrived(page, list_link)
+    page.go_back()
+    arrived(page, "")
+    tab(page, READ).click()
+    page.wait_for_timeout(SETTLE_MILLISECONDS)
+    assert where(page) == ("", steps + 1), "the tab on show took a step at the bare address"
+    for leave in (back_press(page), tab(page, READ)):
+        page.locator(".phone-home").get_by_role("button", name="导入一篇").click()
+        page.wait_for_timeout(SETTLE_MILLISECONDS)
+        assert layer(page) == "add" and where(page) == ("", steps + 1), "the import took no step"
+        leave.click()
+        page.wait_for_timeout(SETTLE_MILLISECONDS)
+        assert layer(page) == "1" and where(page) == ("", steps + 1), "the import was not left"
+        page.go_forward()
+        page.wait_for_timeout(SETTLE_MILLISECONDS)
+        assert layer(page) == "add", "leaving the import did not go back"
+        page.go_back()
+        page.wait_for_timeout(SETTLE_MILLISECONDS)
+
+
     arrived(page, "#/subscriptions")
     for which, link, at in ((READ, item_link, "3"), (NOTES, "#/notes/all", "2")):
         held = len(asked.paths)
@@ -360,3 +397,4 @@ def test_in_safaris_engine_a_phone_has_tabs_with_layers_that_keep_their_place(
             pauses_two(context.new_page(), base, app, made)
         finally:
             browser.close()
+            steps_from_the_bare_address(context.new_page(), base)
