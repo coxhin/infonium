@@ -142,8 +142,9 @@ def has_words(transaction: OwnerTransaction) -> bool:
 
 
 def build_anew(connection: sqlalchemy.Connection) -> None:
-    # Everything the index holds goes, and every item that is read and every note waits to be
-    # taken in, the one added or changed last first.
+    # Everything the index holds goes, and every note and every item that is read waits to be
+    # taken in: the notes first, which are few and quickly taken in, then the items; of each, the
+    # one changed or added last first.
     for trigger in change_triggers():
         connection.exec_driver_sql(DROP_TRIGGER.format(trigger=trigger))
     for table in connection.exec_driver_sql(WORDS_TABLES).scalars().all():
@@ -168,7 +169,7 @@ def build_anew(connection: sqlalchemy.Connection) -> None:
         sqlalchemy.literal(NO_LANGUAGE),
         sqlalchemy.literal(NO_BLOCK),
     ).order_by(kept_changed.desc())
-    for changed in (read_items, notes):
+    for changed in (notes, read_items):
         connection.execute(sqlalchemy.insert(change_table).from_select(CHANGE_COLUMNS, changed))
     connection.execute(sqlalchemy.delete(format_table))
     connection.execute(sqlalchemy.insert(format_table).values(format=FINDING_FORMAT))
