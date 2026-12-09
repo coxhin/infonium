@@ -32,6 +32,7 @@ from starlette.concurrency import run_in_threadpool
 from starlette.middleware.gzip import DEFAULT_EXCLUDED_CONTENT_TYPES, GZipMiddleware
 from starlette.routing import compile_path
 
+from infonium.accesslog import ACCESS_LOGGER, ValueHidden
 from infonium.accounts.account import (
     Account,
     AccountStore,
@@ -250,6 +251,8 @@ PAGE_PATH = "/api/items/{item_id}/page"
 PAGE_ROUTE = compile_path(PAGE_PATH)[0]
 PAGE_METHODS = frozenset({HTTPMethod.GET, HTTPMethod.HEAD})
 PASS_PARAMETER = "pass"
+# The server writes a line for each request, and a pass opens its page to whoever reads it there.
+PASSES_HIDDEN = ValueHidden(PASS_PARAMETER)
 # How many pages built for documents are kept, those asked for last; a page of a megabyte
 # takes a fifth of a second to build.
 PAGES_KEPT = 8
@@ -466,6 +469,7 @@ async def running(service: FastAPI) -> AsyncIterator[None]:
     # none of its lines is written twice.
     logging.basicConfig()
     logging.getLogger(__package__).setLevel(logging.INFO)
+    logging.getLogger(ACCESS_LOGGER).addFilter(PASSES_HIDDEN)
     # The openai client says at INFO when it sends a request again; a slow answer is
     # explained by that beside the times of each request.
     logging.getLogger(OPENAI_LOGGER).setLevel(logging.INFO)

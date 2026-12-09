@@ -1,5 +1,6 @@
 import base64
 import json
+import logging
 import stat
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
@@ -10,6 +11,7 @@ from urllib.parse import parse_qs, urlsplit
 import pytest
 
 from infonium import api
+from infonium.accesslog import ACCESS_LOGGER, HIDDEN
 from infonium.library import LOCAL_OWNER
 from infonium.pagepass import (
     KEY_BYTES,
@@ -181,3 +183,25 @@ def test_the_key_is_made_once_whole_and_its_owner_alone_reads_it(tmp_path: Path)
     held.write_bytes(bytes(KEY_BYTES - 1))
     with pytest.raises(ValueError, match="bytes"):
         pass_key(tmp_path)
+
+
+def test_the_servers_line_of_a_page_asked_for_holds_no_pass(
+    app: App, caplog: pytest.LogCaptureFixture
+) -> None:
+    # As uvicorn writes it, over a real connection: the address a page was asked at, with the
+    # parameter that carried the pass and without the pass.
+    item_id = app.read("/reader")
+    address = str(blocks_of(app, item_id)["address"])
+    given = pass_of(address)
+    access = logging.getLogger(ACCESS_LOGGER)
+    with app.served() as served, caplog.at_level(logging.INFO, logger=ACCESS_LOGGER):
+        access.addHandler(caplog.handler)
+        try:
+            answer = served.get(address)
+        finally:
+            access.removeHandler(caplog.handler)
+    assert answer.status_code == HTTPStatus.OK, f"the page was not served: {answer.text}"
+    [line] = [record.getMessage() for record in caplog.records if record.name == ACCESS_LOGGER]
+    assert given not in line and f"{api.PASS_PARAMETER}={HIDDEN}" in line, (
+        f"the server's line of the page asked for is {line!r}"
+    )
