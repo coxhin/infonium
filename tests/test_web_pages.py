@@ -1,10 +1,19 @@
+import contextlib
 import gzip
 import json
-from collections.abc import Callable
+import os
+import shutil
+import signal
+import socket
+import subprocess
+import time
+from collections.abc import Callable, Iterator
 from http import HTTPStatus
-from pathlib import Path
-from typing import get_args
+from pathlib import Path, PurePosixPath
+from tempfile import TemporaryFile
+from typing import IO, get_args
 
+import httpx
 import pikepdf
 import pytest
 from pikepdf import Name
@@ -21,18 +30,42 @@ from infonium.mineru import (
     RegionType,
     SpanType,
 )
-from tests.built_app import app_and_service, built_into, listening
+from tests.built_app import LOOPBACK, WEB, app_and_service, built_into, listening
 from tests.pdf_engine_standin import DRAWN
 from tests.service import App, stand
 
-# A PDF's pages in a browser (docs/reference.md, "How it works"): the app, built as it is served,
-# against the service with its stand-ins. pdf.js fetches files of its own as a PDF needs them, and
-# the app serves them under /pdfjs/. A PDF whose words are set in a font it does not hold, under a
-# character map it names and does not hold either, as Chinese often is, has its words drawn on its
-# page in 原件: pdf.js fetches the map from the app, and every file it asks for there is served.
+# pdf.js's own files and a PDF's pages (docs/reference.md, "How it works"). pdf.js fetches files
+# of its own as a PDF needs them, from the four folders of its package that the reader names to
+# it, and the app serves them under /pdfjs/: a build holds each folder as the package holds it,
+# and Vite's dev server serves from the package each of their files that pdf.js fetches, and
+# nothing else of it. In a browser, the app built as it is served, against the service with its
+# stand-ins: a PDF whose words are set in a font it does not hold, under a character map it names
+# and does not hold either, as Chinese often is, has its words drawn on its page in 原件, as
+# pdf.js fetches the map from the app and every file it asks for there is served.
 APP_PORT = 9861
 RENDERER_FILES = "/pdfjs/"
 CHARACTER_MAP = "/pdfjs/cmaps/UniGB-UCS2-H.bcmap"
+# The folders of pdf.js's package that the reader names to pdf.js (pages.tsx: cMapUrl,
+# standardFontDataUrl, wasmUrl and iccUrl), and files of the package outside them.
+RENDERER_FOLDERS = ("cmaps", "standard_fonts", "wasm", "iccs")
+RENDERER_PACKAGE = WEB / "node_modules" / "pdfjs-dist"
+OUTSIDE_THE_FOLDERS = ("package.json", "README.md")
+# What pdf.js fetches from those folders: as data, its character maps, fonts, WebAssembly and
+# colour profile, which the dev server serves as the package holds them; as modules, the
+# JavaScript that stands in for the WebAssembly where that cannot run, which it serves rewritten,
+# as it serves every module. The folders' license texts are never fetched; the dev server takes a
+# path without a suffix for a module's.
+FETCHED_AS_DATA = (".bcmap", ".pfb", ".ttf", ".wasm", ".icc")
+FETCHED_AS_MODULES = (".js",)
+NEVER_FETCHED = "LICENSE"
+MODULE_TYPE = "text/javascript"
+# Vite's dev server, on a port of its own, with the port it would ask the service on, which
+# nothing here asks.
+DEV_PORT = 9863
+DEV_API_PORT = 9864
+DEV_START_SECONDS = 30.0
+DEV_STOP_SECONDS = 10.0
+POLL_SECONDS = 0.05
 # The page is US Letter, in points. The engine's boxes are measured from the page's top left
 # corner, a PDF's from its bottom left.
 LETTER = (612.0, 792.0)
@@ -235,3 +268,136 @@ def test_in_safaris_engine_a_pdfs_words_under_a_character_map_it_does_not_hold_a
     answers: list[tuple[str, int]] = []
     with listening(answers_heard(app_and_service(built), answers), APP_PORT) as base:
         draws_the_words(webkit.new_page(), base, item, answers)
+
+
+def files_in(folder: Path) -> dict[str, bytes]:
+    # Each file under a folder, by its path from there, and what it holds.
+    return {
+        file.relative_to(folder).as_posix(): file.read_bytes()
+        for file in folder.rglob("*")
+        if file.is_file()
+    }
+
+
+def package_folder(folder: str) -> dict[str, bytes]:
+    files = files_in(RENDERER_PACKAGE / folder)
+    assert files, f"pdf.js's package holds nothing in {folder}, which the reader names to it"
+    return files
+
+
+def test_a_build_holds_each_folder_of_pdfjs_that_the_reader_names_as_the_package_does(
+    built: Path,
+) -> None:
+    unlike: dict[str, str] = {}
+    for folder in RENDERER_FOLDERS:
+        package = package_folder(folder)
+        copy = built / "pdfjs" / folder
+        if not copy.is_dir():
+            unlike[folder] = "missing"
+            continue
+        held = files_in(copy)
+        lacking = sorted(package.keys() - held.keys())
+        besides = sorted(held.keys() - package.keys())
+        changed = sorted(
+            name for name in package.keys() & held.keys() if held[name] != package[name]
+        )
+        if lacking or besides or changed:
+            unlike[folder] = f"lacking {lacking}, besides {besides}, changed {changed}"
+    assert not unlike, f"the build's pdfjs/ is not as pdf.js's package holds it: {unlike}"
+
+
+def until_listening(server: subprocess.Popen[bytes], said: IO[bytes]) -> None:
+    deadline = time.monotonic() + DEV_START_SECONDS
+    while True:
+        with contextlib.suppress(OSError), socket.create_connection((LOOPBACK, DEV_PORT)):
+            return
+        if server.poll() is not None or time.monotonic() > deadline:
+            said.seek(0)
+            pytest.fail(
+                f"vite's dev server did not start on port {DEV_PORT}:\n{said.read().decode()}",
+                pytrace=False,
+            )
+        time.sleep(POLL_SECONDS)
+
+
+def stop(server: subprocess.Popen[bytes]) -> None:
+    # The server and every process it started, which share its session, are ended.
+    os.killpg(server.pid, signal.SIGTERM)
+    with contextlib.suppress(subprocess.TimeoutExpired):
+        server.wait(timeout=DEV_STOP_SECONDS)
+    with contextlib.suppress(ProcessLookupError):
+        os.killpg(server.pid, signal.SIGKILL)
+    server.wait()
+
+
+@pytest.fixture(scope="module")
+def dev_server() -> Iterator[str]:
+    # Vite's dev server, as `make ui` starts it, on a port of the loopback.
+    node = shutil.which("node")
+    vite = WEB / "node_modules" / "vite" / "bin" / "vite.js"
+    if node is None or not vite.exists():
+        pytest.skip("node or the app's own packages not found: run make install")
+    with socket.socket() as probe:
+        if probe.connect_ex((LOOPBACK, DEV_PORT)) == 0:
+            pytest.fail(f"port {DEV_PORT}, which the test's dev server is to take, is in use")
+    with TemporaryFile() as said:
+        server = subprocess.Popen(
+            [node, str(vite), "--host", LOOPBACK, "--port", str(DEV_PORT), "--strictPort"],
+            cwd=WEB,
+            env={**os.environ, "API_PORT": str(DEV_API_PORT)},
+            stdout=said,
+            stderr=subprocess.STDOUT,
+            start_new_session=True,
+        )
+        try:
+            until_listening(server, said)
+            yield f"http://{LOOPBACK}:{DEV_PORT}"
+        finally:
+            stop(server)
+
+
+@pytest.mark.enable_socket
+def test_the_dev_server_serves_each_folder_of_pdfjs_that_the_reader_names_and_no_more(
+    dev_server: str,
+) -> None:
+    unserved: list[tuple[str, int, str | None]] = []
+    unknown: list[str] = []
+    with httpx.Client(base_url=dev_server, trust_env=False) as client:
+        for folder in RENDERER_FOLDERS:
+            fetched = 0
+            for name, content in package_folder(folder).items():
+                path = f"{RENDERER_FILES}{folder}/{name}"
+                if PurePosixPath(name).name.startswith(NEVER_FETCHED):
+                    continue
+                if not name.endswith(FETCHED_AS_DATA + FETCHED_AS_MODULES):
+                    unknown.append(path)
+                    continue
+                fetched += 1
+                answer = client.get(path)
+                kind = answer.headers.get("content-type")
+                served = (
+                    answer.content == content
+                    if name.endswith(FETCHED_AS_DATA)
+                    else kind is not None and kind.startswith(MODULE_TYPE)
+                )
+                if answer.status_code != HTTPStatus.OK or not served:
+                    unserved.append((path, answer.status_code, kind))
+            assert fetched, f"nothing in pdf.js's {folder} is of a kind pdf.js fetches"
+        served_besides = [
+            name
+            for name in OUTSIDE_THE_FOLDERS
+            if client.get(f"{RENDERER_FILES}{name}").content
+            == (RENDERER_PACKAGE / name).read_bytes()
+        ]
+    assert not unknown, (
+        f"files of a kind the test does not know are in pdf.js's folders, to be told how pdf.js "
+        f"fetches them: {unknown}"
+    )
+    assert not unserved, (
+        f"{len(unserved)} files of pdf.js's folders are not served under {RENDERER_FILES} as the "
+        f"package holds them, among them {unserved[:4]}"
+    )
+    assert not served_besides, (
+        f"files of pdf.js's package outside its folders are served under {RENDERER_FILES}: "
+        f"{served_besides}"
+    )
