@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from "react";
 import type { Anchor, Anchors, FoundItem, FoundNote } from "./client";
-import { itemLink, noteLink } from "./links";
+import { addressNow, itemLink, noteLink } from "./links";
 import { sourceStretch, type Stretch } from "./sentences";
 import { showFoundIn } from "./setting";
 
@@ -65,9 +65,29 @@ export function openFoundItem(found: FoundItem): void {
 }
 
 export function openFoundNote(found: FoundNote): void {
+  if (noteOpening === undefined) {
+    addEventListener("hashchange", leftNoteOpening);
+  }
   noteOpening = { noteId: found.id, words: found.words };
   tell();
   location.hash = noteLink(found.id);
+}
+
+function dropNoteOpening(): void {
+  noteOpening = undefined;
+  removeEventListener("hashchange", leftNoteOpening);
+  tell();
+}
+
+// An opening of a note that no editor took, as where the note could not be read, goes once the
+// window goes elsewhere than the note, so that the note opened later another way marks nothing.
+function leftNoteOpening(): void {
+  const address = addressNow();
+  const noteId =
+    address.page === "notes" && address.place.kind === "note" ? address.place.noteId : undefined;
+  if (noteOpening !== undefined && noteId !== noteOpening.noteId) {
+    dropNoteOpening();
+  }
 }
 
 export function useItemOpening(): ItemOpening | undefined {
@@ -90,7 +110,6 @@ export function useNoteOpening(): NoteOpening | undefined {
 // again.
 export function tookNoteOpening(taken: NoteOpening): void {
   if (noteOpening === taken) {
-    noteOpening = undefined;
-    tell();
+    dropNoteOpening();
   }
 }

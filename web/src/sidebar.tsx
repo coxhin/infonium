@@ -24,7 +24,8 @@ import type { Watched } from "./loading";
 import { MediaIcon } from "./mediaicon";
 import { InSight } from "./menu";
 import { OrderMenu } from "./ordermenu";
-import { askSearch, asksSearch, SearchBox } from "./searchbox";
+import { SearchBox } from "./searchbox";
+import { askSearch, asksSearch, SEARCH_KEY } from "./searchkeys";
 import { useSidebarDrop } from "./sidebardrop";
 import { SHORTCUT_NAME, type SidebarLayout } from "./sidebarlayout";
 import { MEDIA_CHOICES, MEDIA_CHOICE_NAMES, keyOf, type Selection } from "./sidebarselection";
@@ -72,7 +73,6 @@ const OPEN: Words<(shown: string) => string> = {
 const SPACES_NAME: Words = { zh: "空间", en: "Spaces" };
 // The rail's press that brings the search's box over it, and / does too.
 const SEARCH: Words = { zh: "搜索", en: "Search" };
-const SEARCH_KEY = "/";
 // In one column, the press at the head of the space on show that opens the sidebar over the page.
 const NARROW_OPENER = '.space[data-shown="true"] .sidebar-opener';
 // The link from the settings page back to the space it was opened from, as it is heard; the arrow

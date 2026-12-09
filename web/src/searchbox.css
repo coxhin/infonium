@@ -105,6 +105,11 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* The counts of other words than those typed, while their answer is awaited, keep their room. */
+.search-count[data-old="true"] {
+  visibility: hidden;
+}
+
 .search-what {
   margin: 0;
   color: var(--ink-2);

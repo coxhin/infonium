@@ -4,16 +4,22 @@ import {
   useLayoutEffect,
   useRef,
   useState,
-  useSyncExternalStore,
   type FocusEvent,
-  type KeyboardEvent,
   type MouseEvent,
   type RefObject,
 } from "react";
 import { createPortal } from "react-dom";
-import { requestReason, searchLibrary, type Findings, type Found, type Sought } from "./client";
+import type { Found, Sought } from "./client";
 import { RETRY } from "./commonwords";
 import { openFoundItem, openFoundNote } from "./foundopening";
+import { typeIn, useSearchAnswer, useTyped } from "./searchanswer";
+import {
+  onFieldKey,
+  onPanelKey,
+  SEARCH_KEY,
+  useSearchAsked,
+  type SearchKeyActions,
+} from "./searchkeys";
 import { FoundRows, rowId, shownOrder, SOUGHT_KINDS, SOUGHT_NAMES } from "./searchresults";
 import { useNow } from "./when";
 import { useWords, type Words } from "./words";
@@ -22,10 +28,10 @@ import "./searchbox.css";
 
 // The search of the library: a box at the head of the sidebar, the same in every space, and under
 // it, over the space on show, a panel of what the words typed are found in, asked for as the
-// reader pauses in typing. The panel's chips choose the items, the notes or both; ↑ and ↓ mark a
-// row, Enter opens it, as a press does, and Escape leaves the search, giving the keyboard back to
-// where it was, with the space as it was. What was typed and chosen is kept for the next search,
-// whichever box it is made in.
+// reader pauses in typing (searchanswer.ts). The panel's chips choose the items, the notes or
+// both; ↑ and ↓ mark a row, Enter opens it, as a press does, and Escape leaves the search, giving
+// the keyboard back to where it was, with the space as it was (searchkeys.ts). What was typed and
+// chosen is kept for the next search, whichever box it is made in.
 
 const BOX: Words = { zh: "搜索", en: "Search" };
 const WHAT_IS_SEARCHED: Words = {
@@ -73,10 +79,6 @@ const KEYS: Words<{ select: string; open: string; close: string }> = {
   en: { select: "Select", open: "Open", close: "Close" },
 };
 
-// How long the reader pauses in typing, in milliseconds, before what is typed is searched for.
-const PAUSE_MS = 150;
-// How long a search made while the index is being built waits before it is made again.
-const BUILDING_AGAIN_MS = 2000;
 // How wide the panel is at most, how far it keeps from the window's edges, and how far it stands
 // under the box, in pixels.
 const WIDEST = 640;
@@ -86,59 +88,6 @@ const GAP = 4;
 const QUERY_CHARACTERS = 200;
 // What Tab moves to in the panel, after the box.
 const TABBABLE = 'button:not(:disabled), [tabindex]:not([tabindex="-1"])';
-// What takes typed words, where / is a character typed and not the way to the search.
-const TYPED_IN = 'input, textarea, select, [contenteditable="true"], .popup';
-
-// What the reader has typed and chosen, shared by every box, and whether the search was asked for
-// by / and no box has taken the keyboard for it yet.
-type Kept = { query: string; sought: Sought };
-let kept: Kept = { query: "", sought: "all" };
-let asked = false;
-const listeners = new Set<() => void>();
-
-function tell(): void {
-  listeners.forEach((notify) => notify());
-}
-
-function onKept(notify: () => void): () => void {
-  listeners.add(notify);
-  return () => {
-    listeners.delete(notify);
-  };
-}
-
-function keep(change: Partial<Kept>): void {
-  kept = { ...kept, ...change };
-  tell();
-}
-
-// The search is asked for: the box on show takes the keyboard, and opens its panel.
-export function askSearch(): void {
-  asked = true;
-  tell();
-}
-
-// Whether a key pressed with the keyboard where it is goes to the search: / where nothing takes
-// typed words.
-export function asksSearch(event: globalThis.KeyboardEvent): boolean {
-  const target = document.activeElement;
-  return (
-    event.key === "/" &&
-    !event.ctrlKey &&
-    !event.metaKey &&
-    !event.altKey &&
-    !event.isComposing &&
-    !event.defaultPrevented &&
-    !(target instanceof Element && target.closest(TYPED_IN) !== null)
-  );
-}
-
-// The answer to the search: none yet, a failure, or a page of what was found, with more pages
-// added as they are asked for, for the words and the choice it was asked with.
-type Answer =
-  | { state: "none" }
-  | { state: "failed"; reason: string }
-  | { state: "ready"; query: string; sought: Sought; findings: Findings; found: Found[] };
 
 // Puts the panel under the box, from its left edge, as wide as the window has room for up to
 // its widest, and no taller than the room under the box.
@@ -184,16 +133,19 @@ export function SearchBox({
   const panel = useRef<HTMLDivElement>(null);
   // Where the keyboard was before the box took it, to be given back there.
   const cameFrom = useRef<Element | null>(null);
-  const { query, sought } = useSyncExternalStore(onKept, () => kept);
-  const askedNow = useSyncExternalStore(onKept, () => asked);
+  const { query, sought } = useTyped();
   const [open, setOpen] = useState(false);
   const [composing, setComposing] = useState(false);
-  const [asking, setAsking] = useState(0);
-  const [answer, setAnswer] = useState<Answer>({ state: "none" });
   const [markedKey, setMarkedKey] = useState<string>();
-  const adding = useRef<AbortController>(undefined);
+  // Enter was pressed before the words typed were answered: the row marked once they are opens.
+  const [enterWaits, setEnterWaits] = useState(false);
   const words = query.trim();
-  const current = answer.state === "ready" && answer.query === words && answer.sought === sought;
+  const { answer, answered, building, counts, retry, showMore } = useSearchAnswer(
+    open,
+    composing,
+    words,
+    sought,
+  );
   const rows = answer.state === "ready" ? shownOrder(answer.found) : [];
   const markedAt = Math.max(
     0,
@@ -207,50 +159,19 @@ export function SearchBox({
     setOpen(true);
   }
 
-  useEffect(() => {
-    if (askedNow) {
-      asked = false;
-      tell();
-      takeKeyboard();
-    }
-  }, [askedNow]);
+  useSearchAsked(takeKeyboard);
 
-  // The words typed are searched for once the reader pauses, and not while an input method still
-  // composes them; a search asked for again before it is answered is abandoned.
   useEffect(() => {
-    if (!open || composing || words === "") {
-      return undefined;
+    if (!enterWaits) {
+      return;
     }
-    const own = new AbortController();
-    const timer = setTimeout(() => {
-      searchLibrary(words, sought, 0, own.signal).then(
-        (findings) => {
-          if (!own.signal.aborted) {
-            setAnswer({ state: "ready", query: words, sought, findings, found: findings.found });
-          }
-        },
-        (error: unknown) => {
-          if (!own.signal.aborted) {
-            setAnswer({ state: "failed", reason: requestReason(error) });
-          }
-        },
-      );
-    }, PAUSE_MS);
-    return () => {
-      clearTimeout(timer);
-      own.abort();
-    };
-  }, [open, composing, words, sought, asking]);
-
-  // While the index is being built, the search is made again now and then, the row marked kept.
-  const building = current && answer.findings.building;
-  useEffect(() => {
-    if (!open || !building) {
-      return undefined;
+    if (answered !== undefined || answer.state === "failed") {
+      setEnterWaits(false);
     }
-    const timer = setTimeout(() => setAsking((count) => count + 1), BUILDING_AGAIN_MS);
-    return () => clearTimeout(timer);
-  }, [open, building, answer]);
+    if (answered !== undefined && marked !== undefined) {
+      openFound(marked);
+    }
+  }, [enterWaits, answered, answer]);
 
   useLayoutEffect(() => {
     if (!open) {
@@ -314,6 +235,7 @@ export function SearchBox({
 
   function leave(refocus: boolean) {
     setOpen(false);
+    setEnterWaits(false);
     if (refocus) {
       giveBack();
     }
@@ -348,66 +270,24 @@ export function SearchBox({
     parts[(at + (backwards ? -1 : 1) + parts.length) % parts.length]?.focus();
   }
 
-  function onFieldKeyDown(event: KeyboardEvent<HTMLInputElement>) {
-    if (event.nativeEvent.isComposing) {
-      return;
-    }
-    switch (event.key) {
-      case "ArrowDown":
-      case "ArrowUp":
-        event.preventDefault();
-        if (open) {
-          move(event.key === "ArrowDown" ? 1 : -1);
-        } else {
-          setOpen(true);
-        }
-        return;
-      case "Enter":
-        if (open && current && marked !== undefined) {
-          event.preventDefault();
+  const keys: SearchKeyActions = {
+    open,
+    floating,
+    openPanel: () => setOpen(true),
+    move,
+    openMarked: () => {
+      if (answered !== undefined) {
+        if (marked !== undefined) {
           openFound(marked);
         }
-        return;
-      case "Escape":
-        if (open || floating) {
-          event.preventDefault();
-          event.stopPropagation();
-          leave(true);
-        }
-        return;
-      case "Tab":
-        if (open) {
-          event.preventDefault();
-          tabbed(event.shiftKey);
-        }
-        return;
-      default:
-        return;
-    }
-  }
-
-  // On a press of the panel, ↑ and ↓ still move the mark, and give the keyboard back to the box.
-  function onPanelKeyDown(event: KeyboardEvent<HTMLDivElement>) {
-    switch (event.key) {
-      case "Escape":
-        event.preventDefault();
-        event.stopPropagation();
-        leave(true);
-        return;
-      case "Tab":
-        event.preventDefault();
-        tabbed(event.shiftKey);
-        return;
-      case "ArrowDown":
-      case "ArrowUp":
-        event.preventDefault();
-        field.current?.focus();
-        move(event.key === "ArrowDown" ? 1 : -1);
-        return;
-      default:
-        return;
-    }
-  }
+      } else if (words !== "") {
+        setEnterWaits(true);
+      }
+    },
+    leave: () => leave(true),
+    tab: tabbed,
+    toField: () => field.current?.focus(),
+  };
 
   // A press of the panel's by the pointer leaves the keyboard in the box, for the reader to type
   // on and move the mark with.
@@ -429,46 +309,11 @@ export function SearchBox({
   }
 
   function choose(kind: Sought) {
-    keep({ sought: kind });
+    typeIn({ sought: kind });
     setMarkedKey(undefined);
   }
 
-  function showMore() {
-    if (answer.state !== "ready" || adding.current !== undefined) {
-      return;
-    }
-    const before = answer;
-    const own = new AbortController();
-    adding.current = own;
-    searchLibrary(before.query, before.sought, before.found.length, own.signal)
-      .then(
-        (page) =>
-          setAnswer((now) =>
-            now === before
-              ? { ...before, findings: page, found: [...before.found, ...page.found] }
-              : now,
-          ),
-        (error: unknown) =>
-          setAnswer((now) =>
-            now === before ? { state: "failed", reason: requestReason(error) } : now,
-          ),
-      )
-      .finally(() => {
-        if (adding.current === own) {
-          adding.current = undefined;
-        }
-      });
-  }
-
-  const counts =
-    answer.state === "ready"
-      ? {
-          all: answer.findings.items + answer.findings.notes,
-          items: answer.findings.items,
-          notes: answer.findings.notes,
-        }
-      : undefined;
-  const keys = say(KEYS);
+  const keyNames = say(KEYS);
   // What the panel says in place of rows: nothing typed, a failure, a first search under way,
   // nothing found. While a later search is under way the rows of the one before stay, and the
   // head says that it is, so that the panel does not flicker as the reader types.
@@ -478,13 +323,13 @@ export function SearchBox({
     ) : answer.state === "failed" ? (
       <p className="status failed search-said" role="alert">
         {say(FAILED)(answer.reason)}
-        <button type="button" onClick={() => setAsking((count) => count + 1)}>
+        <button type="button" onClick={retry}>
           {say(RETRY)}
         </button>
       </p>
     ) : answer.state === "none" ? (
       <p className="status search-said">{say(SEARCHING)}</p>
-    ) : current && rows.length === 0 ? (
+    ) : answered !== undefined && rows.length === 0 ? (
       <p className="status search-said">{say(NOTHING_FOUND[sought])(words)}</p>
     ) : undefined;
   const rowsShown = words !== "" && answer.state === "ready";
@@ -502,7 +347,9 @@ export function SearchBox({
         aria-controls={open ? listId : undefined}
         aria-autocomplete="list"
         aria-activedescendant={
-          open && current && marked !== undefined ? rowId(panelId, marked) : undefined
+          open && answered !== undefined && marked !== undefined
+            ? rowId(panelId, marked)
+            : undefined
         }
         placeholder={say(BOX)}
         autoComplete="off"
@@ -510,18 +357,19 @@ export function SearchBox({
         maxLength={QUERY_CHARACTERS}
         value={query}
         onChange={(event) => {
-          keep({ query: event.target.value });
+          typeIn({ query: event.target.value });
           setMarkedKey(undefined);
+          setEnterWaits(false);
           setOpen(true);
         }}
         onCompositionStart={() => setComposing(true)}
         onCompositionEnd={() => setComposing(false)}
         onFocus={onFieldFocus}
         onClick={() => setOpen(true)}
-        onKeyDown={onFieldKeyDown}
+        onKeyDown={(event) => onFieldKey(event, keys)}
       />
       <kbd className="search-slash" aria-hidden="true">
-        /
+        {SEARCH_KEY}
       </kbd>
       {open &&
         createPortal(
@@ -529,7 +377,7 @@ export function SearchBox({
             ref={panel}
             className="popup search-results"
             data-opens="down"
-            onKeyDown={onPanelKeyDown}
+            onKeyDown={(event) => onPanelKey(event, keys)}
           >
             <div className="search-head">
               <div className="search-kinds" role="group" aria-label={say(KINDS)}>
@@ -543,12 +391,16 @@ export function SearchBox({
                     onClick={() => choose(kind)}
                   >
                     {say(SOUGHT_NAMES[kind])}
-                    {counts !== undefined && <span className="search-count">{counts[kind]}</span>}
+                    {counts !== undefined && (
+                      <span className="search-count" data-old={counts.old}>
+                        {counts.counted[kind]}
+                      </span>
+                    )}
                   </button>
                 ))}
               </div>
               <p className="search-what">
-                {say(rowsShown && !current ? SEARCHING : WHAT_IS_SEARCHED)}
+                {say(rowsShown && answered === undefined ? SEARCHING : WHAT_IS_SEARCHED)}
               </p>
             </div>
             <div className="search-scroll">
@@ -558,7 +410,7 @@ export function SearchBox({
                 id={listId}
                 role="listbox"
                 aria-label={say(RESULTS)}
-                aria-busy={!current}
+                aria-busy={answered === undefined}
               >
                 {rowsShown && (
                   <FoundRows
@@ -575,7 +427,7 @@ export function SearchBox({
                   />
                 )}
               </div>
-              {current && answer.findings.more && (
+              {answered?.findings.more === true && (
                 <button
                   type="button"
                   className="quiet search-more"
@@ -591,17 +443,19 @@ export function SearchBox({
             </div>
             <p className="search-keys" aria-hidden="true">
               <span>
-                <kbd>↑</kbd> <kbd>↓</kbd> {keys.select}
+                <kbd>↑</kbd> <kbd>↓</kbd> {keyNames.select}
               </span>
               <span>
-                <kbd>Enter</kbd> {keys.open}
+                <kbd>Enter</kbd> {keyNames.open}
               </span>
               <span>
-                <kbd>Esc</kbd> {keys.close}
+                <kbd>Esc</kbd> {keyNames.close}
               </span>
             </p>
             <p className="heard" aria-live="polite">
-              {current ? say(FOUND_HEARD)(answer.findings.items, answer.findings.notes) : ""}
+              {answered === undefined
+                ? ""
+                : say(FOUND_HEARD)(answered.findings.items, answered.findings.notes)}
             </p>
           </div>,
           document.body,
