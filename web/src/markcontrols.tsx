@@ -1,14 +1,19 @@
 import { useRef, useState, type ReactNode, type RefObject } from "react";
 import type { ItemEntry, MarkKind } from "./client";
 import { itemTitle } from "./entry";
-import { ITEM_ACTIONS, ItemMenu, MARK_NAMES } from "./itemmenu";
+import { ITEM_ACTIONS, ItemMenu } from "./itemmenu";
 import { useToggled } from "./menu";
 import { notDone, sayNotDone, setMark } from "./readingmarks";
 import { TrashBar } from "./trashing";
-import { useWords } from "./words";
+import { useWords, type Words } from "./words";
 import "./markcontrols.css";
 
 const MARK_KINDS: readonly MarkKind[] = ["later", "archive"];
+// The two presses' words, shorter in English than the menu's, for the head's room.
+const HEAD_MARK_NAMES: Record<MarkKind, Words> = {
+  later: { zh: "稍后读", en: "Later" },
+  archive: { zh: "归档", en: "Archive" },
+};
 // The sign of the menu of more that can be done.
 const MORE_SIGN = "⋯";
 
@@ -55,7 +60,7 @@ function MarkControls({
             aria-disabled={asking !== undefined}
             onClick={() => press(mark)}
           >
-            {say(MARK_NAMES[mark])}
+            {say(HEAD_MARK_NAMES[mark])}
           </button>
         ))}
       <button

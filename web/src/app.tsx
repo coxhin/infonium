@@ -545,11 +545,28 @@ function ItemPane({
 // Tells the service, once for each item, when a read item's document is first on show in the
 // reader, which seats only a document; an item the list says was seen already is not told again.
 // What the service answers is put in the list and in the reader at once, and the items told are
-// handed to the list column, for what it shows as new to change with it.
+// handed to the list column, for what it shows as new to change with it. An item told that the
+// service holds unseen again, as one restored from the trash, is shown so, and is told again the
+// next time it is on show.
 function useSeeing(seated: Seat | undefined, entries: Watched<ItemEntry[]>): ReadonlySet<string> {
   const [seen, setSeen] = useState<ReadonlySet<string>>(new Set());
   const told = useRef(new Set<string>());
   const { loaded, answer } = entries;
+  useMarksHeard((change) => {
+    if (change.kind !== "changed" || change.entry.seen !== null) {
+      return;
+    }
+    const { id } = change.entry;
+    told.current.delete(id);
+    setSeen((before) => {
+      if (!before.has(id)) {
+        return before;
+      }
+      const after = new Set(before);
+      after.delete(id);
+      return after;
+    });
+  });
   useEffect(() => {
     if (seated === undefined || told.current.has(seated.itemId)) {
       return;
