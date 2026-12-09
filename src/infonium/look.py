@@ -152,8 +152,8 @@ class FollowableLook(Tagged):
 
 class UntoldLook(Tagged):
     # An address that the look could not tell, and why: the web address reading it anyway would
-    # read, where the address is one; and whether whether its site can be followed is still
-    # unknown, as where the page could not be fetched.
+    # read, where the address is one; and whether it is still unknown if its site can be
+    # followed, as where the page could not be fetched.
     kind: Literal[LookKind.UNTOLD] = LookKind.UNTOLD
     address: str | None
     reason: str
