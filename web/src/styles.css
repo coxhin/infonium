@@ -111,10 +111,11 @@ main > .status:not(.failed) {
   color: var(--ink-3);
 }
 
-/* What a view says in place of what it shows, set in from the reader's edges as the reader's
-   other notes are: that its original is opening, or why it cannot be opened. The web page's says
-   so as well from where its page will stand, until the frame shows the page (webpage.css). */
-:is(main > .view, .webpage) > .status {
+/* Every line the reader says in place of what it shows, set in from its edges as the reader's
+   other notes are: that nothing is open, that an item or its original is opening or being read,
+   or why it cannot be shown or opened. A view says its own in the view; the web page says so as
+   well from where its page will stand, until the frame shows the page (webpage.css). */
+:is(main, main > .view, .webpage) > .status {
   padding: 0 var(--pad);
 }
 
