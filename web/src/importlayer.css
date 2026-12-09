@@ -1,10 +1,8 @@
 /* The reading tab's layer of its own on the phone (importlayer.tsx): under its bar and title, the
    field that imports, at the width the page leaves, and under it the way to the form that
-   subscribes; or that form. It is as tall as the window leaves it above the tab bar, on the
-   reader's ground. */
+   subscribes; or that form, on the reader's ground. */
 .import-layer {
   --row-overhang: 0px;
-  min-height: calc(100dvh - var(--phone-tabs-height, 0px));
   background: var(--surface);
 }
 

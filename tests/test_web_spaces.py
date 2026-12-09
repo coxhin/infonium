@@ -13,12 +13,14 @@ from tests.service import App
 # served, against the service with its stand-ins. Beside the sidebar, at 1600 pixels, a switch
 # between spaces shows the reading space again where it was left, adds one step to the tab's
 # history, which Back and Forward walk, and asks nothing of the service once a space was shown;
-# the settings page leads back to the reading space as it was left too. In one column, where the
-# window scrolls, the settings page does so as well, and Back past it.
+# the settings page leads back to the reading space as it was left too. On the phone's layout, where
+# the window scrolls, the reading tab does so as it comes back from the settings tab, and Back past
+# them.
 APP_PORT = 9054
 # How long a space takes to ask what it shows the first time and to draw it.
 SETTLE_MILLISECONDS = 1000
 WINDOW = ViewportSize(width=1600, height=1000)
+# The widest window the phone's layout takes.
 ONE_COLUMN = ViewportSize(width=1024, height=768)
 MODELS_GROUP = "#/settings/models"
 # The press at the sidebar's foot that opens the settings page, by its name in either language.
@@ -154,8 +156,8 @@ def keeps_the_reading_space(page: Page, base: str, item: str) -> None:
 
 
 def keeps_the_reading_space_in_one_column(page: Page, base: str, item: str) -> None:
-    # The settings page reached as 去设置 reaches it, from the reader's place, and left by
-    # 「← 回到阅读」, opened from the page's bar; then Back to it and Back again.
+    # The settings tab reached as 去设置 reaches it, from the reader's place, and left by the
+    # reading tab, the phone's way back; then Back to it and Back again.
     item_link = f"#/items/{item}"
     page.set_viewport_size(ONE_COLUMN)
     page.goto(f"{base}/{item_link}")
@@ -169,11 +171,10 @@ def keeps_the_reading_space_in_one_column(page: Page, base: str, item: str) -> N
     page.evaluate("(link) => { location.hash = link; }", MODELS_GROUP)
     page.wait_for_function("(link) => location.hash === link", arg=MODELS_GROUP)
     page.wait_for_timeout(SETTLE_MILLISECONDS)
-    page.locator(".space-bar .sidebar-opener").click()
-    page.locator(".settings-back").click()
+    page.locator(".tab-bar a").nth(READ).click()
     page.wait_for_function("(link) => location.hash === link", arg=item_link)
     page.wait_for_timeout(SETTLE_MILLISECONDS)
-    assert top_line(page) == line, "「← 回到阅读」 did not find the reader where it was"
+    assert top_line(page) == line, "the reading tab did not find the reader where it was"
     for link in (MODELS_GROUP, item_link):
         page.go_back()
         page.wait_for_function("(link) => location.hash === link", arg=link)

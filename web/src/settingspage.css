@@ -55,10 +55,6 @@
    which scrolls it: the group's name is its title, under the bar with ‹ (phone.css), as large as a
    title under a layer's bar is. */
 @media (width <= 64rem) {
-  .settings-pane {
-    min-height: calc(100dvh - var(--phone-tabs-height, 0px));
-  }
-
   .settings-bar {
     position: static;
     height: auto;

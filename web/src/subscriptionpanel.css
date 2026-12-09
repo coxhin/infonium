@@ -283,7 +283,6 @@
    the place of its close press (phone.css), and its head under it starts closer. */
 @media (width <= 64rem) {
   .subscription-panel {
-    min-height: calc(100dvh - var(--phone-tabs-height, 0px));
     overflow: visible;
     border-left: 0;
   }

@@ -203,21 +203,27 @@
 
 /* The panes of a tab: one layer's on show, the others' cut to nothing, laid out as they were
    inside, out of sight and out of reach, as a space hidden in one column is (spaces.css). The
-   layer that comes on show fades in. */
-.space[data-space="read"]:not([data-layer="1"]) > .phone-home,
-.space[data-space="read"]:not([data-layer="add"]) > .import-layer,
-.space[data-space="read"]:not([data-layer="2"]) > .library,
-.space[data-space="read"]:not([data-layer="3"]) > :is(main, .side),
-.space[data-space="notes"]:not([data-layer="1"]) .notes-space > .phone-home,
-.space[data-space="notes"]:not([data-layer="2"]) .notes-space > .notes-list,
-.space[data-space="notes"]:not([data-layer="3"]) .notes-space > :is(.notes-middle, .notes-beside),
-.space[data-space="subscriptions"]:not([data-layer="1"]) .subscriptions-space > .phone-home,
-.space[data-space="subscriptions"]:not([data-layer="2"]) .subscriptions-space > .feeds-main,
+   layer that comes on show fades in. A space has layers on the phone alone. */
+.space[data-space="read"][data-layer]:not([data-layer="1"]) > .phone-home,
+.space[data-space="read"][data-layer]:not([data-layer="add"]) > .import-layer,
+.space[data-space="read"][data-layer]:not([data-layer="2"]) > .library,
+.space[data-space="read"][data-layer]:not([data-layer="3"]) > :is(main, .side),
+.space[data-space="notes"][data-layer]:not([data-layer="1"]) .notes-space > .phone-home,
+.space[data-space="notes"][data-layer]:not([data-layer="2"]) .notes-space > .notes-list,
+.space[data-space="notes"][data-layer]:not([data-layer="3"])
+  .notes-space
+  > :is(.notes-middle, .notes-beside),
+.space[data-space="subscriptions"][data-layer]:not([data-layer="1"])
+  .subscriptions-space
+  > .phone-home,
+.space[data-space="subscriptions"][data-layer]:not([data-layer="2"])
+  .subscriptions-space
+  > .feeds-main,
 .space[data-space="subscriptions"]:is([data-layer="1"], [data-layer="2"])
   .subscriptions-space
   > .subscription-panel,
-.space[data-space="settings"]:not([data-layer="1"]) .phone-home,
-.space[data-space="settings"]:not([data-layer="2"]) .settings-pane {
+.space[data-space="settings"][data-layer]:not([data-layer="1"]) .phone-home,
+.space[data-space="settings"][data-layer]:not([data-layer="2"]) .settings-pane {
   height: 0;
   min-height: 0;
   margin: 0;
@@ -292,8 +298,23 @@ html:has(.app[data-space="read"][data-layer="3"] .reading-head:focus-within) {
   bottom: var(--phone-tabs-height, 0px);
 }
 
-/* The reader of the third layer is as tall as the window leaves it above what covers its foot, so
-   that the column beside it stands at the foot of the window under a short text too. */
+/* Each layer is at least as tall as the window leaves it above the tab bar, on its own ground, so
+   that no blank stands under a short one. The reader of the third layer is as tall as the window
+   leaves it above what covers its foot, so that the column beside it stands at the foot of the
+   window under a short text too. */
+.space[data-layer]
+  :is(
+    .phone-home,
+    .import-layer,
+    .library,
+    .notes-list,
+    .feeds-main,
+    .subscription-panel,
+    .settings-pane
+  ) {
+  min-height: calc(100dvh - var(--phone-tabs-height, 0px));
+}
+
 .space[data-layer="3"] > main {
   min-height: calc(100dvh - var(--foot-covers, 0px));
 }

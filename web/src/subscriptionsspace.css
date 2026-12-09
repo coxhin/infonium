@@ -184,8 +184,8 @@
 
 /* On the phone the window scrolls the space, which flows as a page does: the scopes on the first
    layer, the list of one on the second, under the bar with ‹ and 选择, and the panel on the third.
-   The list stands alone on its layer, as tall as the window leaves it above the tab bar, or above
-   the bar that acts on the subscriptions chosen; its scope's name is the layer's title, as large as
+   The list stands alone on its layer, as tall as the window leaves it above the tab bar (phone.css)
+   and its foot clear of the bar that acts on the subscriptions chosen; its scope's name is the layer's title, as large as
    a title under a layer's bar is, with how many it holds after it, and the filter takes the width
    of the window. Its rows reach the window's edges. */
 @media (width <= 64rem) {
@@ -195,7 +195,6 @@
   }
 
   .feeds-main {
-    min-height: calc(100dvh - var(--phone-tabs-height, 0px));
     overflow: visible;
     padding: 0 0 2rem;
   }

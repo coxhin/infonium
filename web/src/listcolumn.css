@@ -180,12 +180,11 @@
 }
 
 /* On the phone the list stands alone on its layer, on the reader's ground, as tall as the window
-   leaves it above the tab bar, so that nothing but the list stands under a short one. Its head is
-   the layer's title, as large as a title under a layer's bar is (phone.css), and wraps where it is
+   leaves it above the tab bar (phone.css), so that nothing but the list stands under a short one.
+   Its head is the layer's title, as large as a title under a layer's bar is, and wraps where it is
    long. */
 @media (width <= 64rem) {
   .space > .library {
-    min-height: calc(100dvh - var(--phone-tabs-height, 0px));
     overflow: visible;
     background: var(--surface);
   }

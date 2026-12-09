@@ -446,7 +446,6 @@
      above the tab bar; its scope's name is the layer's title, as large as a title under a layer's
      bar is, and ＋ at the bar's right is in the accent's colour. */
   .notes-list {
-    min-height: calc(100dvh - var(--phone-tabs-height, 0px));
     border-right: 0;
     background: var(--surface);
   }
