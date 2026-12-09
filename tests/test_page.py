@@ -42,6 +42,7 @@ from infonium.htmlpage import IS_HIDDEN_BY_STYLE
 from infonium.library import LOCAL_OWNER, Link, Subscribed
 from infonium.pagepass import issued_pass, pass_key
 from tests import service
+from tests.built_app import built_into
 from tests.pdf_engine_standin import PDF_DATA
 from tests.service import FILLER, LEDGER, REVISED, SITE, App, stand
 
@@ -2157,12 +2158,33 @@ def begins_with_its_item_its_policy_and_its_address(app: App, shape: str) -> Non
     assert later == ([], []), f"with {shape}, the page's own {later} is left"
 
 
+# A host apart that serves kept pages, as the setting names it.
+ORIGIN_APART = "https://orig.infonium.example"
+
+
 def test_the_apps_own_page_lets_its_frames_show_nothing_but_infoniums_pages() -> None:
     # A page in a frame that may run scripts may also have another take its place, which a
     # frame without them may not, and which no policy of the page's own forbids.
     index = (WEB / "index.html").read_text("utf-8")
     [policy] = [csp_directives(named["content"]) for named in policies_of(index)[:1]]
     assert policy.get("frame-src") == ["'self'"], f"the app's frames may show {policy}"
+
+
+@pytest.mark.parametrize(
+    ("page_origin", "frames"),
+    [("", ["'self'"]), (ORIGIN_APART, ["'self'", ORIGIN_APART])],
+    ids=["one-host", "page-host"],
+)
+def test_the_built_app_lets_its_frames_show_its_own_pages_and_the_page_hosts_alone(
+    tmp_path: Path, page_origin: str, frames: list[str]
+) -> None:
+    # As the bundler builds it, with no page host set apart and with one.
+    built = built_into(tmp_path, PAGES_PORT, page_origin)
+    index = (built / "index.html").read_text("utf-8")
+    [policy] = [csp_directives(named["content"]) for named in policies_of(index)[:1]]
+    assert policy.get("frame-src") == frames, (
+        f"built with {page_origin!r}, frames may show {policy}"
+    )
 
 
 def snapshot_of(app: App, item_id: str) -> str:

@@ -22,9 +22,15 @@ START_SECONDS = 10.0
 POLL_SECONDS = 0.01
 
 
-def built_into(folder: Path, port: int) -> Path:
-    # The app as `vite build` makes it; the bundler is told the port it would ask the service on.
-    # A build that fails fails the test with what vite said.
+# The setting of the host that serves kept pages apart, which the bundler writes into the app's
+# policy (vite.config.ts), from the environment before the repository's .env file.
+PAGE_ORIGIN_SETTING = "INFONIUM_PAGE_ORIGIN"
+
+
+def built_into(folder: Path, port: int, page_origin: str = "") -> Path:
+    # The app as `vite build` makes it; the bundler is told the port it would ask the service on,
+    # and the page host's origin, none by default, whatever the repository's .env file says. A
+    # build that fails fails the test with what vite said.
     node = shutil.which("node")
     vite = WEB / "node_modules" / "vite" / "bin" / "vite.js"
     if node is None or not vite.exists():
@@ -32,7 +38,7 @@ def built_into(folder: Path, port: int) -> Path:
     built = subprocess.run(
         [node, str(vite), "build", "--outDir", str(folder), "--emptyOutDir", "--logLevel", "warn"],
         cwd=WEB,
-        env={**os.environ, "API_PORT": str(port)},
+        env={**os.environ, "API_PORT": str(port), PAGE_ORIGIN_SETTING: page_origin},
         capture_output=True,
         text=True,
     )
