@@ -18,8 +18,8 @@
 }
 
 .list-views .seg > button {
-  padding-inline: 0.5rem;
-  font-size: var(--fs-s);
+  padding-inline: 0.375rem;
+  font-size: var(--fs-xs);
 }
 
 /* A row's flash, under the line on its item and part of what the row opens: as wide as the
