@@ -1,10 +1,19 @@
 // What the reader does to move in what they read, or to point elsewhere, as a press on a citation
 // does: after it, the place is theirs.
-export const READER_INPUT = ["wheel", "touchmove", "keydown", "pointerdown"];
+export const READER_INPUT = ["wheel", "touchmove", "keydown", "pointerdown"] as const;
+export type ReaderInput = (typeof READER_INPUT)[number];
 
-// What hears everything that happens in the window: the window, and the document of each frame in
-// it, which alone is told of what happens there, as in a web page kept as it was.
+// The window is told nothing of what happens in the frame of a kept page, whose page has an origin
+// of its own: its agent tells the reader of the reader's input there (pagetalk.ts), which tells it
+// here, as an event of the same kind.
+const inFrames = /* @__PURE__ */ new EventTarget();
+
+export function heardInFrame(input: ReaderInput): void {
+  inFrames.dispatchEvent(new Event(input));
+}
+
+// What hears everything that happens in the window: the window, and what tells of the input in
+// its frames.
 export function hearingAll(): EventTarget[] {
-  const framed = [...document.querySelectorAll("iframe")].map((frame) => frame.contentDocument);
-  return [window, ...framed.filter((page) => page !== null)];
+  return [window, inFrames];
 }

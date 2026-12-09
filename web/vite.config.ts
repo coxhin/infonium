@@ -2,11 +2,59 @@ import react from "@vitejs/plugin-react";
 import { cpSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
-import { defineConfig, type Plugin } from "vite";
+import { fileURLToPath } from "node:url";
+import { defineConfig, loadEnv, type Plugin } from "vite";
 
 const apiPort = process.env.API_PORT;
 if (!apiPort) {
   throw new Error("API_PORT is not set. Start the UI with `make dev` or `make ui`.");
+}
+
+// The origin of the host that serves kept pages, where one is set apart: the setting the service
+// reads (settings.page_origin), from the environment or the repository's .env file, the
+// environment first. The app's frames show pages from there as well as from the app's own origin.
+const PAGE_ORIGIN_SETTING = "INFONIUM_PAGE_ORIGIN";
+const REPOSITORY = fileURLToPath(new URL("..", import.meta.url));
+const WEB_PROTOCOLS = ["http:", "https:"];
+const FRAMES_ALLOWED = "frame-src 'self'";
+
+// The origin a setting names, where it names one as the service takes it: http or https, a host,
+// and a port where need be, with no path; none where it is not set.
+function pageOrigin(given: string | undefined): string | undefined {
+  if (given === undefined || given === "") {
+    return undefined;
+  }
+  const address = URL.parse(given);
+  if (
+    address === null ||
+    !WEB_PROTOCOLS.includes(address.protocol) ||
+    address.pathname !== "/" ||
+    address.search !== "" ||
+    address.hash !== "" ||
+    address.username !== "" ||
+    address.password !== ""
+  ) {
+    throw new Error(
+      `${PAGE_ORIGIN_SETTING}=${given} is not the origin of a web site: give http:// or ` +
+        "https:// and a host, with a port if need be, and no path, as https://orig.example.com",
+    );
+  }
+  return address.origin;
+}
+
+// Writes the page host's origin into the policy of the app's page, beside its own.
+function framesAllowed(origin: string | undefined): Plugin {
+  return {
+    name: "infonium-frames-allowed",
+    transformIndexHtml(html) {
+      if (!html.includes(FRAMES_ALLOWED)) {
+        throw new Error(`index.html no longer says ${FRAMES_ALLOWED}, where the page host goes.`);
+      }
+      return origin === undefined
+        ? html
+        : html.replace(FRAMES_ALLOWED, `${FRAMES_ALLOWED} ${origin}`);
+    },
+  };
 }
 
 // The files pdf.js fetches as a PDF needs them, by their folders in its package: character maps,
@@ -39,8 +87,14 @@ function rendererFiles(): Plugin {
   };
 }
 
-export default defineConfig({
-  plugins: [react(), rendererFiles()],
+export default defineConfig(({ mode }) => ({
+  plugins: [
+    react(),
+    rendererFiles(),
+    framesAllowed(
+      pageOrigin(loadEnv(mode, REPOSITORY, PAGE_ORIGIN_SETTING)[PAGE_ORIGIN_SETTING]),
+    ),
+  ],
   server: {
     proxy: {
       "/api": {
@@ -60,4 +114,4 @@ export default defineConfig({
       },
     },
   },
-});
+}));

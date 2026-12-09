@@ -1,4 +1,11 @@
-import { createContext, useContext, useState, type ReactNode } from "react";
+import {
+  createContext,
+  useContext,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import { keepingStanding } from "./placekeeping";
 import { useRememberedSideFolding } from "./remembered";
 import { Sign } from "./signs";
@@ -41,14 +48,32 @@ export function SideFoldProvider({ children }: { children: ReactNode }) {
   const [asked, setAsked] = useState(false);
   const roomy = useRoomBeside();
   const folded = !asked && (chosen === undefined ? !roomy : chosen === "folded");
+  // The folding last asked for, until the column has come to it: a change may wait for a kept
+  // page to say where the reader stands, and a press meanwhile turns from what was asked, not
+  // from what is drawn, so that two presses end where they began.
+  const coming = useRef<boolean | undefined>(undefined);
+  useLayoutEffect(() => {
+    if (coming.current === folded) {
+      coming.current = undefined;
+    }
+  });
+  const comesTo = () => coming.current ?? folded;
   const fold: SideFold = {
     folded,
-    toggle: () =>
+    toggle: () => {
+      const folding = !comesTo();
+      coming.current = folding;
       keepingStanding(() => {
         setAsked(false);
-        setChosen(folded ? "unfolded" : "folded");
-      }),
-    unfoldAsked: () => folded && keepingStanding(() => setAsked(true)),
+        setChosen(folding ? "folded" : "unfolded");
+      });
+    },
+    unfoldAsked: () => {
+      if (comesTo()) {
+        coming.current = false;
+        keepingStanding(() => setAsked(true));
+      }
+    },
     stay: () => (chosen === undefined ? !isRoomBeside() : chosen === "folded") && setAsked(true),
   };
   return <SideFoldContext value={fold}>{children}</SideFoldContext>;

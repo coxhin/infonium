@@ -129,6 +129,14 @@ def pytest_runtest_setup(item: pytest.Item) -> None:
             pytest.skip(f"{', '.join(missing)} not found: {SETTING_HINT[marker]}")
 
 
+@pytest.fixture(autouse=True)
+def no_page_host(monkeypatch: pytest.MonkeyPatch) -> None:
+    # The app's own host serves the kept pages, even where the shell that runs the tests names a
+    # page host of its own, which the service read once, as it was imported. A build of the app
+    # is told the page host it is built for (built_app.py), and a test that needs one names it.
+    monkeypatch.setattr(api.settings, "page_origin", None)
+
+
 @pytest.fixture
 def chrome() -> Path:
     found = found_program(APP_SETTINGS.browser)

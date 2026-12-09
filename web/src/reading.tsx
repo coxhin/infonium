@@ -8,7 +8,7 @@ import { SelectionActions } from "./selectionactions";
 import { NO_MARKING, type Marking, type Selected } from "./marking";
 import { placesOf, surfaceOf, timePlaces } from "./places";
 import { Clock, Player } from "./player";
-import { endGlow } from "./glowing";
+import { endGlow } from "./readerglow";
 import { checkAnchor, scrollerAround } from "./reader";
 import { ReaderPane } from "./readerpane";
 import { useModelChoice } from "./modelchoice";

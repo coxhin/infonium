@@ -9,6 +9,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 from infonium.document import WEB_SCHEMES
 from infonium.language_model import GlmReasoning, WireApi
 from infonium.languages import language_by_name_or_tag
+from infonium.pagepass import WebOrigin
 
 NO_INSTANCE = "no_rsshub_instance"
 NOT_AN_INSTANCE = (
@@ -33,6 +34,11 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="INFONIUM_")
 
     data_dir: Path = Path("data")
+    # The origin of the host that serves the web pages items were read from, as a frame of the
+    # reader shows them, and nothing else, as https://orig.example.com; none, the app's own host
+    # serves them. The reader's browser must reach it as it reaches the app. The UI's build reads
+    # the same setting (web/vite.config.ts), to let the app's frames show pages from there.
+    page_origin: WebOrigin | None = None
     # Whether infonium serves several people, each signed in to an account of their own: off,
     # it serves one person without signing in, and every request is the owner local's.
     accounts: bool = False

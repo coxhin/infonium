@@ -1,5 +1,5 @@
 import { unitOffset, unitOffsets } from "./blocktext";
-import { FORMULA_ATTRIBUTE } from "./formula";
+import { FORMULA_ATTRIBUTE } from "./formulaattribute";
 import { wordsNow, type Words } from "./words";
 
 // How the words of a block, or of its translation, lie in the element that draws them: the

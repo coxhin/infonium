@@ -4,7 +4,7 @@ from typing import Any
 from urllib.parse import urlparse
 
 import pytest
-from playwright.sync_api import Browser, Locator, Page, ViewportSize, sync_playwright
+from playwright.sync_api import Browser, Frame, Locator, Page, ViewportSize, sync_playwright
 from pydantic import BaseModel
 
 from tests.built_app import app_and_service, built_into, listening
@@ -58,8 +58,10 @@ SCROLLER = """() => {
 READER_TOP = f"() => ({SCROLLER})().scrollTop"
 READER_FURTHEST = f"() => {{ const s = ({SCROLLER})(); return s.scrollHeight - s.clientHeight; }}"
 SCROLL_READER = f"(top) => {{ ({SCROLLER})().scrollTop = top; }}"
-FRAME_TOP = "() => document.querySelector('.webpage-frame').contentWindow.scrollY"
-SCROLL_FRAME = "(top) => document.querySelector('.webpage-frame').contentWindow.scrollTo(0, top)"
+# The kept page's scroll and a scroll of it, read and made in its own frame, as the seal leaves
+# the app no way into it.
+FRAME_TOP = "() => scrollY"
+SCROLL_FRAME = "(top) => scrollTo(0, top)"
 # Whether an element stands whole in what the pane shows between the reader's head and its status
 # line.
 UNCOVERED = """(element) => {
@@ -142,6 +144,11 @@ def original_on_show(page: Page) -> None:
     page.wait_for_timeout(SETTLE_MILLISECONDS)
 
 
+def kept_frame(page: Page) -> Frame:
+    [frame] = [frame for frame in page.frames if urlparse(frame.url).path.endswith("/page")]
+    return frame
+
+
 def same(first: float, second: float) -> bool:
     return abs(first - second) <= SAME
 
@@ -162,13 +169,13 @@ def keeps_the_originals_place(page: Page, base: str, item: str, size: ViewportSi
     # room 原件 leaves it; 文本 shown, and 原件 again.
     opened(page, base, item, size)
     original_on_show(page)
-    page.evaluate(SCROLL_FRAME, FRAME_PLACE)
+    kept_frame(page).evaluate(SCROLL_FRAME, FRAME_PLACE)
     scrolled_to_the_middle(page)
-    left = (reader_top(page), page.evaluate(FRAME_TOP))
+    left = (reader_top(page), kept_frame(page).evaluate(FRAME_TOP))
     assert left[1] == FRAME_PLACE, "the kept page did not scroll in its frame"
     show(page, TEXT)
     show(page, ORIGINAL)
-    back = (reader_top(page), page.evaluate(FRAME_TOP))
+    back = (reader_top(page), kept_frame(page).evaluate(FRAME_TOP))
     assert same(back[0], left[0]) and same(back[1], left[1]), (
         f"at {size}, 原件 left with the reader and its page at {left} came back at {back}"
     )

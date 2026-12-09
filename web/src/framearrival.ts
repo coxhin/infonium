@@ -15,19 +15,21 @@ const ASKED_AGAIN_MS = 20_000;
 // its empty document. While the frame shows nothing, the service is asked every few seconds, one
 // request at a time, whether it can be reached. Not reached twice in a row, the page did not
 // arrive, as other browsers tell at once. Reached, the page, which may have been lost on the way,
-// is asked for again after a while, once; and where it still does not come, it did not arrive.
-// `onUnarrived` is told so, once. `shows` looks at the frame before each request, as the frames
-// the browser draws look at it, since a tab out of sight draws none.
+// is asked for again after a while, once, by `askAgain`; and where it still does not come, it did
+// not arrive. `onUnarrived` is told so, once. `shows` tells whether the page has arrived, as its
+// agent has said hello, and is asked before each request; a page that goes after it arrived, as
+// when the frame is loaded again, is watched for anew.
 export function useFrameArrival(
   watching: boolean,
   itemId: string,
   frame: RefObject<HTMLIFrameElement | null>,
   shows: () => boolean,
+  askAgain: () => void,
   onUnarrived: () => void,
 ): void {
-  const latest = useRef({ shows, onUnarrived });
+  const latest = useRef({ shows, askAgain, onUnarrived });
   useLayoutEffect(() => {
-    latest.current = { shows, onUnarrived };
+    latest.current = { shows, askAgain, onUnarrived };
   });
   useEffect(() => {
     if (!watching) {
@@ -46,8 +48,12 @@ export function useFrameArrival(
       }
     }
     const probes = setInterval(() => {
+      // A page that has arrived may go again, as when the frame is loaded again: its arrival is
+      // watched from the last time it was seen.
       if (latest.current.shows()) {
-        clearInterval(probes);
+        since = Date.now();
+        askedAgain = false;
+        unreached = 0;
         return;
       }
       if (probing) {
@@ -74,8 +80,7 @@ export function useFrameArrival(
             }
             askedAgain = true;
             since = Date.now();
-            // Setting the frame's address again asks for its page again.
-            element.src = element.src;
+            latest.current.askAgain();
           },
           (error: unknown) => {
             // A request that was answered, by the service or a gateway before it, tells that the

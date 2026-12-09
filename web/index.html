@@ -4,8 +4,10 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="referrer" content="no-referrer" />
-    <!-- The app's frames show infonium's own pages alone: a kept page (webpage.tsx) that would
-         have another site's page take its place is refused it. -->
+    <!-- The app's frames show infonium's own pages alone, from the app's origin or from the
+         host that serves kept pages where one is set apart, whose origin vite.config.ts writes
+         after 'self' from INFONIUM_PAGE_ORIGIN: a kept page (webpage.tsx) that would have
+         another site's page take its place is refused it. -->
     <meta http-equiv="Content-Security-Policy" content="frame-src 'self'" />
     <!-- The app's mark (brand.tsx) as the window's icon. An icon cannot read the stylesheet's
          variables, so favicon.svg repeats the values of --brand-line, --brand-pages and

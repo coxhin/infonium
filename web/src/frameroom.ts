@@ -1,6 +1,10 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
-import { READER_INPUT } from "./hearing";
+import { useLayoutEffect, useState, type RefObject } from "react";
+import type { Room } from "./pagemessages";
 import { READER, scrollerOf, scrolls, uncovered, viewOf } from "./scrolling";
+
+// Where the frame of a kept page stands in the reader's window: how tall it is, the room the window
+// shows of it, which the page's agent brings a passage into (pageagent/pageroom.ts), and the reader
+// brought to the top of the window where that scrolls.
 
 // A frame never shorter than this, in pixels, however little of the window is left for it:
 // enough for a few lines of a page. A phone in one column, 390 by 844 pixels with the column
@@ -10,57 +14,9 @@ const SHORTEST_FRAME = 160;
 // passage in; the whole frame is taken instead.
 const LEAST_ROOM = 20;
 
-// An element and where it stands in what the frame shows.
-type Place = { element: Element; top: number; height: number };
-
-function placeOf(element: Element): Place {
-  const place = element.getBoundingClientRect();
-  return { element, top: place.top, height: place.height };
-}
-
-// The place to keep while the content of the page's elements that hold blocks changes, which
-// moves one only with the elements before it and with its own height: that of the passage
-// pointed at, while it is in what the frame shows, and otherwise that of the first of those
-// elements, in the page's order, that reaches down into it.
-export function placeToKeep(
-  page: Document,
-  holders: string,
-  pointed: Element | null,
-): Place | undefined {
-  const shown = page.documentElement.clientHeight;
-  const place = pointed === null ? undefined : placeOf(pointed);
-  const inView = place !== undefined && place.top + place.height > 0 && place.top < shown;
-  if (inView && place.height > 0) {
-    return place;
-  }
-  for (const element of page.querySelectorAll(holders)) {
-    const held = placeOf(element);
-    if (held.height > 0 && held.top + held.height > 0) {
-      return held;
-    }
-  }
-  return undefined;
-}
-
-// Changes the page and keeps the reader where they were: the element whose place is kept is
-// put back where it stood, as large a share of it above the frame's top as before, as near as
-// its changed height allows.
-export function keepingPlace(before: Place | undefined, view: Window, change: () => void): void {
-  change();
-  if (before === undefined || !before.element.isConnected) {
-    return;
-  }
-  const share = before.height > 0 ? Math.min(1, Math.max(0, -before.top / before.height)) : 0;
-  const after = placeOf(before.element);
-  const shift = after.top + share * after.height - (before.top + share * before.height);
-  if (Math.abs(shift) >= 1) {
-    view.scrollBy({ top: shift, behavior: "instant" });
-  }
-}
-
 // The part of the frame, in the frame's own coordinates, that the window shows the reader: not
 // what lies above the reader's top or under what is held at the foot of the reader or the window.
-function roomInFrame(frame: HTMLIFrameElement): { top: number; bottom: number } {
+export function roomInFrame(frame: HTMLIFrameElement): Room {
   const top = frame.getBoundingClientRect().top + frame.clientTop;
   const room = {
     top: Math.max(top, viewOf(frame).top) - top,
@@ -75,36 +31,6 @@ export function bringReaderToTop(frame: HTMLIFrameElement): void {
   const reader = frame.closest(READER);
   if (reader !== null && scrollerOf(frame) === null) {
     scrollBy({ top: reader.getBoundingClientRect().top, behavior: "instant" });
-  }
-}
-
-// Brings the reader to the top of the window where the window scrolls, then puts the passage
-// in the middle of everything in the frame that scrolls around it, innermost first, and in the
-// page itself in the middle of the room the window shows of the frame. A passage larger than
-// the room is put at its start. The jumps are instant, as the reader's are.
-export function bringIntoFrame(frame: HTMLIFrameElement, view: Window, passage: Range): void {
-  bringReaderToTop(frame);
-  const room = roomInFrame(frame);
-  const page = view.document;
-  for (
-    let ancestor = passage.startContainer.parentElement;
-    ancestor !== null;
-    ancestor = ancestor.parentElement
-  ) {
-    const isPage = ancestor === page.scrollingElement;
-    const style = view.getComputedStyle(ancestor);
-    const place = passage.getBoundingClientRect();
-    const shown = isPage
-      ? new DOMRect(0, room.top, page.documentElement.clientWidth, room.bottom - room.top)
-      : ancestor.getBoundingClientRect();
-    if ((isPage || scrolls(style.overflowY)) && ancestor.scrollHeight > ancestor.clientHeight) {
-      const margin = Math.max(0, (shown.height - place.height) / 2);
-      ancestor.scrollBy({ top: place.top - shown.top - margin, behavior: "instant" });
-    }
-    if ((isPage || scrolls(style.overflowX)) && ancestor.scrollWidth > ancestor.clientWidth) {
-      const margin = Math.max(0, (shown.width - place.width) / 2);
-      ancestor.scrollBy({ left: place.left - shown.left - margin, behavior: "instant" });
-    }
   }
 }
 
@@ -154,106 +80,4 @@ export function useFrameHeight(
     };
   }, [frame, onShow]);
   return height;
-}
-
-// A scroll position this many pixels from the one infonium left is taken for another's.
-const MOVED = 1;
-
-// A passage brought into view is kept in view while the page's layout settles under it: the
-// page is parsed before its stylesheets, pictures and fonts arrive, and each of them moves
-// what follows it. The passage is brought into view again whenever the page changes its size
-// or something in it loads, until the reader scrolls, presses a key or points anywhere, in
-// the page or in the app around it, or anything else than infonium scrolls the page.
-export type Following = {
-  // Begins to follow a passage, or stops; called right after it is brought into view.
-  follow: (passage: Range | undefined) => void;
-  // Puts a passage in the place of the one followed, as when the page's content is written
-  // again and its place kept, while one is followed.
-  renew: (passage: Range) => void;
-};
-
-function scrollTopOf(view: Window | undefined): number | undefined {
-  return view?.document.scrollingElement?.scrollTop;
-}
-
-export function usePassageFollowed(
-  frame: RefObject<HTMLIFrameElement | null>,
-  view: Window | undefined,
-  onShow: boolean,
-): Following {
-  const followed = useRef<Range>(undefined);
-  // Where infonium last left the page's scroll.
-  const left = useRef<number>(undefined);
-  const shownView = useRef<Window>(undefined);
-  shownView.current = view;
-  useEffect(() => {
-    const element = frame.current;
-    if (view === undefined || element === null || !onShow) {
-      return;
-    }
-    const shown = view;
-    const page = shown.document;
-    let pending = 0;
-    function bringAgain() {
-      if (followed.current === undefined || pending !== 0) {
-        return;
-      }
-      pending = requestAnimationFrame(() => {
-        pending = 0;
-        if (followed.current !== undefined && element !== null && element.isConnected) {
-          bringIntoFrame(element, shown, followed.current);
-          left.current = scrollTopOf(shown);
-        }
-      });
-    }
-    function leave() {
-      followed.current = undefined;
-    }
-    function scrolled() {
-      const top = scrollTopOf(shown);
-      if (top !== undefined && left.current !== undefined && Math.abs(top - left.current) > MOVED) {
-        leave();
-      }
-    }
-    const resized = new ResizeObserver(bringAgain);
-    resized.observe(page.documentElement);
-    if (page.body !== null) {
-      resized.observe(page.body);
-    }
-    resized.observe(element);
-    page.addEventListener("load", bringAgain, true);
-    page.fonts.addEventListener("loadingdone", bringAgain);
-    const input = { capture: true, passive: true };
-    for (const kind of READER_INPUT) {
-      page.addEventListener(kind, leave, input);
-      addEventListener(kind, leave, input);
-    }
-    shown.addEventListener("scroll", scrolled, { passive: true });
-    return () => {
-      cancelAnimationFrame(pending);
-      resized.disconnect();
-      page.removeEventListener("load", bringAgain, true);
-      page.fonts.removeEventListener("loadingdone", bringAgain);
-      for (const kind of READER_INPUT) {
-        page.removeEventListener(kind, leave, input);
-        removeEventListener(kind, leave, input);
-      }
-      shown.removeEventListener("scroll", scrolled);
-    };
-  }, [frame, view, onShow]);
-  return useMemo(
-    () => ({
-      follow: (passage) => {
-        followed.current = passage;
-        left.current = scrollTopOf(shownView.current);
-      },
-      renew: (passage) => {
-        if (followed.current !== undefined) {
-          followed.current = passage;
-          left.current = scrollTopOf(shownView.current);
-        }
-      },
-    }),
-    [],
-  );
 }

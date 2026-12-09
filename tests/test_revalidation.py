@@ -11,12 +11,16 @@ from tests.service import App, article
 
 # A version that names no answer the service gave.
 NO_SUCH_VERSION = 'W/"0"'
+# The origin of the app that shows a kept page, as the reader names it.
+APP_ORIGIN = "http://testserver"
 COMPRESSED = "gzip"
 
 
-def answers_of(item_id: str) -> list[str]:
+def answers_of(app: App, item_id: str) -> list[str]:
     # The addresses a reader that shows a read web page asks for, but its pictures, which are
-    # kept a year without asking.
+    # kept a year without asking: the page among them at the address, with its pass, that the
+    # page's blocks give.
+    placing = app.client.get(f"/api/items/{item_id}/page/blocks?origin={APP_ORIGIN}")
     return [
         "/api/items",
         f"/api/items/{item_id}",
@@ -24,13 +28,13 @@ def answers_of(item_id: str) -> list[str]:
         f"/api/items/{item_id}/revisions",
         f"/api/items/{item_id}/highlights",
         f"/api/items/{item_id}/source",
-        f"/api/items/{item_id}/page",
+        placing.json()["address"],
     ]
 
 
 def test_an_answer_the_browser_holds_is_not_sent_again(app: App) -> None:
     item_id = app.read("/reader")
-    for path in answers_of(item_id):
+    for path in answers_of(app, item_id):
         given = app.client.get(path)
         assert given.status_code == HTTPStatus.OK and "etag" in given.headers, (
             f"{path} was answered without the version of its answer: {given.status_code}"

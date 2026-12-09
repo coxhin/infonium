@@ -1,14 +1,10 @@
 import { useEffect, useMemo, useSyncExternalStore } from "react";
 import type { ItemDocument } from "./client";
+import { FORMULA_ATTRIBUTE } from "./formulaattribute";
 import "./formula.css";
 
 // Formulas are set by KaTeX, as HTML in its own fonts, from the LaTeX a document holds. A
 // formula KaTeX cannot set is shown as its LaTeX.
-
-// What tells a formula in the page from text: the element that draws it carries its LaTeX in
-// this attribute, and the code that resolves anchors takes that element for one piece of the
-// block's text, its LaTeX, every offset of which lies at the element.
-export const FORMULA_ATTRIBUTE = "data-latex";
 
 // The pieces of a formula's text as KaTeX reads them: a command, which is a backslash and the
 // letters and @ that follow it, or a backslash and one other character, as \\ is; else one

@@ -1,19 +1,8 @@
-import type { Block, Mark, Style } from "./client";
+import type { Block, Mark } from "./client";
 import { wordsNow, type Words } from "./words";
 
 // What the reader's own text and a web page written into both need of a block's text: its
-// offsets, its pieces between the ends of its marks, the element of each style, and the cells
-// of a table.
-
-// The element that draws each style of a mark.
-export const STYLE_ELEMENTS: Record<Style, string> = {
-  strong: "strong",
-  emphasis: "em",
-  underline: "u",
-  code: "code",
-  subscript: "sub",
-  superscript: "sup",
-};
+// offsets, its pieces between the ends of its marks, and the cells of a table.
 
 // The protocol counts offsets in Unicode code points. Strings and DOM ranges count UTF-16
 // units, and the two part ways after any character outside the Basic Multilingual Plane.

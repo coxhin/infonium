@@ -1,7 +1,8 @@
 import { createElement, Fragment, type CSSProperties, type ReactNode } from "react";
-import { cellTexts, cutAtMarks, STYLE_ELEMENTS } from "./blocktext";
+import { cellTexts, cutAtMarks } from "./blocktext";
 import { pictureLink, type Block, type Mark } from "./client";
 import { Formula } from "./formula";
+import { STYLE_ELEMENTS } from "./styleelements";
 
 const BULLET = "•";
 export const BLOCK_ATTRIBUTE = "data-block";

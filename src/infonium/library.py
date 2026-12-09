@@ -999,6 +999,7 @@ class Library:
 
 class LibraryStore:
     def __init__(self, directory: Path) -> None:
+        self.directory = directory
         self.snapshots = directory / SNAPSHOT_DIRECTORY
         self.pictures = directory / PICTURE_DIRECTORY
         self.uploads = directory / UPLOAD_DIRECTORY

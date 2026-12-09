@@ -1,11 +1,10 @@
-import { FORMULA_ATTRIBUTE } from "./formula";
-import { READER } from "./scrolling";
+import { FORMULA_ATTRIBUTE } from "./formulaattribute";
 
 // How a passage pointed at is shown where it stands: a glow is drawn over it in the order it is
 // read, as a highlighter is drawn along a line, stays for a moment and fades away, so that the
 // reader's eye is led to the passage and along it, and the page is left as it was. Words glow
-// by the browser's highlights: here in the reader's window, and in the frame of a kept page
-// (pagewriter.ts) through a glow of its own. Boxes on a PDF's page glow by elements that are
+// by the browser's highlights: in the reader's window (readerglow.ts), and in a kept page through
+// a glow of its agent's (pageagent/pagewriter.ts). Boxes on a PDF's page glow by elements that are
 // drawn and fade by themselves (pageglow.tsx), over the same times and curves.
 
 // How long the glow takes to be drawn over the passage, how long from its start it stays whole,
@@ -67,12 +66,12 @@ export function levelRules(
 const PERCENT = 100;
 
 // The colour of a glow at a strength: the colour it has at its strongest, let through as far
-// as it is weaker. The reader's own glow and a kept page's (pagewriter.ts) are drawn in it.
+// as it is weaker. The reader's own glow and a kept page's are drawn in it.
 export function glowColour(colour: string, strength: number): string {
   return `color-mix(in srgb, ${colour} ${(strength * PERCENT).toFixed(1)}%, transparent)`;
 }
 
-// The glow lies above the reader's highlights (textmarks.ts, framehighlights.ts), so that it
+// The glow lies above the reader's highlights (textmarks.ts, pagehighlights.ts), so that it
 // stays the stronger where the two lie over each other.
 const GLOW_PRIORITY = 10;
 
@@ -314,33 +313,4 @@ export class Glow {
       this.level = level;
     }
   }
-}
-
-// The reader's own glow, drawn in its window in --glow, which tokens.css names among the
-// reader's colours, and over the reader's words alone, as its highlights are (textmarks.css).
-const GLOW_PREFIX = "anchor";
-const readerGlow = new Glow({ registry: CSS.highlights, Highlight });
-const rules = new CSSStyleSheet();
-rules.replaceSync(
-  levelRules(
-    GLOW_PREFIX,
-    (strength) => `background-color: ${glowColour("var(--glow)", strength)}; color: inherit;`,
-    READER,
-  ),
-);
-document.adoptedStyleSheets = [...document.adoptedStyleSheets, rules];
-
-// Ends the glow on show, if one is.
-export function endGlow(): void {
-  readerGlow.end();
-}
-
-// Makes the words of the ranges glow, and ends the glow before it.
-export function glowOver(ranges: Range[]): void {
-  readerGlow.begin(ranges, GLOW_PREFIX);
-}
-
-// Puts the glow on show over these ranges instead, as far as it has come.
-export function relight(ranges: Range[]): void {
-  readerGlow.relight(ranges);
 }

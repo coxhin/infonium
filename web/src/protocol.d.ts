@@ -417,7 +417,8 @@ export interface paths {
         post?: never;
         delete?: never;
         options?: never;
-        head?: never;
+        /** Item Page */
+        head: operations["item_page_api_items__item_id__page_head"];
         patch?: never;
         trace?: never;
     };
@@ -1569,6 +1570,11 @@ export interface components {
         /** PageBlocks */
         PageBlocks: {
             /**
+             * Address
+             * @description Where the page is served for the app of the origin asked for, with a pass that opens it for a day, on the host of its own that serves kept pages where there is one, and otherwise on this one. The page runs in a sandbox that gives it an origin of its own, and runs nothing but infonium's agent, which says hello to the frame's parent and then talks with it by messages over the port it is given.
+             */
+            address: string;
+            /**
              * Block Attribute
              * @description The name of the attribute that marks, in the served page, the element that holds the whole text of one block that is not a table, and nothing else a reader or the rest of the page needs. Its value is the block's number, and one element at most carries a number. The element's content may be replaced by the block's translation, and the element may be scrolled to. It holds no picture, control, formula, image map or stylesheet, and no words for a browser without scripts. The links, emphasis and line breaks inside it are part of the block's text, and the translation's marks and line breaks stand for them; a line break in the text or the translation is written into the page as a br element. Words that the page shows struck out are not part of the block's text, and go when the content is replaced, as they are left out of the text a reader reads. A place inside the element that the page's own links lead to, an element with an id, goes too: those links then lead nowhere. Where a block's text is only part of an element, the marked element is an infonium-run element added around that text, laid out inline.
              */
@@ -1578,11 +1584,6 @@ export interface components {
              * @description The name of the attribute that marks, in the served page, each cell of a table (a td, th or caption element) that holds one cell of a table block's text. Its value is three numbers parted by commas: the block's number, then the row and the cell within the row, counted from 0 as the block's text gives them when it is split at its row separator and each row at its cell separator. A cell of the block's text that says nothing has no element. A marked cell's content may be replaced by the translation of that cell of the block's text; it holds no picture, control, formula, image map or stylesheet, and no words for a browser without scripts. The translation of a table block is one text, which is split at the block's own row and cell separators into the cells that the marks name. The table itself carries no mark: a table block is scrolled to by its first marked cell.
              */
             cell_attribute: string;
-            /**
-             * Page Attribute
-             * @description The name of the attribute that the root element of the served page carries, with the item's id as its value. By it the reader knows that a frame holds this item's page and nothing else, such as an error page that a proxy sent in its place, or another item's page. The page's own use of the attribute is removed.
-             */
-            page_attribute: string;
             /**
              * Placed
              * @description The numbers of the blocks that the page shows in elements of their own: for a block that is not a table, the element that carries the block attribute; for a table, every cell of its text that says something, each in an element that carries the cell attribute. A block not listed has no element of its own in the page; a figure never has, since the words that describe a picture are not shown in a page.
@@ -3901,8 +3902,8 @@ export interface operations {
     item_page_api_items__item_id__page_get: {
         parameters: {
             query?: {
-                /** @description Whether the page is served so that Safari, too, lets the page that frames it listen to what happens in it: its sandbox then allows scripts, of which its policy lets none of the page's own run. Asked for by anything but a frame of infonium's own, it is served as it is without */
-                heard?: boolean;
+                /** @description The pass that GET /api/items/{item_id}/page/blocks gave in the page's address, which opens the page for a day; the page is refused with 403 where the pass is missing, forged or ended, opens another page, or is of an owner who no longer holds the item */
+                pass?: string | null;
             };
             header?: never;
             path: {
@@ -3930,6 +3931,76 @@ export interface operations {
                     "application/json": components["schemas"]["AccountRefusal"];
                 };
             };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Failure"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Failure"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    item_page_api_items__item_id__page_head: {
+        parameters: {
+            query?: {
+                /** @description The pass that GET /api/items/{item_id}/page/blocks gave in the page's address, which opens the page for a day; the page is refused with 403 where the pass is missing, forged or ended, opens another page, or is of an owner who no longer holds the item */
+                pass?: string | null;
+            };
+            header?: never;
+            path: {
+                item_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/html": string;
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountRefusal"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Failure"];
+                };
+            };
             /** @description Not Found */
             404: {
                 headers: {
@@ -3952,7 +4023,10 @@ export interface operations {
     };
     item_page_blocks_api_items__item_id__page_blocks_get: {
         parameters: {
-            query?: never;
+            query: {
+                /** @description The origin of the app that will show the page in a frame, as its location.origin names it: the page's pass names it, and only that origin may show the page in a frame */
+                origin: string;
+            };
             header?: never;
             path: {
                 item_id: string;

@@ -1,11 +1,15 @@
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
+from http import HTTPStatus
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import filelock
+import httpx2
 import pytest
 
+from infonium import api
 from infonium.library import (
     CUT_OFF,
     LOCAL_OWNER,
@@ -199,12 +203,97 @@ def test_a_page_of_another_site_may_not_change_the_library(app: App) -> None:
     assert app.client.get("/api/items").json() == [], "a refused request left an item"
     own = app.link(f"{SITE}/reader", **{"Sec-Fetch-Site": "same-origin"})
     here = app.link(f"{SITE}/xhtml", Origin="http://testserver")
-    listed = app.client.get("/api/items", headers={"Sec-Fetch-Site": "cross-site"})
-    assert [own.status_code, here.status_code, listed.status_code] == [200] * 3, (
-        "infonium's own page was refused, or another site may not read"
-    )
+    assert [own.status_code, here.status_code] == [200] * 2, "infonium's own page was refused"
     app.settled(own.json()["id"])
     app.settled(here.json()["id"])
+
+
+# How a browser tells, by Fetch Metadata, what a page asks of infonium: a link followed and a
+# frame opened are navigations, which open a page; a picture, a stylesheet and a script's fetch
+# are not, nor is what a page puts in a plugin's place, though the browser navigates to it.
+OPENED = {
+    "a link followed": {"Sec-Fetch-Mode": "navigate", "Sec-Fetch-Dest": "document"},
+    "a frame opened": {"Sec-Fetch-Mode": "navigate", "Sec-Fetch-Dest": "iframe"},
+}
+ASKED = {
+    "a picture": {"Sec-Fetch-Mode": "no-cors", "Sec-Fetch-Dest": "image"},
+    "a stylesheet": {"Sec-Fetch-Mode": "no-cors", "Sec-Fetch-Dest": "style"},
+    "a script's fetch": {"Sec-Fetch-Mode": "cors", "Sec-Fetch-Dest": "empty"},
+    "an embed": {"Sec-Fetch-Mode": "navigate", "Sec-Fetch-Dest": "embed"},
+    "an object": {"Sec-Fetch-Mode": "navigate", "Sec-Fetch-Dest": "object"},
+    "a request that tells no more": {},
+}
+OTHER_SITES = ("cross-site", "same-site")
+OWN_SITES = ("same-origin", "none")
+ASKING_METHODS = ("GET", "HEAD", "OPTIONS")
+
+
+def is_refused_as_another_sites(answer: httpx2.Response) -> bool:
+    # An answer to HEAD has no body to name the refusal by.
+    told = answer.request.method == "HEAD" or answer.json()["detail"] == api.OTHER_SITE
+    return answer.status_code == HTTPStatus.FORBIDDEN and told
+
+
+def test_a_page_of_another_site_asks_nothing_of_infonium_but_to_open_a_page(app: App) -> None:
+    for site in OTHER_SITES:
+        for opened, told in OPENED.items():
+            answer = app.client.get("/api/items", headers={"Sec-Fetch-Site": site, **told})
+            assert answer.status_code == HTTPStatus.OK, f"{opened} from a {site} page was refused"
+        for asked, told in ASKED.items():
+            for method in ASKING_METHODS:
+                headers = {"Sec-Fetch-Site": site, **told}
+                answer = app.client.request(method, "/api/items", headers=headers)
+                assert is_refused_as_another_sites(answer), (
+                    f"{asked} of a {site} page by {method} was answered {answer.status_code}"
+                )
+    for site in OWN_SITES:
+        for asked, told in (OPENED | ASKED).items():
+            answer = app.client.get("/api/items", headers={"Sec-Fetch-Site": site, **told})
+            assert answer.status_code == HTTPStatus.OK, f"{asked} of a {site} page was refused"
+    assert app.client.get("/api/items").status_code == HTTPStatus.OK, (
+        "a client that tells no site was refused"
+    )
+
+
+# Origins a browser may name where it tells no site, as it does not over plain HTTP to a named
+# host: another host's, and one that cannot be read as any host's.
+ORIGINS_ELSEWHERE = ("http://elsewhere.test:8000", "http://[::1")
+
+
+@pytest.mark.parametrize("origin", ORIGINS_ELSEWHERE)
+def test_where_no_site_is_told_another_origin_is_refused_only_what_would_change_the_library(
+    app: App, origin: str
+) -> None:
+    read = app.client.get("/api/items", headers={"Origin": origin})
+    assert read.status_code == HTTPStatus.OK, (
+        f"a GET of a page of {origin} that tells no site was answered {read.status_code}"
+    )
+    sent = app.link(f"{SITE}/reader", Origin=origin)
+    assert is_refused_as_another_sites(sent), (
+        f"a POST of a page of {origin} that tells no site was answered {sent.status_code}"
+    )
+    assert app.client.get("/api/items").json() == [], "a refused request left an item"
+
+
+def test_a_kept_page_is_opened_by_its_pass_whatever_page_asks_for_it(app: App) -> None:
+    item_id = app.read("/reader")
+    blocks = app.client.get(
+        f"/api/items/{item_id}/page/blocks", params={"origin": "http://testserver"}
+    ).json()
+    opened = urlsplit(blocks["address"])
+    page = f"{opened.path}?{opened.query}"
+    for site in OTHER_SITES:
+        for asked, told in (OPENED | ASKED).items():
+            headers = {"Sec-Fetch-Site": site, **told}
+            for method in api.PAGE_METHODS:
+                answer = app.client.request(method, page, headers=headers)
+                assert answer.status_code == HTTPStatus.OK, (
+                    f"{asked} of the kept page by {method} from a {site} page was refused"
+                )
+            sent = app.client.post(page, headers=headers)
+            assert is_refused_as_another_sites(sent), (
+                f"{asked} that posts to the kept page from a {site} page was not refused"
+            )
 
 
 @pytest.mark.parametrize(
