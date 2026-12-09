@@ -43,13 +43,19 @@ export type ReadPlace =
   | { kind: "fresh"; subscriptionId: string }
   | { kind: "item"; itemId: string; revision: number | undefined };
 
-// Where the notes space stands: a scope, with nothing open, or a note open, under the scope it
-// keeps.
-export type NotesPlace = { kind: "scope"; scope: NotesScope } | { kind: "note"; noteId: string };
+// Where the notes space stands: at its own address, which names no scope; a scope, with nothing
+// open; or a note open, under the scope it keeps. A computer shows the space at its own address
+// under 全部笔记, as it shows the scope of every note; a phone shows it as the tab's first layer,
+// the scopes to choose from, and the scope of every note as a list of its own (spaces.ts).
+export type NotesPlace =
+  | { kind: "none" }
+  | { kind: "scope"; scope: NotesScope }
+  | { kind: "note"; noteId: string };
 
-// Where the subscriptions space stands: a scope, with nothing open, or a subscription's panel
-// open, under the scope it keeps.
+// Where the subscriptions space stands, as the notes space does: at its own address, a scope, or a
+// subscription's panel open, under the scope it keeps.
 export type SubscriptionsPlace =
+  | { kind: "none" }
   | { kind: "scope"; scope: SubscriptionsScope }
   | { kind: "subscription"; subscriptionId: string };
 
@@ -78,7 +84,8 @@ const SETTINGS = "settings";
 const FOLDERS = "folders";
 const REVISIONS = "revisions";
 const NEW = "new";
-const READ_WORDS = ["all", "new", "unfiled"] as const;
+const ALL = "all";
+const READ_WORDS = [ALL, "new", "unfiled"] as const;
 const NOTES_WORDS = ["pinned", "recent", "unfiled", "uncited"] as const;
 const SUBSCRIPTIONS_WORDS = ["failed", "paused", "unfiled"] as const;
 
@@ -127,24 +134,23 @@ function readPlace(parts: string[]): ReadPlace | undefined {
   return undefined;
 }
 
-// The places of the notes space and of the subscriptions space are written alike: the space's
-// every-one scope as the space's own address, another scope as a word or a folder, and what is
-// open by its id.
+// The places of the notes space and of the subscriptions space are written alike: the space's own
+// address, a scope as a word or a folder, its every-one scope as `all`, and what is open by its id.
 type ScopeOf<Word extends string> = { kind: "all" | Word } | { kind: "folder"; folderId: string };
 
 function placeOf<Word extends string, Opened>(
   parts: string[],
   words: readonly Word[],
   opened: (id: string) => Opened,
-): { kind: "scope"; scope: ScopeOf<Word> } | Opened | undefined {
+): { kind: "none" } | { kind: "scope"; scope: ScopeOf<Word> } | Opened | undefined {
   const [first, id, ...rest] = parts;
   if (rest.length > 0) {
     return undefined;
   }
   if (first === undefined) {
-    return { kind: "scope", scope: { kind: "all" } };
+    return { kind: "none" };
   }
-  const word = oneOf(words, first);
+  const word = oneOf([ALL, ...words], first);
   if (word !== undefined) {
     return id === undefined ? { kind: "scope", scope: { kind: word } } : undefined;
   }
@@ -219,14 +225,18 @@ function readScopeLink(scope: Selection): string {
   }
 }
 
-function scopeLink(space: string, scope: NotesScope | SubscriptionsScope): string {
-  switch (scope.kind) {
-    case "all":
+function spacePlaceLink(space: string, place: NotesPlace | SubscriptionsPlace): string {
+  switch (place.kind) {
+    case "none":
       return `#/${space}`;
-    case "folder":
-      return `#/${space}/${FOLDERS}/${scope.folderId}`;
-    default:
-      return `#/${space}/${scope.kind}`;
+    case "scope":
+      return place.scope.kind === "folder"
+        ? `#/${space}/${FOLDERS}/${place.scope.folderId}`
+        : `#/${space}/${place.scope.kind}`;
+    case "note":
+      return `#/${space}/${place.noteId}`;
+    case "subscription":
+      return `#/${space}/${place.subscriptionId}`;
   }
 }
 
@@ -253,13 +263,9 @@ export function addressLink(address: Address): string {
     case "read":
       return readLink(address.place);
     case "notes":
-      return address.place.kind === "scope"
-        ? scopeLink(NOTES, address.place.scope)
-        : `#/${NOTES}/${address.place.noteId}`;
+      return spacePlaceLink(NOTES, address.place);
     case "subscriptions":
-      return address.place.kind === "scope"
-        ? scopeLink(SUBSCRIPTIONS, address.place.scope)
-        : `#/${SUBSCRIPTIONS}/${address.place.subscriptionId}`;
+      return spacePlaceLink(SUBSCRIPTIONS, address.place);
     case "settings":
       return address.group === undefined ? SETTINGS_LINK : `${SETTINGS_LINK}/${address.group}`;
   }

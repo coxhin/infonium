@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, type ReactNode, type RefObject } from "react";
+import { LayerBar, usePhoneLayers } from "./phone";
 import { setRoomAside } from "./scrolling";
 import { SideFoldControl } from "./sidefold";
 import { StatusLine } from "./statusline";
@@ -81,7 +82,8 @@ function usePagesUncovered(pane: RefObject<HTMLElement | null>, oneColumn: boole
 // short text too. At the end of the bar the column beside the reader is folded and unfolded,
 // whatever the reader shows. In one column, where that column is a drawer with its own fold, the
 // status line stands under the bar, only while it has something to tell, what the item is, at the
-// line's end, is left out, and a reader with nothing in its bar has no bar.
+// line's end, is left out, and a reader with nothing in its bar has no bar. On the phone, where the
+// reader is the reading tab's third layer, the bar with ‹ to the list under it heads the pane.
 export function ReaderPane({
   bar,
   told,
@@ -98,6 +100,7 @@ export function ReaderPane({
   children: ReactNode;
 }) {
   const oneColumn = useOneColumn();
+  const layers = usePhoneLayers();
   const pane = useRef<HTMLElement>(null);
   const head = useRef<HTMLDivElement>(null);
   const foot = useRef<HTMLDivElement>(null);
@@ -122,16 +125,19 @@ export function ReaderPane({
       resized.disconnect();
       parts.forEach(({ name }) => scroller?.removeProperty(name));
     };
-  }, [oneColumn, bar === undefined]);
+  }, [oneColumn, bar === undefined, layers === undefined]);
 
   return (
     <main ref={pane}>
-      {(bar !== undefined || !oneColumn) && (
+      {(bar !== undefined || !oneColumn || layers !== undefined) && (
         <div ref={head} className="reading-head">
-          <div className="reading-bar">
-            {bar}
-            {!oneColumn && <SideFoldControl />}
-          </div>
+          <LayerBar to="list" />
+          {(bar !== undefined || !oneColumn) && (
+            <div className="reading-bar">
+              {bar}
+              {!oneColumn && <SideFoldControl />}
+            </div>
+          )}
           {oneColumn && told !== undefined && <StatusLine told={told} />}
           {underBar}
         </div>

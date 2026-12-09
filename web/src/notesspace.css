@@ -314,12 +314,6 @@
   flex: none;
 }
 
-.notes-back {
-  flex: none;
-  margin-left: -0.625rem;
-  white-space: nowrap;
-}
-
 .note-editor[data-place="space"] > .refused-passages,
 .note-editor[data-place="space"] > .note-unheld {
   margin: 0.625rem var(--pad) 0;
@@ -435,9 +429,10 @@
   color: var(--ink-3);
 }
 
-/* In one column the space is a flow of blocks in the page, which scrolls: the list alone while no
-   note is open, and the note, then what stands beside it, while one is. Nothing scrolls by itself,
-   and the heads stay at the top of the window. */
+/* On the phone the space is the notes tab, a flow of blocks in the page, which scrolls: its scopes
+   on the first layer, the list of one on the second, and the note open, then what stands beside
+   it, on the third (phone.css). Nothing scrolls by itself, and the heads stay at the top of the
+   window. */
 @media (width <= 64rem) {
   .notes-space {
     display: block;
@@ -447,14 +442,45 @@
     overflow: visible;
   }
 
-  .notes-space[data-open="true"] > .notes-list,
-  .notes-space[data-open="false"] > :is(.notes-middle, .notes-beside) {
+  /* The list stands alone on its layer, on the reader's ground, as tall as the window leaves it
+     above the tab bar; its scope's name is the layer's title, as large as a title under a layer's
+     bar is, and ＋ at the bar's right is in the accent's colour. */
+  .notes-list {
+    min-height: calc(100dvh - var(--phone-tabs-height, 0px));
+    border-right: 0;
+    background: var(--surface);
+  }
+
+  .notes-list > header {
+    position: static;
+    height: auto;
+    padding: 0.25rem var(--pad) 0.5rem;
+    border-bottom: 0;
+    background: none;
+  }
+
+  .notes-list h2 {
+    font-size: var(--fs-h2);
+    line-height: 1.3;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .notes-list .notes-add {
+    color: var(--accent-ink);
+  }
+
+  .notes-filter {
+    margin-top: 0;
+  }
+
+  /* The note's head says no more where the note is: ‹ says it, and leads there. */
+  .note-head > .note-where {
     display: none;
   }
 
-  .notes-list {
-    min-height: calc(100vh - var(--bar-h));
-    border-right: 0;
+  .note-head > .layer-back {
+    margin: 0 auto 0 -0.75rem;
   }
 
   /* The sides narrow to the page's, and the words still stand no wider than the reader's. */
@@ -498,5 +524,48 @@
 
   .notes-nothing {
     margin-top: 2rem;
+  }
+
+  /* On the first layer each scope is a row as wide as the window, ruled under it, its count and
+     the sign that it leads further in at its right; a row gives when pressed. */
+  .phone-home .notes-nav {
+    padding: 0;
+  }
+
+  .phone-home .notes-nav h2 {
+    margin: 1rem var(--pad) 0.25rem;
+  }
+
+  .phone-home .notes-scope {
+    min-height: 3rem; /* 48px */
+    padding: 0 var(--pad);
+    border-bottom: 1px solid var(--line);
+    border-radius: 0;
+    color: var(--ink);
+    font-size: var(--fs-h3);
+    text-decoration: none;
+    -webkit-tap-highlight-color: transparent;
+    transition:
+      background-color var(--t1),
+      transform var(--t2) var(--spring);
+  }
+
+  .phone-home .notes-scope:active {
+    background: var(--hover);
+    transform: scale(var(--press-row));
+    transition-duration: var(--t1);
+  }
+
+  .phone-home .notes-scope:focus-visible {
+    outline-offset: -2px;
+  }
+
+  .phone-home .notes-scope small {
+    color: var(--ink-2);
+    font-size: var(--fs-ui);
+  }
+
+  .phone-home .notes-scope .sign {
+    color: var(--ink-3);
   }
 }

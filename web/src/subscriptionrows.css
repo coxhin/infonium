@@ -1,0 +1,168 @@
+/* The phone's list of subscriptions (subscriptionrows.tsx): a row each, as wide as the window and
+   ruled under it, its name over its address over what it tells, and at its right how many of its
+   items are new, in the accent's wash. A row gives when pressed; a row chosen is in the accent's
+   wash itself, its tick at its left. */
+.subscription-rows {
+  list-style: none;
+  margin: 0.5rem 0 0;
+  padding: 0;
+  border-top: 1px solid var(--line);
+}
+
+.subscription-rows > li {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding-right: var(--pad);
+  border-bottom: 1px solid var(--line);
+  transition: background-color var(--t1);
+}
+
+.subscription-rows > li[data-ticked="true"] {
+  background: var(--accent-tint);
+}
+
+.row-main {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  min-width: 0;
+  padding: 0.625rem 0 0.625rem var(--pad);
+  color: inherit;
+  text-decoration: none;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition: transform var(--t2) var(--spring);
+}
+
+.row-main:active {
+  transform: scale(var(--press-row));
+  transition-duration: var(--t1);
+}
+
+.row-main:focus-visible,
+.row-main:has(:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.row-main input {
+  flex: none;
+  width: 1.375rem; /* 22px */
+  height: 1.375rem;
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+.row-main input:focus-visible {
+  outline: none;
+}
+
+.row-lines {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.row-name,
+.row-address,
+.row-told {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.row-name {
+  font-size: var(--fs-h3);
+  font-weight: 600;
+}
+
+.row-address {
+  color: var(--ink-3);
+  font: var(--fs-xs) / 1.5 var(--font-mono);
+}
+
+.row-told {
+  color: var(--ink-2);
+  font-size: var(--fs-s);
+}
+
+.row-told .standing.failed {
+  color: var(--failure);
+}
+
+/* The faintest words would fall short of their contrast on a chosen row's wash: a step stronger. */
+.subscription-rows > li[data-ticked="true"] .row-address {
+  color: var(--ink-2);
+}
+
+.row-fresh {
+  flex: none;
+  padding: 0.125rem 0.5rem;
+  border-radius: 999px;
+  background: var(--accent-tint);
+  color: var(--accent-ink);
+  font-size: var(--fs-s);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+a.row-fresh {
+  position: relative;
+}
+
+/* The count is a small target: a press a finger's width around it finds it. */
+a.row-fresh::before {
+  content: "";
+  position: absolute;
+  inset: -0.625rem -0.5rem;
+}
+
+/* The bar in the tab bar's place while several are chosen: what acts on them, in one row across
+   the window, clear of the home indicator, over a rule on the ground of the tab bar. */
+.select-bar {
+  position: fixed;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 6;
+  padding-block: 0.25rem calc(env(safe-area-inset-bottom) + 0.25rem);
+  padding-inline: calc(env(safe-area-inset-left) + 0.5rem) calc(env(safe-area-inset-right) + 0.5rem);
+  border-top: 1px solid var(--line);
+  background: var(--surface-2);
+}
+
+.select-bar .subscription-batch {
+  justify-content: space-around;
+  padding: 0;
+  background: none;
+}
+
+.select-bar .subscription-batch:not(.confirm) .batch-count {
+  display: none;
+}
+
+.select-bar .subscription-batch:not(.confirm) button {
+  min-height: 2.75rem; /* 44px */
+  border-color: transparent;
+  background: none;
+  color: var(--accent-ink);
+  font-size: var(--fs-ui);
+}
+
+.select-bar .subscription-batch:not(.confirm) button.danger {
+  color: var(--failure);
+}
+
+/* With none chosen, nothing acts: the presses say so as any that cannot be pressed (shared.css). */
+.select-bar .subscription-batch:not(.confirm) button[aria-disabled="true"] {
+  color: var(--ink-off);
+}
+
+.select-bar .subscription-batch.confirm {
+  max-width: none;
+  margin: 0.25rem 0;
+}

@@ -174,7 +174,8 @@ function commonFolder(
 // one subscription's does, saying how many go and what goes with them. Each press is sent for
 // every one of them, four at a time at most; those it was done to are unticked, and what it did is
 // said, and where it failed for some, which and why, and those stay ticked; one found gone, removed
-// meanwhile, is said to be no longer there, and leaves.
+// meanwhile, is said to be no longer there, and leaves. With none ticked, as in the bar the phone
+// shows while subscriptions are chosen, the presses cannot be pressed.
 export function SubscriptionBatch({
   ticked,
   folders,
@@ -204,6 +205,7 @@ export function SubscriptionBatch({
   const askId = useId();
   const resume = ticked.length > 0 && ticked.every(isPaused);
   const current = commonFolder(ticked, folders);
+  const idle = working || ticked.length === 0;
   // Only the question goes: the rows stay ticked.
   useClosedOutOfSight(() => setAsking(false));
 
@@ -215,7 +217,7 @@ export function SubscriptionBatch({
     done: Words<(count: number) => string>,
     doing: Words,
   ) {
-    if (working) {
+    if (idle) {
       return;
     }
     const sent = ticked;
@@ -348,25 +350,25 @@ export function SubscriptionBatch({
         {say(TICKED)(ticked.length)}
         {say(BEFORE_PRESSES)}
       </span>
-      <button aria-disabled={working} onClick={pauseOrResume}>
+      <button aria-disabled={idle} onClick={pauseOrResume}>
         {say(resume ? RESUME : PAUSE)}
       </button>
       <button
-        aria-disabled={working}
+        aria-disabled={idle}
         aria-haspopup="menu"
         aria-expanded={moving !== undefined}
-        onClick={(event) => !working && setMoving(openingAt(event.currentTarget))}
+        onClick={(event) => !idle && setMoving(openingAt(event.currentTarget))}
       >
         {say(MOVE_TO_FOLDER)}
       </button>
-      <button aria-disabled={working} onClick={check}>
+      <button aria-disabled={idle} onClick={check}>
         {say(CHECK_NOW)}
       </button>
       <button
         ref={offer}
         className="danger"
-        aria-disabled={working}
-        onClick={() => !working && setAsking(true)}
+        aria-disabled={idle}
+        onClick={() => !idle && setAsking(true)}
       >
         {say(UNSUBSCRIBE)}
       </button>

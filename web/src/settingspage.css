@@ -51,14 +51,71 @@
   border-top: 1px solid var(--line);
 }
 
-/* In one column the page follows the bar that opens the sidebar, as wide as the window, and the
-   window scrolls it. */
+/* On the phone the page is the settings tab's second layer, one group alone, as wide as the window,
+   which scrolls it: the group's name is its title, under the bar with ‹ (phone.css), as large as a
+   title under a layer's bar is. */
 @media (width <= 64rem) {
+  .settings-pane {
+    min-height: calc(100dvh - var(--phone-tabs-height, 0px));
+  }
+
   .settings-bar {
     position: static;
+    height: auto;
+    padding: 0.25rem var(--pad) 0.75rem;
+  }
+
+  .settings-title {
+    font-size: var(--fs-h2);
+    line-height: 1.3;
+    white-space: normal;
+    overflow-wrap: anywhere;
   }
 
   .settings-page {
     padding: 1.25rem var(--pad) 4rem;
   }
+}
+
+/* The settings tab's first layer on the phone: a row to each group, its name at the left and the
+   sign that it leads further in at the right, ruled under it; a row gives when pressed. */
+.settings-home {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.settings-home a {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 3rem; /* 48px */
+  padding: 0 var(--pad);
+  border-bottom: 1px solid var(--line);
+  color: var(--ink);
+  font-size: var(--fs-h3);
+  text-decoration: none;
+  -webkit-tap-highlight-color: transparent;
+  transition:
+    background-color var(--t1),
+    transform var(--t2) var(--spring);
+}
+
+.settings-home a:active {
+  background: var(--hover);
+  transform: scale(var(--press-row));
+  transition-duration: var(--t1);
+}
+
+.settings-home a:focus-visible {
+  outline-offset: -2px;
+}
+
+.settings-home-name {
+  flex: 1;
+  min-width: 0;
+}
+
+.settings-home .sign {
+  color: var(--ink-3);
 }

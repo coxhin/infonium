@@ -1,16 +1,20 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { requestReason, type Folder, type Subscription } from "./client";
-import { RETRY } from "./commonwords";
+import { CANCEL, RETRY } from "./commonwords";
 import type { Placer } from "./folders";
 import { Interruption } from "./interruption";
 import { keyboardIsNowhere, useKeyboardHolder } from "./keyboarding";
-import { subscriptionsScopeAddress, type SubscriptionsScope } from "./links";
+import { addressLink, type SubscriptionsScope } from "./links";
 import type { Watched } from "./loading";
+import { LayerBar, LayerInSight, PhoneHome, goUp, usePhoneLayers } from "./phone";
 import type { Order, Tally } from "./sidebarselection";
-import { moveSpace, type SubscriptionsState } from "./spaces";
+import { Sign } from "./signs";
+import { moveSpace, subscriptionsListAddress, type SubscriptionsState } from "./spaces";
+import { stepInto, useUnaddressed } from "./stepping";
 import { SubscriptionBatch, type Said } from "./subscriptionbatch";
 import { withSubscription } from "./subscriptionlist";
 import { AddingPanel, SubscriptionPanel } from "./subscriptionpanel";
+import { SelectBar, SubscriptionRows } from "./subscriptionrows";
 import { SubscribingHint } from "./subscriptions";
 import { arranged, holds, matches, sameScope, scopeKey } from "./subscriptionscope";
 import { SubscriptionTable } from "./subscriptiontable";
@@ -21,7 +25,10 @@ import "./subscriptionsspace.css";
 
 // The subscriptions space: its scopes in the sidebar; right of the sidebar the subscriptions of
 // the scope selected as a table, with what is done to several at once, and beside it the panel
-// of the subscription the address opens, or the form that subscribes.
+// of the subscription the address opens, or the form that subscribes. On the phone the space is
+// the subscriptions tab: its scopes are the first layer, under ＋, which opens the form that
+// subscribes in a layer of its own; the subscriptions of a scope, a row each, the second, where
+// 选择 chooses several to act on at once; the panel of one the third.
 
 const SPACE_NAME: Words = { zh: "订阅", en: "Feeds" };
 const SCOPE_NAMES: Record<Exclude<SubscriptionsScope["kind"], "folder">, Words> = {
@@ -44,6 +51,14 @@ const SHOWN: Words<(shown: number, held: number) => string> = {
   en: (shown, held) => (shown === held ? `${held}` : `${shown} of ${held}`),
 };
 const ADD: Words = { zh: "＋ 订阅", en: "＋ Subscribe" };
+const SUBSCRIBE: Words = { zh: "订阅", en: "Subscribe" };
+const SELECT: Words = { zh: "选择", en: "Select" };
+const TICKED: Words<(count: number) => string> = {
+  zh: (count) => `已选 ${count} 个`,
+  en: (count) => `${count} selected`,
+};
+const TICK_ALL: Words = { zh: "全选", en: "Select all" };
+const UNTICK_ALL: Words = { zh: "全不选", en: "Select none" };
 const FILTER: Words = { zh: "筛选订阅…", en: "Filter subscriptions…" };
 const FILTER_NAME: Words = {
   zh: "按名称或地址筛选订阅",
@@ -83,7 +98,12 @@ function listedOf<Value>(watched: Watched<Value[]>): Value[] {
   return watched.loaded.state === "ready" ? watched.loaded.value : [];
 }
 
-function scopeName(scope: SubscriptionsScope, folders: Folder[], say: Say): string {
+// The name of a scope, as the head of its subscriptions and the way back to them say it.
+export function subscriptionsScopeName(
+  scope: SubscriptionsScope,
+  folders: Folder[],
+  say: Say,
+): string {
   return scope.kind === "folder"
     ? (folders.find((folder) => folder.id === scope.folderId)?.name ?? say(FOLDER))
     : say(SCOPE_NAMES[scope.kind]);
@@ -102,7 +122,8 @@ function waitsForFolders(scope: SubscriptionsScope, folders: Watched<Folder[]>):
 }
 
 // One scope, as a row that selects it, marked while it is selected, with how many subscriptions it
-// holds once they are read. 检查失败 is in the colour of failures while it holds any.
+// holds once they are read. 检查失败 is in the colour of failures while it holds any. On the phone,
+// the subscriptions tab's first layer, a row is a link to the scope's list, a layer further in.
 function ScopeRow({
   scope,
   name,
@@ -115,26 +136,44 @@ function ScopeRow({
   state: SubscriptionsState;
 }) {
   const say = useWords();
+  const layers = usePhoneLayers();
+  const failing = (scope.kind === "failed" && held !== undefined && held > 0) || undefined;
+  const named = (
+    <>
+      <span className="scope-name" dir="auto">
+        {name}
+      </span>
+      {held !== undefined && (
+        <>
+          <span className="scope-held" aria-hidden="true">
+            {held}
+          </span>
+          <span className="heard">{say(HELD_HEARD)(held)}</span>
+        </>
+      )}
+    </>
+  );
   return (
     <li>
-      <button
-        className="subscriptions-scope"
-        aria-current={sameScope(scope, state.scope) ? "true" : undefined}
-        data-failing={(scope.kind === "failed" && held !== undefined && held > 0) || undefined}
-        onClick={() => state.select(scope)}
-      >
-        <span className="scope-name" dir="auto">
-          {name}
-        </span>
-        {held !== undefined && (
-          <>
-            <span className="scope-held" aria-hidden="true">
-              {held}
-            </span>
-            <span className="heard">{say(HELD_HEARD)(held)}</span>
-          </>
-        )}
-      </button>
+      {layers === undefined ? (
+        <button
+          className="subscriptions-scope"
+          aria-current={sameScope(scope, state.scope) ? "true" : undefined}
+          data-failing={failing}
+          onClick={() => state.select(scope)}
+        >
+          {named}
+        </button>
+      ) : (
+        <a
+          className="subscriptions-scope"
+          href={addressLink({ page: "subscriptions", place: { kind: "scope", scope } })}
+          data-failing={failing}
+        >
+          {named}
+          <Sign of="onward" />
+        </a>
+      )}
     </li>
   );
 }
@@ -212,13 +251,16 @@ export function SubscriptionsNav({
 }
 
 // Where the keyboard is in the space, for what takes it back where what held it went: a row of
-// the table, by its subscription, or the presses on those ticked.
+// the table or of the phone's list, by its subscription, or the presses on those ticked.
 function heldPartOf(element: Element): string | undefined {
   if (element.closest(".subscription-batch") !== null) {
     return "batch";
   }
-  return element.closest<HTMLElement>("tr[data-subscription]")?.dataset.subscription;
+  return element.closest<HTMLElement>("[data-subscription]")?.dataset.subscription;
 }
+
+// The link that opens a subscription's panel from its row, in the table or in the phone's list.
+const ROW_OPENER = ":is(.col-name a, a.row-main)";
 
 // Whether the keyboard is on the page itself, or was left in a space no longer on show.
 function keyboardLeftBehind(): boolean {
@@ -287,7 +329,15 @@ export function SubscriptionsSpace({
   const tickedIds = ticks.scope === scopeNow ? ticks.ids : NONE;
   const ticked = shown.filter((subscription) => tickedIds.has(subscription.id));
   const [said, setSaid] = useState<Said>();
-  const [adding, setAdding] = useState(false);
+  const [addingHere, setAdding] = useState(false);
+  const layers = usePhoneLayers();
+  const unaddressed = useUnaddressed();
+  // The form that subscribes is open: beside the table, or on the phone at the step of its own
+  // that ＋ took to it.
+  const adding = layers === undefined ? addingHere : unaddressed === "subscribe";
+  // On the phone, whether rows are being chosen, on the second layer, while it is on show.
+  const [selecting, setSelecting] = useState(false);
+  const choosing = selecting && state.shown && layers?.layer === 2;
   // The address typed in the form that subscribes, kept while the form is closed.
   const typed = useState("");
   const [unplaced, setUnplaced] = useState<{ subscriptionId: string; text: string }>();
@@ -348,6 +398,21 @@ export function SubscriptionsSpace({
     setTicks({ scope: scopeNow, ids: NONE });
   }, [scopeNow]);
 
+  // On the phone rows are chosen while the list is on show: leaving it, by ‹, back or another tab,
+  // ends the choosing, and nothing stays ticked.
+  useEffect(() => {
+    if (selecting && !choosing) {
+      setSelecting(false);
+      setTicks({ scope: scopeNow, ids: NONE });
+    }
+  }, [choosing]);
+
+  function stopSelecting() {
+    setSelecting(false);
+    setTicks({ scope: scopeNow, ids: NONE });
+    setSaid(undefined);
+  }
+
   // A subscription opened by its address leaves the form, and is shown in the table: the filter is
   // cleared where it would hide it.
   useEffect(() => {
@@ -397,7 +462,7 @@ export function SubscriptionsSpace({
     if (back !== undefined && !panelShown) {
       backTo.current = undefined;
       const row = root.current?.querySelector<HTMLElement>(
-        `tr[data-subscription="${CSS.escape(back)}"] .col-name a`,
+        `[data-subscription="${CSS.escape(back)}"] ${ROW_OPENER}`,
       );
       (back === "add"
         ? addPress.current
@@ -410,12 +475,17 @@ export function SubscriptionsSpace({
   });
 
   // The panel closes, the address going back to the scope's; the keyboard goes back to the row
-  // of the subscription it showed, or to ＋ 订阅 from the form.
+  // of the subscription it showed, or to ＋ 订阅 from the form. On the phone it closes as ‹ does:
+  // the window goes to the layer under it.
   function close() {
     backTo.current = open ?? "add";
+    if (layers !== undefined) {
+      goUp(adding ? layers.home.link : layers.list.link);
+      return;
+    }
     setAdding(false);
     if (open !== undefined) {
-      moveSpace(subscriptionsScopeAddress(state.scope), "push");
+      moveSpace(subscriptionsListAddress(state.scope), "push");
     }
   }
 
@@ -424,7 +494,7 @@ export function SubscriptionsSpace({
   function leave(subscriptionId: string) {
     left(subscriptionId);
     if (open === subscriptionId) {
-      moveSpace(subscriptionsScopeAddress(state.scope), "replace");
+      moveSpace(subscriptionsListAddress(state.scope), "replace");
     }
   }
 
@@ -462,21 +532,30 @@ export function SubscriptionsSpace({
     return () => document.removeEventListener("keydown", onKeyDown);
   }, [panelShown, state.shown]);
 
+  // ＋ 订阅 opens the form; on the phone ＋ takes a step of its own to it.
   function startAdding() {
-    setAdding(true);
     setUnplaced(undefined);
+    if (layers !== undefined) {
+      stepInto("subscribe");
+      return;
+    }
+    setAdding(true);
     if (open !== undefined) {
-      moveSpace(subscriptionsScopeAddress(state.scope), "push");
+      moveSpace(subscriptionsListAddress(state.scope), "push");
     }
   }
 
   // A subscription made from the form is put in the folder selected, if one is, and then opens in
   // the panel, which says where putting it failed; one subscribed to already opens as it is, and
   // the panel says so. One answered after the window left for another space opens in the panel
-  // kept for when this space is shown again, and the window stays where it is.
+  // kept for when this space is shown again, and the window stays where it is. On the phone, where
+  // the form is opened from no list, it is put in none.
   function subscribed(subscription: Subscription) {
     const isAgain = listed.some((held) => held.id === subscription.id);
-    const folderId = !isAgain && state.scope.kind === "folder" ? state.scope.folderId : undefined;
+    const folderId =
+      !isAgain && layers === undefined && state.scope.kind === "folder"
+        ? state.scope.folderId
+        : undefined;
     setUnplaced(undefined);
 
     function opening(made: Subscription) {
@@ -515,157 +594,218 @@ export function SubscriptionsSpace({
     subscriptions.answer((before) => withSubscription(before, subscription));
   const { loaded } = subscriptions;
 
+  const allTicked = shown.length > 0 && ticked.length === shown.length;
+  const batch = (
+    <SubscriptionBatch
+      ticked={ticked}
+      folders={foldersRead ? listedFolders : undefined}
+      placer={placer}
+      onAnswer={answer}
+      onLeft={leave}
+      onDone={untick}
+      onSaid={setSaid}
+    />
+  );
+
   return (
     <section
       ref={root}
       className="subscriptions-space"
       aria-label={say(SPACE_NAME)}
       data-panel={panelShown ? "open" : undefined}
+      data-selecting={choosing || undefined}
     >
-      <div className="feeds-main">
-        <div className="feeds-head">
-          <h2 ref={spaceHeading} tabIndex={-1}>
-            {say(SPACE_NAME)}
-          </h2>
-          {state.scope.kind !== "all" && (
-            <span className="feeds-scope" dir="auto">
-              {scopeName(state.scope, listedFolders, say)}
-            </span>
+      {layers !== undefined && (
+        <LayerInSight layer={1}>
+          <PhoneHome page="subscriptions" adding={{ name: SUBSCRIBE, add: startAdding }}>
+            <SubscriptionsNav
+              state={state}
+              subscriptions={subscriptions}
+              folders={folders}
+              tally={tally}
+              order={order}
+            />
+          </PhoneHome>
+        </LayerInSight>
+      )}
+      <LayerInSight layer={2}>
+        <div className="feeds-main">
+          {choosing ? (
+            <div className="layer-bar select-head">
+              <button className="quiet" onClick={stopSelecting}>
+                {say(CANCEL)}
+              </button>
+              <span className="select-count">{say(TICKED)(ticked.length)}</span>
+              <button
+                className="quiet"
+                aria-disabled={shown.length === 0}
+                onClick={() => shown.length > 0 && tickAll(!allTicked)}
+              >
+                {say(allTicked ? UNTICK_ALL : TICK_ALL)}
+              </button>
+            </div>
+          ) : (
+            <LayerBar to="home">
+              {inScope.length > 0 && (
+                <button className="quiet" onClick={() => setSelecting(true)}>
+                  {say(SELECT)}
+                </button>
+              )}
+            </LayerBar>
           )}
-          {loaded.state === "ready" && !scopeWaits && (
-            <span className="feeds-count">{say(SHOWN)(shown.length, inScope.length)}</span>
+          <div className="feeds-head">
+            <h2 ref={spaceHeading} tabIndex={-1}>
+              {layers === undefined
+                ? say(SPACE_NAME)
+                : subscriptionsScopeName(state.scope, listedFolders, say)}
+            </h2>
+            {layers === undefined && state.scope.kind !== "all" && (
+              <span className="feeds-scope" dir="auto">
+                {subscriptionsScopeName(state.scope, listedFolders, say)}
+              </span>
+            )}
+            {loaded.state === "ready" && !scopeWaits && (
+              <span className="feeds-count">{say(SHOWN)(shown.length, inScope.length)}</span>
+            )}
+            {layers === undefined && (
+              <button
+                ref={addPress}
+                className="primary feeds-add"
+                aria-expanded={adding}
+                onClick={startAdding}
+              >
+                {say(ADD)}
+              </button>
+            )}
+          </div>
+          <div className="feeds-tools">
+            {layers === undefined && ticked.length > 0 && batch}
+            <input
+              className="feeds-filter"
+              type="search"
+              placeholder={say(FILTER)}
+              aria-label={say(FILTER_NAME)}
+              value={filter}
+              onChange={(event) => setFilter(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Escape" && filter !== "") {
+                  event.preventDefault();
+                  setFilter("");
+                }
+              }}
+            />
+          </div>
+          {/* Stays in the page while it says nothing, so that what it comes to say is read out. */}
+          <p className="feeds-said status" role="status">
+            {said !== undefined && !said.failed && said.text}
+          </p>
+          {said?.failed && (
+            <p className="feeds-said status failed" role="alert">
+              {said.text}
+            </p>
           )}
-          <button
-            ref={addPress}
-            className="primary feeds-add"
-            aria-expanded={adding}
-            onClick={startAdding}
-          >
-            {say(ADD)}
-          </button>
+          {(subscriptions.interrupted || folders.interrupted) && (
+            <Interruption refusal={subscriptions.refusal ?? folders.refusal} />
+          )}
+          {(loaded.state === "loading" ||
+            (loaded.state === "ready" && scopeWaits && folders.loaded.state === "loading")) && (
+            <p className="status">{say(READING)}</p>
+          )}
+          {loaded.state === "failed" && (
+            <p className="status failed">
+              {say(SUBSCRIPTIONS_UNREAD)}
+              {loaded.reason}
+              <button onClick={subscriptions.readNow}>{say(RETRY)}</button>
+            </p>
+          )}
+          {folders.loaded.state === "failed" && (
+            <p className="status failed">
+              {say(FOLDERS_UNREAD)}
+              {folders.loaded.reason}
+              <button onClick={folders.readNow}>{say(RETRY)}</button>
+            </p>
+          )}
+          {loaded.state === "ready" &&
+            !scopeWaits &&
+            (listed.length === 0 ? (
+              <>
+                <p className="status">{say(NO_SUBSCRIPTIONS)}</p>
+                <SubscribingHint />
+              </>
+            ) : inScope.length === 0 ? (
+              <p className="status">
+                {state.scope.kind === "all"
+                  ? say(NO_SUBSCRIPTIONS)
+                  : say(EMPTY_SCOPES[state.scope.kind])}
+              </p>
+            ) : (
+              <>
+                {layers === undefined ? (
+                  <SubscriptionTable
+                    shown={shown}
+                    folders={foldersRead ? listedFolders : undefined}
+                    ticked={tickedIds}
+                    open={open}
+                    now={now}
+                    headTick={headTick}
+                    onTick={tick}
+                    onTickAll={tickAll}
+                  />
+                ) : (
+                  <SubscriptionRows
+                    shown={shown}
+                    folders={foldersRead ? listedFolders : undefined}
+                    ticked={tickedIds}
+                    selecting={choosing}
+                    now={now}
+                    onTick={tick}
+                  />
+                )}
+                {shown.length === 0 ? (
+                  <p className="status">{say(NONE_MATCH)(filter.trim())}</p>
+                ) : (
+                  !panelShown &&
+                  layers === undefined && <p className="feeds-hint">{say(TABLE_HINT)}</p>
+                )}
+              </>
+            ))}
+          {choosing && <SelectBar>{batch}</SelectBar>}
         </div>
-        <div className="feeds-tools">
-          {ticked.length > 0 && (
-            <SubscriptionBatch
-              ticked={ticked}
+      </LayerInSight>
+      <LayerInSight layer={[3, "add"]}>
+        {adding ? (
+          <AddingPanel
+            heading={heading}
+            none={loaded.state === "ready" && listed.length === 0}
+            kept={typed}
+            onSubscribed={subscribed}
+            onClose={close}
+          />
+        ) : (
+          open !== undefined && (
+            <SubscriptionPanel
+              key={open}
+              subscriptionId={open}
+              listed={opened}
               folders={foldersRead ? listedFolders : undefined}
               placer={placer}
+              seen={seen}
+              resting={!state.shown}
+              again={again === open}
+              unplaced={unplaced?.subscriptionId === open ? unplaced.text : undefined}
+              heading={heading}
               onAnswer={answer}
-              onLeft={leave}
-              onDone={untick}
-              onSaid={setSaid}
-            />
-          )}
-          <input
-            className="feeds-filter"
-            type="search"
-            placeholder={say(FILTER)}
-            aria-label={say(FILTER_NAME)}
-            value={filter}
-            onChange={(event) => setFilter(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === "Escape" && filter !== "") {
-                event.preventDefault();
-                setFilter("");
+              onRead={(subscription) =>
+                subscriptions.replace((before) => withSubscription(before, subscription))
               }
-            }}
-          />
-        </div>
-        {/* Stays in the page while it says nothing, so that what it comes to say is read out. */}
-        <p className="feeds-said status" role="status">
-          {said !== undefined && !said.failed && said.text}
-        </p>
-        {said?.failed && (
-          <p className="feeds-said status failed" role="alert">
-            {said.text}
-          </p>
+              onGone={() => gone(open)}
+              onClose={close}
+              onOpenItem={onOpenItem}
+              onChanged={onChanged}
+            />
+          )
         )}
-        {(subscriptions.interrupted || folders.interrupted) && (
-          <Interruption refusal={subscriptions.refusal ?? folders.refusal} />
-        )}
-        {(loaded.state === "loading" ||
-          (loaded.state === "ready" && scopeWaits && folders.loaded.state === "loading")) && (
-          <p className="status">{say(READING)}</p>
-        )}
-        {loaded.state === "failed" && (
-          <p className="status failed">
-            {say(SUBSCRIPTIONS_UNREAD)}
-            {loaded.reason}
-            <button onClick={subscriptions.readNow}>{say(RETRY)}</button>
-          </p>
-        )}
-        {folders.loaded.state === "failed" && (
-          <p className="status failed">
-            {say(FOLDERS_UNREAD)}
-            {folders.loaded.reason}
-            <button onClick={folders.readNow}>{say(RETRY)}</button>
-          </p>
-        )}
-        {loaded.state === "ready" &&
-          !scopeWaits &&
-          (listed.length === 0 ? (
-            <>
-              <p className="status">{say(NO_SUBSCRIPTIONS)}</p>
-              <SubscribingHint />
-            </>
-          ) : inScope.length === 0 ? (
-            <p className="status">
-              {state.scope.kind === "all"
-                ? say(NO_SUBSCRIPTIONS)
-                : say(EMPTY_SCOPES[state.scope.kind])}
-            </p>
-          ) : (
-            <>
-              <SubscriptionTable
-                shown={shown}
-                folders={foldersRead ? listedFolders : undefined}
-                ticked={tickedIds}
-                open={open}
-                now={now}
-                headTick={headTick}
-                onTick={tick}
-                onTickAll={tickAll}
-              />
-              {shown.length === 0 ? (
-                <p className="status">{say(NONE_MATCH)(filter.trim())}</p>
-              ) : (
-                !panelShown && <p className="feeds-hint">{say(TABLE_HINT)}</p>
-              )}
-            </>
-          ))}
-      </div>
-      {adding ? (
-        <AddingPanel
-          heading={heading}
-          none={loaded.state === "ready" && listed.length === 0}
-          kept={typed}
-          onSubscribed={subscribed}
-          onClose={close}
-        />
-      ) : (
-        open !== undefined && (
-          <SubscriptionPanel
-            key={open}
-            subscriptionId={open}
-            listed={opened}
-            folders={foldersRead ? listedFolders : undefined}
-            placer={placer}
-            seen={seen}
-            resting={!state.shown}
-            again={again === open}
-            unplaced={unplaced?.subscriptionId === open ? unplaced.text : undefined}
-            heading={heading}
-            onAnswer={answer}
-            onRead={(subscription) =>
-              subscriptions.replace((before) => withSubscription(before, subscription))
-            }
-            onGone={() => gone(open)}
-            onClose={close}
-            onOpenItem={onOpenItem}
-            onChanged={onChanged}
-          />
-        )
-      )}
+      </LayerInSight>
     </section>
   );
 }

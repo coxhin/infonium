@@ -3,7 +3,7 @@ import type { Folder, ItemEntry, NoteEntry } from "./client";
 import { RETRY } from "./commonwords";
 import { SpaceHighlights } from "./highlightlists";
 import { Interruption } from "./interruption";
-import { noteLink, notesScopeAddress, type NotesScope } from "./links";
+import { addressLink, noteLink, type NotesScope } from "./links";
 import type { Watched } from "./loading";
 import { byName } from "./nameorder";
 import { NoteMenu, PinPress } from "./noteactions";
@@ -31,10 +31,12 @@ import {
 } from "./notescopes";
 import { CitedSources, citedItems, type Opening } from "./notesources";
 import { EditorBoundary, NoteEditor } from "./notespanel";
-import { moveSpace, type NotesState } from "./spaces";
+import { LayerBack, LayerBar, LayerInSight, PhoneHome, usePhoneLayers } from "./phone";
+import { Sign } from "./signs";
+import { moveSpace, notesListAddress, type NotesState } from "./spaces";
+import { replaceAddress, stepInto, useUnaddressed } from "./stepping";
 import { TabRow } from "./tabrow";
 import { Moment, toldDay, useNow } from "./when";
-import { useOneColumn } from "./windowwidth";
 import { useWords, type Say, type Words } from "./words";
 import "./notesspace.css";
 
@@ -42,8 +44,9 @@ import "./notesspace.css";
 // sidebar the notes of the scope in a list column, the note open in its editor at the width of the
 // reader's text, and beside it what the note cites and the library's highlights. A citation pressed
 // in the note is looked at beside it first; its item is opened in the reading space from there
-// (jump ②). In one column the list stands alone until a note is opened, and the note with what
-// stands beside it after.
+// (jump ②). On the phone the space is the notes tab: its scopes are the first layer, under ＋,
+// which makes a note; the list of a scope the second; the note open, with what stands beside it,
+// the third.
 
 const SCOPE_NAMES: Record<Exclude<NotesScope["kind"], "folder">, Words> = {
   all: { zh: "全部笔记", en: "All notes" },
@@ -134,11 +137,6 @@ const WRITTEN_BESIDE: Words = {
   en: "This note is being written beside the reader.",
 };
 const LOADING_EDITOR: Words = { zh: "正在载入编辑器…", en: "Loading the editor…" };
-const BACK: Words<(scope: string) => string> = {
-  zh: (scope) => `← ${scope}`,
-  en: (scope) => `← ${scope}`,
-};
-const BACK_TO_LIST: Words = { zh: "回到笔记列表", en: "Back to the list of notes" };
 const BESIDE: Words = { zh: "笔记引用的来源和库里的高亮", en: "Sources the note cites, and highlights" };
 const NOTHING_BESIDE: Words = {
   zh: "打开一篇笔记后，这里列出它引用的来源和库里的高亮。",
@@ -165,7 +163,8 @@ function foldersOf(folders: Watched<Folder[]>): Folder[] {
     : [];
 }
 
-function scopeName(scope: NotesScope, folders: Folder[], say: Say): string {
+// The name of a scope, as the list of its notes and the way back to that list say it.
+export function notesScopeName(scope: NotesScope, folders: Folder[], say: Say): string {
   return scope.kind === "folder"
     ? (folders.find((folder) => folder.id === scope.folderId)?.name ?? say(FOLDER))
     : say(SCOPE_NAMES[scope.kind]);
@@ -188,7 +187,8 @@ function scopeCount(scope: NotesScope, counts: Counts | undefined): number | und
 }
 
 // One scope, as a row that selects it, marked while it is selected, with how many notes it holds
-// where any.
+// where any. On the phone, the notes tab's first layer, a row is a link to the scope's list, a
+// layer further in.
 function ScopeRow({
   scope,
   name,
@@ -202,17 +202,33 @@ function ScopeRow({
   count: number | undefined;
   state: NotesState;
 }) {
+  const layers = usePhoneLayers();
+  const named = (
+    <>
+      <span className="notes-scope-name">{name}</span>
+      {count !== undefined && count > 0 && <small>{count}</small>}
+    </>
+  );
   return (
     <li>
-      <button
-        className="notes-scope"
-        title={told}
-        aria-current={sameScope(scope, state.scope) ? "true" : undefined}
-        onClick={() => state.select(scope)}
-      >
-        <span className="notes-scope-name">{name}</span>
-        {count !== undefined && count > 0 && <small>{count}</small>}
-      </button>
+      {layers === undefined ? (
+        <button
+          className="notes-scope"
+          title={told}
+          aria-current={sameScope(scope, state.scope) ? "true" : undefined}
+          onClick={() => state.select(scope)}
+        >
+          {named}
+        </button>
+      ) : (
+        <a
+          className="notes-scope"
+          href={addressLink({ page: "notes", place: { kind: "scope", scope } })}
+        >
+          {named}
+          <Sign of="onward" />
+        </a>
+      )}
     </li>
   );
 }
@@ -379,13 +395,26 @@ function NotesList({
   const rows =
     madeEntry !== undefined && !listed.includes(madeEntry) ? [madeEntry, ...listed] : listed;
   const drafting = draft !== undefined && currentId(draft) === draft ? draft : undefined;
+  const layers = usePhoneLayers();
   return (
     <section className="notes-list" aria-label={say(NOTES_LIST)(scopeTitle)}>
+      <LayerBar to="home">
+        <button
+          className="icon notes-add"
+          aria-label={say(NEW_NOTE)}
+          title={say(NEW_NOTE)}
+          onClick={onNew}
+        >
+          <Sign of="add" />
+        </button>
+      </LayerBar>
       <header>
         <h2>{scopeTitle}</h2>
-        <button className="quiet notes-new" aria-label={say(NEW_NOTE)} onClick={onNew}>
-          {say(NEW)}
-        </button>
+        {layers === undefined && (
+          <button className="quiet notes-new" aria-label={say(NEW_NOTE)} onClick={onNew}>
+            {say(NEW)}
+          </button>
+        )}
       </header>
       <input
         type="search"
@@ -448,17 +477,20 @@ export function NotesSpace({
   entries: Watched<ItemEntry[]>;
 }) {
   const say = useWords();
-  const oneColumn = useOneColumn();
+  const layers = usePhoneLayers();
   const folderOf = useFolderOf(entries);
   const notes = useNoteEntries();
   // The note ＋ 新建 started, open until the library keeps it and the address names it, and how
   // its address is to come: in place of the scope's, where ＋ 新建 took a step to it from an open
-  // note, or as a step of its own.
+  // note, or as a step of its own. On the phone ＋ takes a step of its own to it, which shows it
+  // while the window is at that step.
   const [draft, setDraft] = useState<string>();
   const drafted = useRef<{ noteId: string; stepped: boolean } | undefined>(undefined);
   // The note made by ＋ 新建 in this visit, which stays listed until another is opened.
   const [made, setMade] = useState<string>();
-  const shown = draft ?? state.open;
+  const unaddressed = useUnaddressed();
+  const making = layers !== undefined && unaddressed === "note";
+  const shown = (layers === undefined || making ? draft : undefined) ?? state.open;
   const shownId = shown === undefined ? undefined : currentId(shown);
   const openings = useOpenings(shown);
   const [pressed, setPressed] = useState<{ opening: number; passageId: string | undefined }>({
@@ -477,7 +509,7 @@ export function NotesSpace({
     () => (session?.state === "ready" ? citedItems(session) : undefined),
     [session],
   );
-  const scopeTitle = scopeName(state.scope, foldersOf(folders), say);
+  const scopeTitle = notesScopeName(state.scope, foldersOf(folders), say);
 
   // The notes are read as the space is drawn, the first time it is shown. Shown again, it asks
   // nothing of the service: a note written or pinned in this page, beside the reader as here, is
@@ -515,7 +547,46 @@ export function NotesSpace({
     }
   }, [state.open]);
 
+  // On the phone the step of the note being made is gone, as by back, ‹ or another tab: the note
+  // goes from sight, and is forgotten where nothing was written in it. Left within the tab, it
+  // takes no address once it is kept, which would take the window back to it; left for another
+  // tab, the tab is kept at it once it is, for when the window comes back.
+  useEffect(() => {
+    if (layers === undefined || making || draft === undefined || state.open !== undefined) {
+      return;
+    }
+    if (blankAndUnborn(draft)) {
+      forget(draft);
+    }
+    if (state.shown) {
+      drafted.current = undefined;
+    }
+    setDraft(undefined);
+  }, [making]);
+
+  // A step of a note being made that shows none, as after a reload, shows the tab's layer at its
+  // address instead.
+  useEffect(() => {
+    if (making && draft === undefined) {
+      replaceAddress(location.hash);
+    }
+  }, [making, draft === undefined]);
+
   function startNew() {
+    if (layers !== undefined) {
+      if (making && draft !== undefined && blankAndUnborn(draft)) {
+        return;
+      }
+      if (draft !== undefined && blankAndUnborn(draft)) {
+        forget(draft);
+      }
+      const noteId = startWriting();
+      drafted.current = { noteId, stepped: true };
+      setDraft(noteId);
+      setMade(noteId);
+      stepInto("note");
+      return;
+    }
     if (draft !== undefined && blankAndUnborn(draft)) {
       return;
     }
@@ -525,12 +596,8 @@ export function NotesSpace({
     setDraft(noteId);
     setMade(noteId);
     if (stepped) {
-      moveSpace(notesScopeAddress(state.scope), "push");
+      moveSpace(notesListAddress(state.scope), "push");
     }
-  }
-
-  function backToList() {
-    moveSpace(notesScopeAddress(state.scope), "push");
   }
 
   // Jump ②: the reading space at the passage, the note beside it in the 笔记 tab.
@@ -556,7 +623,7 @@ export function NotesSpace({
       return;
     }
     await dropNote(currentId(shown));
-    moveSpace(notesScopeAddress(state.scope), "replace");
+    moveSpace(notesListAddress(state.scope), "replace");
   }
 
   const entry =
@@ -583,11 +650,7 @@ export function NotesSpace({
       setPressed({ opening: openings, passageId });
       setTab("sources");
     },
-    back: oneColumn ? (
-      <button className="quiet notes-back" aria-label={say(BACK_TO_LIST)} onClick={backToList}>
-        {say(BACK)(scopeTitle)}
-      </button>
-    ) : null,
+    back: layers === undefined ? null : <LayerBack to="list" />,
     controls: (
       <>
         <PinPress noteId={born ? shownId : undefined} pinned={pinned} />
@@ -599,101 +662,112 @@ export function NotesSpace({
 
   return (
     <div className="notes-space" data-open={shown !== undefined}>
-      <NotesList
-        state={state}
-        scopeTitle={scopeTitle}
-        entries={entries}
-        folderOf={folderOf}
-        draft={draft}
-        made={made}
-        shownId={shownId}
-        onNew={startNew}
-      />
-      <div className="notes-middle">
-        {shown === undefined ? (
-          <p className="status notes-nothing">{say(NOTHING_OPEN)}</p>
-        ) : !held ? (
-          <p className="status notes-nothing">{say(WRITTEN_BESIDE)}</p>
-        ) : (
-          <EditorBoundary
-            key={openings}
-            failed={(why) => (
-              <>
-                {oneColumn && <div className="note-head">{place.back}</div>}
-                <p className="status failed notes-nothing">{why}</p>
-              </>
-            )}
-            onFailed={() => setFailedOpening(openings)}
-          >
-            <Suspense fallback={<p className="status notes-nothing">{say(LOADING_EDITOR)}</p>}>
-              <NoteEditor noteId={shown} place={place} />
-            </Suspense>
-          </EditorBoundary>
-        )}
-      </div>
-      <aside className="notes-beside" aria-label={say(BESIDE)}>
-        {shown === undefined ? (
-          <p className="status notes-beside-nothing">{say(NOTHING_BESIDE)}</p>
-        ) : (
-          <>
-            <TabRow
-              className="notes-tabs seg"
-              tabs={(Object.keys(TAB_NAMES) as Tab[]).map((name) => ({
-                name,
-                tabId: `notes-tab-${name}`,
-                panelId: `notes-panel-${name}`,
-                label: (
-                  <>
-                    {say(TAB_NAMES[name])}
-                    {name === "sources" && items !== undefined && items.length > 0 && (
-                      <small>{items.length}</small>
-                    )}
-                  </>
-                ),
-              }))}
-              chosen={tab}
-              onChoose={setTab}
-            />
-            <div
-              id="notes-panel-sources"
-              role="tabpanel"
-              aria-labelledby="notes-tab-sources"
-              className="notes-panel"
-              hidden={tab !== "sources"}
-            >
-              {session?.state === "failed" ? (
-                <p className="status failed">{session.reason}</p>
-              ) : items === undefined && editorFailed ? (
-                <p className="status failed">{say(NOTE_UNOPENED)}</p>
-              ) : items === undefined ? (
-                <p className="status">{say(READING_NOTE)}</p>
-              ) : (
-                <CitedSources
-                  items={items}
-                  entries={entries.loaded.state === "ready" ? entries.loaded.value : undefined}
-                  pressed={pressedNow}
-                  onPress={(passageId) => setPressed({ opening: openings, passageId })}
-                  onOpen={turn}
-                />
+      {layers !== undefined && (
+        <LayerInSight layer={1}>
+          <PhoneHome page="notes" adding={{ name: NEW_NOTE, add: startNew }}>
+            <NotesNav state={state} folders={folders} entries={entries} />
+          </PhoneHome>
+        </LayerInSight>
+      )}
+      <LayerInSight layer={2}>
+        <NotesList
+          state={state}
+          scopeTitle={scopeTitle}
+          entries={entries}
+          folderOf={folderOf}
+          draft={draft}
+          made={made}
+          shownId={shownId}
+          onNew={startNew}
+        />
+      </LayerInSight>
+      <LayerInSight layer={3}>
+        <div className="notes-middle">
+          {shown === undefined ? (
+            <p className="status notes-nothing">{say(NOTHING_OPEN)}</p>
+          ) : !held ? (
+            <p className="status notes-nothing">{say(WRITTEN_BESIDE)}</p>
+          ) : (
+            <EditorBoundary
+              key={openings}
+              failed={(why) => (
+                <>
+                  {layers !== undefined && <div className="note-head">{place.back}</div>}
+                  <p className="status failed notes-nothing">{why}</p>
+                </>
               )}
-            </div>
-            <div
-              id="notes-panel-highlights"
-              role="tabpanel"
-              aria-labelledby="notes-tab-highlights"
-              className="notes-panel"
-              hidden={tab !== "highlights"}
+              onFailed={() => setFailedOpening(openings)}
             >
-              <SpaceHighlights
-                chosen={tab === "highlights"}
-                shown={state.shown && tab === "highlights"}
-                onTurn={(itemId, anchors, link) => turn({ itemId, anchors, link })}
-                put={put}
+              <Suspense fallback={<p className="status notes-nothing">{say(LOADING_EDITOR)}</p>}>
+                <NoteEditor noteId={shown} place={place} />
+              </Suspense>
+            </EditorBoundary>
+          )}
+        </div>
+        <aside className="notes-beside" aria-label={say(BESIDE)}>
+          {shown === undefined ? (
+            <p className="status notes-beside-nothing">{say(NOTHING_BESIDE)}</p>
+          ) : (
+            <>
+              <TabRow
+                className="notes-tabs seg"
+                tabs={(Object.keys(TAB_NAMES) as Tab[]).map((name) => ({
+                  name,
+                  tabId: `notes-tab-${name}`,
+                  panelId: `notes-panel-${name}`,
+                  label: (
+                    <>
+                      {say(TAB_NAMES[name])}
+                      {name === "sources" && items !== undefined && items.length > 0 && (
+                        <small>{items.length}</small>
+                      )}
+                    </>
+                  ),
+                }))}
+                chosen={tab}
+                onChoose={setTab}
               />
-            </div>
-          </>
-        )}
-      </aside>
+              <div
+                id="notes-panel-sources"
+                role="tabpanel"
+                aria-labelledby="notes-tab-sources"
+                className="notes-panel"
+                hidden={tab !== "sources"}
+              >
+                {session?.state === "failed" ? (
+                  <p className="status failed">{session.reason}</p>
+                ) : items === undefined && editorFailed ? (
+                  <p className="status failed">{say(NOTE_UNOPENED)}</p>
+                ) : items === undefined ? (
+                  <p className="status">{say(READING_NOTE)}</p>
+                ) : (
+                  <CitedSources
+                    items={items}
+                    entries={entries.loaded.state === "ready" ? entries.loaded.value : undefined}
+                    pressed={pressedNow}
+                    onPress={(passageId) => setPressed({ opening: openings, passageId })}
+                    onOpen={turn}
+                  />
+                )}
+              </div>
+              <div
+                id="notes-panel-highlights"
+                role="tabpanel"
+                aria-labelledby="notes-tab-highlights"
+                className="notes-panel"
+                hidden={tab !== "highlights"}
+              >
+                <SpaceHighlights
+                  chosen={tab === "highlights"}
+                  shown={state.shown && tab === "highlights"}
+                  onTurn={(itemId, anchors, link) => turn({ itemId, anchors, link })}
+                  put={put}
+                />
+              </div>
+            </>
+          )}
+        </aside>
+      </LayerInSight>
     </div>
   );
 }

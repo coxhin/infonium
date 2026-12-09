@@ -1,0 +1,317 @@
+/* The phone's frame (phone.tsx), the layout of every window up to 64rem wide: the tab bar at the
+   foot, the first layer of each tab under its big title, and the bar with ‹ at the head of the
+   others. What a layer holds is styled by its own parts' stylesheets; here are what the frame
+   adds to them, and which of a tab's panes is on show at which layer. */
+
+/* The app keeps clear of the tab bar, which lies over the window's foot, and of the edges of a
+   phone on its side, which the page reaches since it covers the whole screen (index.html). */
+@media (width <= 64rem) {
+  .app {
+    padding: 0 env(safe-area-inset-right) var(--phone-tabs-height, 0px) env(safe-area-inset-left);
+  }
+}
+
+/* The tab bar: four links of one width, each a sign over a word, the tab on show in the accent's
+   colour. It stands on the ground of the panes beside the text, over a rule, clear of the home
+   indicator and of the screen's rounded sides. A tab gives when pressed. */
+.tab-bar {
+  position: fixed;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 6;
+  display: flex;
+  padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  border-top: 1px solid var(--line);
+  background: var(--surface-2);
+}
+
+.tab {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.125rem;
+  min-width: 0;
+  min-height: 3.25rem; /* 52px */
+  padding: 0.375rem 0.25rem 0.3125rem;
+  color: var(--ink-2);
+  font-size: var(--fs-xs);
+  line-height: 1.2;
+  text-decoration: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.tab[aria-current="page"] {
+  color: var(--accent-ink);
+  font-weight: 600;
+}
+
+.tab:focus-visible {
+  outline-offset: -2px;
+}
+
+.tab-sign {
+  position: relative;
+  display: grid;
+  place-items: center;
+  transition: transform var(--t2) var(--spring);
+}
+
+.tab-sign .sign {
+  width: 1.375rem; /* 22px */
+  height: 1.375rem;
+}
+
+.tab:active .tab-sign {
+  transform: scale(var(--press));
+  transition-duration: var(--t1);
+}
+
+.tab-name {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* What a tab tells, at its sign's upper right: the count of new items on the accent, and the dot of
+   a check that failed (spaceswitch.css). */
+.tab .space-count {
+  position: absolute;
+  bottom: calc(100% - 0.5rem);
+  left: calc(100% - 0.5rem);
+  min-width: 1.125rem;
+  padding: 0 0.3125rem;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--on-accent);
+  font: 600 var(--fs-xs) / 1rem var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
+.tab .space-dot {
+  position: absolute;
+  top: -0.0625rem;
+  right: -0.1875rem;
+}
+
+/* A tab's first layer: its name as a big title, ＋ in the accent's colour at its right, and under
+   them what a computer's sidebar holds, on the reader's ground. */
+.phone-home {
+  padding-bottom: 1.5rem;
+  background: var(--surface);
+}
+
+.home-head {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 3.75rem; /* 60px */
+  padding: 0.75rem 0.5rem 0.25rem var(--pad);
+}
+
+.home-title {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  font-size: var(--fs-h1);
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  line-height: 1.25;
+}
+
+.home-head > .home-add {
+  flex: none;
+  width: 2.75rem; /* 44px */
+  height: 2.75rem;
+  color: var(--accent-ink);
+}
+
+.home-add .sign {
+  width: 1.5rem;
+  height: 1.5rem;
+}
+
+/* The bar at the head of a second or third layer: ‹ with the name of the layer above, in the
+   accent's colour, cut where it is long, and at its right end the layer's own presses. ‹ reaches
+   nearer the window's edge than the words under it, as a wider target. */
+.layer-bar {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: var(--bar-h);
+  padding: 0 0.5rem 0 0.25rem;
+}
+
+.layer-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.125rem;
+  min-width: 0;
+  min-height: 2.75rem; /* 44px */
+  padding: 0 0.5rem 0 0.25rem;
+  border-radius: var(--r-ctl);
+  color: var(--accent-ink);
+  font-size: var(--fs-h3);
+  text-decoration: none;
+  -webkit-tap-highlight-color: transparent;
+  transition: transform var(--t2) var(--spring);
+}
+
+.layer-back:active {
+  transform: scale(var(--press));
+  transition-duration: var(--t1);
+}
+
+.layer-back:focus-visible {
+  outline-offset: -2px;
+}
+
+.layer-back .sign {
+  width: 1.25rem;
+  height: 1.25rem;
+  stroke-width: 1.75;
+}
+
+.layer-back-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.layer-presses {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  margin-left: auto;
+}
+
+/* A layer's title under its bar, where the layer has one of the frame's own. */
+.layer-title {
+  margin: 0;
+  padding: 0.25rem var(--pad) 0.75rem;
+  font-size: var(--fs-h2);
+  font-weight: 650;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+/* The panes of a tab: one layer's on show, the others' cut to nothing, laid out as they were
+   inside, out of sight and out of reach, as a space hidden in one column is (spaces.css). The
+   layer that comes on show fades in. */
+.space[data-space="read"]:not([data-layer="1"]) > .phone-home,
+.space[data-space="read"]:not([data-layer="add"]) > .import-layer,
+.space[data-space="read"]:not([data-layer="2"]) > .library,
+.space[data-space="read"]:not([data-layer="3"]) > :is(main, .side),
+.space[data-space="notes"]:not([data-layer="1"]) .notes-space > .phone-home,
+.space[data-space="notes"]:not([data-layer="2"]) .notes-space > .notes-list,
+.space[data-space="notes"]:not([data-layer="3"]) .notes-space > :is(.notes-middle, .notes-beside),
+.space[data-space="subscriptions"]:not([data-layer="1"]) .subscriptions-space > .phone-home,
+.space[data-space="subscriptions"]:not([data-layer="2"]) .subscriptions-space > .feeds-main,
+.space[data-space="subscriptions"]:is([data-layer="1"], [data-layer="2"])
+  .subscriptions-space
+  > .subscription-panel,
+.space[data-space="settings"]:not([data-layer="1"]) .phone-home,
+.space[data-space="settings"]:not([data-layer="2"]) .settings-pane {
+  height: 0;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  overflow: hidden;
+  visibility: hidden;
+}
+
+.space[data-space="read"][data-layer="1"] > .phone-home,
+.space[data-space="read"][data-layer="add"] > .import-layer,
+.space[data-space="read"][data-layer="2"] > .library,
+.space[data-space="read"][data-layer="3"] > main,
+.space[data-space="notes"][data-layer="1"] .notes-space > .phone-home,
+.space[data-space="notes"][data-layer="2"] .notes-space > .notes-list,
+.space[data-space="notes"][data-layer="3"] .notes-space > .notes-middle,
+.space[data-space="subscriptions"][data-layer="1"] .subscriptions-space > .phone-home,
+.space[data-space="subscriptions"][data-layer="2"] .subscriptions-space > .feeds-main,
+.space[data-space="subscriptions"]:is([data-layer="3"], [data-layer="add"])
+  .subscriptions-space
+  > .subscription-panel,
+.space[data-space="settings"][data-layer="1"] .phone-home,
+.space[data-space="settings"][data-layer="2"] .settings-pane {
+  animation: var(--fade);
+}
+
+/* On the phone the bars of the second and third layers stay at the window's top while the layer
+   scrolls under them; the reader's stays in its head, which stays there itself (reading.css). */
+.space[data-layer] :is(.library, .notes-list, .feeds-main, .subscription-panel, .import-layer)
+  > .layer-bar,
+.space[data-layer] .settings-pane > .layer-bar {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  background: var(--surface);
+}
+
+/* What covers the window's foot on the phone, for what is brought into view there and what floats
+   over it: the tab bar, and on the third layer of the reading tab also the column beside the
+   reader, a drawer over the tab bar, folded to its bar or open (side.css). What covers its head:
+   nothing on a first layer, the layer's bar on the others, and on the reader's the reader's head,
+   which holds the bar, but while the keyboard is in that head (reading.css). */
+html:has(.tab-bar) {
+  --foot-covers: var(--phone-tabs-height, 0px);
+}
+
+html:has(.tab-bar):has(.space[data-shown="true"][data-layer="3"] > .side) {
+  --foot-covers: calc(var(--bar-h) + 1px + var(--phone-tabs-height, 0px));
+}
+
+html:has(.tab-bar):has(.space[data-shown="true"][data-layer="3"] > .side[data-folded="false"]) {
+  --foot-covers: calc(var(--drawer-h) + var(--phone-tabs-height, 0px));
+}
+
+html:has(.app[data-layer]) {
+  scroll-padding-top: 0;
+}
+
+html:has(.app:is([data-layer="2"], [data-layer="3"], [data-layer="add"])) {
+  scroll-padding-top: var(--bar-h);
+}
+
+html:has(.app[data-space="read"][data-layer="3"]) {
+  scroll-padding-top: var(--head-covers, 0px);
+}
+
+html:has(.app[data-space="read"][data-layer="3"] .reading-head:focus-within) {
+  scroll-padding-top: 0;
+}
+
+.space[data-layer] > .side {
+  bottom: var(--phone-tabs-height, 0px);
+}
+
+/* The reader of the third layer is as tall as the window leaves it above what covers its foot, so
+   that the column beside it stands at the foot of the window under a short text too. */
+.space[data-layer="3"] > main {
+  min-height: calc(100dvh - var(--foot-covers, 0px));
+}
+
+/* A note and what stands beside it fill the window above the tab bar between them: what stands
+   beside a short note follows it, and grows to the tab bar on its own ground. */
+.space[data-space="notes"][data-layer="3"] .notes-space {
+  display: flex;
+  flex-direction: column;
+  min-height: calc(100dvh - var(--phone-tabs-height, 0px));
+}
+
+.space[data-space="notes"][data-layer="3"] .notes-space > .notes-beside {
+  flex-grow: 1;
+}
+
+/* While several subscriptions are chosen, the bar that acts on them stands in the tab bar's place
+   (subscriptionsspace.css). */
+.app:has(.space[data-shown="true"][data-layer="2"] .select-bar) > .tab-bar {
+  display: none;
+}

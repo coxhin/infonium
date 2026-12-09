@@ -7,6 +7,7 @@ import {
   type KeyboardEvent,
   type MouseEvent,
   type ReactNode,
+  type RefObject,
 } from "react";
 import { Brand } from "./brand";
 import type { Browsing } from "./browsing";
@@ -81,6 +82,34 @@ function followedHere(event: MouseEvent): boolean {
   );
 }
 
+// The field that names a new folder, as ＋ 分类 opens it: open or not; a folder made by Enter takes
+// the keyboard to its row, and a name given up gives it back to ＋ 分类; where the reader has
+// taken the keyboard elsewhere, it stays there. ＋ 分类 opens the field, or goes back to the one
+// open, with what was typed in it, which stands in the part the field is drawn in.
+function useFolderNaming(browsing: Browsing, part: RefObject<HTMLElement | null>) {
+  const makeButton = useRef<HTMLButtonElement>(null);
+  const [naming, setNaming] = useState(false);
+
+  function named(done: NameDone<Folder>) {
+    setNaming(false);
+    if (done.kind === "answered" && done.keyboard === "kept") {
+      browsing.land(keyOf({ kind: "folder", folderId: done.answer.id }));
+    } else if (done.kind === "given up") {
+      makeButton.current?.focus();
+    }
+  }
+
+  function startNaming() {
+    if (naming) {
+      part.current?.querySelector<HTMLElement>(".folder-name input")?.focus();
+    } else {
+      setNaming(true);
+    }
+  }
+
+  return { naming, makeButton, named, startNaming };
+}
+
 // The sidebar's own failures: a list it could not read, with why and a way to try again, and a
 // service that does not answer.
 function ListFailures({
@@ -115,13 +144,12 @@ function ListFailures({
 }
 
 // The app's mark and name at the head of the sidebar, as the page's heading where the sidebar is a
-// column. Over the page the heading stands elsewhere, in the rail or in the list column's bar,
-// and is heard from there: beside the rail, which shows the mark, the head shows the name alone;
-// in one column, where it covers the list column's, both.
-function SidebarBrand({ overlaid, layout }: { overlaid: boolean; layout: SidebarLayout }) {
+// column. Over the page the heading stands in the rail, and is heard from there: beside the rail,
+// which shows the mark, the head shows the name alone.
+function SidebarBrand({ overlaid }: { overlaid: boolean }) {
   return overlaid ? (
     <div className="sidebar-brand" aria-hidden="true">
-      <Brand shown={layout.width === "narrow" ? "both" : "name"} />
+      <Brand shown="name" />
     </div>
   ) : (
     <h1 className="sidebar-brand">
@@ -254,9 +282,9 @@ function SidebarBody({
 }) {
   const say = useWords();
   const own = useRef<HTMLElement>(null);
-  const makeButton = useRef<HTMLButtonElement>(null);
+  const foot = useRef<HTMLDivElement>(null);
   const mediaName = useId();
-  const [naming, setNaming] = useState(false);
+  const { naming, makeButton, named, startNaming } = useFolderNaming(browsing, foot);
   const drop = useSidebarDrop(browsing.placer);
 
   // Opened over the page, the sidebar takes the keyboard to what its space has selected: the row of
@@ -302,26 +330,6 @@ function SidebarBody({
     }
   }
 
-  // A folder made by Enter takes the keyboard to its row, and a name given up gives it back to
-  // ＋ 分类; where the reader has taken the keyboard elsewhere, it stays there.
-  function named(done: NameDone<Folder>) {
-    setNaming(false);
-    if (done.kind === "answered" && done.keyboard === "kept") {
-      browsing.land(keyOf({ kind: "folder", folderId: done.answer.id }));
-    } else if (done.kind === "given up") {
-      makeButton.current?.focus();
-    }
-  }
-
-  // ＋ 分类 opens the field, or goes back to the one open, with what was typed in it.
-  function startNaming() {
-    if (naming) {
-      own.current?.querySelector<HTMLElement>(".sidebar-foot .folder-name input")?.focus();
-    } else {
-      setNaming(true);
-    }
-  }
-
   function onKeyDown(event: KeyboardEvent<HTMLElement>) {
     if (overlaid && event.key === "Escape") {
       event.preventDefault();
@@ -329,12 +337,10 @@ function SidebarBody({
     }
   }
 
-  // Over the list column, the press keeps the sidebar open as a column; in one column, and as a
-  // column, it folds it.
-  const folding =
-    overlaid && layout.width !== "narrow"
-      ? { label: say(UNFOLD), press: layout.unfold }
-      : { label: say(FOLD), press: overlaid ? layout.close : layout.fold };
+  // Over the list column, the press keeps the sidebar open as a column; as a column, it folds it.
+  const folding = overlaid
+    ? { label: say(UNFOLD), press: layout.unfold }
+    : { label: say(FOLD), press: layout.fold };
   const readingPart = (
     <ReadingPart
       browsing={browsing}
@@ -369,7 +375,7 @@ function SidebarBody({
       onDrop={drop.onDrop}
     >
       <div className="sidebar-head">
-        <SidebarBrand overlaid={overlaid} layout={layout} />
+        <SidebarBrand overlaid={overlaid} />
         <button
           className="sidebar-fold icon"
           aria-label={folding.label}
@@ -408,7 +414,7 @@ function SidebarBody({
           <SettingsGroups onChosen={() => overlaid && layout.close()} />
         </div>
       )}
-      <div className="sidebar-foot">
+      <div ref={foot} className="sidebar-foot">
         {drop.over === null && <p className="drop-out">{say(DROP_OUT)}</p>}
         {spaces.shown !== "read" ? (
           <div className="foot-row">
@@ -512,6 +518,44 @@ function ReadingPart({
         />
       </div>
     </>
+  );
+}
+
+// The reading tab's first layer on the phone: the media and the tree, as the sidebar has them, and
+// under them the presses that make a folder and choose the order. A row chosen opens its list, the
+// layer further in.
+export function ReadingHome({
+  browsing,
+  onSelect,
+}: {
+  browsing: Browsing;
+  onSelect: (selection: Selection) => void;
+}) {
+  const say = useWords();
+  const foot = useRef<HTMLDivElement>(null);
+  const mediaName = useId();
+  const { naming, makeButton, named, startNaming } = useFolderNaming(browsing, foot);
+  return (
+    <div className="reading-home">
+      <ReadingPart
+        browsing={browsing}
+        mediaName={mediaName}
+        refusal={undefined}
+        dropOn={undefined}
+        onSelect={onSelect}
+      />
+      <div ref={foot} className="home-foot">
+        {naming && (
+          <FolderNameField asked={{ kind: "new" }} onSend={browsing.placer.make} onDone={named} />
+        )}
+        <div className="foot-row">
+          <button ref={makeButton} className="quiet" onClick={startNaming}>
+            {say(MAKE_FOLDER)}
+          </button>
+          <OrderMenu order={browsing.order} onChoose={browsing.chooseOrder} />
+        </div>
+      </div>
+    </div>
   );
 }
 
@@ -637,7 +681,7 @@ function Rail({
 }
 
 // The sidebar where the layout puts it: a column; or a rail, and over what is right of it when it
-// is opened; or, in one column, nothing until a press opens it over the page.
+// is opened. In one column the phone's tabs stand in its place (app.tsx).
 export function Sidebar({
   browsing,
   layout,
@@ -652,20 +696,15 @@ export function Sidebar({
   }
   return (
     <div className="sidebar-place">
-      {layout.width !== "narrow" && (
-        <Rail
-          shown={spaces.shown}
-          links={spaces.links}
-          status={spaces.status}
-          landing={browsing.landing}
-          layout={layout}
-        />
-      )}
+      <Rail
+        shown={spaces.shown}
+        links={spaces.links}
+        status={spaces.status}
+        landing={browsing.landing}
+        layout={layout}
+      />
       {layout.overlaid && (
-        <>
-          {layout.width === "narrow" && <div className="scrim" aria-hidden="true" />}
-          <SidebarBody overlaid browsing={browsing} layout={layout} spaces={spaces} />
-        </>
+        <SidebarBody overlaid browsing={browsing} layout={layout} spaces={spaces} />
       )}
     </div>
   );

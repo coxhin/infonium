@@ -22,18 +22,18 @@ const UNFILED: Words = { zh: "未分类", en: "Unfiled" };
 const LAST_CHECK: Words = { zh: "上次检查", en: "Last check" };
 const ENTRIES: Words = { zh: "条目", en: "Items" };
 const FRESH: Words = { zh: "新来源", en: "New" };
-const STANDING_WORDS: Record<Standing, Words> = {
+export const STANDING_WORDS: Record<Standing, Words> = {
   checking: { zh: "检查中…", en: "Checking…" },
   paused: { zh: "已暂停", en: "Paused" },
   failed: { zh: "检查失败", en: "Check failed" },
   fine: { zh: "正常", en: "OK" },
 };
-const TICK: Words<(title: string) => string> = {
+export const TICK: Words<(title: string) => string> = {
   zh: (title) => `选中“${title}”`,
   en: (title) => `Select “${title}”`,
 };
 const TICK_ALL: Words = { zh: "选中显示的全部订阅", en: "Select every subscription shown" };
-const FRESH_LINK: Words<(count: number, title: string) => string> = {
+export const FRESH_LINK: Words<(count: number, title: string) => string> = {
   zh: (count, title) => `在阅读空间看“${title}”的 ${count} 篇新来源`,
   en: (count, title) =>
     `See the ${count === 1 ? "new item" : `${count} new items`} of “${title}” in Read`,
@@ -41,7 +41,7 @@ const FRESH_LINK: Words<(count: number, title: string) => string> = {
 
 // When a check was, as short as a cell of the table holds: the time of day for today, else the
 // day; the whole of it on hover.
-function toldShort(at: string, now: Date, say: Say): string {
+export function toldShort(at: string, now: Date, say: Say): string {
   const date = new Date(Math.min(Date.parse(at), now.getTime()));
   if (date.toDateString() === now.toDateString()) {
     return say(CLOCK).format(date);
@@ -74,7 +74,7 @@ function pressRow(event: MouseEvent<HTMLTableRowElement>, subscriptionId: string
 
 // What a row says under 分类: the name of the folder its subscription is in, 未分类 where that is
 // none the page knows, and nothing until the folders are read.
-function folderSaid(
+export function folderSaid(
   subscription: Subscription,
   folderNames: ReadonlyMap<string, string> | undefined,
   say: Say,

@@ -1,7 +1,6 @@
 import {
   Component,
   useEffect,
-  useLayoutEffect,
   useRef,
   useState,
   type ReactElement,
@@ -26,13 +25,14 @@ import {
 } from "./client";
 import { ArrivedPages } from "./arrival";
 import { EndedNotice } from "./endednotice";
-import { OPENING, OPEN_SIDEBAR } from "./commonwords";
+import { OPENING, SETTINGS_PAGE } from "./commonwords";
 import { fetchFormulaSetting, formulasReadyFor } from "./formula";
 import { fetchRenderer } from "./pages";
-import { Brand } from "./brand";
+import { ImportLayer } from "./importlayer";
 import { ListColumn } from "./listcolumn";
 import {
   addressLink,
+  addressOf,
   itemLink,
   linkOf,
   notesScopeAddress,
@@ -41,51 +41,72 @@ import {
   subscriptionsScopeAddress,
   useAddress,
   type Address,
+  type NotesPlace,
   type NotesScope,
   type ReadPlace,
+  type SettingsGroup,
   type Space,
+  type SubscriptionsPlace,
   type SubscriptionsScope,
 } from "./links";
 import { LIST_INTERVAL_MS, reasonOf, useWatched, type Loaded, type Watched } from "./loading";
 import { InSight } from "./menu";
 import { useNotebookAsked } from "./notebook";
 import { openKeptNote } from "./notelist";
-import { NotesNav, NotesSpace } from "./notesspace";
+import { NotesNav, NotesSpace, notesScopeName } from "./notesspace";
 import { readKeptLastNoted } from "./notes";
 import { isBeingRead } from "./entry";
 import { useRevisions } from "./itemrevisions";
 import { useBrowsing, type Browsing } from "./browsing";
 import { usePreferencesKept } from "./preferences";
+import {
+  HOME_LINKS,
+  LayerInSight,
+  PhoneHome,
+  PhoneLayersProvider,
+  TabBar,
+  tabName,
+  useLayerScrollKept,
+  type Above,
+  type Layer,
+  type PhoneLayers,
+} from "./phone";
 import { ReaderPane } from "./readerpane";
 import { ReadItem, type ReadEntry } from "./reading";
 import { EarlierLine, NOT_REREADING, type Rereading, type Revising } from "./revisions";
 import type { Seat } from "./seat";
-import { SettingsPage } from "./settingspage";
+import { SettingsHome, SettingsPage } from "./settingspage";
 import { useKeyboardLanding } from "./spacelanding";
 import { SeatingProvider, SideColumn, useCannotShow, useSeating } from "./side";
 import { SideFoldProvider } from "./sidefold";
-import { Sidebar } from "./sidebar";
-import { useSidebarLayout, type SidebarLayout } from "./sidebarlayout";
-import { keyOf, sameSelection, type Selection } from "./sidebarselection";
-import { Sign } from "./signs";
+import { ReadingHome, Sidebar } from "./sidebar";
+import { useSidebarLayout } from "./sidebarlayout";
+import { keyOf, sameSelection, selectionName, type Selection } from "./sidebarselection";
 import {
   moveSpace,
+  notesListAddress,
   notesPlace,
   readingPlace,
   readingPlaceNow,
   readKeptPlaces,
-  scrolledWhenLeft,
   spaceShown,
+  subscriptionsListAddress,
   subscriptionsPlace,
   useKeptPlaces,
+  useKeptSettings,
   useLastSpace,
   type NotesState,
   type Page,
   type Places,
   type SubscriptionsState,
 } from "./spaces";
+import { stepInto, useUnaddressed, type Unaddressed } from "./stepping";
 import { isFailing } from "./subscriptionscope";
-import { SubscriptionsNav, SubscriptionsSpace } from "./subscriptionsspace";
+import {
+  SubscriptionsNav,
+  SubscriptionsSpace,
+  subscriptionsScopeName,
+} from "./subscriptionsspace";
 import {
   useRememberedNotesScope,
   useRememberedSubscriptionsScope,
@@ -94,6 +115,7 @@ import { ServiceUnanswered } from "./serviceunanswered";
 import { SignInPage } from "./signinpage";
 import { PDF_MEDIA_TYPE } from "./views";
 import { WelcomePage } from "./welcomepage";
+import { useOneColumn } from "./windowwidth";
 import { useWords, type Say, type Words } from "./words";
 import "./spaces.css";
 
@@ -136,6 +158,8 @@ const NOTHING_OPEN: Words = {
   zh: "粘贴一个网址或上传一个文件，或从左侧打开一篇。",
   en: "Paste an address or upload a file, or open an item on the left.",
 };
+// The name of the reading tab's ＋ on the phone, which opens the import.
+const IMPORT_ONE: Words = { zh: "导入一篇", en: "Import an item" };
 
 // What the reader says where it has no item to show.
 function Notice({ failed, children }: { failed: boolean; children: ReactNode }) {
@@ -545,16 +569,49 @@ function readScopeNamed(place: ReadPlace): Selection | undefined {
   }
 }
 
-// The scope the place of the notes space names, where the window is at it or it was kept, if it
-// names one; and that of the subscriptions space.
-function notesScopeNamed(window: Address, kept: Places): NotesScope | undefined {
-  const place = window.page === "notes" ? window.place : kept.notes;
-  return place?.kind === "scope" ? place.scope : undefined;
+// The scope a place of the notes or the subscriptions space names, if it names one: a computer
+// shows the space at its own address under its scope of every note or subscription, which a phone
+// shows as a list of its own, under the address that names it.
+function scopeOfPlace<Scope>(
+  place: { kind: "none" } | { kind: "scope"; scope: Scope } | { kind: "note" | "subscription" },
+  phone: boolean,
+  all: Scope,
+): Scope | undefined {
+  if (place.kind === "scope") {
+    return place.scope;
+  }
+  return place.kind === "none" && !phone ? all : undefined;
 }
 
-function subscriptionsScopeNamed(window: Address, kept: Places): SubscriptionsScope | undefined {
-  const place = window.page === "subscriptions" ? window.place : kept.subscriptions;
-  return place?.kind === "scope" ? place.scope : undefined;
+const EVERY_NOTE: NotesScope = { kind: "all" };
+const EVERY_SUBSCRIPTION: SubscriptionsScope = { kind: "all" };
+
+function notesScopeOf(place: NotesPlace | undefined, phone: boolean): NotesScope | undefined {
+  return place === undefined ? undefined : scopeOfPlace(place, phone, EVERY_NOTE);
+}
+
+function subscriptionsScopeOf(
+  place: SubscriptionsPlace | undefined,
+  phone: boolean,
+): SubscriptionsScope | undefined {
+  return place === undefined ? undefined : scopeOfPlace(place, phone, EVERY_SUBSCRIPTION);
+}
+
+// The scope the place of the notes space names, where the window is at it or it was kept, if it
+// names one; and that of the subscriptions space.
+function notesScopeNamed(window: Address, kept: Places, phone: boolean): NotesScope | undefined {
+  return notesScopeOf(window.page === "notes" ? window.place : kept.notes, phone);
+}
+
+function subscriptionsScopeNamed(
+  window: Address,
+  kept: Places,
+  phone: boolean,
+): SubscriptionsScope | undefined {
+  return subscriptionsScopeOf(
+    window.page === "subscriptions" ? window.place : kept.subscriptions,
+    phone,
+  );
 }
 
 // The spaces drawn so far, the one on show among them: a space is drawn the first time it is
@@ -569,19 +626,88 @@ function useDrawn(shown: Space | undefined): ReadonlySet<Space> {
   return more;
 }
 
-// In one column the window scrolls, not the panes: a space shown again is scrolled where the
-// window was when the space was left, and one shown for the first time from its top. The settings
-// page scrolls the window to the group it is at itself.
-function useWindowScrollKept(page: Page): void {
-  const before = useRef(page);
-  useLayoutEffect(() => {
-    if (before.current !== page) {
-      before.current = page;
-      if (page !== "settings") {
-        scrollTo({ top: scrolledWhenLeft(page) ?? 0, behavior: "instant" });
-      }
+// Whether the settings page stays drawn while a space is on show: on the phone, where it is a tab
+// and keeps its place as the spaces do, once it was shown; on a computer it is drawn only while the
+// window is at it.
+function useSettingsDrawn(phone: boolean, page: Page): boolean {
+  const [drawn, setDrawn] = useState(page === "settings");
+  if (page === "settings" && !drawn) {
+    setDrawn(true);
+    return true;
+  }
+  return page === "settings" || (phone && drawn);
+}
+
+// The list of the reading space an item stands over on the phone, where ‹ leads from it: the list
+// the window was at last in the space while the sidebar's selection is still its own, or the new
+// items of the subscription selected where those were listed alone; else the selection's list,
+// which for an item opened cold is the list the tab keeps, or 全部.
+function useReadList(read: ReadPlace, selection: Selection): ReadPlace {
+  const last = useRef<ReadPlace>(undefined);
+  if (read.kind === "scope" || read.kind === "fresh") {
+    last.current = read;
+  }
+  const at = last.current;
+  return at?.kind === "fresh" &&
+    selection.kind === "subscription" &&
+    selection.subscriptionId === at.subscriptionId
+    ? at
+    : { kind: "scope", scope: selection };
+}
+
+// The name of a list of the reading space: its subscription's, its folder's or its own.
+function readListName(selection: Selection, browsing: Browsing, say: Say): string {
+  const { folders, subscriptions } = browsing;
+  if (selection.kind === "subscription" && subscriptions.loaded.state === "ready") {
+    const title = subscriptions.loaded.value.find(
+      (subscription) => subscription.id === selection.subscriptionId,
+    )?.title;
+    if (title !== undefined) {
+      return title;
     }
-  }, [page]);
+  }
+  const folderMap = new Map(
+    (folders.loaded.state === "ready" ? folders.loaded.value : []).map((folder) => [
+      folder.id,
+      folder,
+    ]),
+  );
+  return selectionName(selection, folderMap, say);
+}
+
+// The layer each tab is at on the phone, by where it stands: its first at its own address, its
+// second at a scope, its third at what is open; the layer of its own a step without an address
+// shows, of the tab the window is at.
+function readLayer(place: ReadPlace, unaddressed: Unaddressed | undefined): Layer {
+  switch (place.kind) {
+    case "none":
+      return unaddressed === "import" || unaddressed === "subscribe" ? "add" : 1;
+    case "item":
+      return 3;
+    default:
+      return 2;
+  }
+}
+
+function notesLayer(place: NotesPlace, unaddressed: Unaddressed | undefined): Layer {
+  if (unaddressed === "note") {
+    return 3;
+  }
+  return place.kind === "none" ? 1 : place.kind === "scope" ? 2 : 3;
+}
+
+function subscriptionsLayer(place: SubscriptionsPlace, unaddressed: Unaddressed | undefined): Layer {
+  if (unaddressed === "subscribe") {
+    return "add";
+  }
+  return place.kind === "none" ? 1 : place.kind === "scope" ? 2 : 3;
+}
+
+// The group of the settings page the settings tab stands at: the window's, while it is at the
+// page, else the one the tab was left at.
+function settingsGroupOf(window: Address, keptLink: string): SettingsGroup | undefined {
+  const at = window.page === "settings" ? window : addressOf(keptLink);
+  return at.page === "settings" ? at.group : undefined;
 }
 
 // Whether the last check of a subscription failed, as the switch and the rail tell it: of one
@@ -594,8 +720,9 @@ function anyCheckFailed(subscriptions: Watched<Subscription[]>): boolean {
 // Each space's scope and its address go together. An address that names a scope, as one the window
 // goes back to, selects it in its space; a scope selected, by a press or by the app, takes the
 // place of the scope the space's address names, without a step of its own, and leaves an address
-// that names something open as it is.
+// that names something open as it is. On the phone a tab's own address names no scope.
 function useScopesFollowed({
+  phone,
   address,
   read,
   browsing,
@@ -606,18 +733,21 @@ function useScopesFollowed({
   subscriptionsScope,
   keepSubscriptionsScope,
 }: {
+  phone: boolean;
   address: Address;
   read: ReadPlace;
   browsing: Browsing;
-  notes: ReturnType<typeof notesPlace>;
+  notes: NotesPlace;
   notesScope: NotesScope;
   keepNotesScope: (scope: NotesScope) => void;
-  subscriptions: ReturnType<typeof subscriptionsPlace>;
+  subscriptions: SubscriptionsPlace;
   subscriptionsScope: SubscriptionsScope;
   keepSubscriptionsScope: (scope: SubscriptionsScope) => void;
 }): void {
   const notesKey = addressLink(notesScopeAddress(notesScope));
   const subscriptionsKey = addressLink(subscriptionsScopeAddress(subscriptionsScope));
+  const notesNamed = notesScopeOf(notes, phone);
+  const subscriptionsNamed = subscriptionsScopeOf(subscriptions, phone);
   useEffect(() => {
     if (address.page === "read") {
       const named = readScopeNamed(address.place);
@@ -626,16 +756,16 @@ function useScopesFollowed({
       }
     } else if (
       address.page === "notes" &&
-      address.place.kind === "scope" &&
-      addressLink(address) !== notesKey
+      notesNamed !== undefined &&
+      addressLink(notesScopeAddress(notesNamed)) !== notesKey
     ) {
-      keepNotesScope(address.place.scope);
+      keepNotesScope(notesNamed);
     } else if (
       address.page === "subscriptions" &&
-      address.place.kind === "scope" &&
-      addressLink(address) !== subscriptionsKey
+      subscriptionsNamed !== undefined &&
+      addressLink(subscriptionsScopeAddress(subscriptionsNamed)) !== subscriptionsKey
     ) {
-      keepSubscriptionsScope(address.place.scope);
+      keepSubscriptionsScope(subscriptionsNamed);
     }
   }, [address]);
 
@@ -647,17 +777,20 @@ function useScopesFollowed({
   }, [keyOf(browsing.selection)]);
 
   useEffect(() => {
-    if (notes.kind === "scope" && addressLink(notesScopeAddress(notes.scope)) !== notesKey) {
-      moveSpace(notesScopeAddress(notesScope), "replace");
+    if (
+      notesNamed !== undefined &&
+      addressLink(notesScopeAddress(notesNamed)) !== notesKey
+    ) {
+      moveSpace(notesListAddress(notesScope), "replace");
     }
   }, [notesKey]);
 
   useEffect(() => {
     if (
-      subscriptions.kind === "scope" &&
-      addressLink(subscriptionsScopeAddress(subscriptions.scope)) !== subscriptionsKey
+      subscriptionsNamed !== undefined &&
+      addressLink(subscriptionsScopeAddress(subscriptionsNamed)) !== subscriptionsKey
     ) {
-      moveSpace(subscriptionsScopeAddress(subscriptionsScope), "replace");
+      moveSpace(subscriptionsListAddress(subscriptionsScope), "replace");
     }
   }, [subscriptionsKey]);
 }
@@ -703,42 +836,30 @@ function useScopesStanding({
 }
 
 // A space drawn, or the settings page: on show, or out of sight and reach while another is, with
-// the popups opened in it closed.
+// the popups opened in it closed. On the phone it is a tab, and tells the panes drawn in it the
+// layer on show and where ‹ leads.
 function SpaceRegion({
   space,
   shown,
+  layers,
   children,
 }: {
   space: Page;
   shown: Page;
+  layers: PhoneLayers | undefined;
   children: ReactNode;
 }) {
   return (
-    <div className="space" data-space={space} data-shown={space === shown} inert={space !== shown}>
-      <InSight value={space === shown}>{children}</InSight>
-    </div>
-  );
-}
-
-// The bar at the head of a space other than the reading space in one column, where no sidebar
-// stands beside it: the press that opens the sidebar over the page, and the app's mark and name,
-// as the list column has them in the reading space.
-function SpaceBar({ layout }: { layout: SidebarLayout }) {
-  const say = useWords();
-  return (
-    <div className="space-bar">
-      <button
-        className="sidebar-opener icon"
-        aria-label={say(OPEN_SIDEBAR)}
-        aria-expanded={layout.overlaid}
-        title={say(OPEN_SIDEBAR)}
-        onClick={(event) => layout.open(event.currentTarget)}
-      >
-        <Sign of="list" />
-      </button>
-      <h1>
-        <Brand />
-      </h1>
+    <div
+      className="space"
+      data-space={space}
+      data-shown={space === shown}
+      data-layer={layers?.layer}
+      inert={space !== shown}
+    >
+      <PhoneLayersProvider value={layers}>
+        <InSight value={space === shown}>{children}</InSight>
+      </PhoneLayersProvider>
     </div>
   );
 }
@@ -747,7 +868,10 @@ function SpaceBar({ layout }: { layout: SidebarLayout }) {
 // them all the settings page while the window is at it. The state of browsing the library is read
 // here, above the spaces, once: the reading space's sidebar and list column share it with the other
 // spaces, and it is kept while they switch. The reader and the column beside it are made by the app
-// and stand here as they are, so that a press in the sidebar or in a list draws neither again.
+// and stand here as they are, so that a press in the sidebar or in a list draws neither again. On
+// the phone the tab bar stands in the sidebar's place, each space and the settings page are a tab,
+// and each tab shows one of its layers (phone.tsx): its first, what the sidebar holds, and the
+// settings page as a tab stays drawn as the spaces do.
 function Spaces({
   address,
   kept,
@@ -767,6 +891,8 @@ function Spaces({
   side: ReactElement;
   onImported: (entry: ItemEntry) => void;
 }) {
+  const say = useWords();
+  const phone = useOneColumn();
   const page = address.page;
   const shown = spaceShown(address);
   const last = useLastSpace();
@@ -775,17 +901,33 @@ function Spaces({
   const [readNamed] = useState(() => readScopeNamed(read));
   const browsing = useBrowsing(entries, seen, openedAtStart, readNamed);
   const layout = useSidebarLayout();
-  const [notesNamed] = useState(() => notesScopeNamed(address, kept));
+  const [notesNamed] = useState(() => notesScopeNamed(address, kept, phone));
   const [notesScope, keepNotesScope] = useRememberedNotesScope(notesNamed);
-  const [subscriptionsNamed] = useState(() => subscriptionsScopeNamed(address, kept));
+  const [subscriptionsNamed] = useState(() => subscriptionsScopeNamed(address, kept, phone));
   const [subscriptionsScope, keepSubscriptionsScope] =
     useRememberedSubscriptionsScope(subscriptionsNamed);
   const notes = notesPlace(address, kept, notesScope);
   const subscriptions = subscriptionsPlace(address, kept, subscriptionsScope);
   const drawn = useDrawn(shown);
-  useWindowScrollKept(page);
-  useKeyboardLanding(page, selected !== undefined);
+  const settingsDrawn = useSettingsDrawn(phone, page);
+  const keptSettings = useKeptSettings();
+  const settingsGroup = settingsGroupOf(address, keptSettings);
+  const unaddressed = useUnaddressed();
+  const readList = useReadList(read, browsing.selection);
+  const folderList = browsing.folders.loaded.state === "ready" ? browsing.folders.loaded.value : [];
+  const atLayer: Record<Page, Layer> = {
+    read: readLayer(read, page === "read" ? unaddressed : undefined),
+    notes: notesLayer(notes, page === "notes" ? unaddressed : undefined),
+    subscriptions: subscriptionsLayer(
+      subscriptions,
+      page === "subscriptions" ? unaddressed : undefined,
+    ),
+    settings: settingsGroup === undefined ? 1 : 2,
+  };
+  useLayerScrollKept(phone, page, atLayer[page], `${addressLink(address)}|${unaddressed ?? ""}`);
+  useKeyboardLanding(page, selected !== undefined, phone ? atLayer[page] : undefined);
   useScopesFollowed({
+    phone,
     address,
     read,
     browsing,
@@ -814,6 +956,20 @@ function Spaces({
     };
   }
 
+  // The layers of a tab on the phone, and where ‹ leads from them: from its second layer and from
+  // a layer of its own to its first, and from its third to the list under it.
+  function layersOf(tab: Page, list: Above): PhoneLayers | undefined {
+    return phone
+      ? { layer: atLayer[tab], home: { link: HOME_LINKS[tab], name: say(tabName(tab)) }, list }
+      : undefined;
+  }
+
+  // A row chosen on the reading tab's first layer opens its list, a step further in.
+  function readFrom(chosen: Selection) {
+    browsing.select(chosen);
+    moveSpace(readScopeAddress(chosen), "push");
+  }
+
   const notesState: NotesState = {
     shown: shown === "notes",
     scope: notesScope,
@@ -831,6 +987,7 @@ function Spaces({
     notes: addressLink({ page: "notes", place: notes }),
     subscriptions: addressLink({ page: "subscriptions", place: subscriptions }),
   };
+  const status = { fresh: browsing.tally.fresh, failed: anyCheckFailed(browsing.subscriptions) };
 
   // A note asked to be shown, as by the notice of an ended session, is shown in the column beside
   // the reader: from another space, the window goes to the reading space where it was left.
@@ -841,56 +998,92 @@ function Spaces({
   });
 
   return (
-    <div className="app" data-space={shown}>
-      <Sidebar
-        browsing={browsing}
-        layout={layout}
-        spaces={{
-          shown,
-          last,
-          links,
-          drawn,
-          status: { fresh: browsing.tally.fresh, failed: anyCheckFailed(browsing.subscriptions) },
-          navs: {
-            notes: <NotesNav state={notesState} folders={browsing.folders} entries={entries} />,
-            subscriptions: (
-              <SubscriptionsNav
-                state={subscriptionsState}
-                subscriptions={browsing.subscriptions}
-                folders={browsing.folders}
-                tally={browsing.tally}
-                order={browsing.order}
-              />
-            ),
-          },
-        }}
-      />
+    <div className="app" data-space={shown} data-layer={phone ? atLayer[page] : undefined}>
+      {!phone && (
+        <Sidebar
+          browsing={browsing}
+          layout={layout}
+          spaces={{
+            shown,
+            last,
+            links,
+            drawn,
+            status,
+            navs: {
+              notes: <NotesNav state={notesState} folders={browsing.folders} entries={entries} />,
+              subscriptions: (
+                <SubscriptionsNav
+                  state={subscriptionsState}
+                  subscriptions={browsing.subscriptions}
+                  folders={browsing.folders}
+                  tally={browsing.tally}
+                  order={browsing.order}
+                />
+              ),
+            },
+          }}
+        />
+      )}
       {drawn.has("read") && (
-        <SpaceRegion space="read" shown={page}>
-          <ListColumn
-            entries={entries.loaded}
-            interrupted={entries.interrupted}
-            refusal={entries.refusal}
-            selected={selected}
-            seen={seen}
-            browsing={browsing}
-            layout={layout}
-            onImported={onImported}
-            onChanged={entries.readNow}
-          />
-          {reader}
-          {side}
+        <SpaceRegion
+          space="read"
+          shown={page}
+          layers={layersOf("read", {
+            link: addressLink({ page: "read", place: readList }),
+            name: readListName(browsing.selection, browsing, say),
+          })}
+        >
+          {phone && (
+            <LayerInSight layer={1}>
+              <PhoneHome page="read" adding={{ name: IMPORT_ONE, add: () => stepInto("import") }}>
+                <ReadingHome browsing={browsing} onSelect={readFrom} />
+              </PhoneHome>
+            </LayerInSight>
+          )}
+          {phone && (
+            <LayerInSight layer="add">
+              <ImportLayer browsing={browsing} onImported={onImported} />
+            </LayerInSight>
+          )}
+          <LayerInSight layer={2}>
+            <ListColumn
+              entries={entries.loaded}
+              interrupted={entries.interrupted}
+              refusal={entries.refusal}
+              selected={selected}
+              seen={seen}
+              browsing={browsing}
+              onImported={onImported}
+              onChanged={entries.readNow}
+            />
+          </LayerInSight>
+          <LayerInSight layer={3}>
+            {reader}
+            {side}
+          </LayerInSight>
         </SpaceRegion>
       )}
       {drawn.has("notes") && (
-        <SpaceRegion space="notes" shown={page}>
-          {layout.width === "narrow" && <SpaceBar layout={layout} />}
+        <SpaceRegion
+          space="notes"
+          shown={page}
+          layers={layersOf("notes", {
+            link: addressLink(notesListAddress(notesScope)),
+            name: notesScopeName(notesScope, folderList, say),
+          })}
+        >
           <NotesSpace state={notesState} folders={browsing.folders} entries={entries} />
         </SpaceRegion>
       )}
       {drawn.has("subscriptions") && (
-        <SpaceRegion space="subscriptions" shown={page}>
-          {layout.width === "narrow" && <SpaceBar layout={layout} />}
+        <SpaceRegion
+          space="subscriptions"
+          shown={page}
+          layers={layersOf("subscriptions", {
+            link: addressLink(subscriptionsListAddress(subscriptionsScope)),
+            name: subscriptionsScopeName(subscriptionsScope, folderList, say),
+          })}
+        >
           <SubscriptionsSpace
             state={subscriptionsState}
             subscriptions={browsing.subscriptions}
@@ -905,13 +1098,32 @@ function Spaces({
           />
         </SpaceRegion>
       )}
-      {address.page === "settings" && (
-        <SpaceRegion space="settings" shown={page}>
-          {layout.width === "narrow" && <SpaceBar layout={layout} />}
+      {settingsDrawn && (
+        <SpaceRegion
+          space="settings"
+          shown={page}
+          layers={layersOf("settings", { link: SETTINGS_LINK, name: say(SETTINGS_PAGE) })}
+        >
           <PaneBoundary key={SETTINGS_LINK}>
-            <SettingsPage group={address.group} />
+            {phone && (
+              <LayerInSight layer={1}>
+                <PhoneHome page="settings">
+                  <SettingsHome />
+                </PhoneHome>
+              </LayerInSight>
+            )}
+            <LayerInSight layer={2}>
+              <SettingsPage group={settingsGroup} alone={phone} />
+            </LayerInSight>
           </PaneBoundary>
         </SpaceRegion>
+      )}
+      {phone && (
+        <TabBar
+          shown={page}
+          links={{ ...links, settings: keptSettings }}
+          status={status}
+        />
       )}
     </div>
   );

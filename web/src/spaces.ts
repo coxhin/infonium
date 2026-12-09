@@ -3,6 +3,7 @@ import { kept } from "./browserkeeping";
 import type { Folder, ItemEntry, Subscription } from "./client";
 import type { Placer } from "./folders";
 import {
+  SETTINGS_LINK,
   SPACES,
   addressLink,
   addressNow,
@@ -18,16 +19,17 @@ import {
 } from "./links";
 import type { Watched } from "./loading";
 import type { Tally } from "./sidebarselection";
+import { replaceAddress, unaddressedNow } from "./stepping";
+import { isOneColumn } from "./windowwidth";
 
 // The spaces: which one the window shows, where each stands, and what the shell gives each.
 //
 // A space stands at the address the window is at while it is shown, and at the address it was at
 // last while another space or the settings page is: what the switch at the top of the sidebar
-// leads back to. That address is kept for the tab, so that the switch leads there after a reload
-// too, and so is the space shown last, which the settings page leads back to; the scope of each
-// space is kept for the browser (remembered.ts). Where the layout is one column the window
-// scrolls, not the panes, and how far it is scrolled in each space is kept here as it scrolls, for
-// the shell to scroll it back as the space is shown again.
+// leads back to, and on the phone the space's tab. That address is kept for the tab, so that the
+// switch leads there after a reload too, and so is the space shown last, which the settings page
+// leads back to, and the address of the settings page, where the phone's 设置 leads; the scope of
+// each space is kept for the browser (remembered.ts).
 
 // What the window shows: one of the spaces, or the settings page, which is in none.
 export type Page = Address["page"];
@@ -54,6 +56,7 @@ const KEPT = {
   subscriptions: kept("subscriptionsAddress"),
 };
 const KEPT_LAST_SPACE = kept("lastSpace");
+const KEPT_SETTINGS = kept("settingsAddress");
 const listeners = new Set<() => void>();
 const NONE_KEPT: Places = { read: undefined, notes: undefined, subscriptions: undefined };
 let places: Places = NONE_KEPT;
@@ -61,7 +64,8 @@ let places: Places = NONE_KEPT;
 let keeping = false;
 // The space shown last, the reading space where none was.
 let lastSpace: Space = spaceShown(addressNow()) ?? "read";
-const scrolledIn = new Map<Space, number>();
+// The link the settings page was at last in this tab, its top where it was not shown.
+let settingsLink = SETTINGS_LINK;
 
 function tell(): void {
   listeners.forEach((notify) => notify());
@@ -116,6 +120,14 @@ function keepPlace(address: SpaceAddress): void {
 function noteWindow(): void {
   const address = addressNow();
   if (address.page === "settings") {
+    const link = addressLink(address);
+    if (link !== settingsLink) {
+      settingsLink = link;
+      if (keeping) {
+        KEPT_SETTINGS.keep(link);
+      }
+      tell();
+    }
     return;
   }
   keepPlace(address);
@@ -133,21 +145,6 @@ addEventListener("hashchange", () => {
   }
 });
 
-// How far the window is scrolled is noted for the space at the window's address as it scrolls,
-// and not as the address changes: going back or forward, the browser scrolls the window where it
-// was at the step it goes to before the app hears of the step, and by then the window no longer
-// shows how far it was scrolled in the space it leaves.
-addEventListener(
-  "scroll",
-  () => {
-    const page = addressNow().page;
-    if (page !== "settings") {
-      scrolledIn.set(page, scrollY);
-    }
-  },
-  { passive: true },
-);
-
 // Reads the places the tab kept, as a library is drawn: only then is it known whom the page is
 // for, and what the tab kept for another account forgotten (browserkeeping.ts).
 export function readKeptPlaces(): void {
@@ -160,6 +157,8 @@ export function readKeptPlaces(): void {
   }
   const last = KEPT_LAST_SPACE.read();
   lastSpace = SPACES.find((space) => space === last) ?? "read";
+  const settings = addressOf(KEPT_SETTINGS.read() ?? "");
+  settingsLink = settings.page === "settings" ? addressLink(settings) : SETTINGS_LINK;
   keeping = true;
   noteWindow();
 }
@@ -175,15 +174,23 @@ export function useLastSpace(): Space {
   return useSyncExternalStore(onChange, () => lastSpace);
 }
 
+// The link of the settings page where it was last in this tab, which the phone's 设置 leads to.
+export function useKeptSettings(): string {
+  return useSyncExternalStore(onChange, () => settingsLink);
+}
+
 // Where the reading space stands: where the window is, while it is at the reading space; else
 // where the space was last, if it was shown in this tab; else nothing open.
 export function readingPlace(window: Address, kept: Places): ReadPlace {
   return window.page === "read" ? window.place : (kept.read ?? { kind: "none" });
 }
 
-// Where the notes space stands, as the reading space does, or at its scope with nothing open.
+// Where the notes space stands, as the reading space does, or where it was never shown, at its
+// scope with nothing open, or on the phone at its own address, the tab's first layer.
 export function notesPlace(window: Address, kept: Places, scope: NotesScope): NotesPlace {
-  return window.page === "notes" ? window.place : (kept.notes ?? { kind: "scope", scope });
+  return window.page === "notes"
+    ? window.place
+    : (kept.notes ?? (isOneColumn() ? { kind: "none" } : notesListAddress(scope).place));
 }
 
 // Where the subscriptions space stands, as the notes space does.
@@ -194,7 +201,28 @@ export function subscriptionsPlace(
 ): SubscriptionsPlace {
   return window.page === "subscriptions"
     ? window.place
-    : (kept.subscriptions ?? { kind: "scope", scope });
+    : (kept.subscriptions ??
+        (isOneColumn() ? { kind: "none" } : subscriptionsListAddress(scope).place));
+}
+
+// The address of a scope of the notes space with nothing open: on a computer, which shows the space
+// at its own address under 全部笔记, that address for 全部笔记; on the phone, where the space's
+// own address is the tab's first layer, the scope's own.
+export function notesListAddress(scope: NotesScope): Extract<SpaceAddress, { page: "notes" }> {
+  return {
+    page: "notes",
+    place: scope.kind === "all" && !isOneColumn() ? { kind: "none" } : { kind: "scope", scope },
+  };
+}
+
+// The same, of the subscriptions space.
+export function subscriptionsListAddress(
+  scope: SubscriptionsScope,
+): Extract<SpaceAddress, { page: "subscriptions" }> {
+  return {
+    page: "subscriptions",
+    place: scope.kind === "all" && !isOneColumn() ? { kind: "none" } : { kind: "scope", scope },
+  };
 }
 
 // Where the reading space stands now, for what changes its place from within it.
@@ -203,23 +231,20 @@ export function readingPlaceNow(): ReadPlace {
 }
 
 // Moves a space to another place: the window, where it is at that space, by a step of its own or
-// in place of the address it is at; else the place the space is kept at, for when it is shown.
+// in place of the address it is at; else the place the space is kept at, for when it is shown. A
+// step of the phone's without an address of its own, as the import that opened an item, gives way
+// to the place it moves to, in its place.
 export function moveSpace(address: SpaceAddress, step: Step): void {
   const link = addressLink(address);
   if (addressNow().page !== address.page) {
     keepPlace(address);
-  } else if (location.hash !== link) {
-    if (step === "push") {
+  } else if (step === "push" && unaddressedNow() === undefined) {
+    if (location.hash !== link) {
       location.hash = link;
-    } else {
-      location.replace(link);
     }
+  } else {
+    replaceAddress(link);
   }
-}
-
-// How far the window was scrolled in a space when it was last on show, none if it never scrolled.
-export function scrolledWhenLeft(space: Space): number | undefined {
-  return scrolledIn.get(space);
 }
 
 // What the spaces share, read once above them and kept while they switch: no space reads any of it
