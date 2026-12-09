@@ -4,6 +4,7 @@ import json
 import re
 import shutil
 import subprocess
+import tempfile
 import time
 import tracemalloc
 from collections import Counter
@@ -26,8 +27,9 @@ from fastapi.testclient import TestClient
 from hypothesis import HealthCheck, assume, example, given, settings
 from hypothesis import strategies as st
 from lxml import html
-from playwright.sync_api import Browser, Frame, Page, sync_playwright
+from playwright.sync_api import Browser, Frame, Page, Route, sync_playwright
 from playwright.sync_api import Error as PlaywrightError
+from playwright.sync_api import TimeoutError as PlaywrightTimeout
 from pydantic import BaseModel
 
 from infonium import api, framedpage
@@ -2284,45 +2286,153 @@ class Sink(BaseHTTPRequestHandler):
         pass
 
 
-# The app's own page as far as it frames a kept one: its policy, the frame it shows the page in
-# (webpage.tsx), and its side of the talk with the page's agent (pagemessages.ts): it takes the
-# agent's hello from the frame alone, answers with a port, and tells the page the app's origin,
-# which the agent needs to follow a link; and it keeps what the page tells it. The modules are the
-# app's, without their types.
-APP_FRAME = """<!DOCTYPE html><html><head>{policy}</head><body><script type="module">
-  import {{ ANSWER, helloOf, TO_PAGE, toldByPage }} from "/module/pagemessages";
+# The reader's side of the talk with a kept page's agent, as the app has it (pagetalk.ts): built
+# by the bundler the app is built with, with all it imports, into one module, which gives too
+# what of the app's a test plays the view with.
+READER_BUILT = """
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
+import react from "@vitejs/plugin-react";
+import { build } from "vite";
+const folder = process.argv.at(-1);
+const entry = join(folder, "reader.ts");
+const app = (name) => JSON.stringify(join(process.cwd(), "src", name));
+writeFileSync(entry, `
+export { PageTalk } from ${app("pagetalk.ts")};
+export { hearingAll, READER_INPUT } from ${app("hearing.ts")};
+export { ANSWER, HELLO, helloOf } from ${app("pagemessages.ts")};
+`);
+await build({
+  configFile: false,
+  root: process.cwd(),
+  publicDir: false,
+  logLevel: "warn",
+  plugins: [react()],
+  define: { "process.env.NODE_ENV": JSON.stringify("production") },
+  build: {
+    lib: { entry, formats: ["es"], fileName: () => "reader.js" },
+    outDir: join(folder, "built"),
+    emptyOutDir: true,
+    minify: false,
+  },
+});
+"""
+READER_MODULE = "/module/reader.js"
+
+
+@cache
+def reader_modules() -> dict[str, tuple[bytes, dict[str, str]]]:
+    # By path, the reader's module and the chunks it loads as it needs them.
+    node = shutil.which("node")
+    if node is None or not (WEB / "node_modules" / "vite").exists():
+        pytest.skip("node or the app's own packages not found: run make install")
+    folder = Path(tempfile.mkdtemp(prefix="infonium-reader-"))
+    try:
+        made = subprocess.run(
+            [node, "--input-type=module", "-e", READER_BUILT, str(folder)],
+            cwd=WEB,
+            capture_output=True,
+            text=True,
+        )
+        if made.returncode != 0:
+            pytest.fail(f"the reader's module was not built:\n{made.stdout}{made.stderr}")
+        script = {"content-type": "text/javascript"}
+        built = (folder / "built").glob("*.js")
+        return {f"/module/{path.name}": (path.read_bytes(), script) for path in built}
+    finally:
+        shutil.rmtree(folder)
+
+
+# The app's own page as far as it frames a kept one: its policy, and the frame it shows the page
+# in, sealed as webpage.tsx seals it. Where the test gives what the view holds, the reader's side
+# of the talk (reader_modules) runs as the view runs it: it is given the frame, told what the page
+# is to show, whole, and told of the frame's loads; what it tells the view is kept in order, as is
+# each hello the frame's page says. Beside the frame stands another window of the app's origin, by
+# which a trial named in the address says or answers what only the page and the reader should.
+APP_FRAME = """<!DOCTYPE html><html><head>{policy}</head><body>
+<script type="application/json" id="given">{given}</script>
+<script type="module">
+  import {{ ANSWER, HELLO, hearingAll, helloOf, PageTalk, READER_INPUT }} from "{module}";
+  const given = JSON.parse(document.getElementById("given").textContent);
+  const trial = new URLSearchParams(location.search).get("trial");
   window.hellos = [];
   window.told = [];
+  const tell = (...what) => window.told.push(what);
   const frame = document.createElement("iframe");
+  const beside = document.createElement("iframe");
+  beside.srcdoc = "<script>window.post = (to, message, port) => to.postMessage(message, '*', " +
+    "port === undefined ? [] : [port]);<\\/script>";
+  // A port given the page by the window given, and what the page tells over it.
+  window.answered = (by) => {{
+    const channel = new MessageChannel();
+    const heard = [];
+    channel.port1.onmessage = ({{ data }}) => heard.push(data);
+    const answer = {{ kind: ANSWER }};
+    if (by === "beside") {{
+      beside.contentWindow.post(frame.contentWindow, answer, channel.port2);
+    }} else {{
+      frame.contentWindow.postMessage(answer, {{ targetOrigin: "*", transfer: [channel.port2] }});
+    }}
+    return heard;
+  }};
   addEventListener("message", (event) => {{
     const hello = helloOf(event.data);
-    if (event.source !== frame.contentWindow || hello === undefined) return;
+    if (hello === undefined || event.source !== frame.contentWindow) return;
     window.hellos.push(hello);
-    if (window.hellos.length > 1) return;
-    const channel = new MessageChannel();
-    channel.port1.onmessage = ({{ data }}) => window.told.push(toldByPage(data) ?? null);
-    const answer = {{ targetOrigin: "*", transfer: [channel.port2] }};
-    frame.contentWindow.postMessage({{ kind: ANSWER }}, answer);
-    const glows = {{ light: "rgb(255, 220, 0)", dark: "rgb(120, 100, 0)" }};
-    const app = {{ origin: location.origin, glows }};
-    channel.port1.postMessage({{ kind: TO_PAGE.state, number: 1, app }});
+    if (trial === "another-window-answers" && window.hellos.length === 1) {{
+      window.besidesPort = window.answered("beside");
+    }}
   }});
   const look = {{ id: "page", width: 900, height: 700, sandbox: {sandbox}, src: "/{line}" }};
   for (const [name, value] of Object.entries(look)) {{
     frame.setAttribute(name, value);
   }}
-  document.body.append(frame);
+  await new Promise((done) => {{
+    beside.onload = done;
+    document.body.append(beside);
+  }});
+  if (given === null) {{
+    document.body.append(frame);
+  }} else {{
+    const marking = {{
+      marked: given.marked,
+      opened: undefined,
+      onSelect: (selected) =>
+        selected === undefined
+          ? tell("unselected")
+          : tell("selected", selected.anchors.map((anchor) => anchor.quote)),
+      onPress: (highlight) => tell("pressed", highlight),
+    }};
+    const talk = new PageTalk(
+      {{ itemId: given.item, blocks: given.document.blocks, marking, handing: true }},
+      {{
+        onRevealed: () => tell("revealed"),
+        onFailed: (why) => tell("failed", why),
+        onLost: () => tell("lost"),
+      }},
+    );
+    window.talk = talk;
+    for (const kind of READER_INPUT) {{
+      hearingAll()[1].addEventListener(kind, () => tell("input", kind));
+    }}
+    const glows = {{ light: "rgb(255, 220, 0)", dark: "rgb(120, 100, 0)" }};
+    window.parts = {{
+      app: {{ origin: location.origin, glows }},
+      document: given.document,
+      writing: {{ setting: "source", translation: [], lang: null }},
+      highlights: {{ marked: given.marked, opened: null, handed: true }},
+      pointed: null,
+    }};
+    frame.addEventListener("load", () => talk.loaded(() => tell("unanswered")));
+    talk.begin();
+    document.body.append(frame);
+    talk.expect(frame);
+    if (trial === "another-window-says-hello") {{
+      beside.contentWindow.post(window, {{ kind: HELLO, item: given.item }});
+    }}
+    talk.show(window.parts, true);
+  }}
 </script></body></html>"""
-APP_MODULES = ("pagemessages", "hearing")
-WITHOUT_TYPES = """
-const { readFileSync } = require("fs");
-const { transpileModule } = require("typescript");
-const compilerOptions = { module: "esnext", target: "es2022" };
-const typed = (name) => readFileSync(`src/${name}.ts`, "utf8");
-const script = (name) => transpileModule(typed(name), { compilerOptions }).outputText;
-const scripts = process.argv.slice(1).map((name) => [name, script(name)]);
-console.log(JSON.stringify(Object.fromEntries(scripts)));
-"""
 APP_POLICY = re.compile(r"<meta http-equiv=\"Content-Security-Policy\"[^>]*>")
 INDEX = WEB / "index.html"
 # The sandbox of the app's frame, as the view of a kept page gives it.
@@ -2336,18 +2446,39 @@ def app_frame_sandbox() -> str:
     return str(found[1])
 
 
-@cache
-def app_modules() -> dict[str, tuple[bytes, dict[str, str]]]:
-    # By path, what the app's page imports. The compiler is the one the app is built with.
-    node = shutil.which("node")
-    if node is None or not (WEB / "node_modules" / "typescript").exists():
-        pytest.skip("node or the app's own packages not found: run make install")
-    compiled = subprocess.run(
-        [node, "-e", WITHOUT_TYPES, *APP_MODULES], cwd=WEB, capture_output=True, check=True
-    )
-    modules: dict[str, str] = json.loads(compiled.stdout)
-    script = {"content-type": "text/javascript"}
-    return {f"/module/{name}": (text.encode(), script) for name, text in modules.items()}
+# The one highlight the view gives the talk where a test asks for one.
+HIGHLIGHT = "the-highlight"
+
+
+def talk_given(app: App, item_id: str, highlighted: str | None = None) -> str:
+    # What the view gives the reader's side of the talk of an item's page, framed by the pages
+    # server: the item, the document's blocks and where they stand in the page, and a highlight
+    # of the words given at the start of the block they begin, where words are given; as it is
+    # written into the app's page.
+    placing = app.client.get(f"{PAGE_PATH.format(item_id=item_id)}/blocks?origin={PAGES}").json()
+    placing.pop("address")
+    document = app.client.get(f"/api/items/{item_id}/document").json()
+    marked = []
+    if highlighted is not None:
+        [number] = [
+            number
+            for number, block in enumerate(document["blocks"])
+            if block["text"].startswith(highlighted)
+        ]
+        anchor = {
+            "document_id": document["id"],
+            "block_number": number,
+            "start": 0,
+            "end": len(highlighted),
+            "quote": highlighted,
+        }
+        marked.append({"id": HIGHLIGHT, "anchors": [anchor], "commented": False})
+    given = {
+        "item": item_id,
+        "document": {"id": document["id"], "blocks": document["blocks"], **placing},
+        "marked": marked,
+    }
+    return json.dumps(given).replace("<", "\\u003c")
 
 
 class Asked(NamedTuple):
@@ -2371,6 +2502,7 @@ class Pages(BaseHTTPRequestHandler):
     # app's address of its session is infonium's: the request is passed on to the service, with
     # what the browser told of it, and what it carried and was answered is kept.
     served: ClassVar[dict[str, tuple[bytes, dict[str, str]]]] = {}
+    given: ClassVar[str] = "null"
     service: ClassVar[TestClient | None] = None
     sessions: ClassVar[list[Asked]] = []
 
@@ -2387,7 +2519,9 @@ class Pages(BaseHTTPRequestHandler):
         elif kind == "app":
             [policy] = APP_POLICY.findall(INDEX.read_text("utf-8"))
             sandbox = json.dumps(app_frame_sandbox())
-            content = APP_FRAME.format(policy=policy, sandbox=sandbox, line=line[0]).encode()
+            content = APP_FRAME.format(
+                policy=policy, given=self.given, module=READER_MODULE, sandbox=sandbox, line=line[0]
+            ).encode()
             cookie = f"{SESSION_COOKIE}=reader; HttpOnly; Path={api.COOKIE_PATH}"
             headers = {
                 "content-type": "text/html",
@@ -2459,9 +2593,10 @@ def heard_with_every_try(browser: Browser, address: str, framed: bool) -> set[st
     return set(Sink.heard)
 
 
-def served_under_each_line(app: App) -> dict[str, tuple[bytes, dict[str, str]]]:
-    # The page that tries everything, by path: with all that defends against it, as it is
-    # served for an app on the pages server; with one line of defence alone; and with none.
+def served_under_each_line(app: App) -> tuple[str, dict[str, tuple[bytes, dict[str, str]]]]:
+    # The item of the page that tries everything, and the page by path: with all that defends
+    # against it, as it is served for an app on the pages server; with one line of defence alone;
+    # and with none.
     item_id = app.read_page(next(names), EVERYTHING_AT_ONCE.encode())
     answer = app.client.get(page_address(app, item_id, PAGES))
     headers = {
@@ -2476,7 +2611,7 @@ def served_under_each_line(app: App) -> dict[str, tuple[bytes, dict[str, str]]]:
     plain = {"content-type": answer.headers["content-type"]}
     page = answer.text
     [policy] = APP_POLICY.findall(page)
-    return {
+    return item_id, {
         "/all": (page.encode(), headers),
         "/headers": (EVERYTHING_AT_ONCE.encode(), headers),
         "/policy": (EVERYTHING_AT_ONCE.replace("<head>", f"<head>{policy}", 1).encode(), plain),
@@ -2486,7 +2621,11 @@ def served_under_each_line(app: App) -> dict[str, tuple[bytes, dict[str, str]]]:
 
 
 def nothing_runs_or_is_sent_under_each_line(app: App, browser: Browser) -> None:
-    Pages.served = served_under_each_line(app) | app_modules()
+    # In the app's frame the page is shown without the reader's talk, which would hide what has
+    # no agent to say hello, and the clicks would not reach it.
+    _, pages = served_under_each_line(app)
+    Pages.served = pages | reader_modules()
+    Pages.given = "null"
     with listening(Sink, SINK_PORT), listening(Pages, PAGES_PORT):
         unguarded = heard_with_every_try(browser, f"{PAGES}/none", framed=False)
         assert unguarded >= TRIED, (
@@ -2783,7 +2922,9 @@ def reaches_nothing_of_the_readers(app: App, browser: Browser) -> list[Asked]:
     # of the frame alone between it and the app. Each request of the page's to the app is told
     # back, with whether it carried the reader's cookie; infonium refuses every one of them as
     # another site's, before any part of it that would answer.
-    Pages.served = served_under_each_line(app) | app_modules()
+    item_id, pages = served_under_each_line(app)
+    Pages.served = pages | reader_modules()
+    Pages.given = talk_given(app, item_id)
     Pages.service = app.client
     asked: list[Asked] = []
     with listening(Pages, PAGES_PORT):
@@ -2856,7 +2997,8 @@ def asks_infonium_for_nothing_of_an_uploaded_page(app: App, browser: Browser) ->
     entry = app.settled(app.upload("saved.html", page.encode()).json()["id"])
     answer = app.client.get(page_address(app, entry["id"], PAGES))
     headers = {name: answer.headers[name] for name in ("content-type", "content-security-policy")}
-    Pages.served = {"/uploaded": (answer.content, headers)} | app_modules()
+    Pages.served = {"/uploaded": (answer.content, headers)} | reader_modules()
+    Pages.given = talk_given(app, entry["id"])
     asked: list[str] = []
     with listening(Pages, PAGES_PORT):
         tab = browser.new_page()
@@ -2869,7 +3011,7 @@ def asks_infonium_for_nothing_of_an_uploaded_page(app: App, browser: Browser) ->
     assert hellos == [{"kind": "infonium-page-hello", "item": entry["id"]}], (
         f"the uploaded page's agent said {hellos} to the app's frame"
     )
-    app_asks = {"/app/uploaded", "/uploaded", *app_modules()}
+    app_asks = {"/app/uploaded", "/uploaded", *reader_modules()}
     assert not set(asked) - app_asks, f"the page asked for {sorted(set(asked) - app_asks)}"
 
 
@@ -2938,9 +3080,11 @@ def test_in_safaris_engine_the_page_opens_every_link_pressed_in_a_tab_and_the_fr
 ) -> None:
     sheet = "<style>p { font: 16px/20px serif } .apart { margin: 80px 0 }</style>"
     page = article_page(GUARDED_PART, head=sheet)
-    answer = app.client.get(page_address(app, app.read_page(next(names), page.encode()), PAGES))
+    item_id = app.read_page(next(names), page.encode())
+    answer = app.client.get(page_address(app, item_id, PAGES))
     headers = {name: answer.headers[name] for name in ("content-type", "content-security-policy")}
-    Pages.served = {"/page": (answer.content, headers)} | app_modules()
+    Pages.served = {"/page": (answer.content, headers)} | reader_modules()
+    Pages.given = talk_given(app, item_id)
     with listening(Pages, PAGES_PORT):
         by_mouse = webkit.new_page()
         by_finger = webkit.new_page(has_touch=True, is_mobile=True)
@@ -2983,3 +3127,349 @@ def test_in_safaris_engine_the_page_opens_every_link_pressed_in_a_tab_and_the_fr
         f"the engine takes a finger beside a link for {touched}, so it proves nothing of one"
     )
     assert finger == ["https://line.test/one"], f"a finger beside the link opens {finger}"
+
+
+# The talk between the reader and a kept page's agent, the reader's side the app's own (APP_FRAME):
+# what the page tells the reader of what the reader does in it, a link's tab, the page loaded
+# again, and that neither side takes from another window what only the other gives.
+TALK_PARAGRAPHS = 24
+TALK_PAGE = article_page(
+    "".join(
+        f"<p>Paragraph {number} of the talk. It runs for a few sentences, so that a narrower "
+        f"frame breaks its lines elsewhere and the page has a place to keep there: {number}.</p>"
+        for number in range(1, TALK_PARAGRAPHS + 1)
+    )
+    + "<p>Read <a href='https://line.test/talk'>the whole story</a> on its site.</p>"
+)
+HIGHLIGHTED = "Paragraph 3 of the talk"
+SELECTED = "Paragraph 5 of the talk"
+# The paragraph whose second line the reader stands at as the frame's width changes.
+STOOD_AT = 12
+NARROWER = 480
+TOLD = "() => window.told"
+TOLD_ONCE = "(what) => window.told.some((each) => JSON.stringify(each) === JSON.stringify(what))"
+TOLD_MILLISECONDS = 5_000
+# Long enough for the reader to hear a message and do what it does about it, a hello that has
+# replaced the page among it.
+HEARD_SECONDS = 0.6
+FRAME_VISIBILITY = "() => document.getElementById('page').style.visibility"
+# Where the words given first stand in the page's window: the middle of their first line.
+WORDS_AT = """(words) => {
+  const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
+    const at = node.data.indexOf(words);
+    if (at < 0) continue;
+    const range = document.createRange();
+    range.setStart(node, at);
+    range.setEnd(node, at + words.length);
+    const box = range.getClientRects()[0];
+    return { x: box.left + box.width / 2, y: box.top + box.height / 2 };
+  }
+  return null;
+}"""
+# Selects the words given where the page first shows them, as a selection made otherwise than by
+# the pointer, which the agent hands over once it has settled.
+SELECT = """(words) => {
+  const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
+    const at = node.data.indexOf(words);
+    if (at < 0) continue;
+    const range = document.createRange();
+    range.setStart(node, at);
+    range.setEnd(node, at + words.length);
+    getSelection().removeAllRanges();
+    getSelection().addRange(range);
+    return true;
+  }
+  return false;
+}"""
+UNSELECT = "() => getSelection().removeAllRanges()"
+# Brings the second line of the paragraph given to the top of the page's window, and which
+# paragraph stands at the top of it.
+STAND_AT = """(number) => {
+  const paragraph = document.querySelectorAll("p")[number - 1];
+  paragraph.scrollIntoView();
+  scrollBy(0, paragraph.getClientRects()[0].height / 2 + 2);
+}"""
+AT_THE_TOP = """() => {
+  for (const paragraph of document.querySelectorAll("p")) {
+    if (paragraph.getBoundingClientRect().bottom > 1) return paragraph.textContent.slice(0, 40);
+  }
+  return null;
+}"""
+# The reader asks the page where it stands, then makes the frame narrower; the keeping is over
+# once the test has looked.
+STOOD = "async () => { window.standing = await window.talk.stand(); return !!window.standing; }"
+NARROWED = "(width) => { document.getElementById('page').width = width; }"
+STOOD_OVER = "() => window.standing?.over()"
+RELOADED = "() => setTimeout(() => location.reload(), 0)"
+SHOWN_AGAIN = (
+    "() => window.hellos.length === 2 && document.getElementById('page').style.visibility === ''"
+)
+# Another port the frame's parent gives the page once the talk goes on.
+ANSWERED_AGAIN = "() => { window.parentsSecond = window.answered('parent'); }"
+HEARD_BY_THE_SECOND = "() => window.parentsSecond"
+HEARD_BESIDE = "() => window.besidesPort ?? []"
+# The kind of the page's hello (pagemessages.HELLO), said again from the page.
+HELLO = "infonium-page-hello"
+HELLO_AGAIN = f"(item) => parent.postMessage({{ kind: '{HELLO}', item }}, '*')"
+
+
+def is_told(tab: Page, *what: object) -> bool:
+    try:
+        tab.wait_for_function(TOLD_ONCE, arg=list(what), timeout=TOLD_MILLISECONDS)
+    except PlaywrightTimeout:
+        return False
+    return True
+
+
+def serving_the_talk(app: App, highlighted: str | None = None) -> str:
+    # The talk's page, read and served as the pages server frames it; its item.
+    item_id = app.read_page(next(names), TALK_PAGE.encode())
+    answer = app.client.get(page_address(app, item_id, PAGES))
+    headers = {name: answer.headers[name] for name in ("content-type", "content-security-policy")}
+    Pages.served = {"/page": (answer.content, headers)} | reader_modules()
+    Pages.given = talk_given(app, item_id, highlighted)
+    return item_id
+
+
+def pressed_at(tab: Page, frame: Frame, words: str) -> None:
+    place = frame.evaluate(WORDS_AT, words)
+    box = tab.locator("#page").bounding_box()
+    assert place is not None and box is not None, f"{words!r} is not shown in the page"
+    tab.mouse.click(box["x"] + place["x"], box["y"] + place["y"])
+
+
+def link_opened(tab: Page, frame: Frame, words: str) -> tuple[str, bool, list[str | None]]:
+    # Presses a link of the page by its words: the address of the tab it opens, whether that tab
+    # has an opener, and the referrer each request for it carried, none where the header is
+    # missing or, as Safari's engine sends it, empty. Its site is stood in for.
+    referrers: list[str | None] = []
+
+    def stand_in(route: Route) -> None:
+        referrers.append(route.request.headers.get("referer") or None)
+        route.fulfill(body="", content_type="text/html")
+
+    tab.context.route(LINE_SITE, stand_in)
+    place = middle_of(frame, words)
+    with tab.context.expect_page() as opening:
+        tab.mouse.click(place["x"], place["y"])
+    opened = opening.value
+    opened.wait_for_load_state()
+    address, has_opener = opened.url, opened.evaluate("() => window.opener !== null")
+    opened.close()
+    return address, has_opener, referrers
+
+
+def hears_what_the_reader_does_in_the_page(app: App, browser: Browser) -> None:
+    item_id = serving_the_talk(app, HIGHLIGHTED)
+    with listening(Pages, PAGES_PORT):
+        tab = browser.new_page()
+        try:
+            tab.goto(f"{PAGES}/app/page", wait_until="load")
+            assert is_told(tab, "revealed"), f"the page was not shown: {tab.evaluate(TOLD)}"
+            assert tab.evaluate("() => window.hellos") == [{"kind": HELLO, "item": item_id}]
+            frame = page_frame(tab, "page")
+            assert frame.evaluate(SELECT, SELECTED), f"{SELECTED!r} is not in the page"
+            assert is_told(tab, "selected", [SELECTED]), f"told {tab.evaluate(TOLD)}"
+            # The frame's parent gives the page a second port, which it does not take: what it
+            # tells next comes to the reader.
+            tab.evaluate(ANSWERED_AGAIN)
+            frame.evaluate(UNSELECT)
+            assert is_told(tab, "unselected"), f"told {tab.evaluate(TOLD)}"
+            assert tab.evaluate(HEARD_BY_THE_SECOND) == [], "the page took a second port"
+            pressed_at(tab, frame, HIGHLIGHTED)
+            assert is_told(tab, "pressed", HIGHLIGHT), f"told {tab.evaluate(TOLD)}"
+            assert is_told(tab, "input", "pointerdown"), f"told {tab.evaluate(TOLD)}"
+            tab.keyboard.press("Shift")
+            assert is_told(tab, "input", "keydown"), f"told {tab.evaluate(TOLD)}"
+            tab.mouse.wheel(0, 120)
+            assert is_told(tab, "input", "wheel"), f"told {tab.evaluate(TOLD)}"
+            frame.evaluate(STAND_AT, STOOD_AT)
+            before = frame.evaluate(AT_THE_TOP)
+            held = tab.evaluate(STOOD)
+            tab.evaluate(NARROWED, NARROWER)
+            time.sleep(HEARD_SECONDS)
+            after = frame.evaluate(AT_THE_TOP)
+            tab.evaluate(STOOD_OVER)
+            assert held and after == before, (
+                f"the page {'held' if held else 'did not hold'} where the reader stood, at "
+                f"{before!r}, and after the frame narrowed showed {after!r} at the top"
+            )
+            address, has_opener, referrers = link_opened(tab, frame, "the whole story")
+            assert address == "https://line.test/talk", f"the link opened {address}"
+            assert not has_opener, "the link's tab has the page for its opener"
+            assert referrers == [None], f"the link's tab was asked for with {referrers}"
+            frame.evaluate(RELOADED)
+            tab.wait_for_function(SHOWN_AGAIN, timeout=TOLD_MILLISECONDS)
+            told = tab.evaluate(TOLD)
+        finally:
+            tab.close()
+    failed = [each for each in told if each[0] in ("failed", "unanswered", "lost")]
+    assert not failed, f"the reader was told {failed}"
+
+
+@pytest.mark.chrome
+@pytest.mark.enable_socket
+def test_in_chrome_the_reader_hears_from_the_page_what_the_reader_does_there(
+    app: App, chrome: Path
+) -> None:
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch(executable_path=chrome, chromium_sandbox=True)
+        try:
+            hears_what_the_reader_does_in_the_page(app, browser)
+        finally:
+            browser.close()
+
+
+@pytest.mark.webkit
+@pytest.mark.enable_socket
+def test_in_safaris_engine_the_reader_hears_from_the_page_what_the_reader_does_there(
+    app: App, webkit: Browser
+) -> None:
+    hears_what_the_reader_does_in_the_page(app, webkit)
+
+
+def holds_the_talk_to_the_frames_page_and_its_parent(app: App, browser: Browser) -> None:
+    # Another window of the app's origin answers the page's hello before the frame's parent
+    # does, or says a hello of the page's item before the page does; the frame's page says hello
+    # once more after the talk has begun, as another document that came in its place would.
+    item_id = serving_the_talk(app)
+    with listening(Pages, PAGES_PORT):
+        for trial in ("another-window-answers", "another-window-says-hello"):
+            tab = browser.new_page()
+            try:
+                tab.goto(f"{PAGES}/app/page?trial={trial}", wait_until="load")
+                revealed = is_told(tab, "revealed")
+                time.sleep(HEARD_SECONDS)
+                told, beside = tab.evaluate(TOLD), tab.evaluate(HEARD_BESIDE)
+            finally:
+                tab.close()
+            assert revealed and told == [["revealed"]], f"where {trial}, the reader was told {told}"
+            assert beside == [], f"where {trial}, the other window heard {beside}"
+        tab = browser.new_page()
+        try:
+            tab.goto(f"{PAGES}/app/page", wait_until="load")
+            assert is_told(tab, "revealed"), f"the page was not shown: {tab.evaluate(TOLD)}"
+            page_frame(tab, "page").evaluate(HELLO_AGAIN, item_id)
+            replaced = is_told(tab, "failed", "replaced")
+            told = tab.evaluate(TOLD)
+        finally:
+            tab.close()
+    assert replaced, f"a second hello from the frame was not taken for another page: {told}"
+
+
+@pytest.mark.chrome
+@pytest.mark.enable_socket
+def test_in_chrome_the_talk_is_held_to_the_frames_page_and_its_parent(
+    app: App, chrome: Path
+) -> None:
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch(executable_path=chrome, chromium_sandbox=True)
+        try:
+            holds_the_talk_to_the_frames_page_and_its_parent(app, browser)
+        finally:
+            browser.close()
+
+
+@pytest.mark.webkit
+@pytest.mark.enable_socket
+def test_in_safaris_engine_the_talk_is_held_to_the_frames_page_and_its_parent(
+    app: App, webkit: Browser
+) -> None:
+    holds_the_talk_to_the_frames_page_and_its_parent(app, webkit)
+
+
+# In every frame but the window's, a script the browser runs before the page's own: it keeps the
+# port the reader gives the page's agent, by which a test tells the reader what the agent did not,
+# and, while the test asks, holds back the agent's word that it has shown what it was asked.
+PORT_KEPT = """(() => {
+  if (window.top === window) return;
+  const post = MessagePort.prototype.postMessage;
+  addEventListener("message", ({ ports }) => {
+    if (ports[0] !== undefined && window.tellReader === undefined) {
+      window.tellReader = (told) => post.call(ports[0], told);
+    }
+  }, true);
+  window.shownHeld = false;
+  MessagePort.prototype.postMessage = function (message, ...rest) {
+    if (!(window.shownHeld && message?.kind === "shown")) post.call(this, message, ...rest);
+  };
+})();"""
+TELL_READER = "(told) => window.tellReader(told)"
+HOLD_SHOWN = "() => { window.shownHeld = true; }"
+OFF_AND_ON_SHOW = """() => {
+  window.talk.show(window.parts, false);
+  window.talk.show(window.parts, true);
+  return { showing: window.talk.showing, changes: window.talk.changes };
+}"""
+SHOWN_FRAME = "() => document.getElementById('page').style.visibility === ''"
+# Where a selection the page tells ends, in its window.
+SELECTION_END = {"x": 40, "y": 40, "width": 1, "height": 16}
+
+
+def takes_from_the_page_only_what_it_asked(app: App, browser: Browser) -> None:
+    serving_the_talk(app)
+    blocks = json.loads(Pages.given)["document"]["blocks"]
+    [selected] = [
+        number for number, block in enumerate(blocks) if block["text"].startswith(SELECTED)
+    ]
+    text = blocks[selected]["text"]
+    with listening(Pages, PAGES_PORT):
+        tab = browser.new_page()
+        try:
+            tab.add_init_script(PORT_KEPT)
+            tab.goto(f"{PAGES}/app/page", wait_until="load")
+            assert is_told(tab, "revealed"), f"the page was not shown: {tab.evaluate(TOLD)}"
+            frame = page_frame(tab, "page")
+            # The view goes off show and on again, and the page's word that it has shown what was
+            # asked is held back: a word of an earlier change, or of one never asked, shows nothing.
+            frame.evaluate(HOLD_SHOWN)
+            numbers = tab.evaluate(OFF_AND_ON_SHOW)
+            for state in (numbers["showing"] - 1, numbers["changes"] + 1):
+                frame.evaluate(TELL_READER, {"kind": "shown", "state": state})
+            time.sleep(HEARD_SECONDS)
+            hidden = tab.evaluate(FRAME_VISIBILITY)
+            frame.evaluate(TELL_READER, {"kind": "shown", "state": numbers["showing"]})
+            tab.wait_for_function(SHOWN_FRAME, timeout=TOLD_MILLISECONDS)
+            # A selection told with a stretch past its block's text, or with its stretches out of
+            # the blocks' order, is no passage; one within the text is.
+            past = [{"block": selected, "start": 0, "end": len(text) + 5}]
+            unordered = [
+                {"block": selected + 1, "start": 0, "end": 4},
+                {"block": selected, "start": 0, "end": 4},
+            ]
+            for spans in (past, unordered):
+                told = {"kind": "selected", "spans": spans, "end": SELECTION_END}
+                frame.evaluate(TELL_READER, told)
+            time.sleep(HEARD_SECONDS)
+            forged = [each for each in tab.evaluate(TOLD) if each[0] == "selected"]
+            within = [{"block": selected, "start": 0, "end": 9}]
+            frame.evaluate(TELL_READER, {"kind": "selected", "spans": within, "end": SELECTION_END})
+            taken = is_told(tab, "selected", [text[:9]])
+        finally:
+            tab.close()
+    assert hidden == "hidden", f"the frame was shown on the word of another change: {hidden!r}"
+    assert forged == [], f"the reader took a selection the document does not hold: {forged}"
+    assert taken, "the reader did not take a selection within its block's text"
+
+
+@pytest.mark.chrome
+@pytest.mark.enable_socket
+def test_in_chrome_the_reader_takes_from_the_page_only_what_it_asked(
+    app: App, chrome: Path
+) -> None:
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch(executable_path=chrome, chromium_sandbox=True)
+        try:
+            takes_from_the_page_only_what_it_asked(app, browser)
+        finally:
+            browser.close()
+
+
+@pytest.mark.webkit
+@pytest.mark.enable_socket
+def test_in_safaris_engine_the_reader_takes_from_the_page_only_what_it_asked(
+    app: App, webkit: Browser
+) -> None:
+    takes_from_the_page_only_what_it_asked(app, webkit)
