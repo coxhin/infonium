@@ -33,6 +33,7 @@ from pydantic import BaseModel
 from infonium import api, framedpage
 from infonium.accounts.session import SESSION_COOKIE
 from infonium.anchor import comparable
+from infonium.blockholders import PAGE_ATTRIBUTE
 from infonium.document import BLOCKS, Block, Figure, Heading, Table
 from infonium.framedpage import framed_page, without_markup
 from infonium.htmlpage import IS_HIDDEN_BY_STYLE
@@ -116,7 +117,7 @@ STYLE_LABEL = re.compile(r"style-\d+-(?:head|body|inline)")
 
 class ServedPage(BaseModel):
     # What the service answers for an item's page: the page itself, and where its blocks stand
-    # in it.
+    # in it; and the attribute by which the page's root names its item, which the agent reads.
     item_id: str
     markup: str
     page_attribute: str
@@ -165,6 +166,7 @@ def served(app: App, item_id: str) -> ServedPage:
     return ServedPage(
         item_id=item_id,
         markup=page.text,
+        page_attribute=PAGE_ATTRIBUTE,
         blocks=BLOCKS.validate_python(document["blocks"]),
         **placing,
     )

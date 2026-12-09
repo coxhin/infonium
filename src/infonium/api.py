@@ -51,7 +51,7 @@ from infonium.accounts.session import (
 )
 from infonium.accounts.throttle import HeldBack, Throttle
 from infonium.asking import UnusableTranslation
-from infonium.blockholders import BLOCK_ATTRIBUTE, CELL_ATTRIBUTE, PAGE_ATTRIBUTE
+from infonium.blockholders import BLOCK_ATTRIBUTE, CELL_ATTRIBUTE
 from infonium.chat import (
     Answered,
     Answering,
@@ -729,14 +729,6 @@ class PageBlocks(BaseModel):
             " otherwise on this one. The page runs in a sandbox that gives it an origin of its"
             " own, and runs nothing but infonium's agent, which says hello to the frame's parent"
             " and then talks with it by messages over the port it is given."
-        )
-    )
-    page_attribute: str = Field(
-        description=(
-            "The name of the attribute that the root element of the served page carries, with"
-            " the item's id as its value. The page's agent tells it in its hello, by which the"
-            " reader knows that a frame holds this item's page and nothing else, such as another"
-            " item's page. The page's own use of the attribute is removed."
         )
     )
     block_attribute: str = Field(
@@ -1766,7 +1758,6 @@ def item_page_blocks(
     opened = f"{PAGE_PATH.format(item_id=item_id)}?{urlencode({PASS_PARAMETER: given_pass})}"
     return PageBlocks(
         address=f"{settings.page_origin or ''}{opened}",
-        page_attribute=PAGE_ATTRIBUTE,
         block_attribute=BLOCK_ATTRIBUTE,
         cell_attribute=CELL_ATTRIBUTE,
         placed=placed,

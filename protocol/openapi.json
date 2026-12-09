@@ -1750,11 +1750,6 @@
             "title": "Cell Attribute",
             "type": "string"
           },
-          "page_attribute": {
-            "description": "The name of the attribute that the root element of the served page carries, with the item's id as its value. The page's agent tells it in its hello, by which the reader knows that a frame holds this item's page and nothing else, such as another item's page. The page's own use of the attribute is removed.",
-            "title": "Page Attribute",
-            "type": "string"
-          },
           "placed": {
             "description": "The numbers of the blocks that the page shows in elements of their own: for a block that is not a table, the element that carries the block attribute; for a table, every cell of its text that says something, each in an element that carries the cell attribute. A block not listed has no element of its own in the page; a figure never has, since the words that describe a picture are not shown in a page.",
             "items": {
@@ -1768,7 +1763,6 @@
         },
         "required": [
           "address",
-          "page_attribute",
           "block_attribute",
           "cell_attribute",
           "placed"
