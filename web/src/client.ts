@@ -433,7 +433,7 @@ export function readDigests(itemId: string): Promise<Digest[]> {
 
 // How many items one request about flashes names: so many ids keep a GET's first line short,
 // and the service takes no more than a hundred at once.
-const FLASHES_TOLD_AT_ONCE = 50;
+export const FLASHES_TOLD_AT_ONCE = 50;
 const FLASHES_ASKED_AT_ONCE = 100;
 
 function inRuns<Each>(all: readonly Each[], size: number): Each[][] {

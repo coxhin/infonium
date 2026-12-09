@@ -3,7 +3,7 @@ import { Adding, type ImportInto } from "./adding";
 import type { ItemEntry } from "./client";
 import { RETRY } from "./commonwords";
 import { isNew, itemTitle, originLabel } from "./entry";
-import { FlashPageLine } from "./flashview";
+import { FlashesUnread, FlashPageLine } from "./flashview";
 import type { Placer } from "./folders";
 import { Interruption } from "./interruption";
 import { ItemRow } from "./itemrow";
@@ -121,9 +121,10 @@ function heldRowOf(element: Element): HeldRow | undefined {
 
 // The items the selection lists, in the order the service gives them, each by its title and where
 // it came from, a subscription by its title, and in the flash view each one's flash. Above them,
-// where the selection takes them, adding by an address or a file, and in the flash view, while
-// 自动写快讯 is off, the line on the rows that have no flash. A hand-added item can be moved
-// between folders; an item that follows its subscription says so. A row that leaves the list with the keyboard in it, as one moved
+// where the selection takes them, adding by an address or a file, and in the flash view why the
+// flashes cannot be read, while they cannot, and, while 自动写快讯 is off, the line on the rows
+// that have no flash. A hand-added item can be moved between folders; an item that follows its
+// subscription says so. A row that leaves the list with the keyboard in it, as one moved
 // elsewhere or one of 新来源 seen, hands the keyboard to the row that stands in its place, or to
 // the one before it at the end of the list, on the same control where that row has it; to the
 // list's head where none is left.
@@ -263,6 +264,9 @@ export function ItemList({
         </p>
       )}
       {interrupted && <Interruption refusal={refusal} />}
+      {rowFlashes.unread !== undefined && (
+        <FlashesUnread reason={rowFlashes.unread.reason} onRetry={rowFlashes.retry} />
+      )}
       {loaded && listed.length === 0 && <p className="status">{emptyText}</p>}
       {rowFlashes.lineShown && (
         <FlashPageLine

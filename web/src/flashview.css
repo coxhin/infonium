@@ -1,8 +1,8 @@
 /* The flash view of the reading space's lists (flashview.tsx). */
 
 /* The switch between titles and flashes, at the right end of a list's head, after its count
-   where it has one, and in a subscription's head before its ⋯. Its parts are smaller than a
-   bar's, beside the list's name. */
+   where it has one, and in a subscription's head at the right end of a row of its own under the
+   name. Its parts are smaller than a bar's, beside the list's name. */
 .list-views {
   flex: none;
   display: flex;
@@ -13,8 +13,9 @@
   margin-left: 0;
 }
 
-.library .subscription-bar > .list-views + .icon {
-  margin-left: 0;
+.subscription-head .subscription-views {
+  display: flex;
+  margin-bottom: 0.375rem;
 }
 
 .list-views .seg > button {

@@ -1,15 +1,23 @@
 import { useCallback, useEffect, useRef } from "react";
-import { askFlashes, isUnanswered, readFlashes, type Flash, type ItemFlash } from "./client";
-import { LIST_INTERVAL_MS, useWatched } from "./loading";
+import {
+  askFlashes,
+  FLASHES_TOLD_AT_ONCE,
+  isUnanswered,
+  readFlashes,
+  type Flash,
+  type ItemFlash,
+} from "./client";
+import { LIST_INTERVAL_MS, WATCH_INTERVAL_MS, useWatched } from "./loading";
 import type { ListView } from "./remembered";
 
 // The flashes of the items a list of the reading space shows, while it shows them in its flash
 // view and the reading space is on show. A list reads how the flash of each of its rows stands
-// as the view is chosen and as its rows change; while flashes of its rows wait in the queue or
-// are being written, it reads those alone again every 1.5 seconds, and otherwise all of them
-// every minute, so that a flash 自动写快讯 asked for, or one written in another window, shows
-// without a reload. A 快讯 the column beside the reader writes shows in the lists as it is
-// written and once it is; one the lists see written shows in the column at once.
+// as the view is chosen, and of the rows it did not know as its rows change. While flashes of
+// its rows are on their way, it reads every 1.5 seconds those being written and the first of
+// those waiting, in the order it shows them, fifty at most, as one request; and every minute all
+// of them, so that a flash 自动写快讯 asked for, or one written in another window, shows without a
+// reload. A 快讯 the column beside the reader writes shows in the lists as it is written and once
+// it is; one the lists see written shows in the column at once.
 
 export type Flashes = ReadonlyMap<string, Flash>;
 
@@ -75,11 +83,24 @@ function withTold(
   return same ? before : after;
 }
 
+// The rows whose flashes a list reads again while they are on their way: those being written,
+// then those waiting, in the order the list shows them, as many as one request names.
+function onTheirWay(ids: readonly string[], flashes: Flashes): string[] {
+  const writing = ids.filter((id) => flashes.get(id)?.kind === "writing");
+  const queued = ids.filter((id) => flashes.get(id)?.kind === "queued");
+  return [...writing, ...queued].slice(0, FLASHES_TOLD_AT_ONCE);
+}
+
 export type ListFlashes = {
   // The flash of each row's item, where the list knows it: none in the title view.
   flashes: Flashes;
   // Asks for the flashes of the items named, and shows how each stands once answered.
   ask: (itemIds: readonly string[]) => Promise<void>;
+  // In the flash view, why the flashes could not be read, while they cannot: the service's
+  // reason where it refused them; nothing where it did not answer, as they are read again soon.
+  unread: { reason: string | undefined } | undefined;
+  // Reads the rows' flashes again now.
+  retry: () => void;
 };
 
 // The flashes of the items of the rows a list shows, read while the list shows flashes and the
@@ -97,27 +118,67 @@ export function useListFlashes(
   // that a reading answered.
   const wholeAsked = useRef(0);
   const wholeRead = useRef(-1);
+  // When all the rows' flashes were last read, from which the next such reading is a minute
+  // away.
+  const wholeAt = useRef(0);
+  // What the service told of rows that are not on show: of each row asked about, its flash, or
+  // nothing where its item is not read in; kept also from a reading whose answer came too late to
+  // be shown, as the rows changed meanwhile, and put on show with the next reading.
+  const aside = useRef(new Map<string, Flash | undefined>());
   const load = useCallback(async (): Promise<Flashes> => {
     const all = ids.current;
     const before = shown.current;
     const asking = wholeAsked.current;
-    const underway = all.filter((id) => isUnderway(before.get(id)));
-    const whole = wholeRead.current !== asking || underway.length === 0;
-    const asked = whole ? all : underway;
+    const now = Date.now();
+    const whole =
+      before === NONE || wholeRead.current !== asking || now - wholeAt.current >= LIST_INTERVAL_MS;
+    const drawn = new Set(all);
+    for (const id of [...aside.current.keys()]) {
+      if (before.has(id) || !drawn.has(id)) {
+        aside.current.delete(id);
+      }
+    }
+    const unknown = all.filter((id) => !before.has(id) && !aside.current.has(id));
+    const asked = whole ? all : [...new Set([...unknown, ...onTheirWay(all, before)])];
     const told = asked.length === 0 ? [] : await readFlashes(asked);
+    const answered = new Map(told.map(({ item, flash }) => [item, flash]));
+    for (const id of asked) {
+      aside.current.set(id, answered.get(id));
+    }
     if (whole) {
       wholeRead.current = asking;
+      wholeAt.current = now;
     }
-    return withTold(before, told, asked, all);
+    const askedNow = new Set(asked);
+    const late = all.filter((id) => !before.has(id) && !askedNow.has(id) && aside.current.has(id));
+    const toldLate = late.flatMap((id) => {
+      const flash = aside.current.get(id);
+      return flash === undefined ? [] : [{ item: id, flash }];
+    });
+    return withTold(before, [...told, ...toldLate], [...asked, ...late], all);
   }, []);
+  const restingNow = resting || view === "titles";
+  // A list shown again reads all its rows' flashes a minute later, as late as the reading
+  // space's other lists read theirs; this runs before the watch wakes.
+  const restedBefore = useRef(restingNow);
+  useEffect(() => {
+    if (restedBefore.current && !restingNow) {
+      wholeAt.current = Date.now();
+    }
+    restedBefore.current = restingNow;
+  }, [restingNow]);
   const watched = useWatched(
     load,
     view,
     (flashes) => ids.current.some((id) => isUnderway(flashes.get(id))),
     {
-      interval: () => LIST_INTERVAL_MS,
+      interval: () =>
+        Math.min(
+          LIST_INTERVAL_MS,
+          Math.max(WATCH_INTERVAL_MS, wholeAt.current + LIST_INTERVAL_MS - Date.now()),
+        ),
       unanswered: isUnanswered,
-      resting: resting || view === "titles",
+      resting: restingNow,
     },
   );
   const flashes =
@@ -125,27 +186,28 @@ export function useListFlashes(
   shown.current = flashes;
   const { readNow } = watched;
 
-  // Other rows are read whole: rows drawn as the list is scrolled, a list of other items.
+  // Rows drawn as the list is scrolled, or a list of other items, are read where they are not
+  // known.
   const idsKey = itemIds.join(" ");
   const drawnKey = useRef(idsKey);
   useEffect(() => {
     if (drawnKey.current !== idsKey) {
       drawnKey.current = idsKey;
-      wholeAsked.current += 1;
       readNow();
     }
   }, [idsKey]);
 
+  const readWhole = useCallback(() => {
+    wholeAsked.current += 1;
+    readNow();
+  }, [readNow]);
+
   useEffect(() => {
-    const readWhole = () => {
-      wholeAsked.current += 1;
-      readNow();
-    };
     changed.add(readWhole);
     return () => {
       changed.delete(readWhole);
     };
-  }, [readNow]);
+  }, [readWhole]);
 
   // A row with no flash shows the one the column beside the reader writes being written, at once,
   // and is read as the list's flashes on their way are.
@@ -178,13 +240,29 @@ export function useListFlashes(
     }
   }, [flashes]);
 
+  // An asking that failed part of the way, as one of a page's hundreds, may have queued some of
+  // the flashes: all of them are read again.
   const { answer } = watched;
   const ask = useCallback(
     async (asked: readonly string[]) => {
-      const told = await askFlashes(asked);
+      let told;
+      try {
+        told = await askFlashes(asked);
+      } catch (error) {
+        readWhole();
+        throw error;
+      }
       answer((before) => withTold(before, told, asked, ids.current));
     },
-    [answer],
+    [answer, readWhole],
   );
-  return { flashes, ask };
+  let unread: ListFlashes["unread"];
+  if (view === "flashes") {
+    if (watched.loaded.state === "failed") {
+      unread = { reason: watched.loaded.reason };
+    } else if (watched.interrupted) {
+      unread = { reason: watched.refusal };
+    }
+  }
+  return { flashes, ask, unread, retry: readWhole };
 }

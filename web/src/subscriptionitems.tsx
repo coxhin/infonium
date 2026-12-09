@@ -1,7 +1,7 @@
 import { useCallback, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ItemEntry, Posting, Subscription } from "./client";
 import { isNew, itemTitle, originLabel } from "./entry";
-import { FlashPageLine } from "./flashview";
+import { FlashesUnread, FlashPageLine } from "./flashview";
 import type { Placer } from "./folders";
 import { followingSaid, useRowFlashes } from "./itemlist";
 import { ItemRow } from "./itemrow";
@@ -146,6 +146,9 @@ export function SubscriptionItems({
 
   return (
     <>
+      {rowFlashes.unread !== undefined && (
+        <FlashesUnread reason={rowFlashes.unread.reason} onRetry={rowFlashes.retry} />
+      )}
       {rowFlashes.lineShown && (
         <FlashPageLine
           missing={rowFlashes.missing}

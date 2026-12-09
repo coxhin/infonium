@@ -201,9 +201,10 @@ function useUnseen(
 // takes it; or the subscription selected, under a head of its own, with what it brought whatever
 // the media, or with its new items alone where the address asks for them; or the form that
 // subscribes. Every list shows its items by their titles or with their flashes, as the reader last
-// chose in this browser at the head of any of them. A list that rests on a list that cannot be read says so, and why, in place of
-// a wrong list. In one column, where no sidebar stands beside it, it has a bar at its head with
-// the app's mark and name and the press that opens the sidebar over the page.
+// chose in this browser at the head of any of them. A list that rests on a list that cannot be
+// read says so, and why, in place of a wrong list. In one column, where no sidebar stands beside
+// it, it has a bar at its head with the app's mark and name and the press that opens the sidebar
+// over the page.
 export function ListColumn({
   entries,
   interrupted,

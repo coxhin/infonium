@@ -32,7 +32,8 @@ export type FreshOnly = { count: FreshListed; list: ReactNode };
 // of new items say the same. What it brought is read again when an item is told as seen; one
 // opened at an item looks for that item's entry and brings it into view. One opened as the answer
 // to subscribing to a feed subscribed to already says so, until the reader does something else.
-// Its list shows titles or flashes, as every list of the reading space does, by the switch over it.
+// Its list shows titles or flashes, as every list of the reading space does, by the switch in its
+// head.
 export function SubscriptionPane({
   subscriptionId,
   resting,
@@ -162,8 +163,6 @@ export function SubscriptionPane({
         site={subscription?.site ?? null}
         checking={checking}
         heading={heading}
-        view={listView}
-        onChooseView={onChooseListView}
         onCheck={check}
       />
       <div className="pane-bar">
@@ -195,6 +194,8 @@ export function SubscriptionPane({
                 onChanged();
               }}
               onSeenAllFocus={() => heading.current?.focus({ preventScroll: true })}
+              view={listView}
+              onChooseView={onChooseListView}
             />
             {freshOnly?.list ?? (
               <SubscriptionItems

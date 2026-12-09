@@ -2,15 +2,16 @@ from collections.abc import Callable
 from http import HTTPStatus
 from pathlib import Path
 from threading import Event
+from urllib.parse import parse_qs, urlsplit
 
 import pytest
-from playwright.sync_api import Locator, Page, ViewportSize, expect, sync_playwright
+from playwright.sync_api import Locator, Page, Request, ViewportSize, expect, sync_playwright
 
 from infonium.library import LOCAL_OWNER, item_identity
 from tests.built_app import app_and_service, built_into, listening
 from tests.feed_standin import FeedStandin
 from tests.model_standin import Rejection
-from tests.service import SETTLE_SECONDS, App
+from tests.service import LEDGER, SETTLE_SECONDS, App, keep_sources
 from tests.subscribing import (
     admissions_ended,
     page_posting,
@@ -28,7 +29,8 @@ from tests.test_preferences import preferences
 # which the row shows waiting, being written and written, without a reload; a flash that failed
 # says why and 重试 writes it; the line at a list's top writes every flash its rows lack; and
 # once 自动写快讯 is on in the settings, an item a subscription brings shows its flash with
-# nothing asked.
+# nothing asked. A list asks for flashes only in their view and in sight, each row once as it is
+# scrolled to, and while flashes are on their way one request at a time.
 APP_PORT = 9076
 WINDOW = ViewportSize(width=1600, height=1000)
 # How long the page has to show what the service tells it: a list asks for its flashes on their
@@ -44,6 +46,18 @@ AUTO_FLASH = "自动写快讯"
 EVERY_ITEM = "全部"
 ON = "开"
 FOLDER = "Batch"
+FLASHES_PATH = "/api/flashes"
+# How many items the list of the polling judgment holds: more than two of the pages of rows a
+# list draws as it is scrolled.
+MANY = 150
+# The most items one reading of flashes names.
+TOLD_AT_ONCE = 50
+# How long the page is watched for readings it should not send, as a list on show would send one
+# within 1.5 seconds; and for those it sends every 1.5 seconds while flashes are on their way.
+QUIET_MILLISECONDS = 3000
+TICKS_MILLISECONDS = 4500
+# The notes space's segment of the switch between spaces.
+NOTES_SPACE = 1
 # The colour an element's words are drawn in, and the danger colour as the page draws it there.
 COLOURS = (
     "(said) => { const probe = document.createElement('span');"
@@ -237,3 +251,72 @@ def test_in_chrome_the_pages_line_writes_its_rows_flashes_and_auto_flash_writes_
         ).to_be_visible()
 
     with_chrome(chrome, built, app, look)
+
+
+class FlashReads:
+    # The items each reading of flashes that the page sends names, in the order sent.
+    def __init__(self, page: Page) -> None:
+        self.named: list[list[str]] = []
+        page.on("request", self.heard)
+
+    def heard(self, request: Request) -> None:
+        address = urlsplit(request.url)
+        if request.method == "GET" and address.path == FLASHES_PATH:
+            self.named.append(parse_qs(address.query)["items"])
+
+
+@pytest.mark.chrome
+@pytest.mark.enable_socket
+def test_in_chrome_a_list_reads_flashes_in_their_view_in_sight_and_each_row_once_as_scrolled(
+    start_app: Callable[..., App], built: Path, chrome: Path
+) -> None:
+    app = start_app()
+    gate = Event()
+    app.model.reset(holding(gate, lambda title: True))
+    kept = keep_sources(
+        app.store, LOCAL_OWNER, [(f"Item {number:03}", [LEDGER[0]]) for number in range(MANY)]
+    )
+
+    def look(page: Page, base: str) -> None:
+        reads = FlashReads(page)
+        opened(page, base, "#/read/all")
+        page.wait_for_timeout(QUIET_MILLISECONDS)
+        assert reads.named == [], f"the title view read flashes: {reads.named}"
+        view_part(page, FLASHES).click()
+        line = page.locator(".library .flash-page-line")
+        rows = page.locator(".library ul.items li[data-item]")
+        expect(line).to_contain_text(f"这一页有 {rows.count()} 篇没写快讯")
+        while rows.count() < MANY:
+            drawn = rows.count()
+            page.locator(".library .list-view").evaluate("(view) => view.scrollTo(0, 1e9)")
+            expect(rows).not_to_have_count(drawn)
+            expect(line).to_contain_text(f"这一页有 {rows.count()} 篇没写快讯")
+        named = sorted(item for reading in reads.named for item in reading)
+        assert named == sorted(source.item for source in kept), (
+            f"scrolling the list read some rows' flashes again, or none: {len(named)} items named "
+            f"for {MANY} rows"
+        )
+        first = rows.first.get_attribute("data-item")
+        line.get_by_role("button", name=f"写这 {MANY} 篇").click()
+        expect(row(page, str(first))).to_contain_text(WRITING, timeout=SHOWN_MILLISECONDS)
+        held = len(reads.named)
+        page.wait_for_timeout(TICKS_MILLISECONDS)
+        ticks = reads.named[held:]
+        assert 2 <= len(ticks) <= 4, (
+            f"while flashes were on their way the list read {len(ticks)} times in "
+            f"{TICKS_MILLISECONDS} ms, not one request every 1.5 seconds"
+        )
+        assert all(len(tick) <= TOLD_AT_ONCE and first in tick for tick in ticks), (
+            "a reading of the flashes on their way named more than fifty, or not the one being "
+            f"written: {[len(tick) for tick in ticks]}"
+        )
+        page.locator(".space-switch a").nth(NOTES_SPACE).click()
+        page.wait_for_function("() => location.hash.startsWith('#/notes')")
+        held = len(reads.named)
+        page.wait_for_timeout(QUIET_MILLISECONDS)
+        assert reads.named[held:] == [], "a list read flashes while another space was on show"
+
+    try:
+        with_chrome(chrome, built, app, look)
+    finally:
+        gate.set()

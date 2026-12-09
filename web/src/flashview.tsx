@@ -1,6 +1,6 @@
 import { useId, useLayoutEffect, useRef, useState } from "react";
 import type { Flash, FlashCause } from "./client";
-import { RETRY } from "./commonwords";
+import { RETRY, SERVICE_RETRYING } from "./commonwords";
 import { settingsLink } from "./links";
 import { Parts } from "./parts";
 import { usePress } from "./pressing";
@@ -59,6 +59,7 @@ const WRITE_THESE: Words<(count: number) => string> = {
   en: (count) => (count === 1 ? "Write it" : `Write these ${count}`),
 };
 const TO_SETTINGS: Words = { zh: "去设置", en: "Settings" };
+const UNREAD: Words = { zh: "读不到快讯：", en: "The flashes could not be read: " };
 const TO_SETTINGS_TITLE: Words = {
   zh: "在设置里打开「自动写快讯」",
   en: "Turn on Write flashes automatically in the settings",
@@ -241,7 +242,7 @@ export function FlashPageLine({
         }
       }}
     >
-      <span className="flash-page-count">
+      <span>
         {missing.length > 0 ? say(PAGE_MISSING)(missing.length) : say(PAGE_UNDERWAY)(underway)}
       </span>
       <span className="flash-page-presses">
@@ -265,7 +266,7 @@ export function FlashPageLine({
             {say(WRITE_THESE)(missing.length)}
           </button>
         )}
-        <a className="flash-settings" href={settingsLink("reading")} title={say(TO_SETTINGS_TITLE)}>
+        <a href={settingsLink("reading")} title={say(TO_SETTINGS_TITLE)}>
           {say(TO_SETTINGS)}
         </a>
       </span>
@@ -276,5 +277,25 @@ export function FlashPageLine({
         </span>
       )}
     </div>
+  );
+}
+
+// What a list says over its rows while their flashes cannot be read: why, as the service said in
+// refusing them, or that it does not answer and they are read again soon; with the press that
+// reads them again now.
+export function FlashesUnread({
+  reason,
+  onRetry,
+}: {
+  reason: string | undefined;
+  onRetry: () => void;
+}) {
+  const say = useWords();
+  return (
+    <p className="status failed">
+      {say(UNREAD)}
+      {reason ?? say(SERVICE_RETRYING)}
+      <button onClick={onRetry}>{say(RETRY)}</button>
+    </p>
   );
 }
