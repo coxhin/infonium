@@ -20,6 +20,7 @@ import { PageHighlights } from "./pagehighlights";
 import { PageSelection, type Selectable } from "./pageselection";
 import { bringIntoView, keepingPlace, PassageFollowing, placeToKeep } from "./pageroom";
 import {
+  DARK_SCHEME,
   WrittenPage,
   guardLinks,
   holderOf,
@@ -218,17 +219,30 @@ function relaidOut(now: Shown): void {
     }
   };
   if (page.readyState !== LOADED) {
-    view.addEventListener(
-      "load",
-      () => {
-        now.writtenPage.paintCanvas();
-        relaid();
-      },
-      { once: true },
-    );
+    view.addEventListener("load", relaid, { once: true });
   }
   page.addEventListener("toggle", relaid, true);
   view.addEventListener("resize", relaid);
+}
+
+// Whether the page paints a background of its own may change after it was parsed: each of its
+// stylesheets arriving, or failing to, the frame made narrower or wider, or the colour scheme
+// turned, as the page's own media rules may tell. Each is decided again as its event comes, so
+// that infonium's canvas does not stay over the page's own colours, nor white behind light words.
+function canvasKept(now: Shown): void {
+  const paint = () => now.writtenPage.paintCanvas();
+  const sheetCame = ({ target }: Event) => {
+    if (target instanceof view.HTMLLinkElement || target instanceof view.HTMLStyleElement) {
+      paint();
+    }
+  };
+  if (page.readyState !== LOADED) {
+    page.addEventListener("load", sheetCame, true);
+    page.addEventListener("error", sheetCame, true);
+    view.addEventListener("load", paint, { once: true });
+  }
+  view.addEventListener("resize", paint);
+  view.matchMedia(DARK_SCHEME).addEventListener("change", paint);
 }
 
 function begin(asked: PageState): Shown {
@@ -244,6 +258,7 @@ function begin(asked: PageState): Shown {
     following: new PassageFollowing(view, roomNow, () => tell({ kind: TO_READER.unfollowed })),
   };
   relaidOut(now);
+  canvasKept(now);
   return now;
 }
 

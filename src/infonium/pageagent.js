@@ -678,9 +678,13 @@
 	];
 	var CHANNEL_MOST = 255;
 	var LIGHT_WORDS = .5;
-	var CANVAS_RULE = `html { background-color: #ffffff; }`;
+	var CANVAS = "Canvas";
 	var CLEAR = "rgba(0, 0, 0, 0)";
 	var NO_IMAGE = "none";
+	var DARK_SCHEME = "(prefers-color-scheme: dark)";
+	function canvasRuleNow(view) {
+		return `@media (prefers-color-scheme: ${view.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"}) { html { background-color: ${CANVAS}; } }`;
+	}
 	function toneOf(view, element) {
 		const found = RGB.exec(view.getComputedStyle(element).color);
 		if (found === null) return "light";
@@ -791,7 +795,7 @@ a, a * {
 				if (element === null) return true;
 				const style = this.view.getComputedStyle(element);
 				return style.backgroundColor === CLEAR && style.backgroundImage === NO_IMAGE;
-			})) this.canvasRule.replaceSync(CANVAS_RULE);
+			})) this.canvasRule.replaceSync(canvasRuleNow(this.view));
 		}
 		holdsSource(element) {
 			return !this.written.has(element);
@@ -1639,12 +1643,22 @@ a, a * {
 				}
 			});
 		};
-		if (page.readyState !== LOADED) view.addEventListener("load", () => {
-			now.writtenPage.paintCanvas();
-			relaid();
-		}, { once: true });
+		if (page.readyState !== LOADED) view.addEventListener("load", relaid, { once: true });
 		page.addEventListener("toggle", relaid, true);
 		view.addEventListener("resize", relaid);
+	}
+	function canvasKept(now) {
+		const paint = () => now.writtenPage.paintCanvas();
+		const sheetCame = ({ target }) => {
+			if (target instanceof view.HTMLLinkElement || target instanceof view.HTMLStyleElement) paint();
+		};
+		if (page.readyState !== LOADED) {
+			page.addEventListener("load", sheetCame, true);
+			page.addEventListener("error", sheetCame, true);
+			view.addEventListener("load", paint, { once: true });
+		}
+		view.addEventListener("resize", paint);
+		view.matchMedia(DARK_SCHEME).addEventListener("change", paint);
 	}
 	function begin(asked) {
 		const writtenPage = new WrittenPage(page, view, asked.app.glows);
@@ -1666,6 +1680,7 @@ a, a * {
 			following: new PassageFollowing(view, roomNow, () => tell({ kind: TO_READER.unfollowed }))
 		};
 		relaidOut(now);
+		canvasKept(now);
 		return now;
 	}
 	function showAsked(asked, changed) {

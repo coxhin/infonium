@@ -52,14 +52,26 @@ const RGB = /^rgba?\((\d+(?:\.\d+)?),\s*(\d+(?:\.\d+)?),\s*(\d+(?:\.\d+)?)/;
 const LIGHTNESS_WEIGHTS = [0.2126, 0.7152, 0.0722];
 const CHANNEL_MOST = 255;
 const LIGHT_WORDS = 0.5;
-// The colour the frame shows behind a page that paints no background of its own (webpage.css,
-// tokens.css --page), the same in either theme, and the page's root painted in it: Chrome draws
-// a page whose root is left clear with grey edges to its letters rather than coloured ones, as
-// it cannot tell what lies behind them in a frame of another process.
-const FRAMES_BACKGROUND = "#ffffff";
-const CANVAS_RULE = `html { background-color: ${FRAMES_BACKGROUND}; }`;
+// The colour the browser shows behind a page that paints no background of its own, and the
+// page's root painted in it: Chrome draws a page whose root is left clear with grey edges to its
+// letters rather than coloured ones, as it cannot tell what lies behind them in a frame of
+// another process. The system's canvas colour is white for a page in the light colour scheme,
+// whatever the reader's theme, and dark for one that asks for the dark scheme, whose words are
+// light.
+const CANVAS = "Canvas";
 const CLEAR = "rgba(0, 0, 0, 0)";
 const NO_IMAGE = "none";
+// The media query that holds while the system's colour scheme is dark.
+export const DARK_SCHEME = "(prefers-color-scheme: dark)";
+
+// The rule that paints the page's root in the canvas colour for as long as the colour scheme
+// stays the one it is written in. Where the scheme turns, the rule stops at once, as the page's
+// own rules for the other scheme start, while Chrome tells the agent of the turn only after it
+// has drawn a frame in the new scheme.
+function canvasRuleNow(view: Window): string {
+  const scheme = view.matchMedia(DARK_SCHEME).matches ? "dark" : "light";
+  return `@media (prefers-color-scheme: ${scheme}) { html { background-color: ${CANVAS}; } }`;
+}
 
 function toneOf(view: Window, element: Element): Tone {
   const found = RGB.exec(view.getComputedStyle(element).color);
@@ -228,8 +240,9 @@ export class WrittenPage {
     this.ownRules.replaceSync(pageStyle(this.pointedHighlight, glows));
   }
 
-  // Paints the page's root in the frame's colour where neither the root nor the body paints a
-  // background of the page's own, as the page's stylesheets have it now.
+  // Paints the page's root in the canvas colour where neither the root nor the body paints a
+  // background of the page's own, as the page's stylesheets have it now. infonium's own rule is
+  // taken away before the page's colours are read, so that they are the page's alone.
   paintCanvas(): void {
     this.canvasRule.replaceSync("");
     const { documentElement, body } = this.document;
@@ -241,7 +254,7 @@ export class WrittenPage {
       return style.backgroundColor === CLEAR && style.backgroundImage === NO_IMAGE;
     });
     if (clear) {
-      this.canvasRule.replaceSync(CANVAS_RULE);
+      this.canvasRule.replaceSync(canvasRuleNow(this.view));
     }
   }
 

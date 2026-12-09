@@ -1,8 +1,8 @@
 import re
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from pathlib import Path
-from typing import NamedTuple
+from typing import Literal, NamedTuple
 from urllib.parse import urlsplit
 
 import pytest
@@ -497,3 +497,144 @@ def test_in_safaris_engine_a_kept_page_comes_from_the_page_host_alone(
     answered: list[tuple[str, str, int]] = []
     with listening(answers_kept(app_and_service(built_apart), answered), APP_PORT):
         shown_from_the_page_host_alone(webkit, item, answered)
+
+
+# Pages that paint no background of their own as they are first shown: one that asks for the dark
+# colour scheme, one whose root is dark in the dark scheme alone, and one whose body is dark in a
+# frame 800 px wide or narrower. Where neither the page's root nor its body paints a background,
+# infonium paints the root in the canvas colour of the page's own scheme; wherever the page's own
+# rules paint either, as they turn, it leaves the root as the page has it.
+def coloured_page(title: str, style: str) -> bytes:
+    return (
+        f"<!DOCTYPE html><html><head><title>{title}</title><style>{style}</style></head>"
+        f"<body><article><h1>{title}</h1>{ARTICLE}</article></body></html>"
+    ).encode()
+
+
+DARK_SCHEME_PAGE = coloured_page("A Dark Article", ":root { color-scheme: dark; }")
+DARK_IN_THE_DARK_PAGE = coloured_page(
+    "A Twilight Article",
+    "@media (prefers-color-scheme: dark) { html { background: #101820; color: #dde; } }",
+)
+DARK_WHEN_NARROW_PAGE = coloured_page(
+    "A Narrow Article",
+    "@media (max-width: 800px) { body { background: #1b2a41; color: #f1f1f1; } }",
+)
+COLOURS = """() => ({
+  root: getComputedStyle(document.documentElement).backgroundColor,
+  words: getComputedStyle(document.body).color,
+})"""
+ROOT_COLOUR = "() => getComputedStyle(document.documentElement).backgroundColor"
+ROOT_COLOURED = "(colour) => getComputedStyle(document.documentElement).backgroundColor === colour"
+COLOUR = re.compile(r"rgba?\((\d+), (\d+), (\d+)(?:, ([\d.]+))?\)")
+# A colour each of whose channels is below the first is dark, and one each of whose channels is
+# above the second is light.
+DARK_BELOW = 64
+LIGHT_ABOVE = 191
+WHITE = "rgb(255, 255, 255)"
+CLEAR = "rgba(0, 0, 0, 0)"
+TWILIGHT = "rgb(16, 24, 32)"
+TURNED_MILLISECONDS = 2_000
+WIDE = ViewportSize(width=1024, height=1000)
+NARROW = ViewportSize(width=780, height=1000)
+
+
+def channels(colour: str) -> tuple[int, int, int, float]:
+    found = COLOUR.fullmatch(colour)
+    assert found is not None, f"{colour!r} is no colour"
+    red, green, blue, alpha = found.groups()
+    return int(red), int(green), int(blue), float(alpha or 1)
+
+
+def shown_dark_with_light_words(browser: Browser, base: str, item: str) -> None:
+    page = browser.new_page(viewport=WINDOW, color_scheme="light")
+    try:
+        opened_original(page, base, item)
+        colours = kept_frame(page).evaluate(COLOURS)
+    finally:
+        page.close()
+    *root, opaque = channels(colours["root"])
+    *words, _ = channels(colours["words"])
+    assert opaque == 1 and max(root) < DARK_BELOW and min(words) > LIGHT_ABOVE, (
+        f"a page that asks for the dark scheme is shown in {colours}"
+    )
+
+
+def root_comes_to(frame: Frame, colour: str) -> str:
+    # The colour the page's root comes to, given a moment to turn, which is the one expected
+    # where it turns as it should.
+    with suppress(PlaywrightTimeout):
+        frame.wait_for_function(ROOT_COLOURED, arg=colour, timeout=TURNED_MILLISECONDS)
+    return str(frame.evaluate(ROOT_COLOUR))
+
+
+def roots_as_the_scheme_turns(browser: Browser, base: str, item: str, dark: str) -> list[str]:
+    # The colour expected of the root in the dark scheme is given.
+    page = browser.new_page(viewport=WINDOW, color_scheme="light")
+    try:
+        opened_original(page, base, item)
+        frame = kept_frame(page)
+        roots = [root_comes_to(frame, WHITE)]
+        turns: list[tuple[Literal["dark", "light"], str]] = [("dark", dark), ("light", WHITE)]
+        for scheme, colour in turns:
+            page.emulate_media(color_scheme=scheme)
+            roots.append(root_comes_to(frame, colour))
+    finally:
+        page.close()
+    return roots
+
+
+def roots_as_the_frame_narrows(browser: Browser, base: str, item: str) -> list[str]:
+    page = browser.new_page(viewport=WIDE, color_scheme="light")
+    try:
+        opened_original(page, base, item)
+        frame = kept_frame(page)
+        roots = [root_comes_to(frame, WHITE)]
+        for size, colour in ((NARROW, CLEAR), (WIDE, WHITE)):
+            page.set_viewport_size(size)
+            roots.append(root_comes_to(frame, colour))
+    finally:
+        page.close()
+    return roots
+
+
+@pytest.mark.chrome
+@pytest.mark.enable_socket
+def test_in_chrome_a_page_that_asks_for_the_dark_scheme_is_shown_dark_with_light_words(
+    app: App, built: Path, chrome: Path
+) -> None:
+    item = app.read_page("dark-article", DARK_SCHEME_PAGE)
+    with listening(app_and_service(built), APP_PORT) as base, chrome_browser(chrome) as browser:
+        shown_dark_with_light_words(browser, base, item)
+
+
+@pytest.mark.webkit
+@pytest.mark.enable_socket
+def test_in_safaris_engine_a_page_that_asks_for_the_dark_scheme_is_shown_dark_with_light_words(
+    app: App, built: Path, webkit: Browser
+) -> None:
+    item = app.read_page("dark-article", DARK_SCHEME_PAGE)
+    with listening(app_and_service(built), APP_PORT) as base:
+        shown_dark_with_light_words(webkit, base, item)
+
+
+@pytest.mark.chrome
+@pytest.mark.enable_socket
+def test_in_chrome_the_root_is_painted_as_the_pages_own_rules_turn(
+    app: App, built: Path, chrome: Path
+) -> None:
+    # The scheme turned to dark and back, and the frame narrowed and widened again. A page with
+    # no rules of its own for either scheme is shown in the light one in both.
+    plain = app.read_page("kept-article", ARTICLE_PAGE.encode())
+    twilight = app.read_page("twilight-article", DARK_IN_THE_DARK_PAGE)
+    narrow = app.read_page("narrow-article", DARK_WHEN_NARROW_PAGE)
+    with listening(app_and_service(built), APP_PORT) as base, chrome_browser(chrome) as browser:
+        schemed = {
+            "plain": roots_as_the_scheme_turns(browser, base, plain, WHITE),
+            "twilight": roots_as_the_scheme_turns(browser, base, twilight, TWILIGHT),
+        }
+        narrowed = roots_as_the_frame_narrows(browser, base, narrow)
+    assert schemed == {"plain": [WHITE] * 3, "twilight": [WHITE, TWILIGHT, WHITE]}, (
+        f"as the scheme turned, the roots were {schemed}"
+    )
+    assert narrowed == [WHITE, CLEAR, WHITE], f"as the frame narrowed, the root was {narrowed}"
