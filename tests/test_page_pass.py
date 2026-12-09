@@ -1,6 +1,7 @@
 import base64
 import json
 import logging
+import math
 import stat
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
@@ -30,6 +31,8 @@ BLOCKS_PATH = "/api/items/{item_id}/page/blocks"
 HOUR = timedelta(hours=1)
 # How many requests make the key at once, where none is made yet.
 TOGETHER = 16
+# The length of the key, as the reference gives it: 32 random bytes.
+KEY_LENGTH = 32
 
 
 def blocks_of(app: App, item_id: str, origin: str = APP_ORIGIN) -> dict[str, object]:
@@ -50,6 +53,16 @@ def fields_of(given: str) -> dict[str, object]:
         base64.urlsafe_b64decode(fields + "=" * (-len(fields) % 4))
     )
     return decoded
+
+
+def hour_a_pass_ends(given_at: datetime) -> int:
+    # Which hour a pass given at that moment ends on, a day later, rounded up.
+    return math.ceil((given_at + PASS_LASTS).timestamp() / HOUR.total_seconds())
+
+
+def without_end(address: str) -> tuple[str, dict[str, object]]:
+    fields = fields_of(pass_of(address))
+    return urlsplit(address).path, {name: value for name, value in fields.items() if name != "ends"}
 
 
 def address_with(item_id: str, given: str) -> str:
@@ -84,7 +97,12 @@ def test_the_pages_blocks_give_an_address_whose_pass_opens_the_page_for_a_day(ap
     assert before + PASS_LASTS <= ends <= datetime.now(UTC) + PASS_LASTS + HOUR, (
         f"a pass given at {before} ends at {ends}"
     )
-    assert blocks_of(app, item_id)["address"] == address, "the address changes within the hour"
+    again = str(blocks_of(app, item_id)["address"])
+    if hour_a_pass_ends(before) == hour_a_pass_ends(datetime.now(UTC)):
+        assert again == address, "the address changes within the hour"
+    else:
+        # An hour began between the two: their passes end an hour apart, and are alike else.
+        assert without_end(again) == without_end(address), f"{again} is not {address} an hour on"
     page = app.client.get(address)
     assert page.status_code == HTTPStatus.OK, f"the pass did not open the page: {page.text}"
     policy = page.headers["content-security-policy"]
@@ -177,7 +195,7 @@ def test_the_key_is_made_once_whole_and_its_owner_alone_reads_it(tmp_path: Path)
         keys = set(pool.map(lambda _: pass_key(tmp_path), range(TOGETHER)))
     held = tmp_path / KEY_FILE
     assert len(keys) == 1 and keys == {held.read_bytes()}, "the key was made more than once"
-    assert len(held.read_bytes()) == KEY_BYTES, "the key is not 32 bytes"
+    assert len(held.read_bytes()) == KEY_LENGTH, f"the key is not {KEY_LENGTH} bytes"
     assert stat.S_IMODE(held.stat().st_mode) == 0o600, f"the key's mode is {held.stat().st_mode:o}"
     assert sorted(path.name for path in tmp_path.iterdir()) == [KEY_FILE], "a draft of it is left"
     held.write_bytes(bytes(KEY_BYTES - 1))
