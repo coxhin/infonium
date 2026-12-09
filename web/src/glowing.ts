@@ -317,15 +317,18 @@ export class Glow {
 }
 
 // The reader's own glow, drawn in its window in --glow, which tokens.css names among the
-// reader's colours, and over the reader's words alone, as its highlights are (textmarks.css).
+// reader's colours, and over the reader's words alone, as its highlights are (textmarks.css), and
+// over a note's in the notes space, where in one column a passage pressed in the sheet beside the
+// note makes its citation in the note glow (notesspace.tsx).
 const GLOW_PREFIX = "anchor";
+const GLOWS_IN = `:is(${READER}, .notes-middle)`;
 const readerGlow = new Glow({ registry: CSS.highlights, Highlight });
 const rules = new CSSStyleSheet();
 rules.replaceSync(
   levelRules(
     GLOW_PREFIX,
     (strength) => `background-color: ${glowColour("var(--glow)", strength)}; color: inherit;`,
-    READER,
+    GLOWS_IN,
   ),
 );
 document.adoptedStyleSheets = [...document.adoptedStyleSheets, rules];

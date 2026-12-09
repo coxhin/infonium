@@ -8,11 +8,13 @@
    cut rather than hidden: a column that hides what overflows it can be scrolled, and a field in it
    that takes the keyboard as it unfolds would scroll it sideways to show itself. What is heard and
    not seen is placed by the column, or it would stand past its edge, where the page would be a
-   little wider for it. */
-.space > .side {
-  position: relative;
-  overflow: clip;
-  background: var(--ruled-ground);
+   little wider for it. In one column it is a sheet instead (sheet.css). */
+@media (width > 64rem) {
+  .space > .side {
+    position: relative;
+    overflow: clip;
+    background: var(--ruled-ground);
+  }
 }
 
 .side-in {
@@ -81,82 +83,66 @@
   padding: 0 var(--pad);
 }
 
-/* Folding is for the one-column layout only. */
-.side .fold {
-  display: none;
-}
-
-/* In one column the column is a drawer held at the foot of the window, over the end of the
-   reader, so that the chat and the digest stay at hand while the source is read. Open, it is half
-   as high as the window; in a window as low as a phone's on its side it is higher, up to all but
-   the reader's head and two lines under it, or what stands around the conversation would leave it
-   no room. */
+/* In one column the column is a sheet at the foot of the window while an item is open
+   (sheet.css), and nothing while none is. Its head is the sheet's bar, ruled off from what it holds
+   while the sheet is open. Collapsed, the bar holds the names of its tabs alone, spread across it,
+   none of them marked as chosen, since none is shown; what the tabs hold, and the model, are
+   unseen and out of reach then, but while a finger moves the sheet. */
 @media (max-width: 64rem) {
-  html {
-    --drawer-h: max(50vh, min(15.75rem, 100dvh - var(--head-covers, var(--bar-h)) - 3.25rem));
-  }
-
-  .space > .side {
-    position: sticky;
-    bottom: 0;
-    z-index: 2;
-    height: var(--drawer-h);
-    border-top: 1px solid var(--line);
-    box-shadow: var(--shadow-drawer);
-  }
-
-  .side-in {
-    width: auto;
-    border-left: 0;
-  }
-
-  .space > .side[data-folded="true"] {
-    height: auto;
-  }
-
-  /* How much of the window's foot the drawer covers, open or folded to its bar, for what is brought
-     into view there (reading.css) and what floats over that foot. */
-  html {
-    --foot-covers: calc(var(--bar-h) + 1px);
-  }
-
-  html:has(.side[data-folded="false"]) {
-    --foot-covers: var(--drawer-h);
-  }
-
-  .side[data-folded="true"] > .side-in > :not(.side-head) {
+  .space > .side:not([data-sheet]) {
     display: none;
   }
 
-  .side-head {
-    padding-right: var(--pad);
-  }
-
-  /* The fold has the look of a sign alone, though it says its two words: it is as wide as they
-     are, and stands at the end of the bar, the model before it. */
-  .side .fold {
-    display: inline-grid;
-    flex: none;
+  .side-in {
+    flex: 1;
+    min-height: 0;
     width: auto;
-    padding: 0 0.375rem;
+    height: auto;
+    border-left: 0;
   }
 
-  .side-head > .fold:nth-child(2) {
-    margin-left: auto;
+  .side-head {
+    height: var(--bar-h);
+    margin-bottom: 0;
+    padding-right: var(--pad);
+    border-bottom: 1px solid var(--line);
+  }
+
+  .side[data-sheet="collapsed"]:not([data-dragging]) .side-head {
+    padding-inline: 0.5rem;
+    border-bottom-color: transparent;
+  }
+
+  .side[data-sheet="collapsed"]:not([data-dragging]) .side-head > .tabs {
+    flex: 1;
+    padding: 0;
+    background: none;
+  }
+
+  .side[data-sheet="collapsed"]:not([data-dragging]) .side-head > .tabs::before {
+    content: none;
+  }
+
+  .side[data-sheet="collapsed"]:not([data-dragging]) .side-head > .tabs > button {
+    color: var(--ink-2);
+    font-weight: inherit;
+  }
+
+  .side[data-sheet="collapsed"]:not([data-dragging]) .side-head > .model-choice,
+  .side[data-sheet="collapsed"]:not([data-dragging]) .side-in > :not(.sheet-grip, .side-head) {
+    visibility: hidden;
+  }
+
+  .side[data-sheet="collapsed"]:not([data-dragging]) .side-head > .model-choice {
+    position: absolute;
   }
 }
 
-/* Under a finger the fold leaves a button's room at the sides of its words, a wider target. */
+/* English words are wider than Chinese ones: with a finger's room at their sides, the tabs would
+   leave a phone's bar no room for the model's name. In English they leave less, wide targets
+   still for the width of their words. */
 @media (max-width: 64rem) and (pointer: coarse) {
-  .side .fold {
-    padding-inline: 0.625rem;
-  }
-
-  /* English words are wider than Chinese ones: with a finger's room at their sides, the tabs and
-     the fold would leave a phone's bar no room for the model's name. In English they leave less,
-     wide targets still for the width of their words. */
-  :root:lang(en) .side .tabs > button,
-  :root:lang(en) .side .fold {
+  :root:lang(en) .side .tabs > button {
     padding-inline: 0.375rem;
   }
 }

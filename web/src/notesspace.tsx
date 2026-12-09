@@ -1,4 +1,4 @@
-import { Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { Folder, ItemEntry, NoteEntry } from "./client";
 import { RETRY } from "./commonwords";
 import { SpaceHighlights } from "./highlightlists";
@@ -31,6 +31,9 @@ import {
 } from "./notescopes";
 import { CitedSources, citedItems, type Opening } from "./notesources";
 import { EditorBoundary, NoteEditor } from "./notespanel";
+import { glowOver } from "./glowing";
+import { uncovered } from "./scrolling";
+import { SheetHandle, useSheet } from "./sheet";
 import { moveSpace, type NotesState } from "./spaces";
 import { TabRow } from "./tabrow";
 import { Moment, toldDay, useNow } from "./when";
@@ -42,8 +45,8 @@ import "./notesspace.css";
 // sidebar the notes of the scope in a list column, the note open in its editor at the width of the
 // reader's text, and beside it what the note cites and the library's highlights. A citation pressed
 // in the note is looked at beside it first; its item is opened in the reading space from there
-// (jump ②). In one column the list stands alone until a note is opened, and the note with what
-// stands beside it after.
+// (jump ②). In one column the list stands alone until a note is opened, and the note after, with
+// what stands beside it in a sheet at the window's foot (sheet.tsx).
 
 const SCOPE_NAMES: Record<Exclude<NotesScope["kind"], "folder">, Words> = {
   all: { zh: "全部笔记", en: "All notes" },
@@ -151,6 +154,27 @@ const TAB_NAMES: Record<Tab, Words> = {
 };
 const READING_NOTE: Words = { zh: "正在读取笔记…", en: "Reading the note…" };
 const NOTE_UNOPENED: Words = { zh: "打不开这篇笔记。", en: "This note could not be opened." };
+// What takes the keyboard back from the sheet, as Escape collapses it, where nothing in the note
+// held it before: the note's text.
+const NOTE_TEXT = ".notes-middle .note-text";
+
+// Scrolls the window so that a citation in the note stands in the middle of what it shows of the
+// note uncovered, under the note's head and above the sheet.
+function bringIntoRoom(element: Element): void {
+  const { top, foot } = uncovered(element, null);
+  const place = element.getBoundingClientRect();
+  scrollBy({
+    top: place.top - top - Math.max(0, (foot - top - place.height) / 2),
+    behavior: "instant",
+  });
+}
+
+// Where a passage was pressed: its citation in the note, or the passage in 引用的来源.
+type Pressed = {
+  opening: number;
+  passageId: string | undefined;
+  from: "note" | "sources";
+};
 
 function sameScope(one: NotesScope, other: NotesScope): boolean {
   return (
@@ -461,9 +485,10 @@ export function NotesSpace({
   const shown = draft ?? state.open;
   const shownId = shown === undefined ? undefined : currentId(shown);
   const openings = useOpenings(shown);
-  const [pressed, setPressed] = useState<{ opening: number; passageId: string | undefined }>({
+  const [pressed, setPressed] = useState<Pressed>({
     opening: openings,
     passageId: undefined,
+    from: "note",
   });
   const pressedNow = pressed.opening === openings ? pressed.passageId : undefined;
   // The opening whose editor failed. The note is read by its editor, so for that opening what it
@@ -471,6 +496,10 @@ export function NotesSpace({
   const [failedOpening, setFailedOpening] = useState<number>();
   const editorFailed = failedOpening === openings;
   const [tab, setTab] = useState<Tab>("sources");
+  // In one column what stands beside the note is a sheet at the window's foot, which a tab pressed
+  // in its bar opens at half height, another tab pressed changes the tab at the height it is at,
+  // and the tab on show pressed again collapses.
+  const sheet = useSheet(oneColumn && shown !== undefined, NOTE_TEXT);
   const held = useHeld("space", shown, state.shown);
   const session = useSession(shown ?? "");
   const items = useMemo(
@@ -545,6 +574,36 @@ export function NotesSpace({
     );
   }
 
+  function pressTab(name: Tab) {
+    if (sheet.stands) {
+      if (sheet.height === "collapsed") {
+        sheet.to("half");
+      } else if (name === tab) {
+        sheet.to("collapsed");
+      }
+    }
+    setTab(name);
+  }
+
+  // A passage pressed in the sheet's 引用的来源 brings the sheet down to half height from full, and
+  // its citation in the note into view above the sheet, where it glows as a passage pressed glows
+  // in the reader.
+  useLayoutEffect(() => {
+    const passageId = pressed.passageId;
+    if (pressed.from !== "sources" || passageId === undefined || !sheet.stands) {
+      return;
+    }
+    const citation = document.querySelector(
+      `.notes-middle [data-passage="${CSS.escape(passageId)}"]`,
+    );
+    if (citation !== null) {
+      bringIntoRoom(citation);
+      const range = document.createRange();
+      range.selectNodeContents(citation);
+      glowOver([range]);
+    }
+  }, [pressed]);
+
   async function remove() {
     if (shown === undefined) {
       return;
@@ -580,8 +639,11 @@ export function NotesSpace({
     kind: "space",
     pressed: pressedNow,
     onPress: (passageId) => {
-      setPressed({ opening: openings, passageId });
+      setPressed({ opening: openings, passageId, from: "note" });
       setTab("sources");
+      if (sheet.stands && sheet.height !== "half") {
+        sheet.to("half");
+      }
     },
     back: oneColumn ? (
       <button className="quiet notes-back" aria-label={say(BACK_TO_LIST)} onClick={backToList}>
@@ -631,13 +693,19 @@ export function NotesSpace({
           </EditorBoundary>
         )}
       </div>
-      <aside className="notes-beside" aria-label={say(BESIDE)}>
+      <aside
+        ref={sheet.own}
+        className="notes-beside"
+        aria-label={say(BESIDE)}
+        data-sheet={sheet.stands ? sheet.height : undefined}
+      >
         {shown === undefined ? (
           <p className="status notes-beside-nothing">{say(NOTHING_BESIDE)}</p>
         ) : (
           <>
+            {sheet.stands && <SheetHandle sheet={sheet} />}
             <TabRow
-              className="notes-tabs seg"
+              className="notes-tabs seg sheet-bar"
               tabs={(Object.keys(TAB_NAMES) as Tab[]).map((name) => ({
                 name,
                 tabId: `notes-tab-${name}`,
@@ -653,6 +721,8 @@ export function NotesSpace({
               }))}
               chosen={tab}
               onChoose={setTab}
+              onPress={pressTab}
+              expanded={sheet.stands ? sheet.height !== "collapsed" : undefined}
             />
             <div
               id="notes-panel-sources"
@@ -672,7 +742,10 @@ export function NotesSpace({
                   items={items}
                   entries={entries.loaded.state === "ready" ? entries.loaded.value : undefined}
                   pressed={pressedNow}
-                  onPress={(passageId) => setPressed({ opening: openings, passageId })}
+                  onPress={(passageId) => {
+                    sheet.lower();
+                    setPressed({ opening: openings, passageId, from: "sources" });
+                  }}
                   onOpen={turn}
                 />
               )}

@@ -780,7 +780,9 @@ function Writing({ noteId, place, ready, anew }: Shown & { ready: Ready; anew: b
             value={linking.address}
             onChange={(event) => setLinking({ address: event.target.value, refused: false })}
             onKeyDown={(event) => {
+              // Escape is the field's alone, and does not also collapse a sheet the note is in.
               if (event.key === "Escape") {
+                event.preventDefault();
                 setLinking(undefined);
                 editor.commands.focus();
               }

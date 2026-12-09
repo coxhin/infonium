@@ -258,6 +258,10 @@
   --status-h: 1.625rem; /* 26px */
 
   /* The column beside the reader. */
+
+  /* The corner of a sheet at the window's foot, as the column beside the reader is in one
+     column. */
+  --r-sheet: 0.875rem; /* 14px */
 }
 
 /* Under a finger, a control is 36 px high and the parts of a choice are as tall as a finger
