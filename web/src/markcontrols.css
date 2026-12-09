@@ -1,0 +1,19 @@
+/* What acts on the item open in the reader (markcontrols.tsx), at the end of its head: 稍后读 and
+   归档, each pressed while the item has that mark, as the note's 置顶 is while the note is pinned,
+   and ⋯. */
+.mark-controls {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 0.125rem;
+}
+
+.reader-mark {
+  white-space: nowrap;
+}
+
+.reader-mark[aria-pressed="true"] {
+  background: var(--active);
+  color: var(--ink);
+  font-weight: 600;
+}

@@ -4,6 +4,7 @@ import { CitedBy } from "./citedby";
 import type { Pointer } from "./citing";
 import { DisplayControl } from "./display";
 import { markedOf, openHighlight, useHighlights, useOpenedHighlight } from "./highlights";
+import { useItemHead } from "./markcontrols";
 import { SelectionActions } from "./selectionactions";
 import { NO_MARKING, type Marking, type Selected } from "./marking";
 import { placesOf, surfaceOf, timePlaces } from "./places";
@@ -81,7 +82,8 @@ function viewPanelId(name: ViewName): string {
 // about it. A passage is shown through the pointer the reader hands the column, which says
 // itself when the passage cannot be found. The reader offers the views its source has, draws
 // each, and shows one; the translation is asked for only while a view that shows it is on show
-// with a translation set. The link is the one the reader was opened by.
+// with a translation set. Its head marks the item and moves it to the trash, and says so of one
+// there. The link is the one the reader was opened by.
 export function ReadItem({
   entry,
   itemDocument,
@@ -141,6 +143,7 @@ export function ReadItem({
   const [length, setLength] = useState<number>();
   const [pages, setPages] = useState<number>();
   const lose = useLosing();
+  const head = useItemHead(entry);
   const playFrom = useCallback((place: TimePlace) => setPlayed([place]), []);
 
   // The reader's highlights that stand in this document, for every view to draw, and the
@@ -233,6 +236,7 @@ export function ReadItem({
               rereading={isRereading(revising)}
               onReadAgain={revising.onReadAgain}
             />
+            {head.controls}
           </>
         }
         told={told}
@@ -247,6 +251,7 @@ export function ReadItem({
         }
         underBar={
           <>
+            {head.trashBar}
             <RevisionLines revising={revising} />
             {surface === "time" && (
               <Player

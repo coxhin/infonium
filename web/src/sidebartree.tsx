@@ -24,6 +24,7 @@ import {
   grouped,
   keyOf,
   selectionOfKey,
+  type FixedKind,
   type Grouped,
   type MediaChoice,
   type Order,
@@ -36,6 +37,7 @@ import {
   FolderRow,
   ID_SEPARATOR,
   SubscriptionRow,
+  TAIL,
   folderKey,
   subscriptionKey,
   type RowActions,
@@ -94,6 +96,7 @@ function visibleRows(
       ];
     }),
     ...shown.unfiled.map((subscription) => ({ key: subscriptionKey(subscription.id) })),
+    ...TAIL.map((fixed) => ({ key: keyOf(fixed) })),
   ];
 }
 
@@ -101,11 +104,14 @@ type MenuOpen =
   | { kind: "folder"; key: string; folder: Folder; opening: Opening }
   | { kind: "subscription"; key: string; subscription: Subscription; opening: Opening };
 
-// The count of new items each fixed entry shows.
-const FIXED_COUNTS: Record<(typeof FIXED)[number]["kind"], (tally: Tally) => number> = {
+// The count each fixed entry shows: of new items, of 稍后读's items, or none.
+const FIXED_COUNTS: Record<FixedKind, (tally: Tally) => number> = {
   all: () => 0,
   new: (tally) => tally.fresh,
+  later: (tally) => tally.later,
   unfiled: (tally) => tally.freshUnfiled,
+  archive: () => 0,
+  trash: () => 0,
 };
 
 // The one of the keys under a folder that is the key looked for, if it is among them.
@@ -114,7 +120,8 @@ function among(keys: string[], key: string | undefined): string | undefined {
 }
 
 // The sidebar's tree: the fixed entries, the folders, each folded or unfolded over its
-// subscriptions, and the subscriptions in no folder. ↑ and ↓ move among the rows on show, →
+// subscriptions, the subscriptions in no folder, and under them 归档 and 回收站. ↑ and ↓ move
+// among the rows on show, →
 // unfolds a folder or goes to its first subscription, ← folds it or goes up to it, Enter and
 // Space select. One row at a time takes Tab: the one the keyboard moved to last, which is the
 // selection's row until the keyboard moves. A folder something is dragged onto is marked. A row
@@ -454,6 +461,16 @@ export function SidebarTree({
             />
           );
         })}
+        {TAIL.map(({ kind }) => (
+          <FixedRow
+            key={kind}
+            kind={kind}
+            fresh={0}
+            selected={kind === selectedKey}
+            tabbable={kind === tabKey}
+            actions={actions}
+          />
+        ))}
       </ul>
       {menu?.kind === "folder" && (
         <FolderMenu

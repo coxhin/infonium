@@ -54,10 +54,12 @@ import { NotesNav, NotesSpace } from "./notesspace";
 import { readKeptLastNoted } from "./notes";
 import { isBeingRead } from "./entry";
 import { useRevisions } from "./itemrevisions";
+import { useItemHead } from "./markcontrols";
 import { useBrowsing, type Browsing } from "./browsing";
 import { usePreferencesKept } from "./preferences";
 import { ReaderPane } from "./readerpane";
 import { ReadItem, type ReadEntry } from "./reading";
+import { useMarksHeard } from "./readingmarks";
 import { EarlierLine, NOT_REREADING, type Rereading, type Revising } from "./revisions";
 import type { Seat } from "./seat";
 import { SettingsPage } from "./settingspage";
@@ -92,6 +94,7 @@ import {
 } from "./remembered";
 import { ServiceUnanswered } from "./serviceunanswered";
 import { SignInPage } from "./signinpage";
+import { UndoLine } from "./undoline";
 import { PDF_MEDIA_TYPE } from "./views";
 import { WelcomePage } from "./welcomepage";
 import { useWords, type Say, type Words } from "./words";
@@ -137,13 +140,55 @@ const NOTHING_OPEN: Words = {
   en: "Paste an address or upload a file, or open an item on the left.",
 };
 
-// What the reader says where it has no item to show.
-function Notice({ failed, children }: { failed: boolean; children: ReactNode }) {
+// What the reader says where it has no item to show, or where it shows no more of the item open
+// than its head.
+function Notice({
+  failed,
+  bar,
+  underBar,
+  children,
+}: {
+  failed: boolean;
+  bar?: ReactNode;
+  underBar?: ReactNode;
+  children: ReactNode;
+}) {
   return (
-    <ReaderPane>
+    <ReaderPane bar={bar} underBar={underBar}>
       <p className={failed ? "status failed" : "status"}>{children}</p>
     </ReaderPane>
   );
+}
+
+// An item not read yet, or whose reading failed: what the reader says of it, under the head that
+// marks it and moves it to the trash, or says it is there; a PDF read for the first time is shown
+// as it arrived while it is read.
+function UnreadPane({
+  entry,
+  attempt,
+}: {
+  entry: ItemEntry;
+  attempt: Extract<ItemEntry["reading"], { kind: "unread" }>["attempt"];
+}) {
+  const say = useWords();
+  const head = useItemHead(entry);
+  switch (attempt.kind) {
+    case "underway":
+      return attempt.arrival?.media_type === PDF_MEDIA_TYPE ? (
+        <ArrivedPages itemId={entry.id} bar={head.controls} underBar={head.trashBar} />
+      ) : (
+        <Notice failed={false} bar={head.controls} underBar={head.trashBar}>
+          {say(READING)}
+        </Notice>
+      );
+    case "failed":
+      return (
+        <Notice failed bar={head.controls} underBar={head.trashBar}>
+          {say(UNREAD)}
+          {attempt.reason}
+        </Notice>
+      );
+  }
 }
 
 function ShowingFailed({ reason }: { reason: string }) {
@@ -462,8 +507,22 @@ function ItemPane({
     loaded: entry,
     interrupted,
     watchFrom,
+    replace,
   } = useWatched(() => readEntry(itemId), itemId, isBeingRead);
   useCannotShow(itemId, unshownReason(entry, say));
+  // The item as a change of its marks or the trash left it; deleted for good, the reader goes to
+  // the trash's list, where it was.
+  useMarksHeard((change) => {
+    const inTrash = entry.state === "ready" && entry.value.trash !== null;
+    if (change.kind === "changed" && change.entry.id === itemId) {
+      replace(() => change.entry);
+    } else if (
+      (change.kind === "deleted" && change.itemId === itemId) ||
+      (change.kind === "emptied" && inTrash && !change.left.some((left) => left.id === itemId))
+    ) {
+      moveSpace(readScopeAddress({ kind: "trash" }), "replace");
+    }
+  });
   if (entry.state === "loading") {
     return <Notice failed={false}>{say(OPENING)}</Notice>;
   }
@@ -484,22 +543,7 @@ function ItemPane({
       />
     );
   }
-  switch (reading.attempt.kind) {
-    case "underway":
-      // A PDF read for the first time is shown as it arrived while it is read.
-      return reading.attempt.arrival?.media_type === PDF_MEDIA_TYPE ? (
-        <ArrivedPages itemId={itemId} />
-      ) : (
-        <Notice failed={false}>{say(READING)}</Notice>
-      );
-    case "failed":
-      return (
-        <Notice failed>
-          {say(UNREAD)}
-          {reading.attempt.reason}
-        </Notice>
-      );
-  }
+  return <UnreadPane entry={entry.value} attempt={reading.attempt} />;
 }
 
 // Tells the service, once for each item, when a read item's document is first on show in the
@@ -832,6 +876,27 @@ function Spaces({
     subscriptions: addressLink({ page: "subscriptions", place: subscriptions }),
   };
 
+  // What this page does to an item's marks or the trash is in the library's list at once: an item
+  // moved to the trash leaves it, and one restored comes back, read again for its place. The
+  // subscriptions are read again for their counts of new items, as marking an item sees it.
+  useMarksHeard((change) => {
+    if (change.kind !== "changed") {
+      return;
+    }
+    const { entry } = change;
+    const listed =
+      entries.loaded.state === "ready" &&
+      entries.loaded.value.some((held) => held.id === entry.id);
+    if (entry.trash !== null) {
+      entries.replace((before) => before.filter((held) => held.id !== entry.id));
+    } else if (listed) {
+      entries.replace((before) => before.map((held) => (held.id === entry.id ? entry : held)));
+    } else {
+      entries.answer((before) => [entry, ...before]);
+    }
+    browsing.subscriptions.readNow();
+  });
+
   // A note asked to be shown, as by the notice of an ended session, is shown in the column beside
   // the reader: from another space, the window goes to the reading space where it was left.
   useNotebookAsked(() => {
@@ -994,6 +1059,7 @@ function Shell() {
         side={side}
         onImported={openImported}
       />
+      <UndoLine />
     </SeatingProvider>
   );
 }

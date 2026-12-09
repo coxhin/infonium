@@ -18,6 +18,10 @@ const AWAITED: Words = { zh: "等待读取", en: "Waiting to be read" };
 const READING_FAILED: Words = { zh: "读取失败", en: "Reading failed" };
 const WHY: Words = { zh: "：", en: ": " };
 const READING: Words = { zh: "读取中…", en: "Reading…" };
+// An entry whose item is in the trash, which no check reads again; and one whose item was deleted
+// for good, which is read again only by 读取.
+const IN_TRASH: Words = { zh: "在回收站", en: "In the trash" };
+const DELETED: Words = { zh: "已永久删除", en: "Deleted for good" };
 const NOT_READ: Words = { zh: "没有读取：", en: "Not read: " };
 export const NO_POSTINGS: Words = { zh: "这个订阅源现在没有条目。", en: "This feed has no items now." };
 export const POSTINGS: Words = { zh: "条目", en: "Items" };
@@ -47,9 +51,10 @@ export function opensHere(event: MouseEvent): boolean {
 
 // A posting the list shows, its title over a line of when it was published and what has come of
 // it: its item, read, as a link to the reader, with its media; its item being read, or failed with
-// the reason and a press to try again; waiting its turn; or only listed, with a press that has it
-// read now. The posting whose item is open in the reader is marked, whatever its reading. An item
-// opened here in the page is told first, for the reading space to select what it is opened under.
+// the reason and a press to try again; its item in the trash; waiting its turn; only listed, or
+// its item deleted for good, with a press that has it read now. The posting whose item is open
+// in the reader is marked, whatever its reading. An item opened here in the page is told first,
+// for the reading space to select what it is opened under.
 export function PostingRow({
   subscriptionId,
   posting,
@@ -75,7 +80,11 @@ export function PostingRow({
     <Moment at={posting.published} told={toldDay(posting.published, now, say)} />
   );
 
-  if (admission.kind === "admitted" && admission.item.reading.kind === "read") {
+  if (
+    admission.kind === "admitted" &&
+    admission.item.reading.kind === "read" &&
+    admission.item.trash === null
+  ) {
     const item = admission.item;
     const fresh = isNew(item, seen);
     return (
@@ -140,8 +149,18 @@ export function PostingRow({
     case "awaited":
       state = say(AWAITED);
       break;
+    case "deleted":
+      state = say(DELETED);
+      action = (
+        <button aria-disabled={press.state === "asking"} onClick={readNow}>
+          {say(READ)}
+        </button>
+      );
+      break;
     case "admitted":
-      if (admission.item.reading.attempt.kind === "failed") {
+      if (admission.item.trash !== null) {
+        state = say(IN_TRASH);
+      } else if (admission.item.reading.attempt.kind === "failed") {
         const { reason } = admission.item.reading.attempt;
         state = (
           <span className="posting-failed" title={reason}>

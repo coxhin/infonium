@@ -65,7 +65,10 @@ PLAN = {
     "#/read": NOTHING_OPEN,
     "#/read/new": scope("read", {"kind": "new"}),
     "#/read/all": scope("read", {"kind": "all"}),
+    "#/read/later": scope("read", {"kind": "later"}),
     "#/read/unfiled": scope("read", {"kind": "unfiled"}),
+    "#/read/archive": scope("read", {"kind": "archive"}),
+    "#/read/trash": scope("read", {"kind": "trash"}),
     f"#/read/folders/{FOLDER}": scope("read", {"kind": "folder", "folderId": FOLDER}),
     f"#/read/subscriptions/{SUBSCRIPTION}": scope(
         "read", {"kind": "subscription", "subscriptionId": SUBSCRIPTION}
@@ -115,6 +118,7 @@ UNKNOWN = [
     "#/read/",
     "#/read/everything",
     "#/read/all/more",
+    "#/read/trash/new",
     "#/read/folders",
     f"#/read/folders/{FOLDER}/new",
     f"#/read/subscriptions/{SUBSCRIPTION}/old",
@@ -138,6 +142,7 @@ UNKNOWN = [
 WORDS = [
     *("items", "read", "notes", "subscriptions", "settings", "folders", "revisions"),
     *("new", "all", "unfiled", "pinned", "recent", "uncited", "failed", "paused"),
+    *("later", "archive", "trash"),
     *SETTINGS_GROUPS,
     *("", "0", "1", "12", "01", "beef", "BEEF", "x", "新"),
 ]
@@ -164,7 +169,9 @@ links = st.builds(
 ) | st.text(max_size=12)
 
 read_scopes = (
-    st.sampled_from([{"kind": kind} for kind in ("all", "new", "unfiled")])
+    st.sampled_from(
+        [{"kind": kind} for kind in ("all", "new", "later", "unfiled", "archive", "trash")]
+    )
     | ids.map(lambda id: {"kind": "folder", "folderId": id})
     | ids.map(lambda id: {"kind": "subscription", "subscriptionId": id})
 )
