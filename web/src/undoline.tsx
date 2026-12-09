@@ -24,8 +24,9 @@ function isUndoKey(event: KeyboardEvent): boolean {
 }
 
 // The line at the window's foot that says what a change of marks or the trash did, with 撤销,
-// for five seconds, and for as long as the pointer or the keyboard is in it; or why a change was
-// not made. A screen reader hears what it says as it says it, from a region that is always there.
+// for five seconds, and for as long as the pointer or the keyboard is in it; what a restore or a
+// deletion for good did, without it; or why a change was not made. A screen reader hears what it
+// says as it says it, from a region that is always there.
 // The keyboard reaches 撤销 by Tab, as the last thing of the page, and by Ctrl+Z or ⌘Z wherever it
 // is but in what is typed. Taken, the line goes once what was before is put back; the keyboard,
 // where it was on the line, goes back to where it came from.

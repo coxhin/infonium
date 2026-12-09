@@ -19,9 +19,11 @@ import type { Words } from "./words";
 // at the window's foot (undoline.tsx), whose 撤销 puts back exactly what was before.
 
 // What a change told the parts that show items: an item as the service answered it after the
-// change, one deleted for good, or the trash emptied, with the items that stayed in it.
+// change, one deleted for good, or the trash emptied, with the items that stayed in it; or an item
+// the reader saw, as the service answered that, which the reader alone takes up.
 export type MarksChange =
   | { kind: "changed"; entry: ItemEntry }
+  | { kind: "seen"; entry: ItemEntry }
   | { kind: "deleted"; itemId: string }
   | { kind: "emptied"; left: ItemEntry[] };
 
@@ -59,6 +61,13 @@ export function useMarksHeard(heard: (change: MarksChange) => void): void {
       changeListeners.delete(listener);
     };
   }, []);
+}
+
+// Tells of an item the reader saw, as the service answered it: the reader's own entry of it,
+// read as it was opened, unseen, then says when it was seen, as what a change of its marks
+// offers back has to.
+export function tellSeen(entry: ItemEntry): void {
+  tell({ kind: "seen", entry });
 }
 
 function showOffer(next: Offer | undefined): void {

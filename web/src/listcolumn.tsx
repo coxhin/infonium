@@ -294,6 +294,9 @@ export function ListColumn({
   // The item open, deleted for good, leaves the reader for the trash's list (app.tsx).
   const openDeleted = useRef(false);
   useMarksHeard((change) => {
+    if (change.kind === "seen") {
+      return;
+    }
     const held = trash.loaded.state === "ready" ? trash.loaded.value : [];
     openDeleted.current =
       (change.kind === "deleted" && change.itemId === selected) ||

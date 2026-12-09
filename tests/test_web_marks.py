@@ -1,0 +1,300 @@
+import time
+from collections.abc import Callable
+from http import HTTPStatus
+from pathlib import Path
+from typing import Any
+
+import pytest
+from playwright.sync_api import Browser, Page, ViewportSize, expect, sync_playwright
+
+from infonium.library import LOCAL_OWNER
+from tests.built_app import app_and_service, built_into, listening
+from tests.feed_standin import FeedStandin
+from tests.foldering import made_folder, placed
+from tests.notebook import passage
+from tests.service import App, keep_sources
+from tests.subscribing import admissions_ended, page_posting, served_feed, subscribed
+from tests.test_notes import note_draft, note_of, written
+
+# Reading marks and the trash in a browser (docs/reference.md, "Marks and the trash"): the app,
+# built as it is served, against the service with its stand-ins, in Chrome at 1600 pixels. An
+# item marked 稍后读 by its row's ⋯ leaves 新来源 and is listed under 稍后读; one archived by the
+# press at the reader's head is pressed there, a press again clears it, and 撤销 and Ctrl+Z each
+# put back exactly what was before, when the item was seen included; one moved to the trash by its
+# row's ⋯ leaves every list it was in for 回收站's alone, and restored from there comes back as it
+# was; and one moved there by the reader's ⋯ is deleted for good by the trash's bar after a
+# question that names the note citing it, which still opens, its citation said to be of a deleted
+# source.
+APP_PORT = 9073
+WINDOW = ViewportSize(width=1600, height=1000)
+# How long the page and the service may take to show and keep what a press changed.
+SETTLE_SECONDS = 10.0
+LOOK_SECONDS = 0.1
+# How long a list takes to be drawn once its address is the page's.
+DRAWN_MILLISECONDS = 400
+POSTINGS = 3
+FEED = "marks"
+FOLDER = "Harbour papers"
+SOURCE = "Harbour log"
+BLOCKS = [
+    "The ferry left at a quarter past nine, and the harbour master wrote it down.",
+    "Gulls followed the wake as far as the lighthouse.",
+]
+NOTE = "Harbour notes"
+# The rows of items the list column shows, by their items.
+LISTED_ITEMS = (
+    "() => [...document.querySelectorAll('.library li[data-item]')].map((row) => row.dataset.item)"
+)
+TRASH_LIST = "#/read/trash"
+
+
+@pytest.fixture(scope="module")
+def built(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    return built_into(tmp_path_factory.mktemp("built"), APP_PORT)
+
+
+def within[Seen](seconds: float, look: Callable[[], Seen], done: Callable[[Seen], bool]) -> Seen:
+    # What is looked at, once it is done or the time is over.
+    deadline = time.monotonic() + seconds
+    seen = look()
+    while not done(seen) and time.monotonic() < deadline:
+        time.sleep(LOOK_SECONDS)
+        seen = look()
+    return seen
+
+
+def entry_of(app: App, item: str) -> dict[str, Any]:
+    response = app.client.get(f"/api/items/{item}")
+    assert response.status_code == HTTPStatus.OK, f"an item was not served: {response.text}"
+    entry: dict[str, Any] = response.json()
+    return entry
+
+
+def kept_as(app: App, item: str) -> dict[str, Any]:
+    # What marking, the trash and restoring change of an item, as the service keeps it.
+    entry = entry_of(app, item)
+    return {field: entry[field] for field in ("mark", "folder", "seen", "trash")}
+
+
+def listed_at(page: Page, link: str, expected: set[str]) -> set[str]:
+    # The items the list at the link shows, once they are those expected or the time is over.
+    page.evaluate("(link) => { location.hash = link; }", link)
+    page.wait_for_function("(link) => location.hash === link", arg=link)
+    page.locator(".library h2").first.wait_for()
+    page.wait_for_timeout(DRAWN_MILLISECONDS)
+    shown: set[str] = within(
+        SETTLE_SECONDS, lambda: set(page.evaluate(LISTED_ITEMS)), lambda now: now == expected
+    )
+    return shown
+
+
+def row_menu(page: Page, item: str) -> None:
+    # Opens the menu of the item's row in the list on show by the row's ⋯.
+    row = page.locator(f'.library li[data-item="{item}"]')
+    row.locator("a").hover()
+    row.locator(".row-menu").click()
+    page.get_by_role("menu").wait_for()
+
+
+def said(page: Page) -> str:
+    line = page.locator(".undo-line .undo-said")
+    line.wait_for()
+    return line.inner_text()
+
+
+def marks_later_from_a_row(page: Page, base: str, app: App, items: list[str]) -> None:
+    first = items[0]
+    page.goto(f"{base}/#/read/new")
+    page.locator(f'.library li[data-item="{first}"]').wait_for()
+    new_count = page.locator('.sidebar-tree li[data-key="new"] .new-count')
+    expect(new_count, "新来源 does not count the new items").to_have_text(str(POSTINGS))
+    row_menu(page, first)
+    page.get_by_role("menuitemcheckbox", name="稍后读").click()
+    page.locator(f'.library li[data-item="{first}"]').wait_for(state="detached")
+    assert "稍后读" in said(page), "the line at the window's foot does not say what was done"
+    expect(new_count, "新来源's count did not fall").to_have_text(str(POSTINGS - 1))
+    later_count = page.locator('.sidebar-tree li[data-key="later"] small.marked-count')
+    expect(later_count, "稍后读 does not count the item marked").to_have_text("1")
+    page.locator('.sidebar-tree li[data-key="later"] > .row').click()
+    page.wait_for_function("() => location.hash === '#/read/later'")
+    page.locator(f'.library li[data-item="{first}"]').wait_for()
+    kept = kept_as(app, first)
+    assert kept["mark"] is not None and kept["mark"]["kind"] == "later", (
+        f"the service does not keep the mark given by the row's menu: {kept}"
+    )
+    assert kept["seen"] is not None, "marking an item did not see it"
+
+
+def archives_from_the_head_and_undoes(page: Page, base: str, app: App, item: str) -> None:
+    page.goto(f"{base}/#/items/{item}")
+    archive = page.locator(".reading-head .reader-mark", has_text="归档")
+    archive.wait_for()
+    seen_at = within(SETTLE_SECONDS, lambda: kept_as(app, item)["seen"], bool)
+    assert seen_at, "the reader did not see the item it showed"
+    before = kept_as(app, item)
+
+    def pressed(value: str) -> None:
+        expect(archive, "归档 at the head is not pressed as the mark is").to_have_attribute(
+            "aria-pressed", value
+        )
+
+    def mark_now() -> dict[str, Any] | None:
+        mark: dict[str, Any] | None = kept_as(app, item)["mark"]
+        return mark
+
+    archive.click()
+    pressed("true")
+    archived = within(SETTLE_SECONDS, mark_now, lambda mark: mark is not None)
+    assert archived is not None and archived["kind"] == "archive", "归档 at the head kept no mark"
+    assert "归档" in said(page), "the line at the window's foot does not say what was done"
+    page.locator(".undo-line button", has_text="撤销").click()
+    pressed("false")
+    assert within(SETTLE_SECONDS, lambda: kept_as(app, item), lambda kept: kept == before) == (
+        before
+    ), "撤销 did not put back the item's mark and when it was seen as they were"
+
+    archive.click()
+    pressed("true")
+    archived = within(SETTLE_SECONDS, mark_now, lambda mark: mark is not None)
+    archive.click()
+    pressed("false")
+    assert within(SETTLE_SECONDS, mark_now, lambda mark: mark is None) is None, (
+        "pressing 归档 again did not clear the mark"
+    )
+    assert "移出归档" in said(page), "the line does not say the mark was cleared"
+    page.keyboard.press("Control+z")
+    pressed("true")
+    assert within(SETTLE_SECONDS, mark_now, lambda mark: mark == archived) == archived, (
+        "Ctrl+Z did not put back the mark with the time it was given"
+    )
+    assert kept_as(app, item)["seen"] == seen_at, "putting a mark back changed when it was seen"
+    # Beside the item open, the sidebar selects the list and leaves the address the reader's.
+    page.locator('.sidebar-tree li[data-key="archive"] > .row').click()
+    page.locator(".library .list-head h2", has_text="归档").wait_for()
+    page.locator(f'.library li[data-item="{item}"]').wait_for()
+
+
+def trashes_and_restores(
+    page: Page, base: str, app: App, items: list[str], hand_added: str, lists: dict[str, str]
+) -> None:
+    later, archived, trashed = items
+    page.goto(f"{base}/{lists['subscription']}")
+    page.locator(f'.library li[data-item="{trashed}"]').wait_for()
+    before = kept_as(app, trashed)
+    assert before["seen"] is None and before["mark"] is None, f"the item is not new: {before}"
+    row_menu(page, trashed)
+    page.get_by_role("menuitem", name="移到回收站").click()
+    page.locator(f'.library li[data-item="{trashed}"]').wait_for(state="detached")
+    assert "回收站" in said(page), "the line at the window's foot does not say what was done"
+    rest = {later, archived}
+    expected = {
+        "#/read/all": {*rest, hand_added},
+        "#/read/new": set(),
+        "#/read/later": {later},
+        "#/read/archive": {archived},
+        "#/read/unfiled": {hand_added},
+        lists["folder"]: rest,
+        lists["subscription"]: rest,
+        TRASH_LIST: {trashed},
+    }
+    shown = {link: listed_at(page, link, held) for link, held in expected.items()}
+    assert shown == expected, f"an item moved to the trash did not leave every list: {shown}"
+    row = page.locator(f'.library li[data-item="{trashed}"]')
+    assert "还剩 30 天" in row.inner_text(), "the trash's row does not say the days left"
+    assert kept_as(app, trashed)["trash"] is not None, "the service does not keep it in the trash"
+
+    row_menu(page, trashed)
+    page.get_by_role("menuitem", name="恢复").click()
+    row.wait_for(state="detached")
+    assert "已恢复" in said(page), "the line at the window's foot does not say what was done"
+    assert within(SETTLE_SECONDS, lambda: kept_as(app, trashed), lambda kept: kept == before) == (
+        before
+    ), "an item restored did not come back as it was"
+    back = {
+        "#/read/new": {trashed},
+        lists["folder"]: {*rest, trashed},
+        lists["subscription"]: {*rest, trashed},
+        TRASH_LIST: set(),
+    }
+    shown = {link: listed_at(page, link, held) for link, held in back.items()}
+    assert shown == back, f"an item restored is not listed where it was: {shown}"
+
+
+def deletes_for_good_and_the_note_opens(
+    page: Page, base: str, app: App, item: str, note: str
+) -> None:
+    page.goto(f"{base}/#/items/{item}")
+    page.locator(".reading-head .reader-more").click()
+    page.get_by_role("menuitem", name="移到回收站").click()
+    bar = page.locator(".trash-bar")
+    bar.wait_for()
+    assert "还剩 30 天" in bar.inner_text(), "the trash's bar does not say the days left"
+    bar.locator(f'a[href="#/notes/{note}"]').wait_for()
+    bar.get_by_role("button", name="永久删除").click()
+    question = page.get_by_role("dialog")
+    question.locator(".losing").wait_for()
+    assert f"《{NOTE}》" in question.locator(".losing").inner_text(), (
+        "the question does not name the note that loses citations"
+    )
+    question.locator("button.danger").click()
+    page.wait_for_function("(link) => location.hash === link", arg=TRASH_LIST)
+    gone = within(
+        SETTLE_SECONDS,
+        lambda: app.client.get(f"/api/items/{item}").status_code,
+        lambda status: status == HTTPStatus.NOT_FOUND,
+    )
+    assert gone == HTTPStatus.NOT_FOUND, "the item deleted for good is still served"
+    assert "已永久删除" in said(page), "the line at the window's foot does not say what was done"
+    assert note_of(app, note)["deleted"], "the note does not say its passage's item was deleted"
+
+    page.goto(f"{base}/#/notes/{note}")
+    chip = page.locator('.notes-middle .note-text .passage-link.chip[data-standing="deleted"]')
+    chip.wait_for()
+    assert chip.get_attribute("data-revision") == "来源已删除", (
+        "the citation of a deleted item does not say its source was deleted"
+    )
+    chip.click()
+    page.wait_for_timeout(DRAWN_MILLISECONDS)
+    assert page.evaluate("location.hash") == f"#/notes/{note}", (
+        "the citation of a deleted item led somewhere"
+    )
+
+
+def opened(browser: Browser, errors: list[str]) -> Page:
+    page = browser.new_page(viewport=WINDOW)
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    return page
+
+
+@pytest.mark.chrome
+@pytest.mark.enable_socket
+def test_in_chrome_items_are_marked_undone_trashed_restored_and_deleted_for_good(
+    subscribing_app: App, feeds: FeedStandin, built: Path, chrome: Path
+) -> None:
+    app = subscribing_app
+    postings = [page_posting(app, f"{FEED}-{number}") for number in range(POSTINGS)]
+    view = subscribed(app, served_feed(feeds, FEED, postings), admit=POSTINGS)
+    items = [posting["admission"]["item"]["id"] for posting in admissions_ended(app, view["id"])]
+    assert len(items) == POSTINGS, f"the subscription did not read its postings: {items}"
+    folder = made_folder(app, FOLDER)["id"]
+    placed(app, folder, [view["id"]], [])
+    [source] = keep_sources(app.store, LOCAL_OWNER, [(SOURCE, BLOCKS)])
+    cited = passage(source.document, BLOCKS, [(0, 0, len(BLOCKS[0]))])
+    note = written(app, note_draft(NOTE, "See [the ferry](passage:ferry).", [("ferry", cited)]))
+    lists = {
+        "folder": f"#/read/folders/{folder}",
+        "subscription": f"#/read/subscriptions/{view['id']}",
+    }
+    errors: list[str] = []
+    with listening(app_and_service(built), APP_PORT) as base, sync_playwright() as playwright:
+        browser = playwright.chromium.launch(executable_path=chrome, chromium_sandbox=True)
+        try:
+            marks_later_from_a_row(opened(browser, errors), base, app, items)
+            archives_from_the_head_and_undoes(opened(browser, errors), base, app, items[1])
+            trashes_and_restores(opened(browser, errors), base, app, items, source.item, lists)
+            deletes_for_good_and_the_note_opens(
+                opened(browser, errors), base, app, source.item, note["id"]
+            )
+        finally:
+            browser.close()
+    assert errors == [], f"the page failed: {errors}"

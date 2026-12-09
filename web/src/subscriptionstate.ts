@@ -189,7 +189,11 @@ export function useSubscriptionState(
       ? watched.loaded.value.postings
       : undefined;
 
-  useMarksHeard(watched.readNow);
+  useMarksHeard((change) => {
+    if (change.kind !== "seen") {
+      watched.readNow();
+    }
+  });
 
   const [older, setOlder] = useState<OlderReading>(IDLE);
   const { replace, answer } = watched;

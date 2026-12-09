@@ -59,7 +59,7 @@ import { useBrowsing, type Browsing } from "./browsing";
 import { usePreferencesKept } from "./preferences";
 import { ReaderPane } from "./readerpane";
 import { ReadItem, type ReadEntry } from "./reading";
-import { useMarksHeard } from "./readingmarks";
+import { tellSeen, useMarksHeard } from "./readingmarks";
 import { EarlierLine, NOT_REREADING, type Rereading, type Revising } from "./revisions";
 import type { Seat } from "./seat";
 import { SettingsPage } from "./settingspage";
@@ -510,11 +510,11 @@ function ItemPane({
     replace,
   } = useWatched(() => readEntry(itemId), itemId, isBeingRead);
   useCannotShow(itemId, unshownReason(entry, say));
-  // The item as a change of its marks or the trash left it; deleted for good, the reader goes to
-  // the trash's list, where it was.
+  // The item as a change of its marks or the trash, or its seeing, left it; deleted for good, the
+  // reader goes to the trash's list, where it was.
   useMarksHeard((change) => {
     const inTrash = entry.state === "ready" && entry.value.trash !== null;
-    if (change.kind === "changed" && change.entry.id === itemId) {
+    if ((change.kind === "changed" || change.kind === "seen") && change.entry.id === itemId) {
       replace(() => change.entry);
     } else if (
       (change.kind === "deleted" && change.itemId === itemId) ||
@@ -548,8 +548,8 @@ function ItemPane({
 
 // Tells the service, once for each item, when a read item's document is first on show in the
 // reader, which seats only a document; an item the list says was seen already is not told again.
-// What the service answers is put in the list at once, and the items told are handed to the list
-// column, for what it shows as new to change with it.
+// What the service answers is put in the list and in the reader at once, and the items told are
+// handed to the list column, for what it shows as new to change with it.
 function useSeeing(seated: Seat | undefined, entries: Watched<ItemEntry[]>): ReadonlySet<string> {
   const [seen, setSeen] = useState<ReadonlySet<string>>(new Set());
   const told = useRef(new Set<string>());
@@ -568,6 +568,7 @@ function useSeeing(seated: Seat | undefined, entries: Watched<ItemEntry[]>): Rea
     seeItem(itemId).then(
       (entry) => {
         answer((before) => before.map((held) => (held.id === entry.id ? entry : held)));
+        tellSeen(entry);
         setSeen((before) => new Set(before).add(itemId));
       },
       // Not told this time; the next time the item is on show, it is told again.
