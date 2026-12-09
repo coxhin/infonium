@@ -1,18 +1,21 @@
 import re
 import time
 from collections.abc import Callable
+from contextlib import suppress
 from pathlib import Path
 from threading import Event, Lock
 
 import httpx
 import pytest
-from playwright.sync_api import Page, Request, ViewportSize, sync_playwright
+from playwright.sync_api import Page, Request, Route, ViewportSize, sync_playwright
+from playwright.sync_api import TimeoutError as PlaywrightTimeout
 
 from infonium import api, egress
 from infonium.document import UnreadableSource
 from infonium.look import Look, Looker
 from infonium.medialook import LookedRecording
-from infonium.subscriptions.discovery import Discovered, RoutesAsked
+from infonium.subscriptions.discovery import PLAYLIST_ID, YOUTUBE_FEED, Discovered, RoutesAsked
+from infonium.subscriptions.feed import Feed
 from tests.built_app import app_and_service, built_into, listening
 from tests.feed_standin import RSSHUB_BASE_URL, FeedStandin
 from tests.service import LEDGER, SETTLE_SECONDS, App, Site, article
@@ -30,8 +33,11 @@ from tests.subscribing import (
 # read and opened in the reading space, and its site, offered under it, subscribed to; a feed's
 # latest entry is read, and the feed subscribed to with the folder and the way chosen; an address
 # that tells nothing is read anyway; and a file dropped on the panel is read. Each lands the window
-# in the reading space by one step of history, from whichever space the panel was opened in. A
-# look is given up on the service as soon as the panel leaves it, by 取消 or by another address.
+# in the reading space by one step of history, from whichever space the panel was opened in, the
+# keyboard on the item's heading or the list's. A look is given up on the service as soon as the
+# panel leaves it, by 取消, by another address or by Back. A subscription pressed is made as it
+# was chosen though the panel is left before it is made. A video in a playlist is a recording,
+# its playlist offered beside it.
 APP_PORT = 9075
 WINDOW = ViewportSize(width=1600, height=1000)
 SETTLE_MILLISECONDS = 1000
@@ -57,8 +63,19 @@ HELD_ON_CANCEL = "held-on-cancel"
 HELD_ON_ANOTHER = "held-on-another"
 FOLDER = "Evaluation"
 LISTS = "lists"
+HELD_NOTES = "held-notes"
 DROPPED = "dropped-notes.html"
 DROPPED_TITLE = "Dropped notes"
+SUBSCRIPTIONS = "**/api/subscriptions"
+UPLOADS = "**/api/items/upload"
+LOOKS = "**/api/look"
+# A video of YouTube in a playlist, and the playlist's feed.
+VIDEO = "https://www.youtube.com/watch?v=dQw4w9WgXcQ&list=PLabcdefghijklmnopqrstuvwxyz012345"
+PLAYLIST_FEED = YOUTUBE_FEED.format(query=f"{PLAYLIST_ID}=PLabcdefghijklmnopqrstuvwxyz012345")
+PLAYLIST_NAME = "Talks on evaluation"
+# Where the keyboard is to land after a landing, as a jump to the reading space lands it.
+ITEM_HEADING = "main .reader :is(h1, h2, h3, h4, h5, h6)"
+LIST_HEADING = ".library .list-head h2"
 # A feed's opening, which a look tells from what a page or a file opens with.
 FEED_OPENING = b"<?xml version='1.0'?><rss version='2.0'><channel></channel></rss>"
 # The most presses of Tab that go round the panel, and what the keyboard is on, in the panel.
@@ -67,16 +84,23 @@ KEYBOARD_ON = """(panel) => {
   const on = document.activeElement;
   return on?.closest(panel) ? `${on.tagName} ${on.className} ${on.textContent.trim()}` : null;
 }"""
-# Drops a file on the panel, as a file dragged from the computer is dropped.
-DROP = """([name, content]) => {
+# Drops files on the panel, as files dragged from the computer are dropped; says whether the
+# panel took the drag over it, which keeps the browser from opening a file dropped there.
+DROP = """(files) => {
   const carried = new DataTransfer();
-  carried.items.add(new File([content], name, { type: "text/html" }));
-  const ground = document.querySelector("dialog.add-panel .add-drop");
+  for (const [name, content] of files) {
+    carried.items.add(new File([content], name, { type: "text/html" }));
+  }
+  const ground = document.querySelector("dialog.add-panel .add-head");
+  const taken = [];
   for (const kind of ["dragenter", "dragover", "drop"]) {
-    ground.dispatchEvent(
-      new DragEvent(kind, { bubbles: true, cancelable: true, dataTransfer: carried }),
+    taken.push(
+      !ground.dispatchEvent(
+        new DragEvent(kind, { bubbles: true, cancelable: true, dataTransfer: carried }),
+      ),
     );
   }
+  return taken[1];
 }"""
 
 
@@ -107,27 +131,29 @@ class Sites:
         return self.site.answer(request)
 
 
-def no_recording(url: str, *, limit: float, given_up: Event) -> LookedRecording:
-    raise UnreadableSource(f"{url} holds no recording")
-
-
 class NotedLooker(Looker):
-    # The service's looks, on the feeds' stand-in, each noted as it ends: when, and whether its
-    # asker had left by then.
+    # The service's looks, on the feeds' stand-in and the recordings the test names, each noted
+    # as it ends: when, and whether its asker had left by then.
     def __init__(self, app: App, feeds: FeedStandin) -> None:
         def discovered(
             address: str, rsshub: str, *, routes: RoutesAsked, limit: float, given_up: Event
         ) -> Discovered:
             return feeds.discovered(address, rsshub, routes)
 
+        def recording(url: str, *, limit: float, given_up: Event) -> LookedRecording:
+            if url not in self.recordings:
+                raise UnreadableSource(f"{url} holds no recording")
+            return self.recordings[url]
+
         super().__init__(
             store=app.store,
             discovered=discovered,
-            media_looked=no_recording,
+            media_looked=recording,
             rsshub=RSSHUB_BASE_URL,
         )
         self.lock = Lock()
         self.ended: dict[str, tuple[float, bool]] = {}
+        self.recordings: dict[str, LookedRecording] = {}
 
     def look(self, owner: str, asked: str, given_up: Event) -> Look:
         try:
@@ -226,6 +252,41 @@ def subscription_selected(page: Page, subscription_id: object) -> None:
     page.locator(f'[data-key="subscription:{subscription_id}"][aria-selected="true"]').wait_for()
 
 
+def keyboard_on(page: Page, place: str, what: str) -> None:
+    # The keyboard lands where a jump to the reading space lands it, once that is drawn, and stays
+    # there while nothing is pressed.
+    on_place = "(place) => document.activeElement?.matches(place) ?? false"
+    with suppress(PlaywrightTimeout):
+        page.wait_for_function(on_place, arg=place, timeout=SETTLE_SECONDS * 1000)
+    page.wait_for_timeout(SETTLE_MILLISECONDS)
+    if not page.evaluate(on_place, place):
+        on = page.evaluate("document.activeElement?.outerHTML.slice(0, 120)")
+        pytest.fail(f"W-N3: after {what} the keyboard is on {on}, not on {place}")
+
+
+def held(page: Page, pattern: str, method: str) -> list[Route]:
+    # The requests of the method given to the addresses given, held until the test lets each go;
+    # any other goes on.
+    holding: list[Route] = []
+
+    def hold(route: Route) -> None:
+        if route.request.method == method:
+            holding.append(route)
+        else:
+            route.continue_()
+
+    page.route(pattern, hold)
+    return holding
+
+
+def until_held(page: Page, holding: list[Route], what: str) -> Route:
+    for _ in range(SETTLE_SECONDS * 20):
+        if holding:
+            return holding[0]
+        page.wait_for_timeout(50)
+    pytest.fail(f"{what} was never asked")
+
+
 def keeps_the_keyboard(page: Page) -> None:
     # Tab goes from the field round the panel's controls, one after another, and back to the
     # field, never leaving the panel.
@@ -264,6 +325,7 @@ def reads_an_article_then_follows_its_site(app: App, feeds: FeedStandin) -> Call
         link = landed(page, before, ITEM_LINK)
         assert item_of(app, link)["origin"] == {"kind": "link", "url": page_address(ARTICLE)}
         opened_in_reader(page, link, ARTICLE_TITLE)
+        keyboard_on(page, ITEM_HEADING, "an article read")
         page.go_back()
         page.wait_for_function("(was) => location.hash === was", arg=before[0])
         page.go_forward()
@@ -277,6 +339,7 @@ def reads_an_article_then_follows_its_site(app: App, feeds: FeedStandin) -> Call
         made = subscription_to(app, feed)
         landed(page, before, re.escape(SUBSCRIPTION_LINK.format(id=made["id"])))
         subscription_selected(page, made["id"])
+        keyboard_on(page, LIST_HEADING, "a site subscribed to")
         opened(page)
         assert page.locator(FIELD).input_value() == "", (
             "the panel kept the article though nothing of it is left to add"
@@ -294,6 +357,10 @@ def reads_an_entry_then_follows_the_feed(
     ]
     feed = served_feed(feeds, NOTES, postings, title=NOTES_TITLE)
     sites.feeds.add(feed)
+    left_feed = served_feed(
+        feeds, HELD_NOTES, [page_posting(app, f"{HELD_NOTES}-0")], title="Held notes"
+    )
+    sites.feeds.add(left_feed)
     folder = answered(app.client.post("/api/folders", json={"name": FOLDER}), "the folder")
 
     def walk(page: Page, base: str) -> None:
@@ -325,6 +392,28 @@ def reads_an_entry_then_follows_the_feed(
         assert (made["folder"], made["follows"]) == (folder["id"], LISTS), (
             f"the subscription was made in {made['folder']}, following by {made['follows']}"
         )
+        # Another feed, subscribed to in the folder and the way chosen, the panel left by Esc
+        # while the subscription is made: it is made as chosen, and the window stays.
+        holding = held(page, SUBSCRIPTIONS, "POST")
+        opened(page)
+        entered(page, left_feed)
+        shown(page, ".look-entries")
+        page.locator(f"{PANEL} .add-choices select").select_option(label=FOLDER)
+        page.locator(f"{PANEL} .add-choices .seg button").nth(1).click()
+        before = where(page)
+        page.locator(PRIMARY).click()
+        asked = until_held(page, holding, "the subscription")
+        page.keyboard.press("Escape")
+        page.wait_for_function(f"() => !document.querySelector('{PANEL}').open")
+        asked.continue_()
+        page.unroute(SUBSCRIPTIONS)
+        left = subscription_to(app, left_feed)
+        assert (left["folder"], left["follows"]) == (folder["id"], LISTS), (
+            f"W-M1: a subscription the panel was left while it was made is in {left['folder']},"
+            f" following by {left['follows']}"
+        )
+        page.wait_for_timeout(SETTLE_MILLISECONDS)
+        assert where(page) == before, f"a subscription the panel left landed at {where(page)}"
 
     return walk
 
@@ -334,7 +423,27 @@ def reads_anyway_what_tells_nothing(app: App, sites: Sites) -> Callable[..., Non
     sites.refusing.add(page_address(REFUSING))
 
     def walk(page: Page, base: str) -> None:
-        page.goto(f"{base}/#/read/all")
+        # Back with a look shown goes back, and closes the panel, clearing it.
+        page.goto(f"{base}/#/notes")
+        page.evaluate("location.hash = '#/read/all'")
+        opened(page)
+        entered(page, page_address(ARTICLE))
+        shown(page, ".look-card")
+        page.go_back()
+        page.wait_for_function(f"() => !document.querySelector('{PANEL}').open")
+        assert where(page)[0] == "#/notes", f"Back with the panel open went to {where(page)}"
+        page.go_forward()
+        opened(page)
+        assert page.locator(FIELD).input_value() == "", "the panel closed by Back kept its look"
+        # An address the service could not be asked about is still offered to read.
+        page.route(LOOKS, lambda route: route.fulfill(status=503, body="down"))
+        entered(page, page_address(REFUSING))
+        shown(page, ".add-untold")
+        assert page.locator(PRIMARY).count() == 1, (
+            "S-M4: an address that could not be looked at was not offered to read anyway"
+        )
+        page.unroute(LOOKS)
+        page.keyboard.press("Escape")
         opened(page)
         entered(page, page_address(REFUSING))
         shown(page, ".add-untold")
@@ -367,7 +476,7 @@ def gives_looks_up(app: App, looker: NotedLooker) -> Callable[..., None]:
         given_up: list[str] = []
 
         def failed(request: Request) -> None:
-            if "/api/look?" in request.url:
+            if request.url.endswith("/api/look"):
                 given_up.append(request.url)
 
         page.on("requestfailed", failed)
@@ -403,16 +512,60 @@ def gives_looks_up(app: App, looker: NotedLooker) -> Callable[..., None]:
 
 
 def reads_a_file_dropped(app: App) -> Callable[..., None]:
+    app.site.pages[ARTICLE] = article(ARTICLE_TITLE, LEDGER)
     dropped = article(DROPPED_TITLE, LEDGER).decode()
 
     def walk(page: Page, base: str) -> None:
+        # Two files dropped over a look are refused, saying so; one file is read, and a file
+        # dropped while it is sent is refused there, saying why.
         page.goto(f"{base}/#/subscriptions")
         opened(page)
+        entered(page, page_address(ARTICLE))
+        shown(page, ".look-card")
+        page.evaluate(DROP, [[DROPPED, dropped], ["other.html", dropped]])
+        refused = page.locator(f"{PANEL} .status.failed")
+        assert refused.inner_text() == "一次只能读一个文件。", (
+            f"W-N5: two files dropped over a look were not refused, saying so: {refused.all()}"
+        )
+        assert page.locator(f"{PANEL} .look-card").count() >= 1, "the look went with the drop"
+        holding = held(page, UPLOADS, "POST")
         before = where(page)
-        page.evaluate(DROP, [DROPPED, dropped])
+        page.evaluate(DROP, [[DROPPED, dropped]])
+        sent = until_held(page, holding, "the file's upload")
+        taken = page.evaluate(DROP, [["while-sent.html", dropped]])
+        assert taken, "W-S1: a file dragged over the panel while it adds was left to the browser"
+        assert "正在添加" in refused.inner_text(), (
+            f"W-S1: a file dropped while the panel adds was refused without a word: {refused.all()}"
+        )
+        sent.continue_()
+        page.unroute(UPLOADS)
         link = landed(page, before, ITEM_LINK)
         assert item_of(app, link)["origin"] == {"kind": "upload", "name": DROPPED}
         opened_in_reader(page, link, DROPPED_TITLE)
+        keyboard_on(page, ITEM_HEADING, "a file read")
+
+    return walk
+
+
+def offers_a_recordings_playlist(feeds: FeedStandin, looker: NotedLooker) -> Callable[..., None]:
+    looker.recordings[VIDEO] = LookedRecording(title="A talk", channel="Talks", duration=600.0)
+    feeds.serve(PLAYLIST_FEED, Feed(title=PLAYLIST_NAME, site=None, postings=[]))
+    feeds.lead(VIDEO, PLAYLIST_FEED)
+
+    def walk(page: Page, base: str) -> None:
+        page.goto(f"{base}/#/read/all")
+        opened(page)
+        entered(page, VIDEO)
+        shown(page, ".look-site")
+        assert page.locator(f"{PANEL} .look-title").first.inner_text() == "A talk"
+        assert page.locator(PRIMARY).inner_text() == "读这一篇", (
+            "S-M1: a video in a playlist is not offered to read"
+        )
+        beside = page.locator(f"{PANEL} .look-site").inner_text()
+        assert "播放列表" in beside and PLAYLIST_NAME in beside, (
+            f"S-M1: the playlist of a video is not offered beside it: {beside}"
+        )
+        page.keyboard.press("Escape")
 
     return walk
 
@@ -459,4 +612,5 @@ def test_in_chrome_what_tells_nothing_is_read_anyway_a_file_dropped_is_read_and_
         reads_anyway_what_tells_nothing(app, sites),
         gives_looks_up(app, looker),
         reads_a_file_dropped(app),
+        offers_a_recordings_playlist(feeds, looker),
     )

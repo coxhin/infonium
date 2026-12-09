@@ -14,13 +14,13 @@ import {
 import { createPortal } from "react-dom";
 import type { Browsing } from "./browsing";
 import {
-  chooseWay,
   importLink,
   importUpload,
   isUnanswered,
   lookAt,
   lookForFollowing,
   readEntry,
+  Refused,
   requestReason,
   subscribe,
   type FollowableLook,
@@ -32,6 +32,7 @@ import {
 } from "./client";
 import { CANCEL, RETRY } from "./commonwords";
 import { isBeingRead } from "./entry";
+import { FolderGone } from "./folders";
 import { Interruption } from "./interruption";
 import { addressLink, itemLink, readScopeAddress } from "./links";
 import { useWatched } from "./loading";
@@ -39,10 +40,11 @@ import { ArticlePreview, FilePreview, FollowablePreview, SiteFollowing } from ".
 import { tabbedInDialog } from "./menu";
 import { fetchRenderer } from "./pages";
 import { Sign } from "./signs";
+import { landAfterAdding } from "./spacelanding";
 import { FOLLOWS, WAYS, WAY_NAMES } from "./subscriptioncontrols";
 import { ADMITTED_AT_FIRST } from "./subscriptions";
 import { PDF_MEDIA_TYPE } from "./views";
-import { useWords, type Say, type Words } from "./words";
+import { useWords, type Words } from "./words";
 import "./addpanel.css";
 
 // The one way of adding to the library (docs/reference.md, "The add panel and the look"): a
@@ -67,6 +69,10 @@ const TAKES: Words = {
   en: "You can add web articles, PDFs, recordings and videos, and subscribe to sites, podcasts and video channels.",
 };
 const ONE_FILE: Words = { zh: "一次只能读一个文件。", en: "One file at a time." };
+const NOT_WHILE_ADDING: Words = {
+  zh: "正在添加，等它完成再拖新的文件或网址进来。",
+  en: "Something is being added; drop a file or an address once it is done.",
+};
 const LOOKING: Words = { zh: "正在看这是什么…", en: "Looking at what this is…" };
 const UNLOOKED: Words<(reason: string) => string> = {
   zh: (reason) => `没能看这个网址：${reason}`,
@@ -109,14 +115,6 @@ const UNSUBSCRIBED: Words<(reason: string) => string> = {
   zh: (reason) => `没有订阅：${reason}`,
   en: (reason) => `Not subscribed: ${reason}`,
 };
-const UNPLACED: Words<(folder: string, reason: string) => string> = {
-  zh: (folder, reason) => `已订阅，但没有放进分类“${folder}”：${reason}`,
-  en: (folder, reason) => `Subscribed, but not put in the folder “${folder}”: ${reason}`,
-};
-const WAY_UNCHOSEN: Words<(way: string, reason: string) => string> = {
-  zh: (way, reason) => `已订阅，但更新方式没有改成“${way}”：${reason}`,
-  en: (way, reason) => `Subscribed, but its updates were not set to “${way}”: ${reason}`,
-};
 const READ_IN: Words = { zh: "已读进文库", en: "In the library" };
 const SUBSCRIBED: Words = { zh: "已订阅", en: "Subscribed" };
 const OPEN: Words = { zh: "打开", en: "Open" };
@@ -128,6 +126,12 @@ const UPLOADABLE = "application/pdf,audio/*,video/*,text/html,.html,.htm";
 const LOOK_AFTER_TYPING_MS = 700;
 // How many of a feed's newest postings a subscription that only lists its new items reads at once.
 const NONE_ADMITTED = 0;
+// What the service answers a subscription into a folder that is no longer there.
+const NOT_FOUND = 404;
+// What an address entered is read as, where it names no scheme, as the service reads it.
+const WEB_SCHEMES = ["http:", "https:"];
+const ASSUMED_SCHEME = "https://";
+const NAMED_SCHEME = /^[a-z][a-z0-9+.-]*:/i;
 // What a drag carries: files, or an address dragged from a page or another tab.
 const FILES = "Files";
 const ADDRESS_LIST = "text/uri-list";
@@ -174,9 +178,6 @@ type Taken = { kind: "item"; itemId: string } | { kind: "subscription"; subscrip
 // A file given: its name, and whether it is of a kind that takes minutes to read.
 type GivenFile = { name: string; long: boolean };
 
-// What the panel says after a subscription it made, where a part of the asking was refused.
-type Said = (say: Say) => string;
-
 const NOTHING_LOOKED: Looked = { state: "none" };
 const NOT_SEEKING: Seeking = { state: "none" };
 const ABSENT: Seeking = { state: "absent" };
@@ -219,6 +220,18 @@ function droppedAddress(event: DragEvent): string {
   return (listed ?? event.dataTransfer.getData(PLAIN_TEXT)).trim();
 }
 
+// The web address an address entered reads as, where it is one: one without a scheme is read
+// over HTTPS, as the service reads it.
+function webAddress(entered: string): string | null {
+  const named = NAMED_SCHEME.test(entered) ? entered : `${ASSUMED_SCHEME}${entered}`;
+  try {
+    const parsed = new URL(named);
+    return WEB_SCHEMES.includes(parsed.protocol) && parsed.hostname !== "" ? named : null;
+  } catch {
+    return null;
+  }
+}
+
 function isLongFile(file: File): boolean {
   return (
     file.type === PDF_MEDIA_TYPE || file.type.startsWith("audio/") || file.type.startsWith("video/")
@@ -230,10 +243,14 @@ function subscriptionAddress(subscriptionId: string): string {
 }
 
 // What of a look can still be added: the page, the feed found for it, the feed looked at and each
-// of its latest entries; a feed subscribed to already is no longer offered.
+// of its latest entries; a feed subscribed to already is no longer offered. An address that could
+// not be looked at is still offered to read, where it is a web address.
 function offersOf(looked: Looked, seeking: Seeking): string[] {
   const found =
     seeking.state === "found" && seeking.followable.subscribed === null ? [FOLLOW] : [];
+  if (looked.state === "unlooked") {
+    return webAddress(looked.address) === null ? found : [PAGE, ...found];
+  }
   if (looked.state !== "looked") {
     return found;
   }
@@ -361,9 +378,11 @@ function FollowChoices({
 }
 
 // The add panel, drawn once over every space; openAddPanel opens it. While it is open nothing of
-// the space under it changes until something is added. Closed, a look under way is given up and
-// what the panel held is cleared; but closed as it lands, the panel keeps what it showed while that
-// offers more to add, as an article's site to subscribe to, so that opening it again offers it.
+// the space under it changes until something is added; Back or Forward close it, as they close
+// menus and questions. Closed, a look under way is given up and what the panel held is cleared;
+// but closed as it lands, the panel keeps what it showed while that offers more to add, as an
+// article's site to subscribe to, so that opening it again offers it, and the keyboard lands where
+// a jump to the reading space lands it.
 export function AddPanel({
   browsing,
   onImported,
@@ -381,8 +400,12 @@ export function AddPanel({
   const dialog = useRef<HTMLDialogElement>(null);
   const field = useRef<HTMLInputElement>(null);
   const fileField = useRef<HTMLInputElement>(null);
-  // The control the keyboard goes back to as the panel closes.
+  // The control the keyboard goes back to as the panel closes, unless it closes as it lands, on
+  // the item read or the subscription made.
   const opener = useRef<HTMLElement | null>(null);
+  const landedOn = useRef<Taken["kind"] | undefined>(undefined);
+  // Whether the panel is open, as close() leaves it at once, before the panel is drawn closed.
+  const shown = useRef(false);
   const handled = useRef(asked.count);
   const [open, setOpen] = useState(false);
   const [text, setText] = useState("");
@@ -393,9 +416,9 @@ export function AddPanel({
   const [taken, setTaken] = useState(NOTHING_TAKEN);
   const [folder, setFolder] = useState<string | null>(null);
   const [way, setWay] = useState<Way>(DEFAULT_WAY);
-  const [said, setSaid] = useState<Said[]>([]);
   const [dropping, setDropping] = useState(false);
-  const [several, setSeveral] = useState(false);
+  // What the panel says of a drop it did not take: several files, or anything while it adds.
+  const [refusedDrop, setRefusedDrop] = useState<Words>();
   // The round of what the panel was given: an answer that arrives for an earlier one is dropped,
   // and an earlier look is given up.
   const round = useRef(0);
@@ -410,6 +433,8 @@ export function AddPanel({
     if (asked.count !== handled.current) {
       handled.current = asked.count;
       opener.current = asked.opener;
+      landedOn.current = undefined;
+      shown.current = true;
       setOpen(true);
     }
   }, [asked]);
@@ -427,13 +452,33 @@ export function AddPanel({
       element.close();
       const back = opener.current;
       opener.current = null;
-      if (back?.isConnected === true && back.closest("[inert]") === null) {
+      const landed = landedOn.current;
+      landedOn.current = undefined;
+      if (landed !== undefined) {
+        landAfterAdding(landed === "item");
+      } else if (back?.isConnected === true && back.closest("[inert]") === null) {
         back.focus({ preventScroll: true });
       }
     }
   }, [open]);
 
   useEffect(() => () => clearTimeout(typing.current), []);
+
+  // Back or Forward while the panel is open close it. An address the panel lands the window at is
+  // set once the panel is closed, which shown already says.
+  useEffect(() => {
+    if (!open) {
+      return undefined;
+    }
+    const left = () => {
+      if (shown.current) {
+        close(false);
+      }
+    };
+    addEventListener("hashchange", left);
+    // close() reads only refs and state setters, which stay the same from one drawing to the next.
+    return () => removeEventListener("hashchange", left);
+  }, [open]);
 
   // Gives up what the panel was given: the look under way is ended, and what came of it goes.
   function giveUp() {
@@ -447,12 +492,12 @@ export function AddPanel({
     setTaken(NOTHING_TAKEN);
     setFolder(null);
     setWay(DEFAULT_WAY);
-    setSaid([]);
-    setSeveral(false);
+    setRefusedDrop(undefined);
   }
 
   // Closes the panel; kept, it holds what it showed for when it opens again.
   function close(kept: boolean) {
+    shown.current = false;
     if (!kept) {
       giveUp();
       setText("");
@@ -462,8 +507,10 @@ export function AddPanel({
     setOpen(false);
   }
 
-  // Closed as something was added, the panel keeps what it showed while that offers more.
-  function closeLanded(nowTaken: ReadonlyMap<string, Taken>) {
+  // Closed as something was added, the panel keeps what it showed while that offers more, and the
+  // keyboard lands on what was added once the window is at it.
+  function closeLanded(nowTaken: ReadonlyMap<string, Taken>, landed: Taken["kind"]) {
+    landedOn.current = landed;
     close(offersOf(looked, seeking).some((offer) => !nowTaken.has(offer)));
   }
 
@@ -506,8 +553,11 @@ export function AddPanel({
           setWay(look.way);
           setFolder(look.folder);
         }
+        // An article's site may keep a feed, and a recording of a media page may belong to a list,
+        // a show or a channel that can be followed; so may the site of a page not fetched.
         const page =
-          look.kind === "article" || (look.kind === "untold" && look.site_unknown)
+          look.kind === "article" ||
+          ((look.kind === "recording" || look.kind === "untold") && look.site_unknown)
             ? look.address
             : null;
         if (page !== null) {
@@ -546,7 +596,7 @@ export function AddPanel({
   function read(offer: string, importing: () => Promise<ItemEntry>) {
     const mine = round.current;
     setAdding({ state: "asking", offer });
-    setSaid([]);
+    setRefusedDrop(undefined);
     importing().then(
       (entry) => {
         latest.current.onChanged();
@@ -580,7 +630,7 @@ export function AddPanel({
     const nowTaken = new Map(taken).set(offer, { kind: "item", itemId: entry.id } as const);
     setTaken(nowTaken);
     setAdding(IDLE);
-    closeLanded(nowTaken);
+    closeLanded(nowTaken, "item");
     latest.current.onImported(entry);
   }
 
@@ -606,34 +656,33 @@ export function AddPanel({
     }
   }
 
-  // Subscribes to the feed found, with the folder and the way chosen, and lands the window on the
-  // subscription; a part of it refused is said in the panel, which stays open to say it.
+  // Subscribes to the feed found, in the folder and the way chosen as it was pressed, all in one
+  // request, which the service carries out whatever the panel does meanwhile; the window lands on
+  // the subscription unless the panel was left. A folder gone meanwhile is said by its name.
   async function follow(followable: FollowableLook) {
     const mine = round.current;
     const chosen = { folder, way };
+    const folderName =
+      browsing.placer.folders.find((each) => each.id === chosen.folder)?.name ?? "";
     setAdding({ state: "asking", offer: FOLLOW });
-    setSaid([]);
+    setRefusedDrop(undefined);
     let made: Subscription;
     try {
       made = await subscribe(
         followable.address,
         chosen.way === DEFAULT_WAY ? ADMITTED_AT_FIRST : NONE_ADMITTED,
+        chosen.way,
+        chosen.folder,
       );
     } catch (error) {
       if (mine === round.current) {
-        setAdding({ state: "failed", offer: FOLLOW, reason: requestReason(error) });
+        const reason =
+          chosen.folder !== null && error instanceof Refused && error.status === NOT_FOUND
+            ? new FolderGone(folderName).message
+            : requestReason(error);
+        setAdding({ state: "failed", offer: FOLLOW, reason });
       }
       return;
-    }
-    const notes: Said[] = [];
-    const again = latest.current.browsing.present.has(made.id);
-    if (!again && made.follows !== chosen.way && mine === round.current) {
-      try {
-        made = await chooseWay(made.id, chosen.way);
-      } catch (error) {
-        const reason = requestReason(error);
-        notes.push((sayNow) => sayNow(WAY_UNCHOSEN)(sayNow(WAY_NAMES[chosen.way]), reason));
-      }
     }
     if (mine !== round.current) {
       // The panel was left meanwhile: the subscription is listed, and nothing lands.
@@ -641,31 +690,19 @@ export function AddPanel({
       latest.current.onChanged();
       return;
     }
-    try {
-      await latest.current.browsing.subscribed(made, again ? null : chosen.folder);
-    } catch (error) {
-      const reason = requestReason(error);
-      const name =
-        latest.current.browsing.placer.folders.find((each) => each.id === chosen.folder)?.name ??
-        "";
-      notes.push((sayNow) => sayNow(UNPLACED)(name, reason));
-    }
+    await latest.current.browsing.subscribed(made, null);
     const nowTaken = new Map(taken).set(FOLLOW, {
       kind: "subscription",
       subscriptionId: made.id,
     } as const);
     setTaken(nowTaken);
     setAdding(IDLE);
-    if (notes.length > 0) {
-      setSaid(notes);
-    } else {
-      closeLanded(nowTaken);
-    }
+    closeLanded(nowTaken, "subscription");
   }
 
   // Opens what was added, or a subscription made before, as a jump to the reading space.
   function openTaken(was: Taken) {
-    closeLanded(taken);
+    closeLanded(taken, was.kind);
     location.hash =
       was.kind === "item" ? itemLink(was.itemId) : subscriptionAddress(was.subscriptionId);
   }
@@ -692,14 +729,19 @@ export function AddPanel({
     }
   }
 
+  // A drag the panel would take is let in. While the panel adds, it is refused there, saying why,
+  // so that the browser does not open a file dropped on the panel in place of the app.
   function draggedOver(event: DragEvent<HTMLDialogElement>) {
     const files = carries(event, FILES);
-    if (busy || !(files || carries(event, ADDRESS_LIST) || carries(event, PLAIN_TEXT))) {
+    if (!(files || carries(event, ADDRESS_LIST) || carries(event, PLAIN_TEXT))) {
       return;
     }
     event.preventDefault();
-    event.dataTransfer.dropEffect = "copy";
-    setDropping(files);
+    event.dataTransfer.dropEffect = busy ? "none" : "copy";
+    setDropping(files && !busy);
+    if (busy) {
+      setRefusedDrop(NOT_WHILE_ADDING);
+    }
   }
 
   function dragLeft(event: DragEvent<HTMLDialogElement>) {
@@ -709,16 +751,18 @@ export function AddPanel({
     }
   }
 
-  // A file dropped is read at once; several are refused; an address dropped is looked at.
+  // A file dropped is read at once; several are refused, and so is anything while the panel adds;
+  // an address dropped is looked at.
   function dropped(event: DragEvent<HTMLDialogElement>) {
     event.preventDefault();
     setDropping(false);
     if (busy) {
+      setRefusedDrop(NOT_WHILE_ADDING);
       return;
     }
     const files = [...event.dataTransfer.files];
     if (files.length > 1) {
-      setSeveral(true);
+      setRefusedDrop(ONE_FILE);
       return;
     }
     const [one] = files;
@@ -853,6 +897,7 @@ export function AddPanel({
           <>
             <FilePreview look={look} />
             <div className="add-actions">{pagePress(look.address, READ_THIS)}</div>
+            {siteFollowing()}
           </>
         );
       case "followable":
@@ -917,11 +962,6 @@ export function AddPanel({
                 {say(CHOOSE_FILE)}
               </button>
             </div>
-            {several && (
-              <p className="status failed" role="alert">
-                {say(ONE_FILE)}
-              </p>
-            )}
             <p className="add-takes">{say(TAKES)}</p>
           </>
         );
@@ -936,19 +976,25 @@ export function AddPanel({
             </div>
           </>
         );
-      case "unlooked":
+      case "unlooked": {
+        const readable = webAddress(looked.address);
         return (
           <>
-            <p className="status failed" role="alert">
-              {say(UNLOOKED)(looked.reason)}
-            </p>
+            <div className="add-untold">
+              <p className="add-untold-reason" role="alert">
+                {say(UNLOOKED)(looked.reason)}
+              </p>
+              {readable !== null && <p>{say(READ_ANYWAY_HINT)}</p>}
+            </div>
             <div className="add-actions">
               <button type="button" onClick={() => lookAtText(looked.address)}>
                 {say(RETRY)}
               </button>
+              {readable !== null && pagePress(readable, READ_ANYWAY)}
             </div>
           </>
         );
+      }
       case "looked":
         return lookShown(looked.look);
     }
@@ -1014,13 +1060,13 @@ export function AddPanel({
             onChange={chosenFile}
           />
           {given()}
+          {refusedDrop !== undefined && (
+            <p className="status failed" role="alert">
+              {say(refusedDrop)}
+            </p>
+          )}
           <div className="add-said" role="status">
             {addingSaid()}
-            {said.map((note, at) => (
-              <p key={at} className="status failed">
-                {note(say)}
-              </p>
-            ))}
           </div>
         </>
       )}

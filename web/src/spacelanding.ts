@@ -166,6 +166,14 @@ function land(page: Page, switched: boolean, itemOpen: boolean): (() => void) | 
   return undefined;
 }
 
+// Where the keyboard lands once the add panel has added something and closed, as a jump to the
+// reading space lands it: on the heading of the item opened, or for a subscription selected, on
+// the list's heading; in the sidebar while that is open over the page. It lands once the window's
+// new address is drawn, which the panel sets as it closes.
+export function landAfterAdding(itemOpen: boolean): void {
+  setTimeout(() => land("read", false, itemOpen));
+}
+
 // As the page on show changes; not as the app opens, nor before anything has been pressed, where
 // the keyboard has been nowhere yet. It lands once what came on show has done with the keyboard
 // what it does itself, in this drawing or in one it began, as the notes space does with a note
