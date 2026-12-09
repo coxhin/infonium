@@ -16,11 +16,11 @@ import {
   type ToReader,
 } from "../pagemessages";
 import { standingInText, standsHeld, type Standing } from "../standing";
-import { FrameHighlights } from "./framehighlights";
-import { PageSelection, type Selectable } from "./frameselection";
+import { PageHighlights } from "./pagehighlights";
+import { PageSelection, type Selectable } from "./pageselection";
 import { bringIntoView, keepingPlace, PassageFollowing, placeToKeep } from "./pageroom";
 import {
-  FramedPage,
+  WrittenPage,
   guardLinks,
   holderOf,
   holdersOf,
@@ -66,8 +66,8 @@ let written = new Map<number, Written>();
 
 // The page as infonium shows it, made once the page is parsed and the reader has said how.
 type Shown = {
-  framed: FramedPage;
-  highlights: FrameHighlights;
+  writtenPage: WrittenPage;
+  highlights: PageHighlights;
   selection: PageSelection;
   following: PassageFollowing;
 };
@@ -101,7 +101,7 @@ function selectable(): Selectable | undefined {
     state.view?.onShow === true &&
     state.highlights?.handed === true
     ? {
-        framed: shown.framed,
+        writtenPage: shown.writtenPage,
         highlights: shown.highlights,
         holders,
         blocks: state.document.blocks,
@@ -113,7 +113,7 @@ function selectable(): Selectable | undefined {
 // block, whole, or the stretch's words where the element holds the block's text and they are
 // found in it; none where its block has no element.
 function pointedPlaceOf(
-  framed: FramedPage,
+  writtenPage: WrittenPage,
   asked: PageState,
   span: BlockSpan,
 ): PointedPlace | undefined {
@@ -124,8 +124,8 @@ function pointedPlaceOf(
     return undefined;
   }
   const words =
-    block.kind !== "table" && framed.holdsSource(holder)
-      ? framed.wordsOf(holder, block.text).wordsOf({ start: span.start, end: span.end })
+    block.kind !== "table" && writtenPage.holdsSource(holder)
+      ? writtenPage.wordsOf(holder, block.text).wordsOf({ start: span.start, end: span.end })
       : null;
   const whole = page.createRange();
   whole.selectNodeContents(holder);
@@ -136,7 +136,7 @@ function pointedPlaceOf(
 // selection in an element that is written anew no longer holds the words it was made of, so it
 // is taken off show.
 function write(now: Shown, asked: PageState): void {
-  const { framed, selection } = now;
+  const { writtenPage, selection } = now;
   const { document: placed, writing, pointed } = asked;
   const first = pointed?.spans[0];
   const holder =
@@ -144,7 +144,7 @@ function write(now: Shown, asked: PageState): void {
   const selected = new Set(selection.selectedHolders());
   keepingPlace(placeToKeep(page, holders?.selector ?? "", holder), view, () => {
     const changed = writeBlocks(
-      framed,
+      writtenPage,
       placed,
       placed.blocks,
       writing.setting,
@@ -160,28 +160,28 @@ function write(now: Shown, asked: PageState): void {
 // Marks the passage pointed at where its blocks have elements, and, at a new act of pointing or
 // on coming on show again, brings it into view and follows it; where none has, says it is lost.
 function point(now: Shown, asked: PageState): void {
-  const { framed, following } = now;
+  const { writtenPage, following } = now;
   const pointed = asked.pointed;
   if (pointed === null) {
-    framed.unmark();
+    writtenPage.unmark();
     following.follow(undefined);
     shownAct = undefined;
     return;
   }
   const first = shownAct !== pointed.act;
   const places = pointed.spans.flatMap((span) => {
-    const place = pointedPlaceOf(framed, asked, span);
+    const place = pointedPlaceOf(writtenPage, asked, span);
     return place === undefined ? [] : [place];
   });
   const start = places[0];
   if (start === undefined) {
-    framed.unmark();
+    writtenPage.unmark();
     following.follow(undefined);
     if (first) {
       tell({ kind: TO_READER.lost, act: pointed.act });
     }
   } else {
-    framed.mark(places, first);
+    writtenPage.mark(places, first);
     if (first) {
       bringIntoView(view, start.passage, asked.view.room);
       following.follow(start.passage);
@@ -209,7 +209,7 @@ function relaidOut(now: Shown): void {
     if (relaying === 0) {
       relaying = requestAnimationFrame(() => {
         relaying = 0;
-        now.framed.forgetWords();
+        now.writtenPage.forgetWords();
         if (isWhole(state) && state.view.onShow) {
           point(now, state);
           draw(now, state);
@@ -225,10 +225,10 @@ function relaidOut(now: Shown): void {
 }
 
 function begin(asked: PageState): Shown {
-  const framed = new FramedPage(page, view, asked.app.glows);
+  const writtenPage = new WrittenPage(page, view, asked.app.glows);
   const now: Shown = {
-    framed,
-    highlights: new FrameHighlights(framed),
+    writtenPage,
+    highlights: new PageHighlights(writtenPage),
     selection: new PageSelection(page, view, selectable, {
       selected: (spans, end) => tell({ kind: TO_READER.selected, spans, end }),
       unselected: () => tell({ kind: TO_READER.unselected }),
@@ -248,17 +248,17 @@ function showAsked(asked: PageState, changed: Set<StatePart>): void {
   const now = shown ?? begin(asked);
   shown = now;
   if (changed.has("app")) {
-    now.framed.glowIn(asked.app.glows);
+    now.writtenPage.glowIn(asked.app.glows);
   }
   if (changed.has("document")) {
     holders = holdersOf(page, asked.document);
-    now.framed.forgetWords();
+    now.writtenPage.forgetWords();
   }
   const { onShow } = asked.view;
   const cameOnShow = onShow && !wasOnShow;
   wasOnShow = onShow;
   if (!onShow) {
-    now.framed.unmark();
+    now.writtenPage.unmark();
     now.following.follow(undefined);
     now.selection.letGo();
     shownAct = undefined;

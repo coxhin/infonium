@@ -3,7 +3,7 @@ import { FADE_EASING, Glow, GLOW_LASTS, GLOW_WHOLE, glowColour, levelRules } fro
 import type { Glows, Placing, WrittenBlock, WrittenPiece } from "../pagemessages";
 import type { Setting } from "../setting";
 import { STYLE_ELEMENTS } from "../styleelements";
-import { FrameWords } from "./framewords";
+import { PageWords } from "./pagewords";
 
 // What infonium adds to the page goes in an element of a name of its own: the service takes
 // every element of such a name out of the page before it marks the blocks, so none is the
@@ -114,7 +114,7 @@ ${selectors} {
 // anchoring of the scroll is left to infonium, which keeps the place as it changes the page. A
 // link is not dragged, and its words may be selected, which a browser does not let a press in
 // a link begin otherwise, so that a drag from or over one selects its words.
-const frameStyle = (pointed: string, glows: Glows) => `
+const pageStyle = (pointed: string, glows: Glows) => `
 ${TRANSLATION_ELEMENT} {
   display: block;
   margin: 0.35em 0 0;
@@ -169,13 +169,13 @@ function sayLanguage(element: Element, lang: string | null | undefined): void {
   }
 }
 
-// The page in the frame, as it was served and as far as infonium has changed it: the elements
+// The page, as it was served and as far as infonium has changed it: the elements
 // whose content holds a translation now, each with the nodes it held as served, and the language
 // it said it was in, put back as they were when the page is shown in its source again, and with
 // what it holds, as the text of that translation, so that it is written again only when that
 // changes; and, of the elements whose words have been compared with their text, the
 // correspondence, until their content changes.
-export class FramedPage {
+export class WrittenPage {
   readonly document: Document;
   readonly view: Window & typeof globalThis;
   readonly ownRules: CSSStyleSheet;
@@ -183,7 +183,7 @@ export class FramedPage {
   readonly served = new Map<Element, Node[]>();
   readonly servedLanguages = new Map<Element, string | null>();
   readonly written = new Map<Element, { setting: Setting; held: string }>();
-  readonly words = new Map<Element, FrameWords>();
+  readonly words = new Map<Element, PageWords>();
   // The letters that end the names of what infonium draws in this page.
   readonly name = drawnName();
   readonly pointedHighlight = `${POINTED_HIGHLIGHT}-${this.name}`;
@@ -209,7 +209,7 @@ export class FramedPage {
 
   // Writes infonium's own rules with the colours a passage pointed at glows in.
   glowIn(glows: Glows): void {
-    this.ownRules.replaceSync(frameStyle(this.pointedHighlight, glows));
+    this.ownRules.replaceSync(pageStyle(this.pointedHighlight, glows));
   }
 
   holdsSource(element: Element): boolean {
@@ -222,12 +222,12 @@ export class FramedPage {
   }
 
   // The correspondence between the source an element shows and the text it stands for.
-  wordsOf(element: Element, text: string): FrameWords {
+  wordsOf(element: Element, text: string): PageWords {
     const known = this.words.get(element);
     if (known?.text === text) {
       return known;
     }
-    const compared = new FrameWords(element, text);
+    const compared = new PageWords(element, text);
     this.words.set(element, compared);
     return compared;
   }
@@ -620,14 +620,14 @@ export function writtenOf(block: WrittenBlock): Written {
 // Writes into every placed element what the setting asks for of its block, the translation in
 // the language of the tag, and returns the elements whose content changed.
 export function writeBlocks(
-  framed: FramedPage,
+  writtenPage: WrittenPage,
   placing: Placing,
   blocks: Block[],
   setting: Setting,
   translations: ReadonlyMap<number, Written>,
   lang: string | undefined,
 ): Element[] {
-  const page = framed.document;
+  const page = writtenPage.document;
   const changed: Element[] = [];
   for (const number of placing.placed) {
     const block = blocks[number];
@@ -640,7 +640,7 @@ export function writeBlocks(
       const pieces = translated?.block.kind === "text" ? translated.block.pieces : undefined;
       const wrote =
         element !== null &&
-        framed.write(
+        writtenPage.write(
           element,
           setting,
           pieces === undefined ? undefined : translated?.held,
@@ -659,7 +659,7 @@ export function writeBlocks(
       // beside itself; nor is one that the translation does not hold.
       const unchanged = written === undefined || (setting === "both" && written.likeSource);
       if (
-        framed.write(
+        writtenPage.write(
           element,
           setting,
           unchanged ? undefined : written.text,

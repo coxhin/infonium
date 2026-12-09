@@ -1,9 +1,9 @@
 import type { Anchor, Block } from "../client";
 import { beginsAfter, type Marked } from "../marking";
-import { heldTextOf } from "./framewords";
-import { linkOf, outranking, selectorOf, type FramedPage, type Holders } from "./pagewriter";
+import { heldTextOf } from "./pagewords";
+import { linkOf, outranking, selectorOf, type WrittenPage, type Holders } from "./pagewriter";
 
-// The reader's highlights as drawn in the framed page a web article was read from, and which
+// The reader's highlights as drawn in the page a web article was read from, and which
 // of them a press falls on.
 
 // A highlight is drawn in the green the app's views share (the light values of `--marked`,
@@ -82,7 +82,7 @@ function contains(rectangle: DOMRect, x: number, y: number): boolean {
   );
 }
 
-// Nothing is done here: a press is heard by the page's document (frameselection.ts). Safari on a
+// Nothing is done here: a press is heard by the page's document (pageselection.ts). Safari on a
 // phone makes a press of a tap only where an element under the body listens for one, or is made to
 // be pressed, as a link is; so the elements that hold highlights listen too.
 function listening(): void {}
@@ -91,18 +91,18 @@ function listening(): void {}
 // the document, by which the one that begins last is told among several under a press.
 type Drawn = { id: string; holder: Element; range: Range; begins: Anchor };
 
-export class FrameHighlights {
-  readonly framed: FramedPage;
+export class PageHighlights {
+  readonly writtenPage: WrittenPage;
   // The names of the looks end in the page's own letters, which no rule of the page can name.
   readonly suffix: string;
   // The rules that tint elements whole where the page's browser has no highlight registry.
   readonly wholeRules: CSSStyleSheet;
   drawn: Drawn[] = [];
 
-  constructor(framed: FramedPage) {
-    this.framed = framed;
-    this.suffix = framed.name;
-    const view = framed.view;
+  constructor(writtenPage: WrittenPage) {
+    this.writtenPage = writtenPage;
+    this.suffix = writtenPage.name;
+    const view = writtenPage.view;
     const style = new view.CSSStyleSheet();
     style.replaceSync(
       LOOKS.map(
@@ -112,14 +112,14 @@ export class FrameHighlights {
     this.wholeRules = new view.CSSStyleSheet();
     // Before infonium's other sheets, so that the outline of the passage pointed at, which
     // the last of them draws, is drawn over a tint.
-    const page = framed.document;
+    const page = writtenPage.document;
     page.adoptedStyleSheets = [style, this.wholeRules, ...page.adoptedStyleSheets];
   }
 
   // Draws the highlights, each anchor in the elements of its block that the page has.
   draw(holders: Holders, blocks: Block[], marked: Marked[], opened: string | undefined): void {
-    const framed = this.framed;
-    const registry = framed.marksWords();
+    const writtenPage = this.writtenPage;
+    const registry = writtenPage.marksWords();
     const ranges = new Map<string, Range[]>();
     const tinted = new Map<string, { look: Look; selectors: string[] }>();
     const drawn: Drawn[] = [];
@@ -141,8 +141,8 @@ export class FrameHighlights {
             continue;
           }
           const words =
-            registry && framed.shownIn(element) !== "translation"
-              ? framed.wordsOf(element, held.text).wordsOf(span)
+            registry && writtenPage.shownIn(element) !== "translation"
+              ? writtenPage.wordsOf(element, held.text).wordsOf(span)
               : null;
           const look: Look = {
             extent: words === null ? "whole" : "words",
@@ -155,7 +155,7 @@ export class FrameHighlights {
             ranges.set(name, [...(ranges.get(name) ?? []), range]);
           } else {
             const known = tinted.get(name) ?? { look, selectors: [] };
-            known.selectors.push(outranking(selectorOf(holders.placing, element), framed.name));
+            known.selectors.push(outranking(selectorOf(holders.placing, element), writtenPage.name));
             tinted.set(name, known);
           }
           drawn.push({ id: highlight.id, holder: element, range, begins: highlight.anchors[0] });
@@ -163,7 +163,7 @@ export class FrameHighlights {
       }
     }
     if (registry) {
-      const view = framed.view;
+      const view = writtenPage.view;
       for (const look of LOOKS) {
         const name = nameOf(look, this.suffix);
         const highlight = new view.Highlight(...(ranges.get(name) ?? []));
@@ -191,12 +191,12 @@ export class FrameHighlights {
   // The highlight a press of the page fell on, where it selects nothing and opens no link: of
   // those drawn under it, the one whose passage begins last.
   pressed(holders: Holders, event: MouseEvent): string | undefined {
-    if (linkOf(event) !== null || this.framed.document.getSelection()?.isCollapsed === false) {
+    if (linkOf(event) !== null || this.writtenPage.document.getSelection()?.isCollapsed === false) {
       return undefined;
     }
     const target = event.target;
     const holder =
-      target instanceof this.framed.view.Element ? target.closest(holders.selector) : null;
+      target instanceof this.writtenPage.view.Element ? target.closest(holders.selector) : null;
     let found: Drawn | undefined;
     for (const drawn of this.drawn) {
       if (

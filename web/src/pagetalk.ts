@@ -185,7 +185,7 @@ export class PageTalk {
     const { signal } = this.ending;
     addEventListener("message", this.hello, { signal });
     const heard = { capture: true, passive: true, signal };
-    addEventListener("scroll", this.moved, heard);
+    addEventListener("scroll", this.frameShifted, heard);
     addEventListener("resize", this.resized, { passive: true, signal });
     for (const kind of READER_INPUT) {
       addEventListener(kind, this.inApp, heard);
@@ -519,7 +519,7 @@ export class PageTalk {
   }
 
   // Where a selection handed over ends is told again where the frame has moved in the window.
-  private readonly moved = (): void => {
+  private readonly frameShifted = (): void => {
     const handed = this.handed;
     const at = handed === undefined ? undefined : this.atOf(handed.end);
     if (handed !== undefined && at !== undefined && !sameBox(at, handed.selected.at)) {
@@ -545,7 +545,7 @@ export class PageTalk {
       }
       if (this.frameAt === undefined || !sameBox(now, this.frameAt)) {
         this.frameAt = now;
-        this.moved();
+        this.frameShifted();
       }
       this.watching = requestAnimationFrame(look);
     };
@@ -555,7 +555,7 @@ export class PageTalk {
   // While the page follows a passage, a window or a frame of another size brings the reader to
   // the top again, and tells the page the room it now has.
   private readonly resized = (): void => {
-    this.moved();
+    this.frameShifted();
     const frame = this.frame;
     if (this.following && frame !== null && this.wanted !== undefined) {
       bringReaderToTop(frame);

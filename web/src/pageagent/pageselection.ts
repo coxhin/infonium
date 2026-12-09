@@ -1,8 +1,8 @@
 import type { Block } from "../client";
 import type { BlockSpan, Box } from "../pagemessages";
-import type { FrameHighlights } from "./framehighlights";
-import { heldTextOf, trimmedSpan, type Span } from "./framewords";
-import { TRANSLATION_ELEMENT, type FramedPage, type Holders } from "./pagewriter";
+import type { PageHighlights } from "./pagehighlights";
+import { heldTextOf, trimmedSpan, type Span } from "./pagewords";
+import { TRANSLATION_ELEMENT, type WrittenPage, type Holders } from "./pagewriter";
 
 // A passage the reader selects in the page a web article was read from: from the selection to
 // the stretches of the blocks' texts it covers, and how it is handed over to the reader.
@@ -112,7 +112,7 @@ function holdsWords(range: Range): boolean {
 // where the selection covers words of the translation shown after the text and none of the
 // text, it is the whole text.
 function selectedIn(
-  framed: FramedPage,
+  writtenPage: WrittenPage,
   element: Element,
   text: string,
   selection: Range,
@@ -126,11 +126,11 @@ function selectedIn(
   if (!holdsWords(part)) {
     return undefined;
   }
-  const shown = framed.shownIn(element);
+  const shown = writtenPage.shownIn(element);
   if (shown === "translation") {
     return trimmedSpan(text);
   }
-  const span = framed.wordsOf(element, text).spanOf(part);
+  const span = writtenPage.wordsOf(element, text).spanOf(part);
   if (span !== null) {
     return span;
   }
@@ -144,7 +144,7 @@ function selectedIn(
 // of, the stretch of the block's text those words are, in the order of the document. None
 // where it covers no words of any.
 export function selectedPassage(
-  framed: FramedPage,
+  writtenPage: WrittenPage,
   holders: Holders,
   blocks: Block[],
   selection: Range,
@@ -156,7 +156,7 @@ export function selectedPassage(
     const held =
       block === undefined || place === undefined ? undefined : heldTextOf(block, place);
     const span =
-      held === undefined ? undefined : selectedIn(framed, element, held.text, selection);
+      held === undefined ? undefined : selectedIn(writtenPage, element, held.text, selection);
     if (place === undefined || held === undefined || span === undefined) {
       continue;
     }
@@ -253,8 +253,8 @@ export type Handing = {
 // elements that stand for blocks, and the blocks; none while the page hands nothing over, as when
 // its view is not on show or nothing can be marked.
 export type Selectable = {
-  framed: FramedPage;
-  highlights: FrameHighlights;
+  writtenPage: WrittenPage;
+  highlights: PageHighlights;
   holders: Holders;
   blocks: Block[];
 };
@@ -329,7 +329,7 @@ export class PageSelection {
     const spans =
       range === undefined || selectable === undefined
         ? undefined
-        : selectedPassage(selectable.framed, selectable.holders, selectable.blocks, range);
+        : selectedPassage(selectable.writtenPage, selectable.holders, selectable.blocks, range);
     const end = range === undefined || spans === undefined ? undefined : endOf(range);
     if (spans === undefined || end === undefined) {
       this.letGo();

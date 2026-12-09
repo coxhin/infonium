@@ -1915,7 +1915,7 @@ def test_the_page_is_changed_for_where_scripts_may_run(
 def test_the_reader_reads_nothing_of_what_a_page_holds_for_no_script() -> None:
     # The page has it under a name of the service's own, which the words its agent finds leave
     # out with the rest of what the extractor does not read.
-    words_of_a_page = (WEB / "src" / "pageagent" / "framewords.ts").read_text("utf-8")
+    words_of_a_page = (WEB / "src" / "pageagent" / "pagewords.ts").read_text("utf-8")
     [unread] = re.findall(r"UNREAD_ELEMENTS =\s*\"([^\"]*)\"", words_of_a_page)
     assert {"noscript", SCRIPTLESS_ELEMENT} <= set(unread.split(", ")), (
         f"the reader's words leave out {unread}"

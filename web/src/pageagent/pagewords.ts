@@ -1,7 +1,7 @@
 import type { Block } from "../client";
 import type { HolderPlace } from "./pagewriter";
 
-// The words of an element of the framed page that stands for a block, or for a cell of a table
+// The words of an element of the page that stands for a block, or for a cell of a table
 // block, and their correspondence with the text it stands for: which character of the text
 // each character of the element is, and back. The two hold the same words, but not character
 // for character: white space differs as the page's source had it, and the page may hold words
@@ -314,7 +314,7 @@ export function heldTextOf(block: Block, place: HolderPlace): HeldText | undefin
 // holds a stretch the text lacks, the characters the reader does not see are passed over before
 // those the reader sees: the text is paired with the seen characters alone, unless pairing it
 // with all of them finds more of it, as where the extractor read words the page hides.
-export class FrameWords {
+export class PageWords {
   readonly element: Element;
   readonly text: string;
   readonly shown: ShownText;

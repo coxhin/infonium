@@ -71,7 +71,7 @@ export function glowColour(colour: string, strength: number): string {
   return `color-mix(in srgb, ${colour} ${(strength * PERCENT).toFixed(1)}%, transparent)`;
 }
 
-// The glow lies above the reader's highlights (textmarks.ts, framehighlights.ts), so that it
+// The glow lies above the reader's highlights (textmarks.ts, pagehighlights.ts), so that it
 // stays the stronger where the two lie over each other.
 const GLOW_PRIORITY = 10;
 

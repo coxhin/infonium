@@ -157,7 +157,7 @@
 	function beginsAfter(one, other) {
 		return one.block_number !== other.block_number ? one.block_number > other.block_number : one.start > other.start;
 	}
-	// src/pageagent/framewords.ts
+	// src/pageagent/pagewords.ts
 	var UNREAD_ELEMENTS = "del, s, strike, script, style, noscript, infonium-scriptless, template, infonium-translation";
 	var HIDDEN_BY_STYLE = /display\s*:\s*none|visibility\s*:\s*hidden/i;
 	var STYLE_ATTRIBUTE = "style";
@@ -361,7 +361,7 @@
 		};
 		return block.kind === "table" ? cellsOfTable(block).get(`${place.cell.row}${CELL_KEY_SEPARATOR}${place.cell.cell}`) : void 0;
 	}
-	var FrameWords = class {
+	var PageWords = class {
 		element;
 		text;
 		shown;
@@ -713,7 +713,7 @@ ${selectors} {
 }
 `;
 	}
-	var frameStyle = (pointed, glows) => `
+	var pageStyle = (pointed, glows) => `
 ${TRANSLATION_ELEMENT} {
   display: block;
   margin: 0.35em 0 0;
@@ -744,7 +744,7 @@ a, a * {
 		if (lang === null || lang === void 0) element.removeAttribute("lang");
 		else element.setAttribute("lang", lang);
 	}
-	var FramedPage = class {
+	var WrittenPage = class {
 		document;
 		view;
 		ownRules;
@@ -775,7 +775,7 @@ a, a * {
 			}) : void 0;
 		}
 		glowIn(glows) {
-			this.ownRules.replaceSync(frameStyle(this.pointedHighlight, glows));
+			this.ownRules.replaceSync(pageStyle(this.pointedHighlight, glows));
 		}
 		holdsSource(element) {
 			return !this.written.has(element);
@@ -787,7 +787,7 @@ a, a * {
 		wordsOf(element, text) {
 			const known = this.words.get(element);
 			if (known?.text === text) return known;
-			const compared = new FrameWords(element, text);
+			const compared = new PageWords(element, text);
 			this.words.set(element, compared);
 			return compared;
 		}
@@ -1032,8 +1032,8 @@ a, a * {
 			held: JSON.stringify(block)
 		};
 	}
-	function writeBlocks(framed, placing, blocks, setting, translations, lang) {
-		const page = framed.document;
+	function writeBlocks(writtenPage, placing, blocks, setting, translations, lang) {
+		const page = writtenPage.document;
 		const changed = [];
 		for (const number of placing.placed) {
 			const block = blocks[number];
@@ -1042,19 +1042,19 @@ a, a * {
 			if (block.kind !== "table") {
 				const element = blockElementOf(page, placing, number);
 				const pieces = translated?.block.kind === "text" ? translated.block.pieces : void 0;
-				if (element !== null && framed.write(element, setting, pieces === void 0 ? void 0 : translated?.held, () => pieces === void 0 ? [] : writtenNodes(page, pieces), lang)) changed.push(element);
+				if (element !== null && writtenPage.write(element, setting, pieces === void 0 ? void 0 : translated?.held, () => pieces === void 0 ? [] : writtenNodes(page, pieces), lang)) changed.push(element);
 				continue;
 			}
 			const rows = translated?.block.kind === "table" ? translated.block.cells : [];
 			for (const { element, row, cell } of cellsOf(page, placing, number)) {
 				const written = rows[row]?.[cell];
 				const unchanged = written === void 0 || setting === "both" && written.likeSource;
-				if (framed.write(element, setting, unchanged ? void 0 : written.text, () => linesOf(page, written?.text ?? ""), lang)) changed.push(element);
+				if (writtenPage.write(element, setting, unchanged ? void 0 : written.text, () => linesOf(page, written?.text ?? ""), lang)) changed.push(element);
 			}
 		}
 		return changed;
 	}
-	// src/pageagent/framehighlights.ts
+	// src/pageagent/pagehighlights.ts
 	var HIGHLIGHT_PREFIX = "infonium-marked";
 	var LOOKS = ["words", "whole"].flatMap((extent) => [false, true].flatMap((opened) => [false, true].map((commented) => ({
 		extent,
@@ -1095,19 +1095,19 @@ a, a * {
 		return rectangle.left <= x && x <= rectangle.right && rectangle.top <= y && y <= rectangle.bottom;
 	}
 	function listening() {}
-	var FrameHighlights = class {
-		framed;
+	var PageHighlights = class {
+		writtenPage;
 		suffix;
 		wholeRules;
 		drawn = [];
-		constructor(framed) {
-			this.framed = framed;
-			this.suffix = framed.name;
-			const view = framed.view;
+		constructor(writtenPage) {
+			this.writtenPage = writtenPage;
+			this.suffix = writtenPage.name;
+			const view = writtenPage.view;
 			const style = new view.CSSStyleSheet();
 			style.replaceSync(LOOKS.map((look) => `::highlight(${nameOf(look, this.suffix)}) { ${declarationsOf(look)} }`).join("\n"));
 			this.wholeRules = new view.CSSStyleSheet();
-			const page = framed.document;
+			const page = writtenPage.document;
 			page.adoptedStyleSheets = [
 				style,
 				this.wholeRules,
@@ -1115,8 +1115,8 @@ a, a * {
 			];
 		}
 		draw(holders, blocks, marked, opened) {
-			const framed = this.framed;
-			const registry = framed.marksWords();
+			const writtenPage = this.writtenPage;
+			const registry = writtenPage.marksWords();
 			const ranges = /* @__PURE__ */ new Map();
 			const tinted = /* @__PURE__ */ new Map();
 			const drawn = [];
@@ -1131,7 +1131,7 @@ a, a * {
 						end: Math.min(anchor.end - held.offset, held.length)
 					};
 					if (span.end <= span.start) continue;
-					const words = registry && framed.shownIn(element) !== "translation" ? framed.wordsOf(element, held.text).wordsOf(span) : null;
+					const words = registry && writtenPage.shownIn(element) !== "translation" ? writtenPage.wordsOf(element, held.text).wordsOf(span) : null;
 					const look = {
 						extent: words === null ? "whole" : "words",
 						opened: highlight.id === opened,
@@ -1145,7 +1145,7 @@ a, a * {
 							look,
 							selectors: []
 						};
-						known.selectors.push(outranking(selectorOf(holders.placing, element), framed.name));
+						known.selectors.push(outranking(selectorOf(holders.placing, element), writtenPage.name));
 						tinted.set(name, known);
 					}
 					drawn.push({
@@ -1157,7 +1157,7 @@ a, a * {
 				}
 			}
 			if (registry) {
-				const view = framed.view;
+				const view = writtenPage.view;
 				for (const look of LOOKS) {
 					const name = nameOf(look, this.suffix);
 					const highlight = new view.Highlight(...ranges.get(name) ?? []);
@@ -1172,15 +1172,15 @@ a, a * {
 			this.drawn = drawn;
 		}
 		pressed(holders, event) {
-			if (linkOf(event) !== null || this.framed.document.getSelection()?.isCollapsed === false) return;
+			if (linkOf(event) !== null || this.writtenPage.document.getSelection()?.isCollapsed === false) return;
 			const target = event.target;
-			const holder = target instanceof this.framed.view.Element ? target.closest(holders.selector) : null;
+			const holder = target instanceof this.writtenPage.view.Element ? target.closest(holders.selector) : null;
 			let found;
 			for (const drawn of this.drawn) if (drawn.holder === holder && (found === void 0 || !beginsAfter(found.begins, drawn.begins)) && [...drawn.range.getClientRects()].some((rectangle) => contains(rectangle, event.clientX, event.clientY))) found = drawn;
 			return found?.id;
 		}
 	};
-	// src/pageagent/frameselection.ts
+	// src/pageagent/pageselection.ts
 	var SETTLING = 400;
 	var LINE_HEIGHTS = 2;
 	function nodeAfter(container, offset) {
@@ -1228,24 +1228,24 @@ a, a * {
 	function holdsWords(range) {
 		return range.toString().trim() !== "";
 	}
-	function selectedIn(framed, element, text, selection) {
+	function selectedIn(writtenPage, element, text, selection) {
 		if (!element.contains(selection.startContainer) && !element.contains(selection.endContainer)) return (element.textContent ?? "").trim() === "" ? void 0 : trimmedSpan(text);
 		const part = partIn(selection, element);
 		if (!holdsWords(part)) return;
-		const shown = framed.shownIn(element);
+		const shown = writtenPage.shownIn(element);
 		if (shown === "translation") return trimmedSpan(text);
-		const span = framed.wordsOf(element, text).spanOf(part);
+		const span = writtenPage.wordsOf(element, text).spanOf(part);
 		if (span !== null) return span;
 		const translation = shown === "both" ? element.querySelector(TRANSLATION_ELEMENT) : null;
 		return translation !== null && holdsWords(partIn(part, translation)) ? trimmedSpan(text) : void 0;
 	}
-	function selectedPassage(framed, holders, blocks, selection) {
+	function selectedPassage(writtenPage, holders, blocks, selection) {
 		const spans = /* @__PURE__ */ new Map();
 		for (const element of holdersIn(holders, selection)) {
 			const place = holders.places.get(element);
 			const block = place === void 0 ? void 0 : blocks[place.number];
 			const held = block === void 0 || place === void 0 ? void 0 : heldTextOf(block, place);
-			const span = held === void 0 ? void 0 : selectedIn(framed, element, held.text, selection);
+			const span = held === void 0 ? void 0 : selectedIn(writtenPage, element, held.text, selection);
 			if (place === void 0 || held === void 0 || span === void 0) continue;
 			const known = spans.get(place.number);
 			const start = span.start + held.offset;
@@ -1352,7 +1352,7 @@ a, a * {
 			clearTimeout(this.settling);
 			const range = this.rangeOf();
 			const selectable = this.selectable();
-			const spans = range === void 0 || selectable === void 0 ? void 0 : selectedPassage(selectable.framed, selectable.holders, selectable.blocks, range);
+			const spans = range === void 0 || selectable === void 0 ? void 0 : selectedPassage(selectable.writtenPage, selectable.holders, selectable.blocks, range);
 			const end = range === void 0 || spans === void 0 ? void 0 : endOf(range);
 			if (spans === void 0 || end === void 0) {
 				this.letGo();
@@ -1541,18 +1541,18 @@ a, a * {
 	}
 	function selectable() {
 		return shown !== void 0 && holders !== void 0 && state.document !== void 0 && state.view?.onShow === true && state.highlights?.handed === true ? {
-			framed: shown.framed,
+			writtenPage: shown.writtenPage,
 			highlights: shown.highlights,
 			holders,
 			blocks: state.document.blocks
 		} : void 0;
 	}
-	function pointedPlaceOf(framed, asked, span) {
+	function pointedPlaceOf(writtenPage, asked, span) {
 		const { blocks } = asked.document;
 		const block = blocks[span.block];
 		const holder = holderOf(page, asked.document, blocks, span.block);
 		if (block === void 0 || holder === null) return;
-		const words = block.kind !== "table" && framed.holdsSource(holder) ? framed.wordsOf(holder, block.text).wordsOf({
+		const words = block.kind !== "table" && writtenPage.holdsSource(holder) ? writtenPage.wordsOf(holder, block.text).wordsOf({
 			start: span.start,
 			end: span.end
 		}) : null;
@@ -1565,39 +1565,39 @@ a, a * {
 		};
 	}
 	function write(now, asked) {
-		const { framed, selection } = now;
+		const { writtenPage, selection } = now;
 		const { document: placed, writing, pointed } = asked;
 		const first = pointed?.spans[0];
 		const holder = first === void 0 ? null : holderOf(page, placed, placed.blocks, first.block);
 		const selected = new Set(selection.selectedHolders());
 		keepingPlace(placeToKeep(page, holders?.selector ?? "", holder), view, () => {
-			if (writeBlocks(framed, placed, placed.blocks, writing.setting, written, writing.lang ?? void 0).some((element) => selected.has(element))) selection.clear();
+			if (writeBlocks(writtenPage, placed, placed.blocks, writing.setting, written, writing.lang ?? void 0).some((element) => selected.has(element))) selection.clear();
 		});
 	}
 	function point(now, asked) {
-		const { framed, following } = now;
+		const { writtenPage, following } = now;
 		const pointed = asked.pointed;
 		if (pointed === null) {
-			framed.unmark();
+			writtenPage.unmark();
 			following.follow(void 0);
 			shownAct = void 0;
 			return;
 		}
 		const first = shownAct !== pointed.act;
 		const places = pointed.spans.flatMap((span) => {
-			const place = pointedPlaceOf(framed, asked, span);
+			const place = pointedPlaceOf(writtenPage, asked, span);
 			return place === void 0 ? [] : [place];
 		});
 		const start = places[0];
 		if (start === void 0) {
-			framed.unmark();
+			writtenPage.unmark();
 			following.follow(void 0);
 			if (first) tell({
 				kind: TO_READER.lost,
 				act: pointed.act
 			});
 		} else {
-			framed.mark(places, first);
+			writtenPage.mark(places, first);
 			if (first) {
 				bringIntoView(view, start.passage, asked.view.room);
 				following.follow(start.passage);
@@ -1616,7 +1616,7 @@ a, a * {
 		const relaid = () => {
 			if (relaying === 0) relaying = requestAnimationFrame(() => {
 				relaying = 0;
-				now.framed.forgetWords();
+				now.writtenPage.forgetWords();
 				if (isWhole(state) && state.view.onShow) {
 					point(now, state);
 					draw(now, state);
@@ -1628,10 +1628,10 @@ a, a * {
 		view.addEventListener("resize", relaid);
 	}
 	function begin(asked) {
-		const framed = new FramedPage(page, view, asked.app.glows);
+		const writtenPage = new WrittenPage(page, view, asked.app.glows);
 		const now = {
-			framed,
-			highlights: new FrameHighlights(framed),
+			writtenPage,
+			highlights: new PageHighlights(writtenPage),
 			selection: new PageSelection(page, view, selectable, {
 				selected: (spans, end) => tell({
 					kind: TO_READER.selected,
@@ -1652,16 +1652,16 @@ a, a * {
 	function showAsked(asked, changed) {
 		const now = shown ?? begin(asked);
 		shown = now;
-		if (changed.has("app")) now.framed.glowIn(asked.app.glows);
+		if (changed.has("app")) now.writtenPage.glowIn(asked.app.glows);
 		if (changed.has("document")) {
 			holders = holdersOf(page, asked.document);
-			now.framed.forgetWords();
+			now.writtenPage.forgetWords();
 		}
 		const { onShow } = asked.view;
 		const cameOnShow = onShow && !wasOnShow;
 		wasOnShow = onShow;
 		if (!onShow) {
-			now.framed.unmark();
+			now.writtenPage.unmark();
 			now.following.follow(void 0);
 			now.selection.letGo();
 			shownAct = void 0;
