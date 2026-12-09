@@ -9,6 +9,14 @@
 	];
 	// src/pagemessages.ts
 	var HELLO = "infonium-page-hello";
+	var STATE_PARTS = [
+		"app",
+		"document",
+		"writing",
+		"highlights",
+		"pointed",
+		"view"
+	];
 	var TO_PAGE = {
 		state: "state",
 		stand: "stand",
@@ -1501,19 +1509,10 @@ a, a * {
 	};
 	// src/pageagent/agent.ts
 	var PAGE_ATTRIBUTE = "data-infonium-page";
-	var ANY_ORIGIN = "*";
 	var PARSING = "loading";
 	var LOADED = "complete";
 	var STREAMED = /* @__PURE__ */ new Set(["wheel", "touchmove"]);
 	var STREAM_TOLD_EVERY = 100;
-	var PARTS = [
-		"app",
-		"document",
-		"writing",
-		"highlights",
-		"pointed",
-		"view"
-	];
 	var view = window;
 	var page = document;
 	var port;
@@ -1532,7 +1531,7 @@ a, a * {
 		port?.postMessage(message);
 	}
 	function isWhole(given) {
-		return PARTS.every((part) => part in given);
+		return STATE_PARTS.every((part) => part in given);
 	}
 	function roomNow() {
 		return state.view?.room ?? {
@@ -1691,7 +1690,7 @@ a, a * {
 		}
 	}
 	function take(change) {
-		for (const part of PARTS) if (part in change) {
+		for (const part of STATE_PARTS) if (part in change) {
 			Object.assign(state, { [part]: change[part] });
 			unsettled.add(part);
 		}
@@ -1784,5 +1783,5 @@ a, a * {
 		kind: HELLO,
 		item: page.documentElement.getAttribute(PAGE_ATTRIBUTE)
 	};
-	parent.postMessage(hello, ANY_ORIGIN);
+	parent.postMessage(hello, "*");
 })();

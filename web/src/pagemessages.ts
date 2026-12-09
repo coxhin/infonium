@@ -11,6 +11,11 @@ import type { Setting } from "./setting";
 // does not know. The reader trusts nothing the page says: a selection or a press it tells of can do
 // no more than the reader's own, and nothing of it goes into the reader's page as markup.
 
+// The origin the hello and the answer are sent to: any, as the page's origin is one of its own,
+// which no other origin names, and the agent knows nothing of the reader's. Each goes to one window
+// alone, the hello to the frame's parent and the answer to the frame's.
+export const ANY_ORIGIN = "*";
+
 // The agent's first word, with the id of the item whose page it stands in, as the page's root
 // names it, or none; and the reader's answer, which carries the port.
 export const HELLO = "infonium-page-hello";
@@ -60,6 +65,15 @@ export type PageState = {
   view: { onShow: boolean; room: Room };
 };
 export type StatePart = keyof PageState;
+// Every part of the state, in the order the page takes them up.
+export const STATE_PARTS: readonly StatePart[] = [
+  "app",
+  "document",
+  "writing",
+  "highlights",
+  "pointed",
+  "view",
+];
 
 // What the reader tells the page: a change of what it shows, each change by a number of its own;
 // to take where the reader stands, to put them back there, and that the keeping is over; to let go

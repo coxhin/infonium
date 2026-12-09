@@ -1,7 +1,9 @@
 import { READER_INPUT, type ReaderInput } from "../hearing";
 import {
+  ANY_ORIGIN,
   HELLO,
   isAnswer,
+  STATE_PARTS,
   TO_PAGE,
   TO_READER,
   toldByReader,
@@ -40,8 +42,6 @@ import {
 
 // The attribute by which the page's root names its item (blockholders.PAGE_ATTRIBUTE).
 const PAGE_ATTRIBUTE = "data-infonium-page";
-// The agent knows nothing of the origin of the frame's parent, which hears its hello alone.
-const ANY_ORIGIN = "*";
 // The state of a document whose HTML is still being parsed, and of one whose stylesheets,
 // pictures and frames have all arrived.
 const PARSING = "loading";
@@ -50,7 +50,6 @@ const LOADED = "complete";
 // reader at most once in this many milliseconds: the first of a stream is what tells it.
 const STREAMED: ReadonlySet<ReaderInput> = new Set(["wheel", "touchmove"]);
 const STREAM_TOLD_EVERY = 100;
-const PARTS: StatePart[] = ["app", "document", "writing", "highlights", "pointed", "view"];
 
 const view = window;
 const page = document;
@@ -87,7 +86,7 @@ function tell(message: ToReader): void {
 }
 
 function isWhole(given: Partial<PageState>): given is PageState {
-  return PARTS.every((part) => part in given);
+  return STATE_PARTS.every((part) => part in given);
 }
 
 // The room the reader's window shows of the frame, or the whole frame before the reader has said.
@@ -300,7 +299,7 @@ function settle(): void {
 }
 
 function take(change: StateChange): void {
-  for (const part of PARTS) {
+  for (const part of STATE_PARTS) {
     if (part in change) {
       Object.assign(state, { [part]: change[part] });
       unsettled.add(part);

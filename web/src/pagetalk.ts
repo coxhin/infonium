@@ -5,7 +5,9 @@ import { heardInFrame, READER_INPUT } from "./hearing";
 import type { Marking, Selected } from "./marking";
 import {
   ANSWER,
+  ANY_ORIGIN,
   helloOf,
+  STATE_PARTS,
   TO_PAGE,
   TO_READER,
   toldByPage,
@@ -29,9 +31,6 @@ import { SEGMENT_GAP } from "./translated";
 // show, told part by part as it changes; and what the page tells, taken as far as it is something
 // the reader asked for.
 
-// The frame's page is told the port in a message to whatever its origin is: the page's origin is
-// one of its own, which no other origin names, so no other would deliver it.
-const ANY_ORIGIN = "*";
 // How long a change that changes the reader's width waits for the page to say where the reader
 // stands in it, in milliseconds; past it, the change is made without keeping the reader's place.
 const ANSWERED_WITHIN = 200;
@@ -42,7 +41,10 @@ const HELLO_GRACE = 1000;
 // say it goes, in milliseconds: Safari's engine delivers a reloaded page's hello first, and the
 // word of the page it replaces at once after. Past it, the hello has replaced the page.
 const LEFT_WITHIN = 200;
-const PARTS: Exclude<StatePart, "view">[] = ["app", "document", "writing", "highlights", "pointed"];
+// The parts of the state the view gives whole; the room the window gives the frame is measured.
+const GIVEN_PARTS = STATE_PARTS.filter(
+  (part): part is Exclude<StatePart, "view"> => part !== "view",
+);
 
 // The colours a kept page's glow takes, which tokens.css names among the reader's. One the
 // reader's root does not give, as when its variable was renamed, would leave every rule of the
@@ -264,7 +266,7 @@ export class PageTalk {
       }
     }
     const change: Partial<PageState> = {};
-    for (const part of PARTS) {
+    for (const part of GIVEN_PARTS) {
       if (this.told[part] !== parts[part]) {
         Object.assign(change, { [part]: parts[part] });
       }
