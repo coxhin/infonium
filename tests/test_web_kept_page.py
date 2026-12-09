@@ -16,7 +16,9 @@ from playwright.sync_api import (
     sync_playwright,
 )
 from playwright.sync_api import TimeoutError as PlaywrightTimeout
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
+from infonium import api
 from tests.built_app import app_and_service, built_into, listening
 from tests.service import App
 
@@ -401,3 +403,97 @@ def test_in_safaris_engine_a_page_refused_or_unanswered_is_asked_again_once_then
     item = app.read_page("kept-article", ARTICLE_PAGE.encode())
     with listening(app_and_service(built), APP_PORT) as base:
         is_asked_again_once_and_then_told_it_did_not_arrive(webkit, base, item)
+
+
+# The page host set apart on another host name of this machine, as orig.example.com stands
+# beside example.com: the app is opened at localhost, and its kept pages come from 127.0.0.1. The
+# app's files are the test's own server's, beside the service, which alone tells the hosts apart.
+APP_HOST = f"http://localhost:{APP_PORT}"
+PAGE_HOST = f"http://127.0.0.1:{APP_PORT}"
+NOT_FOUND = 404
+REFUSED = 403
+# A picture of the app's own address of its session, asked for by the kept page.
+PICTURE_OF_THE_APP = """(address) => new Promise((done) => {
+  const picture = new Image();
+  picture.onload = picture.onerror = done;
+  picture.src = address;
+})"""
+
+
+@pytest.fixture(scope="module")
+def built_apart(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    return built_into(tmp_path_factory.mktemp("built-apart"), APP_PORT, PAGE_HOST)
+
+
+SESSION = "/api/session"
+# What a browser says of a request a page of another site makes.
+OTHER_SITE = "cross-site"
+
+
+def answers_kept(served: ASGIApp, answered: list[tuple[str, str, int]]) -> ASGIApp:
+    # What is served, with the path of each request, the site the browser says it comes from,
+    # and the status it was answered with, kept as it is answered.
+    async def keeping(scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            await served(scope, receive, send)
+            return
+        site = dict(scope["headers"]).get(b"sec-fetch-site", b"").decode()
+
+        async def answering(message: Message) -> None:
+            if message["type"] == "http.response.start":
+                answered.append((scope["path"], site, message["status"]))
+            await send(message)
+
+        await served(scope, receive, answering)
+
+    return keeping
+
+
+def shown_from_the_page_host_alone(
+    browser: Browser, item: str, answered: list[tuple[str, str, int]]
+) -> None:
+    page = browser.new_page(viewport=WINDOW)
+    try:
+        opened_original(page, APP_HOST, item)
+        frame = kept_frame(page)
+        address = urlsplit(frame.url)
+        session_of_the_app = f"{APP_HOST}/api/session"
+        frame.evaluate(PICTURE_OF_THE_APP, session_of_the_app)
+        page.wait_for_timeout(HEARD_MILLISECONDS)
+        asked = {
+            "the page on the app's host": f"{APP_HOST}{address.path}?{address.query}",
+            "the app's session on the page host": f"{PAGE_HOST}/api/session",
+            "the app's items on the page host": f"{PAGE_HOST}/api/items",
+        }
+        statuses = {what: page.request.get(where).status for what, where in asked.items()}
+    finally:
+        page.close()
+    assert f"{address.scheme}://{address.netloc}" == PAGE_HOST, f"the page came from {address}"
+    assert statuses == dict.fromkeys(asked, NOT_FOUND), f"answered {statuses}"
+    pictured = [status for path, site, status in answered if (path, site) == (SESSION, OTHER_SITE)]
+    assert pictured == [REFUSED], f"the page's picture of the app's session was answered {pictured}"
+
+
+@pytest.mark.chrome
+@pytest.mark.enable_socket
+def test_in_chrome_a_kept_page_comes_from_the_page_host_alone(
+    app: App, built_apart: Path, chrome: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(api.settings, "page_origin", PAGE_HOST)
+    item = app.read_page("kept-article", ARTICLE_PAGE.encode())
+    answered: list[tuple[str, str, int]] = []
+    served = answers_kept(app_and_service(built_apart), answered)
+    with listening(served, APP_PORT), chrome_browser(chrome) as browser:
+        shown_from_the_page_host_alone(browser, item, answered)
+
+
+@pytest.mark.webkit
+@pytest.mark.enable_socket
+def test_in_safaris_engine_a_kept_page_comes_from_the_page_host_alone(
+    app: App, built_apart: Path, webkit: Browser, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(api.settings, "page_origin", PAGE_HOST)
+    item = app.read_page("kept-article", ARTICLE_PAGE.encode())
+    answered: list[tuple[str, str, int]] = []
+    with listening(answers_kept(app_and_service(built_apart), answered), APP_PORT):
+        shown_from_the_page_host_alone(webkit, item, answered)
