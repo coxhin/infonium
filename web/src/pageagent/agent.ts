@@ -218,7 +218,14 @@ function relaidOut(now: Shown): void {
     }
   };
   if (page.readyState !== LOADED) {
-    view.addEventListener("load", relaid, { once: true });
+    view.addEventListener(
+      "load",
+      () => {
+        now.writtenPage.paintCanvas();
+        relaid();
+      },
+      { once: true },
+    );
   }
   page.addEventListener("toggle", relaid, true);
   view.addEventListener("resize", relaid);

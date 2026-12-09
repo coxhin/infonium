@@ -52,6 +52,14 @@ const RGB = /^rgba?\((\d+(?:\.\d+)?),\s*(\d+(?:\.\d+)?),\s*(\d+(?:\.\d+)?)/;
 const LIGHTNESS_WEIGHTS = [0.2126, 0.7152, 0.0722];
 const CHANNEL_MOST = 255;
 const LIGHT_WORDS = 0.5;
+// The colour the frame shows behind a page that paints no background of its own (webpage.css,
+// tokens.css --page), the same in either theme, and the page's root painted in it: Chrome draws
+// a page whose root is left clear with grey edges to its letters rather than coloured ones, as
+// it cannot tell what lies behind them in a frame of another process.
+const FRAMES_BACKGROUND = "#ffffff";
+const CANVAS_RULE = `html { background-color: ${FRAMES_BACKGROUND}; }`;
+const CLEAR = "rgba(0, 0, 0, 0)";
+const NO_IMAGE = "none";
 
 function toneOf(view: Window, element: Element): Tone {
   const found = RGB.exec(view.getComputedStyle(element).color);
@@ -180,6 +188,7 @@ export class WrittenPage {
   readonly view: Window & typeof globalThis;
   readonly ownRules: CSSStyleSheet;
   readonly pointedRule: CSSStyleSheet;
+  readonly canvasRule: CSSStyleSheet;
   readonly served = new Map<Element, Node[]>();
   readonly servedLanguages = new Map<Element, string | null>();
   readonly written = new Map<Element, { setting: Setting; held: string }>();
@@ -201,7 +210,14 @@ export class WrittenPage {
     this.ownRules = new view.CSSStyleSheet();
     this.glowIn(glows);
     this.pointedRule = new view.CSSStyleSheet();
-    document.adoptedStyleSheets = [...document.adoptedStyleSheets, this.ownRules, this.pointedRule];
+    this.canvasRule = new view.CSSStyleSheet();
+    document.adoptedStyleSheets = [
+      ...document.adoptedStyleSheets,
+      this.canvasRule,
+      this.ownRules,
+      this.pointedRule,
+    ];
+    this.paintCanvas();
     this.glow = this.marksWords()
       ? new Glow({ registry: view.CSS.highlights, Highlight: view.Highlight })
       : undefined;
@@ -210,6 +226,23 @@ export class WrittenPage {
   // Writes infonium's own rules with the colours a passage pointed at glows in.
   glowIn(glows: Glows): void {
     this.ownRules.replaceSync(pageStyle(this.pointedHighlight, glows));
+  }
+
+  // Paints the page's root in the frame's colour where neither the root nor the body paints a
+  // background of the page's own, as the page's stylesheets have it now.
+  paintCanvas(): void {
+    this.canvasRule.replaceSync("");
+    const { documentElement, body } = this.document;
+    const clear = [documentElement, body].every((element) => {
+      if (element === null) {
+        return true;
+      }
+      const style = this.view.getComputedStyle(element);
+      return style.backgroundColor === CLEAR && style.backgroundImage === NO_IMAGE;
+    });
+    if (clear) {
+      this.canvasRule.replaceSync(CANVAS_RULE);
+    }
   }
 
   holdsSource(element: Element): boolean {

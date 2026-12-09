@@ -678,6 +678,9 @@
 	];
 	var CHANNEL_MOST = 255;
 	var LIGHT_WORDS = .5;
+	var CANVAS_RULE = `html { background-color: #ffffff; }`;
+	var CLEAR = "rgba(0, 0, 0, 0)";
+	var NO_IMAGE = "none";
 	function toneOf(view, element) {
 		const found = RGB.exec(view.getComputedStyle(element).color);
 		if (found === null) return "light";
@@ -749,6 +752,7 @@ a, a * {
 		view;
 		ownRules;
 		pointedRule;
+		canvasRule;
 		served = /* @__PURE__ */ new Map();
 		servedLanguages = /* @__PURE__ */ new Map();
 		written = /* @__PURE__ */ new Map();
@@ -764,11 +768,14 @@ a, a * {
 			this.ownRules = new view.CSSStyleSheet();
 			this.glowIn(glows);
 			this.pointedRule = new view.CSSStyleSheet();
+			this.canvasRule = new view.CSSStyleSheet();
 			document.adoptedStyleSheets = [
 				...document.adoptedStyleSheets,
+				this.canvasRule,
 				this.ownRules,
 				this.pointedRule
 			];
+			this.paintCanvas();
 			this.glow = this.marksWords() ? new Glow({
 				registry: view.CSS.highlights,
 				Highlight: view.Highlight
@@ -776,6 +783,15 @@ a, a * {
 		}
 		glowIn(glows) {
 			this.ownRules.replaceSync(pageStyle(this.pointedHighlight, glows));
+		}
+		paintCanvas() {
+			this.canvasRule.replaceSync("");
+			const { documentElement, body } = this.document;
+			if ([documentElement, body].every((element) => {
+				if (element === null) return true;
+				const style = this.view.getComputedStyle(element);
+				return style.backgroundColor === CLEAR && style.backgroundImage === NO_IMAGE;
+			})) this.canvasRule.replaceSync(CANVAS_RULE);
 		}
 		holdsSource(element) {
 			return !this.written.has(element);
@@ -1623,7 +1639,10 @@ a, a * {
 				}
 			});
 		};
-		if (page.readyState !== LOADED) view.addEventListener("load", relaid, { once: true });
+		if (page.readyState !== LOADED) view.addEventListener("load", () => {
+			now.writtenPage.paintCanvas();
+			relaid();
+		}, { once: true });
 		page.addEventListener("toggle", relaid, true);
 		view.addEventListener("resize", relaid);
 	}
