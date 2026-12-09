@@ -13,6 +13,7 @@ import type { Anchors } from "./client";
 import { ChatPanel, type ScopeKind } from "./chat";
 import { CitingNote, useCiting, type Pointer } from "./citing";
 import { DigestPanel } from "./digest";
+import { tookItemOpening, useItemOpening } from "./foundopening";
 import { Announcer } from "./announce";
 import { openedFrom } from "./menu";
 import { MODEL_WORDS, ModelMenu, useModelChoice } from "./modelchoice";
@@ -267,6 +268,18 @@ export function SideColumn({
     }
     tookTurn(turned);
   }, [turned, reading]);
+
+  // An item a search opens at a passage (foundopening.ts) is taken once the reading space is on
+  // show: the passage glows once the reader shows the item at the link the search went to, as an
+  // opened citation's does, whichever tab is on show.
+  const found = useItemOpening();
+  useEffect(() => {
+    if (found === undefined || !reading) {
+      return;
+    }
+    citing.awaitOpening(found.anchors, found.itemId);
+    tookItemOpening(found);
+  }, [found, reading]);
 
   // A window made narrower or wider takes the column from no reader who has the keyboard in it or in
   // a popup of it, as in a question half asked: where its other layout would have it folded, it is

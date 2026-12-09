@@ -61,6 +61,13 @@ export type Registration = Schemas["Registration"];
 export type ListedInvite = Schemas["ListedInvite"];
 export type NewInvite = Schemas["NewInvite"];
 export type RefusalKind = Schemas["RefusalKind"];
+// What a search found: a page of items and notes, best first, with how many of each it found.
+export type Findings = Schemas["FindingsView"];
+export type Found = Findings["found"][number];
+export type FoundItem = Schemas["FoundItemView"];
+export type FoundNote = Schemas["FoundNote"];
+export type MarkedText = Schemas["MarkedText"];
+export type Sought = Schemas["Sought"];
 // The anchors of a passage: one at least, of one document, in the order of its blocks.
 export type Anchors = [Anchor, ...Anchor[]];
 // What happens while a question is answered. The protocol lists these as the items of a
@@ -587,6 +594,19 @@ export function readRevisionDocument(itemId: string, revision: number): Promise<
     api.GET("/api/items/{item_id}/revisions/{number}/document", {
       params: { path: { item_id: itemId, number: revision } },
     }),
+  );
+}
+
+// A page of the owner's items, notes or both that hold every word of the query, from the place
+// given on; the signal abandons a search that another has taken the place of.
+export function searchLibrary(
+  query: string,
+  kind: Sought,
+  offset: number,
+  signal: AbortSignal,
+): Promise<Findings> {
+  return settled(
+    reached(api.GET("/api/search", { params: { query: { query, kind, offset } }, signal })),
   );
 }
 

@@ -24,7 +24,7 @@ function isSetting(value: string | null): value is Setting {
   return SETTINGS.some((setting) => setting === value);
 }
 
-function storedSetting(): Setting {
+export function storedSetting(): Setting {
   const value = KEPT_SETTING.read();
   return isSetting(value) ? value : DEFAULT_SETTING;
 }
@@ -39,7 +39,8 @@ function onSettingChange(notify: () => void): () => void {
   };
 }
 
-function chooseSetting(setting: Setting): void {
+// Chosen by the switch, or by a search that opens what it found in the words it found it in.
+export function chooseSetting(setting: Setting): void {
   KEPT_SETTING.keep(setting);
   listeners.forEach((notify) => notify());
 }

@@ -214,3 +214,30 @@ export function translatedStretch(source: string, translation: string, stretch: 
   const last = translationSentences[Math.max(...covered.map((pair) => pair[1]))];
   return first === undefined || last === undefined ? whole : { start: first.start, end: last.end };
 }
+
+// The stretch of a source that a stretch of its translation stands for: the source sentences
+// paired with the translation sentences the stretch runs through, as translatedStretch pairs
+// them, so that the one turns back into the other. Where those stand for none, the whole source
+// does.
+export function sourceStretch(source: string, translation: string, stretch: Stretch): Stretch {
+  const whole = { start: 0, end: [...source].length };
+  const sourceSentences = sentencesOf(source);
+  const translationSentences = sentencesOf(translation);
+  const through = sentencesThrough(translationSentences, stretch);
+  if (through === undefined || sourceSentences.length === 0) {
+    return whole;
+  }
+  const pairs =
+    sourceSentences.length === translationSentences.length
+      ? sourceSentences.map((_, index): [number, number] => [index, index])
+      : paired(sourceSentences, translationSentences);
+  const covered = sourceSentences.filter((_, index) => {
+    const pair = pairs[index];
+    return (
+      pair !== undefined && pair[0] <= pair[1] && pair[0] <= through[1] && through[0] <= pair[1]
+    );
+  });
+  const first = covered[0];
+  const last = covered.at(-1);
+  return first === undefined || last === undefined ? whole : { start: first.start, end: last.end };
+}
