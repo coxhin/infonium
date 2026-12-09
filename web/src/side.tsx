@@ -246,7 +246,9 @@ export function SideColumn({
   const column = useSideFold();
   const hidden = column.folded && !oneColumn;
   const [askedWithNone, setAskedWithNone] = useState(false);
-  const sheet = useSheet(oneColumn && (selected !== undefined || askedWithNone), ITEM_HEADING);
+  // Whether the column has something to show, for which it stands as a sheet in one column.
+  const showing = selected !== undefined || askedWithNone;
+  const sheet = useSheet(oneColumn && showing, ITEM_HEADING);
   useEffect(() => {
     if (selected !== undefined || sheet.height === "collapsed") {
       setAskedWithNone(false);
@@ -321,7 +323,7 @@ export function SideColumn({
 
   // A window made narrower or wider takes the column from no reader who has the keyboard in it or in
   // a popup of it, as in a question half asked: where its other layout would have it folded, it is
-  // unfolded.
+  // unfolded. With nothing to show it stands as no sheet, and keeps no height for the next item.
   const inside = useRef<HTMLDivElement>(null);
   useWidthPassed(() => {
     if (!inside.current?.contains(openedFrom(document.activeElement))) {
@@ -329,7 +331,7 @@ export function SideColumn({
     }
     if (!isOneColumn()) {
       column.stay();
-    } else if (sheet.height === "collapsed") {
+    } else if (showing && sheet.height === "collapsed") {
       sheet.to("half");
     }
   });

@@ -61,6 +61,8 @@ const CLICK_AFTER_DRAG_MS = 400;
 // What takes the keyboard back from a sheet that Escape collapses, where nothing outside it held
 // the keyboard before: what the press that opened it would.
 const FOCUSABLE = "a[href], button, input, select, textarea, [tabindex]";
+// The key code a browser gives a key that an input method takes while it composes.
+const COMPOSING_KEY_CODE = 229;
 
 const HEIGHT_NAMES: Record<SheetHeight, Words> = {
   collapsed: { zh: "收起", en: "collapsed" },
@@ -207,7 +209,8 @@ export function useSheet(stands: boolean, text: string): Sheet {
     );
 
     // Escape is heard once the app has heard it, which may have taken it for something of its
-    // own, as a field gives up what was typed in it.
+    // own, as a field gives up what was typed in it; one an input method takes while it composes
+    // is the method's, which cancels the composition.
     function giveBack() {
       const before = left.current;
       if (before !== undefined && shown(before)) {
@@ -229,6 +232,8 @@ export function useSheet(stands: boolean, text: string): Sheet {
         if (
           event.key !== "Escape" ||
           event.defaultPrevented ||
+          event.isComposing ||
+          event.keyCode === COMPOSING_KEY_CODE ||
           going.current === "collapsed" ||
           !(target instanceof Node) ||
           !(
