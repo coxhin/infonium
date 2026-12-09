@@ -988,8 +988,24 @@ export interface paths {
         get: operations["list_trash_api_trash_get"];
         put?: never;
         post?: never;
-        /** Empty Trash */
-        delete: operations["empty_trash_api_trash_delete"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/trash/deletions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Delete From Trash */
+        post: operations["delete_from_trash_api_trash_deletions_post"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -1364,10 +1380,10 @@ export interface components {
         /** InTrash */
         InTrash: {
             /**
-             * Deleted
+             * Expires
              * Format: date-time
              */
-            deleted: string;
+            expires: string;
             /**
              * Trashed
              * Format: date-time
@@ -1585,8 +1601,13 @@ export interface components {
          * @enum {string}
          */
         MarkKind: "later" | "archive";
-        /** MarkPutBack */
-        MarkPutBack: {
+        /** MarkedEntry */
+        MarkedEntry: {
+            before: components["schemas"]["Marking"];
+            entry: components["schemas"]["ItemEntry"];
+        };
+        /** Marking */
+        Marking: {
             mark: components["schemas"]["ReadingMark"] | null;
             /** Seen */
             seen: string | null;
@@ -2333,6 +2354,11 @@ export interface components {
             output_tokens: number;
             /** Progress */
             progress: components["schemas"]["Unasked"] | components["schemas"]["Translating"] | components["schemas"]["Stopped"] | components["schemas"]["Translated"] | components["schemas"]["Unneeded"];
+        };
+        /** TrashDeletion */
+        TrashDeletion: {
+            /** Items */
+            items: string[];
         };
         /** Turn */
         Turn: {
@@ -4181,7 +4207,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ItemEntry"];
+                    "application/json": components["schemas"]["MarkedEntry"];
                 };
             };
             /** @description Unauthorized */
@@ -4233,7 +4259,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["MarkPutBack"];
+                "application/json": components["schemas"]["Marking"];
             };
         };
         responses: {
@@ -6417,14 +6443,18 @@ export interface operations {
             };
         };
     };
-    empty_trash_api_trash_delete: {
+    delete_from_trash_api_trash_deletions_post: {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TrashDeletion"];
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {
@@ -6442,6 +6472,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AccountRefusal"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

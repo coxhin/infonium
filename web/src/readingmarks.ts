@@ -1,7 +1,8 @@
 import { useEffect, useRef, useSyncExternalStore } from "react";
 import {
+  Refused,
+  deleteFromTrash,
   deleteItem,
-  emptyTrash,
   markItem,
   putMarkBack,
   requestReason,
@@ -19,13 +20,27 @@ import type { Words } from "./words";
 // at the window's foot (undoline.tsx), whose 撤销 puts back exactly what was before.
 
 // What a change told the parts that show items: an item as the service answered it after the
-// change, one deleted for good, or the trash emptied, with the items that stayed in it; or an item
-// the reader saw, as the service answered that, which the reader alone takes up.
+// change, one deleted for good, or items of the trash named to be deleted for good, with those of
+// them that stayed in the library as the service answered them; or an item the reader saw, as the
+// service answered that, which the reader alone takes up.
 export type MarksChange =
   | { kind: "changed"; entry: ItemEntry }
   | { kind: "seen"; entry: ItemEntry }
   | { kind: "deleted"; itemId: string }
-  | { kind: "emptied"; left: ItemEntry[] };
+  | { kind: "deletedEach"; named: readonly string[]; stayed: ItemEntry[] };
+
+// Whether the change deleted the item for good: by itself, or as one of those named that did not
+// stay in the library.
+export function deletesForGood(change: MarksChange, itemId: string): boolean {
+  switch (change.kind) {
+    case "deleted":
+      return change.itemId === itemId;
+    case "deletedEach":
+      return change.named.includes(itemId) && !change.stayed.some((entry) => entry.id === itemId);
+    default:
+      return false;
+  }
+}
 
 // How long the line offers a change back, in milliseconds, while neither the pointer nor the
 // keyboard is in it.
@@ -123,7 +138,7 @@ export function takeOffer(number: number): void {
     () => withdrawOffer(number),
     (error: unknown) => {
       if (offer?.number === number) {
-        sayNotDone(notUndone(requestReason(error)));
+        sayNotDone(saidWith(NOT_UNDONE, error));
       }
     },
   );
@@ -137,15 +152,34 @@ const NOT_DONE: Words<(reason: string) => string> = {
   zh: (reason) => `没有做到：${reason}`,
   en: (reason) => `Not done: ${reason}`,
 };
+// Why the service refused a change of an item's marks or the trash, where the page can say it in
+// its own words: the item is no longer in the library, or it is in the trash, where it takes no
+// mark (statuses 404 and 409 of api.py).
+const NOT_FOUND = 404;
+const CONFLICT = 409;
+const GONE: Words = { zh: "它已经永久删除了", en: "it has been deleted for good" };
+const TRASHED_NOW: Words = {
+  zh: "它在回收站里，恢复以后才能标记",
+  en: "it is in the trash, and takes a mark only once restored",
+};
 
-function notUndone(reason: string): Words {
-  return { zh: NOT_UNDONE.zh(reason), en: NOT_UNDONE.en(reason) };
+function saidWith(words: Words<(reason: string) => string>, error: unknown): Words {
+  const own =
+    error instanceof Refused && error.status === NOT_FOUND
+      ? GONE
+      : error instanceof Refused && error.status === CONFLICT
+        ? TRASHED_NOW
+        : undefined;
+  if (own !== undefined) {
+    return { zh: words.zh(own.zh), en: words.en(own.en) };
+  }
+  const reason = requestReason(error);
+  return { zh: words.zh(reason), en: words.en(reason) };
 }
 
 // Why a change was not made, as the line says it.
 export function notDone(error: unknown): Words {
-  const reason = requestReason(error);
-  return { zh: NOT_DONE.zh(reason), en: NOT_DONE.en(reason) };
+  return saidWith(NOT_DONE, error);
 }
 
 // What the line says of each change, by the item's title.
@@ -175,33 +209,43 @@ const DELETED: Words<(title: string) => string> = {
   zh: (title) => `已永久删除《${title}》`,
   en: (title) => `“${title}” deleted for good`,
 };
-const EMPTIED: Words = { zh: "已清空回收站", en: "The trash is emptied" };
-const LEFT_IN_TRASH: Words<(count: number) => string> = {
-  zh: (count) => `回收站里还有 ${count} 篇正在读取或正被提问，没有删除；完成后再清空一次。`,
-  en: (count) =>
-    `${count === 1 ? "1 item is" : `${count} items are`} being read or asked about, and stayed in the trash; empty it again once that is done.`,
+const DELETED_EACH: Words<(count: number) => string> = {
+  zh: (count) => `已永久删除 ${count} 篇`,
+  en: (count) => (count === 1 ? "1 item deleted for good" : `${count} items deleted for good`),
 };
+// Of the items named, those that stayed in the trash, and those that had left it, as restored
+// from another window, which are not deleted.
+const LEFT_IN_TRASH: Words<(count: number) => string> = {
+  zh: (count) => `有 ${count} 篇正在读取或正被提问，没有删除，还在回收站里；完成后再删一次。`,
+  en: (count) =>
+    `${count === 1 ? "1 item is" : `${count} items are`} being read or asked about, and stayed in the trash; delete again once that is done.`,
+};
+const LEFT_THE_TRASH: Words<(count: number) => string> = {
+  zh: (count) => `有 ${count} 篇已经不在回收站里，没有删除。`,
+  en: (count) =>
+    `${count === 1 ? "1 item was" : `${count} items were`} no longer in the trash, and not deleted.`,
+};
+const SAID_APART: Words = { zh: "", en: " " };
 
 function saidOf(words: Words<(title: string) => string>, title: string): Words {
   return { zh: words.zh(title), en: words.en(title) };
 }
 
 // Gives the item the mark, or clears the one it has (null), and offers back its mark and when it
-// was seen as they were.
+// was seen as the service held them before, whatever this page showed of them.
 export async function setMark(entry: ItemEntry, mark: MarkKind | null): Promise<ItemEntry> {
-  const { mark: before, seen } = entry;
-  const after = await markItem(entry.id, mark);
+  const { entry: after, before } = await markItem(entry.id, mark);
   tell({ kind: "changed", entry: after });
-  const title = itemTitle(entry);
+  const title = itemTitle(after);
   const said =
     mark === null
-      ? before === null
+      ? before.mark === null
         ? undefined
-        : saidOf(UNMARKED[before.kind], title)
+        : saidOf(UNMARKED[before.mark.kind], title)
       : saidOf(MARKED[mark], title);
   if (said !== undefined) {
     offerBack(said, async () => {
-      tell({ kind: "changed", entry: await putMarkBack(entry.id, before, seen) });
+      tell({ kind: "changed", entry: await putMarkBack(entry.id, before) });
     });
   }
   return after;
@@ -232,22 +276,36 @@ export async function deleteForGood(entry: ItemEntry): Promise<void> {
   sayDone(saidOf(DELETED, itemTitle(entry)));
 }
 
-// Empties the trash; what stays in it, as an item being read, is answered, and said.
-export async function emptyTheTrash(): Promise<ItemEntry[]> {
-  const left = await emptyTrash();
-  tell({ kind: "emptied", left });
-  if (left.length === 0) {
-    sayDone(EMPTIED);
-  } else {
-    sayNotDone({ zh: LEFT_IN_TRASH.zh(left.length), en: LEFT_IN_TRASH.en(left.length) });
+// Deletes for good the items of the trash named, as a question counted them, and no other; those
+// of them that stayed, as an item being read, are answered, and said.
+export async function deleteNamed(itemIds: readonly string[]): Promise<ItemEntry[]> {
+  const stayed = await deleteFromTrash([...itemIds]);
+  tell({ kind: "deletedEach", named: itemIds, stayed });
+  const deleted = itemIds.length - stayed.length;
+  const inTrash = stayed.filter((entry) => entry.trash !== null).length;
+  const left = stayed.length - inTrash;
+  if (stayed.length === 0) {
+    sayDone({ zh: DELETED_EACH.zh(deleted), en: DELETED_EACH.en(deleted) });
+    return stayed;
   }
-  return left;
+  const parts: Words[] = [
+    ...(deleted > 0
+      ? [{ zh: `${DELETED_EACH.zh(deleted)}；`, en: `${DELETED_EACH.en(deleted)}.` }]
+      : []),
+    ...(inTrash > 0 ? [{ zh: LEFT_IN_TRASH.zh(inTrash), en: LEFT_IN_TRASH.en(inTrash) }] : []),
+    ...(left > 0 ? [{ zh: LEFT_THE_TRASH.zh(left), en: LEFT_THE_TRASH.en(left) }] : []),
+  ];
+  sayNotDone({
+    zh: parts.map((part) => part.zh).join(SAID_APART.zh),
+    en: parts.map((part) => part.en).join(SAID_APART.en),
+  });
+  return stayed;
 }
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 // How many days an item has left in the trash, counted up: one deleted within the day has one
 // left.
-export function daysLeft(deleted: string, now: Date): number {
-  return Math.max(1, Math.ceil((Date.parse(deleted) - now.getTime()) / DAY_MS));
+export function daysLeft(expires: string, now: Date): number {
+  return Math.max(1, Math.ceil((Date.parse(expires) - now.getTime()) / DAY_MS));
 }

@@ -1,3 +1,4 @@
+import logging
 import shutil
 import sqlite3
 import time
@@ -6,7 +7,7 @@ from contextlib import closing
 from datetime import UTC, datetime, timedelta
 from http import HTTPStatus
 from pathlib import Path
-from threading import Event
+from threading import Event, Thread
 from typing import Any
 from uuid import uuid4
 
@@ -21,10 +22,25 @@ from infonium.anchor import Anchor
 from infonium.announcement import Announcement
 from infonium.chat import Answer, CitedSource, Turn
 from infonium.citing import Statement
-from infonium.deletion import SWEEP_INTERVAL, TrashSweeper
+from infonium.deletion import (
+    LIBRARY_DELETING,
+    SWEEP_INTERVAL,
+    Deletion,
+    Doomed,
+    TrashSweeper,
+    forget_rows,
+    release_table,
+)
 from infonium.digest import Digest, RecipeChoice
 from infonium.item_conversation import item_turns
-from infonium.library import LIBRARY_FILE, LOCAL_OWNER, Library
+from infonium.library import (
+    LIBRARY_FILE,
+    LOCAL_OWNER,
+    Item,
+    Library,
+    LibraryStore,
+    OwnerTransaction,
+)
 from infonium.library_conversation import library_turns
 from infonium.marks import TRASH_KEPT
 from infonium.recipe import DigestStyle
@@ -39,7 +55,7 @@ from tests.foldering import entries, made_folder, placed
 from tests.library_before_digest_styles import DATA_FOLDER
 from tests.library_before_pins import KEPT_FILE, OTHER_OWNER
 from tests.notebook import document_of, marked_view, phrase_passage, refusal, reread
-from tests.service import FILLER, SITE, App, article, as_owner
+from tests.service import FILLER, SITE, App, article, as_owner, new_owner
 from tests.subscribing import (
     admissions_ended,
     every_posting,
@@ -60,6 +76,7 @@ LATER = "later"
 ARCHIVE = "archive"
 ITEMS = "/api/items"
 TRASH = "/api/trash"
+DELETIONS = "/api/trash/deletions"
 # How long the trash's own deletions wait between rounds in a test that watches them go on.
 QUICK_SWEEPS = timedelta(seconds=0.05)
 SETTLE_SECONDS = 30
@@ -113,10 +130,16 @@ def entry_of(app: App, item: str) -> dict[str, Any]:
     return entry
 
 
-def marked(app: App, item: str, mark: str | None) -> dict[str, Any]:
-    entry: dict[str, Any] = answered(
+def marking(app: App, item: str, mark: str | None) -> dict[str, Any]:
+    # The item as marking it left it, and its marking as it was before.
+    answer: dict[str, Any] = answered(
         app.client.put(f"{ITEMS}/{item}/mark", json={"mark": mark}), f"marking an item {mark}"
     )
+    return answer
+
+
+def marked(app: App, item: str, mark: str | None) -> dict[str, Any]:
+    entry: dict[str, Any] = marking(app, item, mark)["entry"]
     return entry
 
 
@@ -204,16 +227,21 @@ def test_an_item_has_one_mark_at_most_and_marking_it_sees_it(app: App) -> None:
 
 
 def test_a_mark_is_put_back_exactly_as_it_was(app: App) -> None:
-    """Undo: putting an item's mark and when it was seen back gives the item exactly those,
-    an unseen item unseen again."""
+    """Undo: marking an item answers its mark and when it was seen as the service held them
+    before; putting those back gives the item exactly those, an unseen item unseen again."""
     item = app.read_page("marks-undone", article("Undone mark", (HARBOUR,)))
-    archived = marked(app, item, ARCHIVE)
-    later = marked(app, item, LATER)
+    first = marking(app, item, ARCHIVE)
+    assert first["before"] == {"mark": None, "seen": None}, (
+        f"marking an unmarked, unseen item does not answer it as it was: {first['before']}"
+    )
+    archived = first["entry"]
+    changed = marking(app, item, LATER)
+    assert changed["before"] == {"mark": archived["mark"], "seen": archived["seen"]}, (
+        f"marking an archived item does not answer it as the service held it: {changed['before']}"
+    )
+    later = changed["entry"]
     back = answered(
-        app.client.put(
-            f"{ITEMS}/{item}/marking", json={"mark": archived["mark"], "seen": archived["seen"]}
-        ),
-        "putting a mark back",
+        app.client.put(f"{ITEMS}/{item}/marking", json=changed["before"]), "putting a mark back"
     )
     assert (back["mark"], back["seen"]) == (archived["mark"], archived["seen"]), (
         f"a mark put back is not as it was: {back['mark']} after {later['mark']}"
@@ -248,7 +276,7 @@ def test_marks_and_the_trash_leave_folders_alone_and_restoring_brings_an_item_ba
         assert entry["trash"] is not None and entry["seen"] is not None, (
             "an item moved to the trash is not said to be there, or was not seen"
         )
-        assert instant(entry["trash"]["deleted"]) - instant(entry["trash"]["trashed"]) == (
+        assert instant(entry["trash"]["expires"]) - instant(entry["trash"]["trashed"]) == (
             TRASH_KEPT
         ), "an item in the trash is not to be deleted thirty days after it was moved there"
     assert timedelta(days=30) == TRASH_KEPT, "the trash keeps an item for another time than 30 days"
@@ -635,8 +663,8 @@ def test_deleting_an_item_for_good_leaves_nothing_of_it_and_everything_of_anothe
 
 def test_only_an_item_in_the_trash_that_is_not_being_read_is_deleted_for_good(app: App) -> None:
     """Requirement 8: deleting an item that is not in the trash, or whose reading is under way,
-    is refused, and emptying the trash leaves that one; once its reading has ended it is deleted;
-    a link to an item in the trash added again restores it."""
+    is refused, and deleting the items of the trash named leaves that one; once its reading has
+    ended it is deleted; a link to an item in the trash added again restores it."""
     kept = app.read_page("marks-not-trashed", article("Not in the trash", (HARBOUR,)))
     refused = app.client.delete(f"{ITEMS}/{kept}")
     assert refused.status_code == HTTPStatus.CONFLICT, (
@@ -653,9 +681,11 @@ def test_only_an_item_in_the_trash_that_is_not_being_read_is_deleted_for_good(ap
     assert underway.status_code == HTTPStatus.CONFLICT, (
         f"an item being read was deleted for good: {underway.status_code}"
     )
-    left = answered(app.client.delete(TRASH), "emptying the trash")
+    left = answered(
+        app.client.post(DELETIONS, json={"items": [held, other]}), "deleting the trash's items"
+    )
     assert [entry["id"] for entry in left] == [held], (
-        "emptying the trash did not delete what it could and leave the item being read"
+        "deleting the trash's items did not delete what it could and leave the item being read"
     )
     assert gone(app, other), "an item emptied from the trash is still found"
     app.site.held[name].set()
@@ -702,6 +732,264 @@ def test_an_item_in_the_trash_thirty_days_is_deleted_for_good_by_the_service_on_
     again = start_app(sweeper=sweeping(clock, SWEEP_INTERVAL))
     waited(lambda: gone(again, other), "the deletion as the service starts")
     assert timedelta(hours=1) == SWEEP_INTERVAL, "the trash is not looked at hourly"
+
+
+def test_only_the_items_named_are_deleted_from_the_trash(app: App) -> None:
+    """Requirement 7: the items of the trash that a question named are deleted for good, and no
+    other: not one the list did not show, as of another type, not one moved to the trash after
+    the question was asked, not one restored since, nor another owner's; the answer holds the
+    items named that the library still holds, as they are now."""
+    shown = app.read_page("marks-named-shown", article("Shown", (HARBOUR,)))
+    since = app.read_page("marks-named-since", article("Restored since", (LANTERN,)))
+    unshown = app.read_page("marks-named-unshown", article("Not shown", (LANTERN_AGAIN,)))
+    other = new_owner()
+    with as_owner(other):
+        theirs = app.read_page("marks-named-theirs", article("Theirs", (HARBOUR,)))
+        trashed(app, theirs)
+    for item in (shown, since, unshown):
+        trashed(app, item)
+    # The question names the first two, as a list of one type shows them; then, from another
+    # window, one of them is restored, and another item moved to the trash.
+    restored(app, since)
+    later = app.read_page("marks-named-later", article("Trashed later", (FILLER,)))
+    trashed(app, later)
+    stayed = answered(
+        app.client.post(DELETIONS, json={"items": [shown, since, theirs, "e" * 64]}),
+        "deleting the items of the trash named",
+    )
+    assert [(entry["id"], entry["trash"]) for entry in stayed] == [(since, None)], (
+        f"the answer does not hold the items named that stayed, as they are: {stayed}"
+    )
+    assert gone(app, shown), "an item named was not deleted for good"
+    assert not gone(app, since) and entry_of(app, since)["trash"] is None, (
+        "an item named but restored since was deleted, or moved back to the trash"
+    )
+    assert set(ids(app, TRASH)) == {unshown, later}, (
+        "an item of the trash that was not named was deleted for good"
+    )
+    with as_owner(other):
+        assert ids(app, TRASH) == [theirs], "another owner's item named was deleted for good"
+
+
+def test_an_item_restored_and_trashed_again_during_a_sweep_is_kept_its_time(
+    start_app: Callable[..., App], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Requirement 6: the service deletes an item only as it was in the trash when its time
+    there was found over: one restored and moved there again while a sweep deletes another is
+    kept its whole thirty days from then."""
+    clock = Clock(datetime.now(UTC))
+    app = start_app(sweeper=sweeping(clock, SWEEP_INTERVAL))
+    items = [
+        app.read_page("marks-race-first", article("First", (HARBOUR,))),
+        app.read_page("marks-race-second", article("Second", (LANTERN,))),
+    ]
+    moved = [instant(trashed(app, item)["trash"]["trashed"]) for item in items]
+    clock.move_to(max(moved) + TRASH_KEPT + timedelta(days=1))
+    forget = Deletion.forget
+    again: list[str] = []
+
+    def forgetting(deletion: Deletion, owner: str, doomed: Doomed) -> None:
+        # As the sweep deletes the first item it comes to, the reader restores the other and
+        # moves it to the trash again.
+        if not again:
+            [other] = [item for item in items if item != doomed.item_id]
+            again.append(other)
+            restored(app, other)
+            trashed(app, other)
+        forget(deletion, owner, doomed)
+
+    monkeypatch.setattr(Deletion, "forget", forgetting)
+    deleted_by_sweep = api.trash_sweeper().sweep()
+    [other] = again
+    assert not gone(app, other) and entry_of(app, other)["trash"] is not None, (
+        "an item restored and moved to the trash again during a sweep was deleted by it"
+    )
+    assert deleted_by_sweep == [item for item in items if item != other], (
+        f"the sweep did not delete the item whose time was over: {deleted_by_sweep}"
+    )
+
+
+def release_records(app: App) -> int:
+    with app.store.engine.connect() as connection:
+        return connection.execute(
+            sqlalchemy.select(sqlalchemy.func.count()).select_from(release_table)
+        ).scalar_one()
+
+
+def test_files_a_failed_release_left_are_released_by_the_next_sweep(
+    start_app: Callable[..., App], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Requirement 5: an item deleted for good whose files the disk refused to give up is
+    deleted all the same, and the next sweep of the trash releases its files."""
+    clock = Clock(datetime.now(UTC))
+    app = start_app(sweeper=sweeping(clock, SWEEP_INTERVAL))
+    item = app.read_page("marks-released-later", article("Released later", (HARBOUR,)))
+    snapshot = app.store.snapshot(snapshot_of(app, entry_of(app, item)["reading"]["document"]))
+    trashed(app, item)
+    release = LibraryStore.release_files
+    refusals = [OSError("the disk refuses to remove a file")]
+
+    def releasing(store: LibraryStore, snapshots: set[str], pictures: set[str]) -> None:
+        if refusals:
+            raise refusals.pop()
+        release(store, snapshots, pictures)
+
+    monkeypatch.setattr(LibraryStore, "release_files", releasing)
+    deleted(app, item)
+    assert gone(app, item) and snapshot.exists(), (
+        "an item whose files could not be released is not deleted, or its file went"
+    )
+    assert release_records(app) == 1, "the files left to release are not written down"
+    api.trash_sweeper().sweep()
+    assert not snapshot.exists(), "the next sweep did not release the files a failure left"
+    assert release_records(app) == 0, "files released are still written down to release"
+
+
+def test_one_items_failed_deletion_leaves_it_for_a_later_round_and_the_sweep_goes_on(
+    start_app: Callable[..., App],
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Requirement 6: an unforeseen failure of one item's deletion is logged with its cause, the
+    item stays in the trash for a later round, and the sweep goes on to the owner's other items
+    and to another owner's; once the failure is gone, a later round deletes the item."""
+    clock = Clock(datetime.now(UTC))
+    app = start_app(sweeper=sweeping(clock, QUICK_SWEEPS))
+    failing = app.read_page("marks-failing", article("Failing", (HARBOUR,)))
+    mine = app.read_page("marks-mine", article("Mine", (LANTERN,)))
+    other = new_owner()
+    with as_owner(other):
+        theirs = app.read_page("marks-theirs", article("Theirs", (HARBOUR,)))
+        moved = [instant(trashed(app, theirs)["trash"]["trashed"])]
+    moved += [instant(trashed(app, item)["trash"]["trashed"]) for item in (failing, mine)]
+    broken = Event()
+    broken.set()
+
+    def forgetting_rows(transaction: OwnerTransaction, item: Item) -> Any:
+        if broken.is_set() and item.id == failing:
+            raise RuntimeError("an unforeseen fault")
+        return forget_rows(transaction, item)
+
+    monkeypatch.setattr("infonium.deletion.forget_rows", forgetting_rows)
+
+    def theirs_gone() -> bool:
+        with as_owner(other):
+            return gone(app, theirs)
+
+    with caplog.at_level(logging.INFO, logger="infonium.deletion"):
+        clock.move_to(max(moved) + TRASH_KEPT)
+        waited(lambda: gone(app, mine) and theirs_gone(), "the deletion of the other items")
+        assert entry_of(app, failing)["trash"] is not None, (
+            "an item whose deletion failed left the trash"
+        )
+        logged = [
+            record
+            for record in caplog.records
+            if record.levelno == logging.ERROR and failing in record.getMessage()
+        ]
+        assert logged and logged[0].exc_info is not None, (
+            "a failed deletion is not logged as an error with its cause"
+        )
+        broken.clear()
+        waited(lambda: gone(app, failing), "the deletion of the item once its failure is gone")
+
+
+def test_a_file_two_owners_keep_goes_with_the_last_item_that_names_it(
+    start_app: Callable[..., App],
+) -> None:
+    """Requirement 5: the same page read by two owners is kept in one file; deleting one
+    owner's item for good keeps the file for the other, whose item reads as before; a sweep over
+    both owners deletes what is due of each, the file with the last item that names it."""
+    clock = Clock(datetime.now(UTC))
+    app = start_app(sweeper=sweeping(clock, SWEEP_INTERVAL))
+    other = new_owner()
+    mine = app.read_page("marks-shared", article("Shared", (HARBOUR,)))
+    kept = app.read_page("marks-mine-kept", article("Mine kept", (LANTERN,)))
+    with as_owner(other):
+        theirs = app.read_page("marks-shared", article("Shared", (HARBOUR,)))
+        their_document = entry_of(app, theirs)["reading"]["document"]
+        with app.store.library(other) as library:
+            their_snapshot = library.owned_document(their_document).snapshot
+    name = snapshot_of(app, entry_of(app, mine)["reading"]["document"])
+    assert name == their_snapshot, "the same page read by two owners is kept in two files"
+    snapshot = app.store.snapshot(name)
+    trashed(app, mine)
+    deleted(app, mine)
+    assert snapshot.exists(), "deleting one owner's item took the file another owner's names"
+    with as_owner(other):
+        source = app.client.get(f"{ITEMS}/{theirs}/source")
+        assert source.status_code == HTTPStatus.OK, (
+            f"the other owner's item lost its source: {source.status_code}"
+        )
+        moved = [instant(trashed(app, theirs)["trash"]["trashed"])]
+    moved.append(instant(trashed(app, kept)["trash"]["trashed"]))
+    clock.move_to(max(moved) + TRASH_KEPT)
+    assert set(api.trash_sweeper().sweep()) == {theirs, kept}, (
+        "a sweep over two owners did not delete what was due of each"
+    )
+    assert not snapshot.exists(), "the file went not with the last item that named it"
+
+
+def test_a_deletion_under_way_is_told_as_such(app: App, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Requirement 8: while an item of the owner's is being deleted for good, deleting another
+    is refused, told that an item of the library is being deleted, not that a question is being
+    answered."""
+    first = app.read_page("marks-under-way", article("Under way", (HARBOUR,)))
+    second = app.read_page("marks-waiting", article("Waiting", (LANTERN,)))
+    trashed(app, first)
+    trashed(app, second)
+    entered, ended = Event(), Event()
+
+    def held_rows(transaction: OwnerTransaction, item: Item) -> Any:
+        entered.set()
+        ended.wait(SETTLE_SECONDS)
+        return forget_rows(transaction, item)
+
+    monkeypatch.setattr("infonium.deletion.forget_rows", held_rows)
+    answers: list[httpx2.Response] = []
+    under_way = Thread(target=lambda: answers.append(app.client.delete(f"{ITEMS}/{first}")))
+    under_way.start()
+    try:
+        assert entered.wait(SETTLE_SECONDS), "the first deletion did not begin"
+        refused = app.client.delete(f"{ITEMS}/{second}")
+    finally:
+        ended.set()
+        under_way.join()
+    assert refused.status_code == HTTPStatus.CONFLICT, (
+        f"a deletion while another is under way was not refused: {refused.status_code}"
+    )
+    assert refused.json()["detail"] == LIBRARY_DELETING, (
+        f"a deletion refused while another is under way is told otherwise: {refused.text[:200]}"
+    )
+    assert [answer.status_code for answer in answers] == [HTTPStatus.NO_CONTENT]
+    assert gone(app, first) and not gone(app, second)
+
+
+def test_a_sweep_stops_between_items_once_the_service_stops(
+    start_app: Callable[..., App], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Requirement 6: a sweep under way as the service stops ends the deletion it is at, and
+    begins no other."""
+    clock = Clock(datetime.now(UTC))
+    app = start_app(sweeper=sweeping(clock, SWEEP_INTERVAL))
+    items = [
+        app.read_page(f"marks-stopping-{number}", article(f"Stopping {number}", (HARBOUR,)))
+        for number in range(3)
+    ]
+    moved = [instant(trashed(app, item)["trash"]["trashed"]) for item in items]
+    clock.move_to(max(moved) + TRASH_KEPT)
+    sweeper = api.trash_sweeper()
+    forget = Deletion.forget
+
+    def forgetting(deletion: Deletion, owner: str, doomed: Doomed) -> None:
+        forget(deletion, owner, doomed)
+        sweeper.stopped.set()
+
+    monkeypatch.setattr(Deletion, "forget", forgetting)
+    [deleted_first] = sweeper.sweep()
+    assert gone(app, deleted_first) and set(ids(app, TRASH)) == set(items) - {deleted_first}, (
+        "a sweep went on deleting after the service stopped"
+    )
 
 
 @pytest.fixture

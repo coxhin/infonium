@@ -939,9 +939,9 @@
       },
       "InTrash": {
         "properties": {
-          "deleted": {
+          "expires": {
             "format": "date-time",
-            "title": "Deleted",
+            "title": "Expires",
             "type": "string"
           },
           "trashed": {
@@ -952,7 +952,7 @@
         },
         "required": [
           "trashed",
-          "deleted"
+          "expires"
         ],
         "title": "InTrash",
         "type": "object"
@@ -1555,7 +1555,23 @@
         "title": "MarkKind",
         "type": "string"
       },
-      "MarkPutBack": {
+      "MarkedEntry": {
+        "properties": {
+          "before": {
+            "$ref": "#/components/schemas/Marking"
+          },
+          "entry": {
+            "$ref": "#/components/schemas/ItemEntry"
+          }
+        },
+        "required": [
+          "entry",
+          "before"
+        ],
+        "title": "MarkedEntry",
+        "type": "object"
+      },
+      "Marking": {
         "properties": {
           "mark": {
             "anyOf": [
@@ -1584,7 +1600,7 @@
           "mark",
           "seen"
         ],
-        "title": "MarkPutBack",
+        "title": "Marking",
         "type": "object"
       },
       "Media": {
@@ -3430,6 +3446,22 @@
           "blocks_to_translate"
         ],
         "title": "TranslationView",
+        "type": "object"
+      },
+      "TrashDeletion": {
+        "properties": {
+          "items": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "TrashDeletion",
         "type": "object"
       },
       "Turn": {
@@ -5838,7 +5870,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ItemEntry"
+                  "$ref": "#/components/schemas/MarkedEntry"
                 }
               }
             },
@@ -5906,7 +5938,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/MarkPutBack"
+                "$ref": "#/components/schemas/Marking"
               }
             }
           },
@@ -8565,36 +8597,6 @@
       }
     },
     "/api/trash": {
-      "delete": {
-        "operationId": "empty_trash_api_trash_delete",
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/ItemEntry"
-                  },
-                  "title": "Response Empty Trash Api Trash Delete",
-                  "type": "array"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/AccountRefusal"
-                }
-              }
-            },
-            "description": "Unauthorized"
-          }
-        },
-        "summary": "Empty Trash"
-      },
       "get": {
         "operationId": "list_trash_api_trash_get",
         "responses": {
@@ -8624,6 +8626,58 @@
           }
         },
         "summary": "List Trash"
+      }
+    },
+    "/api/trash/deletions": {
+      "post": {
+        "operationId": "delete_from_trash_api_trash_deletions_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TrashDeletion"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ItemEntry"
+                  },
+                  "title": "Response Delete From Trash Api Trash Deletions Post",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountRefusal"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete From Trash"
       }
     }
   }

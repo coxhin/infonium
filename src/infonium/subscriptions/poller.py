@@ -1,6 +1,7 @@
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from concurrent.futures import Future, ThreadPoolExecutor
+from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 from threading import Event, Lock
 from typing import Protocol
@@ -167,6 +168,13 @@ class Poller:
                     at=stop.at.isoformat(timespec="seconds"), kind=type(stop.fault).__name__
                 )
             ) from stop.fault
+
+    @contextmanager
+    def quiesced(self) -> Iterator[None]:
+        # While it is held, no subscription and no posting changes, and no posting is admitted:
+        # the turn, taken by a thread that holds nothing of the poller's.
+        with self.turn:
+            yield
 
     def stop_on(self, fault: BaseException) -> None:
         # The schedule stops on a fault: the watch ends at its next round, and every operation

@@ -59,7 +59,7 @@ import { useBrowsing, type Browsing } from "./browsing";
 import { usePreferencesKept } from "./preferences";
 import { ReaderPane } from "./readerpane";
 import { ReadItem, type ReadEntry } from "./reading";
-import { tellSeen, useMarksHeard } from "./readingmarks";
+import { deletesForGood, tellSeen, useMarksHeard } from "./readingmarks";
 import { EarlierLine, NOT_REREADING, type Rereading, type Revising } from "./revisions";
 import type { Seat } from "./seat";
 import { SettingsPage } from "./settingspage";
@@ -513,13 +513,9 @@ function ItemPane({
   // The item as a change of its marks or the trash, or its seeing, left it; deleted for good, the
   // reader goes to the trash's list, where it was.
   useMarksHeard((change) => {
-    const inTrash = entry.state === "ready" && entry.value.trash !== null;
     if ((change.kind === "changed" || change.kind === "seen") && change.entry.id === itemId) {
       replace(() => change.entry);
-    } else if (
-      (change.kind === "deleted" && change.itemId === itemId) ||
-      (change.kind === "emptied" && inTrash && !change.left.some((left) => left.id === itemId))
-    ) {
+    } else if (deletesForGood(change, itemId)) {
       moveSpace(readScopeAddress({ kind: "trash" }), "replace");
     }
   });

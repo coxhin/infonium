@@ -240,22 +240,24 @@ class ConversationBusy(Exception):
 class Answering:
     # The conversations that are answering a question now, each by a key of its own kind. A
     # conversation answers one question at a time and is not cleared meanwhile: a second
-    # question or a clearing is refused, not queued.
+    # question or a clearing is refused, not queued. Each claim says what holds it, as a deletion
+    # for good does, and a claim refused is told what holds the conversation.
     def __init__(self) -> None:
         self.turn = Lock()
-        self.answering: set[Hashable] = set()
+        self.answering: dict[Hashable, str] = {}
 
     @contextmanager
     def claimed(self, conversation: Hashable, busy: str) -> Iterator[None]:
+        # Busy is what a claim made meanwhile is told.
         with self.turn:
             if conversation in self.answering:
-                raise ConversationBusy(busy)
-            self.answering.add(conversation)
+                raise ConversationBusy(self.answering[conversation])
+            self.answering[conversation] = busy
         try:
             yield
         finally:
             with self.turn:
-                self.answering.remove(conversation)
+                del self.answering[conversation]
 
 
 def answer_rules(material: str, citing_rules: str) -> str:

@@ -17,7 +17,7 @@ import { ItemList } from "./itemlist";
 import { isOverruled, keyboardIsNowhere, useOnLanding } from "./keyboarding";
 import { addressLink, addressNow, readScopeAddress, useAddress } from "./links";
 import { LIST_INTERVAL_MS, useWatched, type Loaded, type Watched } from "./loading";
-import { useMarksHeard } from "./readingmarks";
+import { deletesForGood, useMarksHeard } from "./readingmarks";
 import type { SidebarLayout } from "./sidebarlayout";
 import {
   MEDIA_CHOICE_NAMES,
@@ -298,11 +298,7 @@ export function ListColumn({
       return;
     }
     const held = trash.loaded.state === "ready" ? trash.loaded.value : [];
-    openDeleted.current =
-      (change.kind === "deleted" && change.itemId === selected) ||
-      (change.kind === "emptied" &&
-        held.some((entry) => entry.id === selected) &&
-        !change.left.some((entry) => entry.id === selected));
+    openDeleted.current = selected !== undefined && deletesForGood(change, selected);
     switch (change.kind) {
       case "changed": {
         const { entry } = change;
@@ -317,9 +313,18 @@ export function ListColumn({
       case "deleted":
         trash.answer((before) => before.filter((other) => other.id !== change.itemId));
         break;
-      case "emptied":
-        trash.answer(() => change.left);
+      case "deletedEach": {
+        // Those named that the library still holds stay as they are now; the rest are gone.
+        const named = new Set(change.named);
+        const stayed = new Map(change.stayed.map((entry) => [entry.id, entry]));
+        trash.answer((before) =>
+          before.flatMap((entry) => {
+            const now = named.has(entry.id) ? stayed.get(entry.id) : entry;
+            return now !== undefined && now.trash !== null ? [now] : [];
+          }),
+        );
         break;
+      }
     }
   });
   const now = useNow();
@@ -462,6 +467,7 @@ export function ListColumn({
           {listsItems && inTrash && isRead && listedEntries.length > 0 && (
             <EmptyTrash
               itemIds={listedEntries.map((entry) => entry.id)}
+              media={media}
               onEmptied={() => heading.current?.focus()}
             />
           )}

@@ -147,6 +147,7 @@ from infonium.marks import (
     InTrash,
     ItemInTrash,
     Marked,
+    Marking,
     MarkKind,
     Marks,
     NotInTrash,
@@ -596,12 +597,17 @@ class MarkChoice(BaseModel):
     mark: MarkKind | None
 
 
-class MarkPutBack(BaseModel):
-    # An item's mark and when it was seen, as they were before an operation that a reader takes
-    # back: a mark with the time it was set, or none; and when the item was seen, or none where
-    # it was never seen.
-    mark: ReadingMark | None
-    seen: AwareDatetime | None
+class TrashDeletion(BaseModel):
+    # The items in the trash to delete for good, by their ids: those the question asked before
+    # it named, and no other.
+    items: list[str]
+
+
+class MarkedEntry(BaseModel):
+    # An item as marking it left it, and its marking as the service held it before, which taking
+    # the marking back puts back.
+    entry: ItemEntry
+    before: Marking
 
 
 class SpeakersView(BaseModel):
@@ -1463,7 +1469,7 @@ def item_entry(item_id: str, owner: Owner) -> ItemEntry:
 def see_item(item_id: str, owner: Owner) -> ItemEntry:
     # The reader has the item's document on show. The first time is kept as when the item was
     # seen; a later one changes nothing.
-    with library_store().transaction(owner) as transaction:
+    with library_store().write_transaction(owner) as transaction:
         seen = Library(transaction).see(item_id, datetime.now(UTC))
         placed = Folders(transaction).placed()
         marked = Marks(transaction).marked()
@@ -1471,21 +1477,21 @@ def see_item(item_id: str, owner: Owner) -> ItemEntry:
 
 
 @app.put("/api/items/{item_id}/mark", responses=NOT_IN_LIBRARY | IN_TRASH)
-def mark_item(item_id: str, choice: MarkChoice, owner: Owner) -> ItemEntry:
+def mark_item(item_id: str, choice: MarkChoice, owner: Owner) -> MarkedEntry:
     # Gives the item the mark chosen in place of the one it has, and takes it for seen; or
     # clears its mark, which leaves it as seen as it was. Marking it as it is marked already
     # keeps when it was marked. An item in the trash is refused.
     with library_store().write_transaction(owner) as transaction:
-        Marks(transaction).mark(item_id, choice.mark, datetime.now(UTC))
-        return entry_now(transaction, item_id)
+        before = Marks(transaction).mark(item_id, choice.mark, datetime.now(UTC))
+        return MarkedEntry(entry=entry_now(transaction, item_id), before=before)
 
 
 @app.put("/api/items/{item_id}/marking", responses=NOT_IN_LIBRARY | IN_TRASH)
-def put_back_marking(item_id: str, before: MarkPutBack, owner: Owner) -> ItemEntry:
+def put_back_marking(item_id: str, before: Marking, owner: Owner) -> ItemEntry:
     # Puts the item's mark and when it was seen back as they were before an operation that the
     # reader takes back, exactly as given. An item in the trash is refused.
     with library_store().write_transaction(owner) as transaction:
-        Marks(transaction).put_back(item_id, before.mark, before.seen)
+        Marks(transaction).put_back(item_id, before)
         return entry_now(transaction, item_id)
 
 
@@ -1527,21 +1533,28 @@ def list_trash(owner: Owner) -> list[ItemEntry]:
     # The items in the trash, the one moved there last first, each saying when the service
     # deletes it for good.
     with library_store().read_transaction(owner) as transaction:
-        library = Library(transaction)
-        marked = Marks(transaction).marked()
-        trashed = Marks(transaction).trashed()
+        listed = Library(transaction).seen_items()
         placed = Folders(transaction).placed()
-        return [entry_of(library.seen_as(library.item(item)), placed, marked) for item in trashed]
+        marked = Marks(transaction).marked()
+    held = {seen.item.id: seen for seen in listed if seen.item.id in marked.trash}
+    newest = sorted(held, key=lambda item_id: marked.trash[item_id].trashed, reverse=True)
+    return [entry_of(held[item_id], placed, marked) for item_id in newest]
 
 
-@app.delete("/api/trash")
-def empty_trash(owner: Owner) -> list[ItemEntry]:
-    # Deletes every item in the trash for good, as deleting each one does; an item that is being
-    # read, or about which a question is being answered, stays. The items left in the trash.
+@app.post("/api/trash/deletions")
+def delete_from_trash(named: TrashDeletion, owner: Owner) -> list[ItemEntry]:
+    # Deletes for good each item named that is in the trash, as deleting each one does; one that
+    # is being read, about which a question is being answered, or that is no longer in the trash
+    # stays, and an item not named, as one moved to the trash after the question was asked, is
+    # left alone. The items named that the library still holds, as they are now.
+    item_ids = list(dict.fromkeys(named.items))
+    deletion().delete_each(owner, item_ids)
     with library_store().read_transaction(owner) as transaction:
-        trashed = Marks(transaction).trashed()
-    deletion().delete_each(owner, trashed)
-    return list_trash(owner)
+        listed = Library(transaction).seen_items()
+        placed = Folders(transaction).placed()
+        marked = Marks(transaction).marked()
+    held = set(item_ids)
+    return [entry_of(seen, placed, marked) for seen in listed if seen.item.id in held]
 
 
 @app.get("/api/marked/{mark}")

@@ -7,7 +7,7 @@ from enum import StrEnum
 from hashlib import file_digest, sha256
 from pathlib import Path
 from tempfile import NamedTemporaryFile
-from typing import Annotated, Any, BinaryIO, Literal
+from typing import Annotated, Any, BinaryIO, Literal, overload
 
 import sqlalchemy
 import sqlite_vec
@@ -444,6 +444,7 @@ MEDIA_TYPE_PATH = field_path((Document, "media_type"))
 SPEAKERS_PATH = field_path((Document, "speakers"))
 BLOCKS_PATH = field_path((Document, "blocks"))
 SPEAKER_PATH = field_path((Paragraph, "speaker"))
+PICTURE_NAME_PATH = field_path((Figure, "picture"), (KeptPicture, "name"))
 document_snapshot = sqlalchemy.func.json_extract(document_table.c.body, SNAPSHOT_PATH)
 document_media_type = sqlalchemy.func.json_extract(document_table.c.body, MEDIA_TYPE_PATH)
 document_speakers = sqlalchemy.func.json_extract(document_table.c.body, SPEAKERS_PATH)
@@ -472,6 +473,10 @@ def timestamp_text(instant: datetime) -> str:
     return str(TIMESTAMP.dump_python(instant, mode="json"))
 
 
+@overload
+def kept_time(kept: str) -> datetime: ...
+@overload
+def kept_time(kept: str | None) -> datetime | None: ...
 def kept_time(kept: str | None) -> datetime | None:
     # A time as the library keeps it where there may be none: when an item was seen, where it
     # was, or when a note was pinned, where it is.
@@ -1160,24 +1165,36 @@ class LibraryStore:
     def release_files(self, snapshots: set[str], pictures: set[str]) -> None:
         # The files of sources and the pictures that the documents of an item deleted for good
         # named go, but those that a document of anyone's, or a reading under way, names still.
+        # The documents are read once for all the names: a figure's picture is named by it alone.
         # Its caller keeps every other change to the files and to what names them waiting
         # meanwhile.
+        block = sqlalchemy.func.json_each(document_table.c.body, BLOCKS_PATH).table_valued(
+            "value", joins_implicitly=True
+        )
+        picture_name = sqlalchemy.func.json_extract(block.c.value, PICTURE_NAME_PATH)
         with self.engine.begin() as connection:
-            for name in snapshots:
-                held = sqlalchemy.select(
-                    sqlalchemy.exists().where(document_snapshot == name)
-                    | sqlalchemy.exists().where(arrival_snapshot == name)
-                )
-                if not connection.execute(held).scalar_one():
-                    self.snapshot(name).unlink(missing_ok=True)
-            for name in pictures:
-                named = sqlalchemy.select(
-                    sqlalchemy.exists().where(
-                        sqlalchemy.func.instr(document_table.c.body, name) > 0
+            held_snapshots = set(
+                connection.execute(
+                    sqlalchemy.union(
+                        sqlalchemy.select(document_snapshot).where(
+                            document_snapshot.in_(snapshots)
+                        ),
+                        sqlalchemy.select(arrival_snapshot).where(arrival_snapshot.in_(snapshots)),
                     )
-                )
-                if not connection.execute(named).scalar_one():
-                    self.picture(name).unlink(missing_ok=True)
+                ).scalars()
+            )
+            held_pictures = set(
+                connection.execute(
+                    sqlalchemy.select(picture_name)
+                    .distinct()
+                    .select_from(document_table)
+                    .where(picture_name.in_(pictures))
+                ).scalars()
+            )
+        for name in snapshots - held_snapshots:
+            self.snapshot(name).unlink(missing_ok=True)
+        for name in pictures - held_pictures:
+            self.picture(name).unlink(missing_ok=True)
 
     def upload(self, item_id: str) -> Path:
         # Where an upload waits, under the id of its item, while its reading is under way.

@@ -1,18 +1,20 @@
 import time
 from collections.abc import Callable
+from datetime import UTC, datetime
 from http import HTTPStatus
 from pathlib import Path
 from typing import Any
 
 import pytest
-from playwright.sync_api import Browser, Page, ViewportSize, expect, sync_playwright
+from playwright.sync_api import Browser, Page, Route, ViewportSize, expect, sync_playwright
 
-from infonium.library import LOCAL_OWNER
+from infonium.document import PDF_MEDIA_TYPE, Paragraph, document_of
+from infonium.library import LOCAL_OWNER, Item, Link, Read, Settled, item_identity
 from tests.built_app import app_and_service, built_into, listening
 from tests.feed_standin import FeedStandin
 from tests.foldering import made_folder, placed
 from tests.notebook import passage
-from tests.service import App, keep_sources
+from tests.service import SITE, App, keep_sources
 from tests.subscribing import admissions_ended, page_posting, served_feed, subscribed
 from tests.test_notes import note_draft, note_of, written
 
@@ -24,7 +26,9 @@ from tests.test_notes import note_draft, note_of, written
 # row's ⋯ leaves every list it was in for 回收站's alone, and restored from there comes back as it
 # was; and one moved there by the reader's ⋯ is deleted for good by the trash's bar after a
 # question that names the note citing it, which still opens, its citation said to be of a deleted
-# source.
+# source. With the type 网页 chosen, the trash's press deletes the web pages its list shows and
+# asked of, once the notes citing them are found, and neither its PDF nor a page moved to the trash
+# from another window meanwhile.
 APP_PORT = 9073
 WINDOW = ViewportSize(width=1600, height=1000)
 # How long the page and the service may take to show and keep what a press changed.
@@ -46,6 +50,9 @@ LISTED_ITEMS = (
     "() => [...document.querySelectorAll('.library li[data-item]')].map((row) => row.dataset.item)"
 )
 TRASH_LIST = "#/read/trash"
+SHOWN = ("Quay log", "Pier log")
+UNSHOWN = "Tide tables"
+LATER_TRASHED = "Breakwater log"
 
 
 @pytest.fixture(scope="module")
@@ -260,6 +267,93 @@ def deletes_for_good_and_the_note_opens(
     )
 
 
+def kept_pdf(app: App, title: str) -> str:
+    # An item kept as a PDF's would be once read, made in the library itself, as no PDF is read.
+    now = datetime.now(UTC)
+    url = f"{SITE}/source/{title.replace(' ', '-')}.pdf"
+    item_id = item_identity(LOCAL_OWNER, url)
+    document = document_of(
+        item_id=item_id,
+        extractor="test",
+        snapshot="1" * 64,
+        media_type=PDF_MEDIA_TYPE,
+        blocks=[Paragraph(text=f"{title}: the tides of the week.", marks=[])],
+    )
+    reading = Read(title=title, document=document.id, attempt=Settled())
+    with app.store.library(LOCAL_OWNER) as library:
+        library.keep_item(Item(id=item_id, origin=Link(url=url), added=now, reading=reading))
+        library.keep_document(document, now)
+    return item_id
+
+
+def trashed_now(app: App, item: str) -> None:
+    response = app.client.put(f"/api/items/{item}/trash")
+    assert response.status_code == HTTPStatus.OK, f"an item was not trashed: {response.text}"
+
+
+def deletes_only_the_pages_shown_and_asked_of(page: Page, base: str, app: App) -> None:
+    kept = keep_sources(app.store, LOCAL_OWNER, [(title, BLOCKS) for title in SHOWN])
+    shown = [source.item for source in kept]
+    [later] = [
+        source.item for source in keep_sources(app.store, LOCAL_OWNER, [(LATER_TRASHED, BLOCKS)])
+    ]
+    unshown = kept_pdf(app, UNSHOWN)
+    for item in (*shown, unshown):
+        trashed_now(app, item)
+    page.goto(f"{base}/{TRASH_LIST}")
+    page.locator(f'.library li[data-item="{unshown}"]').wait_for()
+    page.locator(".media-choice label", has=page.locator('input[value="web"]')).click()
+    page.locator(f'.library li[data-item="{unshown}"]').wait_for(state="detached")
+    press = page.locator(".list-head .trash-empty")
+    expect(press, "the trash's press does not say what it deletes").to_have_text("删除这 2 个网页")
+    held: list[Route] = []
+
+    def notes_listed(url: str) -> bool:
+        return url.endswith("/api/notes")
+
+    def hold(route: Route) -> None:
+        held.append(route)
+
+    page.route(notes_listed, hold)
+    press.click()
+    question = page.get_by_role("dialog")
+    confirm = question.locator("button.danger")
+    expect(question, "the question does not wait for the notes").to_contain_text("正在查看")
+    expect(confirm, "the press deletes before the notes are found").to_have_attribute(
+        "aria-disabled", "true"
+    )
+    confirm.click(force=True)
+    page.wait_for_timeout(DRAWN_MILLISECONDS)
+    assert all(entry_of(app, item)["trash"] is not None for item in shown), (
+        "items were deleted before the notes citing them were found"
+    )
+    # Meanwhile, another window moves another page to the trash.
+    trashed_now(app, later)
+    for route in held:
+        route.continue_()
+    page.unroute(notes_listed)
+    expect(confirm, "the press stays still once the notes are found").to_have_attribute(
+        "aria-disabled", "false"
+    )
+    text = question.inner_text()
+    assert "这 2 个网页" in text and "清空" not in text, (
+        f"the question does not say what it deletes, or says the trash is emptied: {text}"
+    )
+    expect(confirm).to_have_text("删除这 2 个网页")
+    confirm.click()
+    assert "已永久删除 2 篇" in said(page), "the line does not say how many were deleted"
+
+    def statuses() -> set[int]:
+        return {app.client.get(f"/api/items/{item}").status_code for item in shown}
+
+    gone = within(SETTLE_SECONDS, statuses, lambda now: now == {HTTPStatus.NOT_FOUND})
+    assert gone == {HTTPStatus.NOT_FOUND}, f"a page shown and asked of was not deleted: {gone}"
+    assert entry_of(app, unshown)["trash"] is not None, "the PDF the list did not show was deleted"
+    assert entry_of(app, later)["trash"] is not None, (
+        "a page moved to the trash after the question was asked was deleted"
+    )
+
+
 def opened(browser: Browser, errors: list[str]) -> Page:
     page = browser.new_page(viewport=WINDOW)
     page.on("pageerror", lambda error: errors.append(str(error)))
@@ -295,6 +389,7 @@ def test_in_chrome_items_are_marked_undone_trashed_restored_and_deleted_for_good
             deletes_for_good_and_the_note_opens(
                 opened(browser, errors), base, app, source.item, note["id"]
             )
+            deletes_only_the_pages_shown_and_asked_of(opened(browser, errors), base, app)
         finally:
             browser.close()
     assert errors == [], f"the page failed: {errors}"

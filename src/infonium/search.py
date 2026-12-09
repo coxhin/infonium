@@ -1,7 +1,9 @@
 import logging
 import re
 from array import array
+from collections.abc import Iterator
 from concurrent.futures import Future, ThreadPoolExecutor
+from contextlib import contextmanager
 from enum import StrEnum
 from threading import Event, Lock
 from typing import Annotated
@@ -522,6 +524,13 @@ class BlockIndex:
         self.pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="indexer")
         # No worker runs until the index is resumed.
         self.worker: Future[None] = Future()
+
+    @contextmanager
+    def quiesced(self) -> Iterator[None]:
+        # While it is held, no document is taken into the index or out of it: the turn, taken by
+        # a thread that holds nothing of the index's.
+        with self.turn:
+            yield
 
     def resume(self) -> None:
         # An owner's part of the index that is not whole is built again from nothing.

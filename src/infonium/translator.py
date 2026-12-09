@@ -193,8 +193,16 @@ class Translator:
             blocks_to_translate=translated_numbers(document),
         )
 
+    @contextmanager
+    def quiesced(self) -> Iterator[None]:
+        # While it is held, no translation starts, keeps a block or stops: the turn, taken by a
+        # thread that holds nothing of the translator's.
+        with self.turn:
+            yield
+
     def end_runs(self, owner: str, documents: list[str]) -> None:
-        # The runs of the documents of an item deleted for good end. Called with the turn held.
+        # The runs of the documents of an item deleted for good end. Called with the translator
+        # quiesced.
         for (run_owner, document_id, _), ended in self.ends.items():
             if run_owner == owner and document_id in documents:
                 ended.set()

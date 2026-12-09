@@ -16,6 +16,7 @@ from hypothesis import given
 from hypothesis import strategies as st
 
 from infonium import api
+from infonium.deletion import release_table
 from infonium.library import LIBRARY_FILE, LOCAL_OWNER
 from infonium.marks import reading_mark_table, trash_table
 from infonium.note import deleted_citation_table, note_passage_table, note_pin_table, note_table
@@ -455,10 +456,12 @@ def test_a_library_kept_before_pins_opened_twice_is_as_it_was_opened_once(
         reading_mark_table.name,
         trash_table.name,
         deleted_citation_table.name,
+        release_table.name,
     }, (
         f"P5: opening a library kept before pins added other tables than the pins', the ways "
-        f"paused subscriptions resume with, the reading marks, the trash and the citations of "
-        f"deleted items: {sorted(set(once) - set(tables))}"
+        f"paused subscriptions resume with, the reading marks, the trash, the citations of "
+        f"deleted items and the files of deleted items left to release: "
+        f"{sorted(set(once) - set(tables))}"
     )
     assert {table: once[table] for table in tables} == tables, (
         "P5: opening a library kept before pins changed how one of its tables is defined"

@@ -1,8 +1,9 @@
 import logging
 import mimetypes
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from concurrent.futures import Future, ThreadPoolExecutor
+from contextlib import contextmanager
 from datetime import UTC, datetime
 from functools import cached_property, partial
 from pathlib import Path, PurePosixPath
@@ -437,6 +438,14 @@ class Intake:
         # read is not taken for reading a second time, a copy is not taken away from under a
         # reading, and a file is not taken away while a reading or a document comes to name it.
         self.turn = Lock()
+
+    @contextmanager
+    def quiesced(self) -> Iterator[None]:
+        # While it is held, no reading begins or ends, and no file kept of a source or a waiting
+        # copy is taken away or comes to be named: the turn, taken by a thread that holds nothing
+        # of the intake's.
+        with self.turn:
+            yield
 
     def begin_address(self, owner: str, origin: Link | Subscribed) -> Item:
         # A reading of what an address leads to: one a reader gave, or one a posting of a

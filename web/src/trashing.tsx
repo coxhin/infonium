@@ -4,6 +4,7 @@ import {
   readCitingNotes,
   requestReason,
   type ItemEntry,
+  type Media,
   type NoteEntry,
 } from "./client";
 import { KEEP } from "./commonwords";
@@ -12,13 +13,15 @@ import { noteLink } from "./links";
 import { Popup, useToggled, type Opening } from "./menu";
 import { noteName } from "./notelist";
 import { usePress } from "./pressing";
-import { daysLeft, deleteForGood, emptyTheTrash, restoreFromTrash } from "./readingmarks";
+import { daysLeft, deleteForGood, deleteNamed, restoreFromTrash } from "./readingmarks";
+import type { MediaChoice } from "./sidebarselection";
 import { toldDay, useNow } from "./when";
 import { useWords, type Say, type Words } from "./words";
 import "./trashing.css";
 
-// The trash, where the reading space shows it: the question asked before an item, or the whole
-// trash, is deleted for good, which names the notes that lose citations by it; 清空回收站; the bar
+// The trash, where the reading space shows it: the question asked before an item, or the items
+// the trash's list shows, are deleted for good, which names the notes that lose citations by it;
+// 清空回收站, or, while the list shows items of one type, the press that deletes those; the bar
 // over an item opened from the trash; and what the trash's list says of each item.
 
 export const DELETE_FOR_GOOD: Words = { zh: "永久删除", en: "Delete for good" };
@@ -55,6 +58,36 @@ const ASK_ALL: Words<(count: number) => string> = {
   en: (count) =>
     `Empty the trash? Its ${count === 1 ? "item goes" : `${count} items go`} with their text, files, digests, translations, highlights and conversations, and cannot be restored.`,
 };
+// The items of one type that the trash's list shows, as the press and the question count them,
+// in place of the whole trash, which they do not empty.
+const COUNTED: Record<Media, { zh: string; en: readonly [string, string] }> = {
+  web: { zh: "个网页", en: ["web page", "web pages"] },
+  pdf: { zh: "个 PDF", en: ["PDF", "PDFs"] },
+  recording: { zh: "段录音", en: ["recording", "recordings"] },
+};
+function deleteShown(media: Media): Words<(count: number) => string> {
+  const { zh, en } = COUNTED[media];
+  return {
+    zh: (count) => `删除这 ${count} ${zh}`,
+    en: (count) => (count === 1 ? `Delete this ${en[0]}` : `Delete these ${count} ${en[1]}`),
+  };
+}
+function askShown(media: Media): Words<(count: number) => string> {
+  const { zh, en } = COUNTED[media];
+  return {
+    zh: (count) =>
+      `永久删除回收站里这 ${count} ${zh}？${count === 1 ? "它" : "它们"}连同原文、文件、摘要、译文、高亮和对话都会删掉，不能恢复；其他类型的仍留在回收站里。`,
+    en: (count) =>
+      count === 1
+        ? `Delete this ${en[0]} in the trash for good? It goes with its text, files, digests, translations, highlights and conversation, and cannot be restored; items of other types stay in the trash.`
+        : `Delete these ${count} ${en[1]} in the trash for good? They go with their text, files, digests, translations, highlights and conversations, and cannot be restored; items of other types stay in the trash.`,
+  };
+}
+// What the press that deletes the items the trash's list shows says: 清空回收站 where the list
+// shows them all.
+function shownPress(media: MediaChoice, count: number, say: Say): string {
+  return media === "any" ? say(EMPTY_TRASH) : say(deleteShown(media))(count);
+}
 const LOOKING: Words = { zh: "正在查看引用它的笔记…", en: "Looking for notes that cite it…" };
 const LOOKING_ALL: Words = {
   zh: "正在查看引用它们的笔记…",
@@ -94,7 +127,7 @@ const NOTE_QUOTED: Words<(name: string) => string> = {
 
 // What the trash's list says of an item in place of where it came from.
 export function trashLine(trash: NonNullable<ItemEntry["trash"]>, now: Date, say: Say): string {
-  return say(TRASHED_ON)(toldDay(trash.trashed, now, say), daysLeft(trash.deleted, now));
+  return say(TRASHED_ON)(toldDay(trash.trashed, now, say), daysLeft(trash.expires, now));
 }
 
 // The notes named, each a link into the notes space.
@@ -120,10 +153,13 @@ type Citing =
   | { state: "unfound"; reason: string };
 
 // The notes that cite the items given, read as the question is asked: of one item, by the item;
-// of several, from the list of notes.
+// of several, from the list of notes. Other items given are looked for anew.
 function useCiting(itemIds: readonly string[]): Citing {
-  const [citing, setCiting] = useState<Citing>({ state: "looking" });
   const key = itemIds.join(" ");
+  const [citing, setCiting] = useState<{ key: string; citing: Citing }>({
+    key,
+    citing: { state: "looking" },
+  });
   useEffect(() => {
     let current = true;
     const [only] = itemIds;
@@ -134,14 +170,15 @@ function useCiting(itemIds: readonly string[]): Citing {
             notes.filter((note) => note.items.some((item) => itemIds.includes(item))),
           );
     reading.then(
-      (notes) => current && setCiting({ state: "found", notes }),
-      (error: unknown) => current && setCiting({ state: "unfound", reason: requestReason(error) }),
+      (notes) => current && setCiting({ key, citing: { state: "found", notes } }),
+      (error: unknown) =>
+        current && setCiting({ key, citing: { state: "unfound", reason: requestReason(error) } }),
     );
     return () => {
       current = false;
     };
   }, [key]);
-  return citing;
+  return citing.key === key ? citing.citing : { state: "looking" };
 }
 
 // What the question says of the notes that lose citations.
@@ -175,8 +212,10 @@ const PERIOD: Words = { zh: "。", en: ". " };
 
 // The question asked before items in the trash are deleted for good, in the place of what asked
 // it: what goes with them, and the notes that lose citations by it, each a link into the notes
-// space. 保留 holds the keyboard first. A refusal is said in the question, which stays for another
-// try.
+// space. The items are those it was asked of as it opened, which it counts, looks up the notes
+// of and deletes, and no other. 保留 holds the keyboard first; the press that deletes does nothing
+// until the notes are found, or could not be. A refusal is said in the question, which stays for
+// another try.
 export function DeleteQuestion({
   opening,
   asked,
@@ -184,42 +223,49 @@ export function DeleteQuestion({
   onLeave,
 }: {
   opening: Opening;
-  // One item, by its entry, or the whole trash, by the items in it.
-  asked: { kind: "one"; entry: ItemEntry; title: string } | { kind: "all"; itemIds: string[] };
-  // Deleted, with the items that stayed in the trash, as one being read.
-  onDeleted: (left: ItemEntry[]) => void;
+  // One item, by its entry, or the items the trash's list shows, by their ids, of the type it
+  // shows.
+  asked:
+    | { kind: "one"; entry: ItemEntry; title: string }
+    | { kind: "shown"; itemIds: string[]; media: MediaChoice };
+  // Deleted, with the items that stayed in the library, as one being read.
+  onDeleted: (stayed: ItemEntry[]) => void;
   onLeave: (refocus: boolean) => void;
 }) {
   const say = useWords();
   const { press, ask } = usePress();
-  const itemIds = asked.kind === "one" ? [asked.entry.id] : asked.itemIds;
+  const [itemIds] = useState(() => (asked.kind === "one" ? [asked.entry.id] : asked.itemIds));
+  const [media] = useState(() => (asked.kind === "one" ? "any" : asked.media));
   const citing = useCiting(itemIds);
   const waiting = press.state === "asking";
+  const looking = citing.state === "looking";
+  const pressSaid =
+    asked.kind === "one" ? say(DELETE_FOR_GOOD) : shownPress(media, itemIds.length, say);
   function deleting(): Promise<ItemEntry[]> {
-    return asked.kind === "one" ? deleteForGood(asked.entry).then(() => []) : emptyTheTrash();
+    return asked.kind === "one" ? deleteForGood(asked.entry).then(() => []) : deleteNamed(itemIds);
   }
   return (
-    <Popup
-      key="question"
-      opening={opening}
-      role="dialog"
-      label={say(asked.kind === "one" ? DELETE_FOR_GOOD : EMPTY_TRASH)}
-      onLeave={onLeave}
-    >
+    <Popup key="question" opening={opening} role="dialog" label={pressSaid} onLeave={onLeave}>
       <div className="delete-question">
         <p>
           {asked.kind === "one"
             ? say(ASK_ONE)(asked.title)
-            : say(ASK_ALL)(asked.itemIds.length)}
+            : media === "any"
+              ? say(ASK_ALL)(itemIds.length)
+              : say(askShown(media))(itemIds.length)}
         </p>
-        <CitingSaid citing={citing} several={asked.kind === "all"} />
+        <CitingSaid citing={citing} several={itemIds.length > 1} />
         <div className="choices">
           <button
             className="danger"
-            aria-disabled={waiting}
-            onClick={() => ask(deleting, onDeleted)}
+            aria-disabled={waiting || looking}
+            onClick={() => {
+              if (!looking) {
+                ask(deleting, onDeleted);
+              }
+            }}
           >
-            {say(waiting ? DELETING : asked.kind === "one" ? DELETE_FOR_GOOD : EMPTY_TRASH)}
+            {waiting ? say(DELETING) : pressSaid}
           </button>
           <button className="quiet" data-autofocus onClick={() => onLeave(true)}>
             {say(KEEP)}
@@ -236,21 +282,30 @@ export function DeleteQuestion({
   );
 }
 
-// 清空回收站, at the head of the trash's list, which asks first. What it could not delete, as an
-// item being read, is said by the line at the window's foot (readingmarks.ts). Emptied, the
-// keyboard goes where the list says.
-export function EmptyTrash({ itemIds, onEmptied }: { itemIds: string[]; onEmptied: () => void }) {
+// 清空回收站, at the head of the trash's list, or, while the list shows items of one type, the
+// press that deletes those: it asks first, of the items the list shows as it is pressed. What it
+// could not delete, as an item being read, is said by the line at the window's foot
+// (readingmarks.ts). Deleted, the keyboard goes where the list says.
+export function EmptyTrash({
+  itemIds,
+  media,
+  onEmptied,
+}: {
+  itemIds: string[];
+  media: MediaChoice;
+  onEmptied: () => void;
+}) {
   const say = useWords();
   const { control, opening, leave } = useToggled("right");
   return (
     <>
       <button className="danger trash-empty" aria-haspopup="dialog" {...control}>
-        {say(EMPTY_TRASH)}
+        {shownPress(media, itemIds.length, say)}
       </button>
       {opening !== undefined && (
         <DeleteQuestion
           opening={opening}
-          asked={{ kind: "all", itemIds }}
+          asked={{ kind: "shown", itemIds, media }}
           onDeleted={() => {
             leave(false);
             onEmptied();
@@ -282,7 +337,7 @@ export function TrashBar({
   const own = useRef<HTMLDivElement>(null);
   const { control, opening, leave } = useToggled("right");
   const notes = citing.state === "found" ? citing.notes : [];
-  const said = say(IN_TRASH)(daysLeft(trash.deleted, now));
+  const said = say(IN_TRASH)(daysLeft(trash.expires, now));
 
   function restore() {
     restoring.ask(
