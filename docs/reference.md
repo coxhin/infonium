@@ -29,7 +29,7 @@ A subscription follows a feed, RSS, Atom or JSON Feed, and reads its postings as
 
 A column beside the reader holds three tabs: the digest (摘要), a chat (对话), and a notebook (笔记). The keyboard enters the row of tabs on the tab chosen; there ← and → choose the tab before and after it, round from either end, and Home and End the first and the last, passing over 摘要 while no source is open. The citations of a digest are numbered from 1 through the whole digest, and those of an answer through the answer, in the order their passages are first cited; a passage cited again keeps its number. Beside the tabs stands the model that writes a digest, answers a question and translates one block again (↻); a press on it opens the choice, 摘要和对话的模型, among the same models as 翻译模型 below. A digest that is kept stays when another model is chosen, until it is written again (重新生成).
 
-In a wide window the press at the end of the reader's bar folds the column and unfolds it (收起右栏, 展开右栏), and the browser remembers which; until you choose, it is folded in a window narrower than 1200 pixels. Folded, it goes on working, and what opens something in it, as a highlight pressed or 批注, unfolds it. While the keyboard is in it, as in a question half asked, a window made narrower or wider leaves it open.
+In a wide window the press at the end of the reader's bar folds the column and unfolds it (收起右栏, 展开右栏), and the browser remembers which; until you choose, it is folded in a window narrower than 1200 pixels. Folded, it goes on working, and what opens something in it, as a highlight pressed or 批注, unfolds it. While the keyboard is in it, as in a question half asked, a window made narrower or wider leaves it open. In one column, at 1024 pixels wide and narrower, the column is a sheet at the window's foot instead ([The phone's sheets](#the-phones-sheets)).
 
 ### Digests
 
@@ -215,7 +215,7 @@ Beside the note, 引用的来源 lists the passages it cites by item: each item 
 
 A note is written in one place at a time. Open in the notebook and in the notes space, it is written where it is on show, and the other place says where it is being written. What was typed is handed in as the window's address changes, before the other space comes on show, so a jump, a switch of spaces or Back loses nothing; the note takes with it the cursor, where it was put in the text, and the line at the top of its view. It takes them once: opened again later, in either place, the note starts at its top.
 
-In one column the list stands alone until a note is opened. The note then fills the page, with 引用的来源 and 高亮 under it at the width of its words, and ← with the scope's name at the note's head returns to the list. The keyboard reaches the scopes, ＋ 新建, the box and the rows, the note's head, title, controls and text, and the tabs beside it and their entries, in that order. It enters the tabs on the tab chosen, and they answer ← and →, Home and End as the column beside the reader's do.
+In one column the list stands alone until a note is opened. The note then fills the page, with 引用的来源 and 高亮 in a sheet at the window's foot ([The phone's sheets](#the-phones-sheets)), and ← with the scope's name at the note's head returns to the list. The keyboard reaches the scopes, ＋ 新建, the box and the rows, the note's head, title, controls and text, and the sheet's handle, its tabs and their entries, in that order. It enters the tabs on the tab chosen, and they answer ← and →, Home and End as the column beside the reader's do.
 
 ### The sidebar
 
@@ -230,6 +230,18 @@ What you select is what the list column shows. 全部, 未分类 and a folder li
 At 1600 pixels wide and more the sidebar is a column of its own. Narrower, it folds to a rail with the mark, the press that unfolds it, a sign for each space, an open book for 阅读, a page with a pen for 笔记 and a feed's waves for 订阅, and 设置's gear at its foot. The sign of the space on show is lit, as the gear is on the settings page; a press on it opens the sidebar over the list column, or over the space's own content in the notes and subscriptions spaces, and Escape, a press elsewhere or a selection closes it; dragging over the rail opens it too. A press on another sign switches to that space. The reading space's sign carries the number of new items in every space, and the subscriptions space's sign the switch's red dot. At 1024 pixels and narrower, ☰ at the head of the list column, or of the notes or subscriptions space, opens it over the page. Ctrl+\ (⌘\ on a Mac) folds and unfolds it too. The browser remembers the selection, the media, the order, the folded folders and whether the sidebar is folded.
 
 For the keyboard the sidebar is a tree: ↑ and ↓ move, → unfolds a folder or goes into it, ← folds it or goes up, Enter and Space select, and Shift+F10 opens a row's menu, as Enter does on its ⋯, which Tab reaches. In a question such as 解散分类“…”？, Tab moves between its presses and Escape closes it. A field that asks for a name gives the keyboard back when you leave it by Enter or Escape. When a row goes while the keyboard is on it, the keyboard goes to where that row stands now, or to the row that stands in its place; when the subscription selected goes while the keyboard is in its list, to the row selected in its place. Where the row the keyboard is to go to is not drawn because the sidebar is folded, it goes to the rail's lit sign or to ☰, and Enter there opens the sidebar on that row. The page moves the keyboard only off something that went while the keyboard was on it: after a press of yours elsewhere, as in the reader's text, the keyboard stays where you put it.
+
+### The phone's sheets
+
+In one column the column beside the reader is a sheet held at the window's foot, over the text. It stands while an item is open, and while it shows a note or a highlight asked for with no item open, until it is collapsed. It stands on the bar of tabs at the window's foot where there is one, and otherwise at the window's foot, clear of a phone's home indicator. It opens collapsed to its bar, which names its tabs, 摘要, 对话 and 笔记. A name pressed there opens the sheet at half the window's height on that tab. Another name pressed changes the tab at the height the sheet is at, and the name on show pressed again collapses the sheet. At full height the sheet reaches up to just under the reader's head. In a window as low as a phone's held on its side, half height is higher, up to all but two lines under the head, so that the chat keeps room to ask in.
+
+The handle at the sheet's top, or its bar, dragged, moves the sheet with the finger. Let go, the sheet settles at the nearest height, or, flicked, at the next height the flick goes towards; dragged down from half height, it collapses. A press on the handle takes the sheet to the next height, round from full to collapsed, and ↑ and ↓ on the handle move it one height up and down. Escape collapses an open sheet and gives the keyboard back to what held it last outside the sheet, or to the item's heading. The bar's names say which tab they open and whether the sheet is open, the handle says the height the sheet is at, and a screen reader is told each height the sheet is taken to.
+
+Under the text the page leaves room for the sheet at half height, at full height too, so that the end of the text scrolls clear of the sheet and the text keeps its place while the sheet goes up and down. A citation pressed in the sheet, in a digest, an answer or a note under 笔记, brings a sheet at full height down to half, and the text above it scrolls to the passage, which glows there. What the browser brings into view by itself, as where the keyboard goes, and the page scrolled by Space or Page Down stop above the sheet.
+
+In the notes space the same sheet holds 引用的来源 and 高亮 while a note is open, and Escape gives the keyboard back to the note's text. A citation pressed in the note shows its passage in the sheet, under 引用的来源, at half height. A passage pressed there brings its citation in the note into view above the sheet, where it glows.
+
+In one column every menu, and every question asked before what cannot be undone, rises from the window's foot as an action sheet, over the page dimmed and over the bar of tabs. Its presses stand in one rounded group, under its name or the menu's own heading, a press that destroys in red; 取消 stands apart below. 取消, a press on the dimmed page and Escape close it and give the keyboard back to what opened it. The keyboard goes into it as it opens and stays there while it stands: Tab goes round a question's presses, and the arrows round a menu's rows. A choice that asks another, as 新建分类… under 移到分类…, shows it as the next action sheet. The questions a wide window asks in place of their press rise so too: a highlight's 移除, a conversation's 清空, 取消订阅 of a subscription or of the rows ticked, an invite's 撤销 and 丢掉并重新翻译. So does 删除 of a note in the notebook's list, which a wide window confirms by a second press. The sheets move sprung, and change at once where the system asks for reduced motion.
 
 ### The settings page
 
@@ -261,6 +273,8 @@ The English of the controls this reference names:
 | ↻ (one block translated again) | Translate this paragraph again |
 | 说话人 N, 说话人 · 修改名字, 其他声音 | Speaker N, Speakers · Change names, Other voices |
 | 摘要, 对话, 笔记 (the side column's tabs) | Digest, Chat, Notes |
+| 面板高度：收起、半高、全高 (the sheet's handle) | Panel height: collapsed, half height, full height |
+| 取消 (an action sheet's) | Cancel |
 | 收起右栏, 展开右栏 | Collapse side column, Expand side column |
 | 摘要和对话的模型 | Model for digests and chat |
 | ＋ 风格, 生成, 重新生成, 修改要求 | + Style, Write, Write again, Change instructions |
@@ -743,7 +757,6 @@ Many routes write a part of theirs into the host of their site's address (`https
 - The page reads the list of notes as it first needs it, as the notes space is first shown or an item first opened in the reading space, and again as the notebook's list comes on show and as the page comes back into view after it was hidden; neither the notes space coming on show again nor another item opened reads it, but where the list could not be read, the next item opened reads it again. A note written, pinned or removed in this tab shows at once in the notes space and in 被 N 篇笔记引用, but one changed in another tab or on another device only once the page reads the list again: until then the notes space lists it, and 被 N 篇笔记引用 counts it, as it was. The notes space's 高亮 reads the highlights as it is chosen, and again as the window comes back on show while the notes space is.
 - 换一篇 offers the twelve notes changed last; another note is chosen by opening it in the notebook's list.
 - A note taken from one place to the other opens with the same text at the top of its view, and with the cursor where the reader put it; where the two are of different widths the lines wrap differently, and the view may stand a line or two apart.
-- In one column, a citation pressed in a note scrolls the page down to its passage under the note.
 - A comment written from right to left stands aligned to the left in a note, as every paragraph of a note does, though on its highlight it stands to the right.
 - An address with Chinese text right after it, with no space between, takes that text into its link: `https://example.com/page中的说法。` links `https://example.com/page中的说法`. A Chinese full stop, comma or bracket ends it, and so does a closing quotation mark, ” or ’.
 - Text joined to an address of this machine, with no space between, stays text, a web address in it included: `http://localhost/x”和www.example.com` links nothing.
@@ -858,6 +871,14 @@ Many routes write a part of theirs into the host of their site's address (`https
 - The first opening of a library kept before folders notes each document's media type once: 0.34 s for 2,000 documents of 300 blocks (448 MB).
 - The sidebar was tried in Chrome and WebKit, touch only in emulation, in a window of 390 by 844 pixels, and with no screen reader.
 
+### The phone's sheets
+
+- The sheets and the action sheets were tried in WebKit as an iPhone 15 Pro, 393 by 659 pixels in Playwright, light and dark, in both interface languages, touch only in emulation and with no screen reader. A drag was made of the pointer events WebKit takes from a mouse, as Playwright moves no finger. There the sheet is 64 pixels high collapsed, 279.5 at half height and 559 at full.
+- Six drags of the handle, recorded in WebKit, drew no frame longer than 33 ms.
+- The page under an action sheet is not made inert: the keyboard stays in the sheet, but a screen reader's own cursor can leave it for the page under it.
+- A phone's own keyboard was not tried: it may cover the chat's box at the sheet's foot, or a field in an action sheet, as a new folder's name.
+- An action sheet opened in one column stays one while the window changes its size and stays one column; a window made wide closes it.
+
 ### The settings page
 
 - Another browser follows a choice when its page comes into view again, not while it stays in view.
@@ -871,8 +892,8 @@ Many routes write a part of theirs into the host of their site's address (`https
 
 - In English the reader's bar takes two rows in a window 480 pixels wide or narrower, as a phone's, because its English is wider than the window: the views above, the switch below, and Aa at their right. From 540 pixels up, and in Chinese at every width, it keeps one row.
 - In the wide layout, with the column beside the reader open, the reader's choices fit in English from 1207 pixels wide. At 1200 pixels, where the column opens by itself, 7 pixels of the last choice scroll out of sight within the bar; narrower, where the column is opened by hand, 27 pixels at 1180 and 107 at 1100.
-- On a phone in English the side column's tabs have 6 pixels at their sides instead of 15, and its fold 6 instead of 10, so that the model's name fits beside them.
-- The menu of other styles is about a quarter taller in English: 629 to 661 pixels, by the style on show, against 502 to 518 in Chinese. On a phone and in a window 1024 pixels wide it opens with about 380 and 430 pixels of room, and scrolls there in either language.
+- On a phone in English the side column's tabs have 6 pixels at their sides instead of 15, so that the model's name fits beside them.
+- The menu of other styles is about a quarter taller in English: 629 to 661 pixels, by the style on show, against 502 to 518 in Chinese. In one column it rises as an action sheet, which holds it whole: its group is 553 pixels high in Chinese and 583 in English as an iPhone 15 Pro, 393 by 659 pixels, where English leaves 8 pixels above it, and 521 and 617 in a window of 1024 by 768.
 - In English the chat quotes the titles of its sources with “ ”, where Chinese uses 《》.
 - A reason given when something fails, as a note not saved, a service out of reach or a folder gone, keeps the language it was given in when the interface language changes while it shows; the words around it change at once. The reason takes the new language the next time it is given: when you try again, or when infonium tries again by itself.
 - A network failure during an import is told in the browser's own words, Failed to fetch in Chrome and Load failed in Safari, in either language.
