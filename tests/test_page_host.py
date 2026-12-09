@@ -96,6 +96,20 @@ def test_the_page_host_is_told_by_its_name_however_a_request_spells_it(
         )
 
 
+@pytest.mark.parametrize("named", ["127.0.0.1:9977", "127.0.0.1", "127.0.0.1:80"])
+def test_a_page_host_given_with_a_port_is_told_by_its_name_alone(
+    app: App, monkeypatch: pytest.MonkeyPatch, named: str
+) -> None:
+    monkeypatch.setattr(api.settings, "page_origin", "http://127.0.0.1:9977")
+    item_id = app.read("/reader")
+    served_at = urlsplit(page_address(app, item_id))
+    on_page_host = {"host": named}
+    page = app.client.get(f"{served_at.path}?{served_at.query}", headers=on_page_host)
+    assert page.status_code == HTTPStatus.OK, f"the page host named {named} refused the page"
+    answer = app.client.get("/api/items", headers=on_page_host)
+    assert is_not_here(answer), f"the page host named {named} answered the app"
+
+
 @pytest.mark.parametrize("named", spellings(urlsplit(APP_ORIGIN).netloc))
 def test_the_apps_host_is_told_by_its_name_however_a_request_spells_it(
     apart: App, named: str
