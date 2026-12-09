@@ -101,8 +101,6 @@ SERVICE_WORKERS = (
 # How long that work may go on once the service has stopped and the test has let go of all it
 # held.
 WORK_END_SECONDS = 30.0
-# The variable of the environment that names a host of its own for the kept pages.
-PAGE_ORIGIN_SETTING = "INFONIUM_PAGE_ORIGIN"
 
 
 def service_work() -> set[threading.Thread]:
@@ -133,10 +131,9 @@ def pytest_runtest_setup(item: pytest.Item) -> None:
 
 @pytest.fixture(autouse=True)
 def no_page_host(monkeypatch: pytest.MonkeyPatch) -> None:
-    # The app's own host serves the kept pages, though the shell that runs the tests names a page
-    # host of its own: the service read it as it was imported, and a build of the app reads it.
-    # A test that needs one names it.
-    monkeypatch.delenv(PAGE_ORIGIN_SETTING, raising=False)
+    # The app's own host serves the kept pages, even where the shell that runs the tests names a
+    # page host of its own, which the service read once, as it was imported. A build of the app
+    # is told the page host it is built for (built_app.py), and a test that needs one names it.
     monkeypatch.setattr(api.settings, "page_origin", None)
 
 
