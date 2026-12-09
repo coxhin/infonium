@@ -219,12 +219,34 @@ def test_every_route_but_three_and_a_kept_page_needs_a_session_and_none_is_open_
         RefusalKind.NOT_SIGNED_IN,
     ), f"a route served under the root path {ROOT_PATH} is answered without a session"
     assert browser.get(SESSION).json() == {"kind": "signed_out"}, "nobody signed in is not told"
-    for method, path in api.OPEN_REQUESTS - {(method, SESSION) for method in api.SAFE_METHODS}:
+    for method, path in api.OPEN_REQUESTS:
         crossed = browser.request(method, path, headers={api.FETCH_SITE: "cross-site"})
         assert (crossed.status_code, crossed.json()["detail"]) == (
             HTTPStatus.FORBIDDEN,
             api.OTHER_SITE,
         ), f"{method} {path} asked by another site's page was not refused: {crossed.text}"
+
+
+def test_a_request_of_another_sites_page_is_refused_before_its_session_is_read_or_renewed(
+    served: Served,
+) -> None:
+    # As Safari asks for a picture of the app's that a kept page of the same site names, with the
+    # reader's cookie.
+    browser = served.browser()
+    signed_in(browser, ADMIN)
+    token = browser.cookies[SESSION_COOKIE]
+    last_used(served, token, datetime.now(UTC) - timedelta(hours=2))
+    pictured = {api.FETCH_SITE: "same-site", api.FETCH_MODE: "no-cors", api.FETCH_DEST: "image"}
+    refused = browser.get("/api/items", headers=pictured)
+    assert (refused.status_code, refused.json()["detail"]) == (
+        HTTPStatus.FORBIDDEN,
+        api.OTHER_SITE,
+    ), f"a picture asked by another site's page was answered {refused.status_code}"
+    assert "set-cookie" not in refused.headers, "a refused request gave its session again"
+    renewed = browser.get("/api/items")
+    assert SESSION_COOKIE in renewed.headers.get("set-cookie", ""), (
+        "a refused request wrote that its session was used"
+    )
 
 
 def test_what_one_account_keeps_and_asks_is_out_of_anothers_reach(
@@ -450,6 +472,11 @@ def test_the_session_is_carried_over_https_by_a_cookie_that_the_apps_own_host_al
     token = secure.cookies[SECURE_SESSION_COOKIE]
     assert secure.get("/api/items").status_code == HTTPStatus.OK, (
         "the secure cookie signs nobody in"
+    )
+    last_used(served, token, datetime.now(UTC) - timedelta(hours=2))
+    name, attributes = cookie_parts(secure.get("/api/items").headers["set-cookie"])
+    assert name == SECURE_SESSION_COOKIE and {"secure", "httponly", lasts} <= attributes, (
+        f"a session used over HTTPS after an hour is given again as {name} with {attributes}"
     )
     for base, given in (
         ("https://testserver", SESSION_COOKIE),

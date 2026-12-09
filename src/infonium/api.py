@@ -254,12 +254,18 @@ PASS_PARAMETER = "pass"
 # takes a fifth of a second to build.
 PAGES_KEPT = 8
 SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
+# What a browser tells of a request (Fetch Metadata): the site of the page that made it, and
+# whether it opens a page in a tab or a frame, a navigation, or puts it in a plugin's place.
 FETCH_SITE = "sec-fetch-site"
+FETCH_MODE = "sec-fetch-mode"
+FETCH_DEST = "sec-fetch-dest"
 SAME_ORIGIN = "same-origin"
 OWN_SITES = frozenset({SAME_ORIGIN, "none"})
+NAVIGATE = "navigate"
+IN_A_PLUGINS_PLACE = frozenset({"object", "embed"})
 ORIGIN = "origin"
 HOST = "host"
-OTHER_SITE = "only infonium's own page may change the library"
+OTHER_SITE = "only infonium's own page may ask this of infonium"
 NAMELESS_UPLOAD = "an uploaded file needs a name"
 OPENAI_LOGGER = "openai"
 NO_GLM_KEY = (
@@ -1160,15 +1166,30 @@ async def refuse_other_sites(
     # no leave from this service. A browser says which site a request comes from; where it
     # does not, which it does not over plain HTTP to a named host, the origin it names must
     # be this host. A client that is no browser names neither and is let through.
+    # Nor may such a page ask anything else of infonium, where its browser says so, but by a
+    # link followed or a frame opened here, or for a kept page: Safari sends the reader's cookie
+    # with a picture or a stylesheet that a kept page of this site asks for. It is refused before
+    # the gate, so that it renews no session.
     site = request.headers.get(FETCH_SITE)
     origin = request.headers.get(ORIGIN)
     if site is not None:
         foreign = site not in OWN_SITES
     else:
         foreign = origin is not None and urlsplit(origin).netloc != request.headers.get(HOST)
-    if request.method not in SAFE_METHODS and foreign:
+    if foreign and request.method not in SAFE_METHODS:
+        return refusal(HTTPStatus.FORBIDDEN, OTHER_SITE)
+    if site is not None and foreign and not navigated(request) and not asks_for_a_page(request):
         return refusal(HTTPStatus.FORBIDDEN, OTHER_SITE)
     return await answered(request)
+
+
+def navigated(request: Request) -> bool:
+    # A page opened in a tab or a frame, as a link followed is; one put in a plugin's place is
+    # no page the reader opened.
+    return (
+        request.headers.get(FETCH_MODE) == NAVIGATE
+        and request.headers.get(FETCH_DEST) not in IN_A_PLUGINS_PLACE
+    )
 
 
 # Added last, so that it stands in front of every other part of the service.

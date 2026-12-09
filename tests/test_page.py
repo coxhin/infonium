@@ -13,14 +13,16 @@ from datetime import UTC, datetime
 from functools import cache
 from html import escape, unescape
 from html.parser import HTMLParser
+from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from itertools import chain, count
 from pathlib import Path
 from threading import Thread
-from typing import ClassVar
+from typing import ClassVar, NamedTuple
 from urllib.parse import urljoin, urlsplit
 
 import pytest
+from fastapi.testclient import TestClient
 from hypothesis import HealthCheck, assume, example, given, settings
 from hypothesis import strategies as st
 from lxml import html
@@ -2346,16 +2348,34 @@ def app_modules() -> dict[str, tuple[bytes, dict[str, str]]]:
     return {f"/module/{name}": (text.encode(), script) for name, text in modules.items()}
 
 
+class Asked(NamedTuple):
+    # A request for the app's address of its session: whether it carried the reader's cookie,
+    # and what infonium answered it, its status and the reason it gave for a refusal.
+    carried: bool
+    status: int
+    refusal: str | None
+
+
+# What a browser tells infonium of the page a request comes from, which the pages server passes
+# on to the service with the request.
+TOLD_OF_THE_ASKER = re.compile(r"sec-fetch-.*|origin|cookie", re.IGNORECASE)
+ANSWERED_WITH_SESSION = Asked(carried=True, status=HTTPStatus.OK, refusal=None)
+REFUSED_AS_ANOTHER_SITES = (HTTPStatus.FORBIDDEN, api.OTHER_SITE)
+
+
 class Pages(BaseHTTPRequestHandler):
     # The page under each line of defence, by path, and frames for each: a bare one, and the
     # app's own, which gives the reader a session's cookie as the service does over HTTP. The
-    # app's address of its session tells whether a request carried that cookie, and keeps it.
+    # app's address of its session is infonium's: the request is passed on to the service, with
+    # what the browser told of it, and what it carried and was answered is kept.
     served: ClassVar[dict[str, tuple[bytes, dict[str, str]]]] = {}
-    sessions: ClassVar[list[bool]] = []
+    service: ClassVar[TestClient | None] = None
+    sessions: ClassVar[list[Asked]] = []
 
     def do_GET(self) -> None:
         path = urlsplit(self.path).path
         _, kind, *line = path.split("/")
+        status: int = HTTPStatus.OK
         if kind == "frame":
             content = (
                 f"<!DOCTYPE html><iframe id='page' src='/{line[0]}' "
@@ -2371,16 +2391,23 @@ class Pages(BaseHTTPRequestHandler):
                 "content-type": "text/html",
                 "set-cookie": f"{cookie}; SameSite={api.COOKIE_SITES}",
             }
-        elif path == api.SESSION_PATH:
+        elif path == api.SESSION_PATH and self.service is not None:
+            told = {
+                name: value
+                for name, value in self.headers.items()
+                if TOLD_OF_THE_ASKER.fullmatch(name)
+            }
+            answer = self.service.get(path, headers=told)
+            status = answer.status_code
+            refusal = answer.json()["detail"] if status >= HTTPStatus.BAD_REQUEST else None
             carried = f"{SESSION_COOKIE}=reader" in self.headers.get("cookie", "")
-            self.sessions.append(carried)
-            content = json.dumps({"signed_in": carried}).encode()
-            headers = {"content-type": "application/json"}
+            self.sessions.append(Asked(carried, status, refusal))
+            content, headers = answer.content, {"content-type": "application/json"}
         elif path in self.served:
             content, headers = self.served[path]
         else:
             content, headers = b"", {}
-        self.send_response(200 if content else 404)
+        self.send_response(status if content else HTTPStatus.NOT_FOUND)
         for name, value in headers.items():
             self.send_header(name, value)
         self.send_header("content-length", str(len(content)))
@@ -2749,12 +2776,14 @@ REACHED = """async (app) => {
 }"""
 
 
-def reaches_nothing_of_the_readers(app: App, browser: Browser) -> list[bool]:
+def reaches_nothing_of_the_readers(app: App, browser: Browser) -> list[Asked]:
     # In the page as it is served, and in the page without its policy, which leaves the sandbox
-    # of the frame alone between it and the app. Whether each request of the page's to the app
-    # carried the reader's cookie is told back.
+    # of the frame alone between it and the app. Each request of the page's to the app is told
+    # back, with whether it carried the reader's cookie; infonium refuses every one of them as
+    # another site's, before any part of it that would answer.
     Pages.served = served_under_each_line(app) | app_modules()
-    carried: list[bool] = []
+    Pages.service = app.client
+    asked: list[Asked] = []
     with listening(Pages, PAGES_PORT):
         for line, refused_by in (("all", "the policy"), ("page", "the sandbox")):
             Pages.sessions.clear()
@@ -2764,8 +2793,9 @@ def reaches_nothing_of_the_readers(app: App, browser: Browser) -> list[bool]:
             own = tab.evaluate("() => fetch('/api/session').then((answer) => answer.json())")
             reached = page_frame(tab, line).evaluate(REACHED, PAGES)
             tab.close()
-            assert own == {"signed_in": True} and Pages.sessions[0], (
-                "the app's own request carried no session, so the test proves nothing of the page"
+            assert own == {"kind": "single_user"} and Pages.sessions[0] == ANSWERED_WITH_SESSION, (
+                "the app's own request carried no session or was refused, so the test proves "
+                f"nothing of the page's: {Pages.sessions[:1]}"
             )
             where = f"with {refused_by} between the page and the app"
             assert reached["origin"] == "null", f"{where}, the page's origin is the app's"
@@ -2777,8 +2807,11 @@ def reaches_nothing_of_the_readers(app: App, browser: Browser) -> list[bool]:
                 assert reached[reach].startswith("refused: "), f"{where}, {reach}: {reached[reach]}"
             # The picture's request went at least, and any request the policy let through.
             assert len(Pages.sessions) >= 2, f"{where}, the page's requests did not go"
-            carried.extend(Pages.sessions[1:])
-    return carried
+            asked.extend(Pages.sessions[1:])
+    Pages.service = None
+    answered = [each for each in asked if (each.status, each.refusal) != REFUSED_AS_ANOTHER_SITES]
+    assert not answered, f"infonium answered the page's requests of the app: {answered}"
+    return asked
 
 
 @pytest.mark.chrome
@@ -2789,36 +2822,27 @@ def test_in_chrome_a_script_in_the_page_reaches_nothing_of_the_readers(
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(executable_path=chrome, chromium_sandbox=True)
         try:
-            carried = reaches_nothing_of_the_readers(app, browser)
+            asked = reaches_nothing_of_the_readers(app, browser)
         finally:
             browser.close()
-    assert not any(carried), f"the page's requests carried the reader's session: {carried}"
+    carried = [each for each in asked if each.carried]
+    assert not carried, f"the page's requests carried the reader's session: {carried}"
 
 
 @pytest.mark.webkit
 @pytest.mark.enable_socket
-def test_in_safaris_engine_a_script_in_the_page_reaches_nothing_of_the_readers(
+def test_in_safaris_engine_a_script_in_the_page_reaches_nothing_of_the_readers_though_it_is_sent(
     app: App, webkit: Browser
 ) -> None:
-    reaches_nothing_of_the_readers(app, webkit)
-
-
-@pytest.mark.webkit
-@pytest.mark.enable_socket
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "Playwright's WebKit sends a cookie of the app's, SameSite Lax or Strict, with a picture,"
-        " a stylesheet or a fetch that a page in the app's sandboxed frame asks of the app's"
-        " origin, which it takes for the same site as the window's; it tells the request"
-        " Sec-Fetch-Site: cross-site all the same. The page cannot read the answer."
-    ),
-)
-def test_in_safaris_engine_no_request_of_the_page_carries_the_readers_session(
-    app: App, webkit: Browser
-) -> None:
-    carried = reaches_nothing_of_the_readers(app, webkit)
-    assert not any(carried), f"the page's requests carried the reader's session: {carried}"
+    asked = reaches_nothing_of_the_readers(app, webkit)
+    # Playwright's WebKit sends a cookie of the app's, SameSite Lax or Strict, with a picture, a
+    # stylesheet or a fetch that a page in the app's sandboxed frame asks of the app's origin,
+    # which it takes for the same site as the window's. It tells the request
+    # Sec-Fetch-Site: cross-site all the same, by which infonium refuses it.
+    assert any(each.carried for each in asked), (
+        f"no request of the page's carried the reader's session: {asked}; WebKit no longer "
+        "sends it, and the reference's word on Safari should say so"
+    )
 
 
 def asks_infonium_for_nothing_of_an_uploaded_page(app: App, browser: Browser) -> None:
