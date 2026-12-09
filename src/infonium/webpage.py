@@ -314,9 +314,15 @@ def is_leftover(block: Block) -> bool:
 
 
 class PageText(BaseModel):
-    # What the extractor finds in a page, which may be nothing.
+    # What the extractor finds in a page, which may be nothing, and what the page says of
+    # itself where it says it: the site it belongs to, the day it was published (written as
+    # YYYY-MM-DD), the picture it is shown by where it is shared, and what it tells of itself.
     title: str
     blocks: list[Block]
+    site: str | None = None
+    published: str | None = None
+    picture: str | None = None
+    description: str | None = None
 
 
 def page_text(content: bytes, url: str) -> PageText:
@@ -332,7 +338,14 @@ def page_text(content: bytes, url: str) -> PageText:
     if not isinstance(extraction, Extraction):
         return PageText(title=url, blocks=[])
     blocks = [block for block in flowed_blocks(extraction.body) if not is_leftover(block)]
-    return PageText(title=extraction.title or url, blocks=blocks)
+    return PageText(
+        title=extraction.title or url,
+        blocks=blocks,
+        site=extraction.sitename or None,
+        published=extraction.date or None,
+        picture=extraction.image or None,
+        description=extraction.description or None,
+    )
 
 
 def extracted_text(text: PageText, url: str) -> Extracted:

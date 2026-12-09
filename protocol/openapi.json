@@ -168,6 +168,83 @@
         "title": "Answered",
         "type": "object"
       },
+      "ArticleLook": {
+        "properties": {
+          "address": {
+            "title": "Address",
+            "type": "string"
+          },
+          "host": {
+            "title": "Host",
+            "type": "string"
+          },
+          "kind": {
+            "const": "article",
+            "default": "article",
+            "title": "Kind",
+            "type": "string"
+          },
+          "lead": {
+            "title": "Lead",
+            "type": "string"
+          },
+          "picture": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Picture"
+          },
+          "published": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Published"
+          },
+          "site": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Site"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "words": {
+            "title": "Words",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "kind",
+          "address",
+          "host",
+          "title",
+          "site",
+          "published",
+          "lead",
+          "picture",
+          "words"
+        ],
+        "title": "ArticleLook",
+        "type": "object"
+      },
       "Awaited": {
         "properties": {
           "kind": {
@@ -682,6 +759,86 @@
         "title": "FolderView",
         "type": "object"
       },
+      "FollowableLook": {
+        "properties": {
+          "address": {
+            "title": "Address",
+            "type": "string"
+          },
+          "entries": {
+            "items": {
+              "$ref": "#/components/schemas/LatestEntry"
+            },
+            "title": "Entries",
+            "type": "array"
+          },
+          "folder": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Folder"
+          },
+          "following": {
+            "$ref": "#/components/schemas/Following"
+          },
+          "host": {
+            "title": "Host",
+            "type": "string"
+          },
+          "kind": {
+            "const": "followable",
+            "default": "followable",
+            "title": "Kind",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "subscribed": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Subscribed"
+          },
+          "way": {
+            "$ref": "#/components/schemas/Way"
+          }
+        },
+        "required": [
+          "kind",
+          "following",
+          "name",
+          "address",
+          "host",
+          "entries",
+          "way",
+          "folder",
+          "subscribed"
+        ],
+        "title": "FollowableLook",
+        "type": "object"
+      },
+      "Following": {
+        "enum": [
+          "site",
+          "podcast",
+          "channel",
+          "playlist"
+        ],
+        "title": "Following",
+        "type": "string"
+      },
       "Follows": {
         "enum": [
           "reads",
@@ -1182,6 +1339,37 @@
           "default"
         ],
         "title": "LanguagesView",
+        "type": "object"
+      },
+      "LatestEntry": {
+        "properties": {
+          "address": {
+            "title": "Address",
+            "type": "string"
+          },
+          "published": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Published"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "address",
+          "published"
+        ],
+        "title": "LatestEntry",
         "type": "object"
       },
       "Link": {
@@ -1970,6 +2158,48 @@
         "title": "PauseChoice",
         "type": "object"
       },
+      "PdfLook": {
+        "properties": {
+          "address": {
+            "title": "Address",
+            "type": "string"
+          },
+          "host": {
+            "title": "Host",
+            "type": "string"
+          },
+          "kind": {
+            "const": "pdf",
+            "default": "pdf",
+            "title": "Kind",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "size": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Size"
+          }
+        },
+        "required": [
+          "kind",
+          "address",
+          "host",
+          "name",
+          "size"
+        ],
+        "title": "PdfLook",
+        "type": "object"
+      },
       "Pinning": {
         "properties": {
           "pinned": {
@@ -2421,6 +2651,72 @@
           "style"
         ],
         "title": "RecipeChoice",
+        "type": "object"
+      },
+      "RecordingLook": {
+        "properties": {
+          "address": {
+            "title": "Address",
+            "type": "string"
+          },
+          "channel": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Channel"
+          },
+          "duration": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration"
+          },
+          "host": {
+            "title": "Host",
+            "type": "string"
+          },
+          "kind": {
+            "const": "recording",
+            "default": "recording",
+            "title": "Kind",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "size": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Size"
+          }
+        },
+        "required": [
+          "kind",
+          "address",
+          "host",
+          "name",
+          "size",
+          "duration",
+          "channel"
+        ],
+        "title": "RecordingLook",
         "type": "object"
       },
       "RefusalKind": {
@@ -3418,6 +3714,43 @@
           "attempt"
         ],
         "title": "Unread",
+        "type": "object"
+      },
+      "UntoldLook": {
+        "properties": {
+          "address": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Address"
+          },
+          "kind": {
+            "const": "untold",
+            "default": "untold",
+            "title": "Kind",
+            "type": "string"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "site_unknown": {
+            "title": "Site Unknown",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "kind",
+          "address",
+          "reason",
+          "site_unknown"
+        ],
+        "title": "UntoldLook",
         "type": "object"
       },
       "Upload": {
@@ -6425,6 +6758,154 @@
           }
         },
         "summary": "Languages Offered"
+      }
+    },
+    "/api/look": {
+      "get": {
+        "operationId": "look_at_api_look_get",
+        "parameters": [
+          {
+            "description": "A web address, with or without its scheme, an address written for a feed (feed:), or a route of RSSHub (rsshub://)",
+            "in": "query",
+            "name": "address",
+            "required": true,
+            "schema": {
+              "description": "A web address, with or without its scheme, an address written for a feed (feed:), or a route of RSSHub (rsshub://)",
+              "maxLength": 2000,
+              "minLength": 1,
+              "title": "Address",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "discriminator": {
+                    "mapping": {
+                      "article": "#/components/schemas/ArticleLook",
+                      "followable": "#/components/schemas/FollowableLook",
+                      "pdf": "#/components/schemas/PdfLook",
+                      "recording": "#/components/schemas/RecordingLook",
+                      "untold": "#/components/schemas/UntoldLook"
+                    },
+                    "propertyName": "kind"
+                  },
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ArticleLook"
+                    },
+                    {
+                      "$ref": "#/components/schemas/PdfLook"
+                    },
+                    {
+                      "$ref": "#/components/schemas/RecordingLook"
+                    },
+                    {
+                      "$ref": "#/components/schemas/FollowableLook"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UntoldLook"
+                    }
+                  ],
+                  "title": "Response Look At Api Look Get"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountRefusal"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Look At"
+      }
+    },
+    "/api/look/following": {
+      "get": {
+        "operationId": "look_at_following_api_look_following_get",
+        "parameters": [
+          {
+            "description": "A web address, with or without its scheme, an address written for a feed (feed:), or a route of RSSHub (rsshub://)",
+            "in": "query",
+            "name": "address",
+            "required": true,
+            "schema": {
+              "description": "A web address, with or without its scheme, an address written for a feed (feed:), or a route of RSSHub (rsshub://)",
+              "maxLength": 2000,
+              "minLength": 1,
+              "title": "Address",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "discriminator": {
+                    "mapping": {
+                      "followable": "#/components/schemas/FollowableLook",
+                      "untold": "#/components/schemas/UntoldLook"
+                    },
+                    "propertyName": "kind"
+                  },
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/FollowableLook"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UntoldLook"
+                    }
+                  ],
+                  "title": "Response Look At Following Api Look Following Get"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountRefusal"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Look At Following"
       }
     },
     "/api/models": {

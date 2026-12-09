@@ -6,7 +6,8 @@ import sys
 import time
 import traceback
 import urllib.request
-from collections.abc import Collection, Mapping
+from collections.abc import Collection, Iterator, Mapping
+from contextlib import contextmanager
 from enum import StrEnum
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -76,6 +77,20 @@ MEDIA_SITES = (
     "TedSeries",
     "ApplePodcasts",
     "Soundcloud",
+    "SoundcloudSet",
+    "SoundcloudUser",
+)
+# Of those, the extractors whose pages list recordings, of a channel, a playlist or a series,
+# where the others' pages are each one recording.
+MEDIA_LISTS = (
+    "YoutubeTab",
+    "BilibiliSpaceVideo",
+    "BilibiliCollectionList",
+    "BilibiliSeriesList",
+    "BilibiliFavoritesList",
+    "BilibiliPlaylist",
+    "TedPlaylist",
+    "TedSeries",
     "SoundcloudSet",
     "SoundcloudUser",
 )
@@ -380,6 +395,11 @@ def is_media_page(url: str) -> bool:
     return any(get_info_extractor(site).suitable(url) for site in MEDIA_SITES)
 
 
+def lists_recordings(url: str) -> bool:
+    # Whether an address is of a media page that lists recordings, as a channel's does.
+    return any(get_info_extractor(site).suitable(url) for site in MEDIA_LISTS)
+
+
 def tracks_in(tracks: dict[str, list[CaptionFile]], language: str) -> list[list[CaptionFile]]:
     # The tracks in one language, the one named exactly as it first.
     in_language = re.compile(
@@ -471,8 +491,8 @@ def fetched_parts(downloader: YoutubeDL, page_url: str, file: CaptionFile) -> li
     return vtt_parts(content, counts_from=0.0)
 
 
-def fetched_page(downloader: YoutubeDL, url: str) -> CompletedFetch:
-    found = downloader.extract_info(url, download=False)
+def checked_page(found: Mapping[str, Any], url: str) -> MediaPage:
+    # What yt-dlp found on a media page, where it is one recording that infonium fetches.
     if ENTRIES in found:
         raise UnreadableSource(f"{url} lists recordings; give the address of one of them")
     page = MediaPage.model_validate(found)
@@ -483,6 +503,12 @@ def fetched_page(downloader: YoutubeDL, url: str) -> CompletedFetch:
             f"{url} runs {page.duration / SECONDS_PER_HOUR:.1f} hours, and infonium fetches "
             f"recordings of up to {LONGEST_RECORDING_SECONDS / SECONDS_PER_HOUR:g} hours"
         )
+    return page
+
+
+def fetched_page(downloader: YoutubeDL, url: str) -> CompletedFetch:
+    found = downloader.extract_info(url, download=False)
+    page = checked_page(found, url)
     parts = [
         part for file in usable_captions(page)[:1] for part in fetched_parts(downloader, url, file)
     ]
@@ -498,23 +524,28 @@ def fetched_page(downloader: YoutubeDL, url: str) -> CompletedFetch:
     )
 
 
-def page_fetch(url: str, downloads: Path) -> CompletedFetch:
+@contextmanager
+def told_failures(downloader: HeldDownloader, url: str) -> Iterator[None]:
     # Where yt-dlp was refused a host as one off the public internet, the page led there, and
-    # the fetch fails as that, told by the address the reader gave, whatever yt-dlp made of it.
-    # Where yt-dlp itself failed and the proxy made no connection to a host, the fetch fails as
-    # that host not reached, and why.
-    with downloader_for(url, downloads) as downloader:
-        try:
-            return fetched_page(downloader, url)
-        except Exception as failure:
-            match downloader.refused():
-                case Refusal(kind=RefusalKind.NOT_PUBLIC):
-                    said = NOT_PUBLIC_SOURCE.format(source=url)
-                case Refusal() as refusal if not isinstance(failure, UnreadableSource):
-                    said = unreached_host(url, refusal)
-                case _:
-                    raise
-            raise UnreadableSource(said, UNREACHABLE.format(source=url)) from failure
+    # what yt-dlp does with it fails as that, told by the address the reader gave, whatever
+    # yt-dlp made of it. Where yt-dlp itself failed and the proxy made no connection to a host,
+    # it fails as that host not reached, and why.
+    try:
+        yield
+    except Exception as failure:
+        match downloader.refused():
+            case Refusal(kind=RefusalKind.NOT_PUBLIC):
+                said = NOT_PUBLIC_SOURCE.format(source=url)
+            case Refusal() as refusal if not isinstance(failure, UnreadableSource):
+                said = unreached_host(url, refusal)
+            case _:
+                raise
+        raise UnreadableSource(said, UNREACHABLE.format(source=url)) from failure
+
+
+def page_fetch(url: str, downloads: Path) -> CompletedFetch:
+    with downloader_for(url, downloads) as downloader, told_failures(downloader, url):
+        return fetched_page(downloader, url)
 
 
 def end_when_abandoned() -> None:

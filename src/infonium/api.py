@@ -9,6 +9,7 @@ from enum import StrEnum
 from functools import cache, partial
 from http import HTTPMethod, HTTPStatus
 from pathlib import PurePath
+from threading import Event
 from typing import Annotated, Any, Final, Literal
 from urllib.parse import urldefrag, urlsplit
 
@@ -142,6 +143,8 @@ from infonium.library_conversation import (
     library_shelf,
     library_turns,
 )
+from infonium.look import FollowingLook, Look, Looker
+from infonium.medialook import looked_apart
 from infonium.model_connection import Ending, Pace
 from infonium.note import (
     OPENING_CHARACTERS,
@@ -164,14 +167,14 @@ from infonium.preferences import (
 from infonium.reasons import kept_reason, told_reason
 from infonium.recipe import CUSTOM_DESCRIPTION, CUSTOM_NAME, RECIPES, DigestStyle
 from infonium.refinding import standing_in
-from infonium.revalidation import Revalidation
+from infonium.revalidation import CACHING, NOT_KEPT, Revalidation
 from infonium.revision import Revision, RevisionNumber, Revisions
 from infonium.search import BlockIndex, IndexFailed
 from infonium.settings import Settings
 from infonium.speakers.given import GivenNames
 from infonium.speakers.namer import AwaitedNames, Namer
 from infonium.speech import Recogniser
-from infonium.subscriptions.feed import UnreadableFeed
+from infonium.subscriptions.feed import ADDRESS_CHARACTERS, UnreadableFeed
 from infonium.subscriptions.poller import Poller, ScheduleStopped
 from infonium.subscriptions.program import discovered_apart, polled_apart
 from infonium.subscriptions.subscription import (
@@ -274,6 +277,10 @@ CHOSEN_MODEL = (
     "The model to ask, one of those GET /api/models offers; without one, the owner's preference"
     " for the operation"
 )
+LOOKED_ADDRESS = (
+    "A web address, with or without its scheme, an address written for a feed (feed:), or a"
+    " route of RSSHub (rsshub://)"
+)
 NAMES_BETWEEN = ", "
 # What an ASGI server's message says of itself, and the message that the connection is gone.
 MESSAGE_TYPE = "type"
@@ -358,6 +365,16 @@ def poller() -> Poller:
         clock=partial(datetime.now, UTC),
         interval=timedelta(minutes=settings.poll_minutes),
         watch=timedelta(seconds=WATCH_SECONDS),
+    )
+
+
+@cache
+def looker() -> Looker:
+    return Looker(
+        store=library_store(),
+        discovered=partial(discovered_apart, key=settings.rsshub_access_key),
+        media_looked=looked_apart,
+        rsshub=settings.rsshub_base_url,
     )
 
 
@@ -654,6 +671,10 @@ def reachable_model(name: str) -> str:
 # preference.
 ChosenModel = Annotated[
     Annotated[str, AfterValidator(offered_model)] | None, Query(description=CHOSEN_MODEL)
+]
+# An address a reader asks a look at, as long as an address a subscription keeps may be.
+LookedAddress = Annotated[
+    str, Query(min_length=1, max_length=ADDRESS_CHARACTERS, description=LOOKED_ADDRESS)
 ]
 
 
@@ -1176,12 +1197,12 @@ def questioned_item(item_id: str, owner: Owner) -> Iterator[Questioned]:
 QuestionedItem = Annotated[Questioned, Depends(questioned_item)]
 
 
-async def ended_on_leaving(request: Request, ending: Ending) -> None:
+async def ended_on_leaving(request: Request, end: Callable[[], None]) -> None:
     # The server says the connection is gone also once the response is complete, when ending
-    # the reply ends nothing.
+    # what answers ends nothing.
     while (await request.receive())[MESSAGE_TYPE] != DISCONNECT:
         pass
-    ending.end()
+    end()
 
 
 def chosen_answerer(preferences: OwnerPreferences, model: ChosenModel = None) -> LanguageModel:
@@ -1198,7 +1219,7 @@ async def answer_ending(request: Request) -> AsyncIterator[Ending]:
     # doing: the thread that writes the lines waits in a read of the model's reply, and only
     # cutting the reply's connection ends that wait.
     ending = Ending()
-    watching = asyncio.create_task(ended_on_leaving(request, ending))
+    watching = asyncio.create_task(ended_on_leaving(request, ending.end))
     try:
         yield ending
     finally:
@@ -1206,6 +1227,21 @@ async def answer_ending(request: Request) -> AsyncIterator[Ending]:
 
 
 AnswerEnding = Annotated[Ending, Depends(answer_ending)]
+
+
+async def look_given_up(request: Request) -> AsyncIterator[Event]:
+    # A look whose asker has left, as the add panel does when it is closed or asks of another
+    # address, is given up at once: the programs it waits on are ended, and its own fetch reads
+    # no further.
+    given_up = Event()
+    watching = asyncio.create_task(ended_on_leaving(request, given_up.set))
+    try:
+        yield given_up
+    finally:
+        watching.cancel()
+
+
+LookGivenUp = Annotated[Event, Depends(look_given_up)]
 
 
 def entry_of(seen: SeenItem, placed: Placed) -> ItemEntry:
@@ -1343,6 +1379,27 @@ def import_link(link: LinkImport, owner: Owner) -> ItemEntry:
     # A fragment names a place in a page, not another page.
     item = intake().begin_address(owner, Link(url=urldefrag(str(link.url)).url))
     return answered_entry(owner, item)
+
+
+@app.get("/api/look")
+def look_at(
+    address: LookedAddress, owner: Owner, given_up: LookGivenUp, response: Response
+) -> Look:
+    # What an address is, told as reading or subscribing to it would tell it: a web page, a PDF,
+    # a recording, a feed that can be followed, or nothing that infonium reads, and why. Nothing
+    # is kept of it, by the service or by the browser; a look whose asker leaves is given up.
+    response.headers[CACHING] = NOT_KEPT
+    return looker().look(owner, address, given_up)
+
+
+@app.get("/api/look/following")
+def look_at_following(
+    address: LookedAddress, owner: Owner, given_up: LookGivenUp, response: Response
+) -> FollowingLook:
+    # The feed that subscribing to an address would subscribe to: for a web page, that of its
+    # site, where the site keeps one. Nothing is kept of it.
+    response.headers[CACHING] = NOT_KEPT
+    return looker().following(owner, address, given_up)
 
 
 @app.post("/api/items/upload", responses=NAMELESS)
