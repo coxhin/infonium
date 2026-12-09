@@ -338,6 +338,11 @@ export function SubscriptionsSpace({
   // On the phone, whether rows are being chosen, on the second layer, while it is on show.
   const [selecting, setSelecting] = useState(false);
   const choosing = selecting && state.shown && layers?.layer === 2;
+  // 选择, and the first press of the head that stands in its place while rows are chosen: the
+  // keyboard goes from one to the other as the choosing starts and ends by a press or a key.
+  const selectPress = useRef<HTMLButtonElement>(null);
+  const cancelPress = useRef<HTMLButtonElement>(null);
+  const handedOver = useRef(false);
   // The address typed in the form that subscribes, kept while the form is closed.
   const typed = useState("");
   const [unplaced, setUnplaced] = useState<{ subscriptionId: string; text: string }>();
@@ -407,11 +412,64 @@ export function SubscriptionsSpace({
     }
   }, [choosing]);
 
-  function stopSelecting() {
+  function startSelecting() {
+    handedOver.current = true;
+    setSelecting(true);
+  }
+
+  function endChoosing() {
+    handedOver.current = true;
     setSelecting(false);
     setTicks({ scope: scopeNow, ids: NONE });
+  }
+
+  function stopSelecting() {
+    endChoosing();
     setSaid(undefined);
   }
+
+  // Started, the keyboard goes to the head's first press, 取消; ended by a press or a key, to 选择,
+  // or where the list holds no subscription any more, to the list's heading.
+  useLayoutEffect(() => {
+    if (!handedOver.current) {
+      return;
+    }
+    handedOver.current = false;
+    (choosing ? cancelPress.current : (selectPress.current ?? spaceHeading.current))?.focus();
+  }, [choosing]);
+
+  // Escape ends the choosing, but in a popup, which it closes, and in the question asked before the
+  // subscriptions chosen are removed, which it closes first.
+  useEffect(() => {
+    if (!choosing) {
+      return undefined;
+    }
+    const onKeyDown = (event: globalThis.KeyboardEvent) => {
+      const target = event.target;
+      if (
+        event.key !== "Escape" ||
+        event.defaultPrevented ||
+        (target instanceof Element && target.closest(".popup") !== null)
+      ) {
+        return;
+      }
+      event.preventDefault();
+      stopSelecting();
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [choosing]);
+
+  // The choosing ends once the list holds no subscription to choose, as after every one chosen
+  // was removed, resumed from the paused, or moved out of the folder listed; what was said of
+  // that stays.
+  const noneToChoose =
+    subscriptions.loaded.state === "ready" && !scopeWaits && inScope.length === 0;
+  useEffect(() => {
+    if (choosing && noneToChoose) {
+      endChoosing();
+    }
+  }, [choosing, noneToChoose]);
 
   // A subscription opened by its address leaves the form, and is shown in the table: the filter is
   // cleared where it would hide it.
@@ -632,7 +690,7 @@ export function SubscriptionsSpace({
         <div className="feeds-main">
           {choosing ? (
             <div className="layer-bar select-head">
-              <button className="quiet" onClick={stopSelecting}>
+              <button ref={cancelPress} className="quiet" onClick={stopSelecting}>
                 {say(CANCEL)}
               </button>
               <span className="select-count">{say(TICKED)(ticked.length)}</span>
@@ -647,7 +705,7 @@ export function SubscriptionsSpace({
           ) : (
             <LayerBar to="home">
               {inScope.length > 0 && (
-                <button className="quiet" onClick={() => setSelecting(true)}>
+                <button ref={selectPress} className="quiet" onClick={startSelecting}>
                   {say(SELECT)}
                 </button>
               )}

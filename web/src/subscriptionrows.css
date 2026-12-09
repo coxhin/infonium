@@ -135,7 +135,7 @@ a.row-fresh::before {
   background: var(--surface-2);
 }
 
-.select-bar .subscription-batch {
+.select-bar .subscription-batch:not(.confirm) {
   justify-content: space-around;
   padding: 0;
   background: none;

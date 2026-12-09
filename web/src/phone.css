@@ -202,8 +202,10 @@
 }
 
 /* The panes of a tab: one layer's on show, the others' cut to nothing, laid out as they were
-   inside, out of sight and out of reach, as a space hidden in one column is (spaces.css). The
-   layer that comes on show fades in. A space has layers on the phone alone. */
+   inside, out of sight and out of reach, as a space hidden in one column is (spaces.css). A pane
+   cut so clips what is placed by the window in it too, as the words only a screen reader hears
+   are, which would otherwise stretch the page under the layer on show. The layer that comes on
+   show fades in. A space has layers on the phone alone. */
 .space[data-space="read"][data-layer]:not([data-layer="1"]) > .phone-home,
 .space[data-space="read"][data-layer]:not([data-layer="add"]) > .import-layer,
 .space[data-space="read"][data-layer]:not([data-layer="2"]) > .library,
@@ -230,6 +232,7 @@
   padding: 0;
   border: 0;
   overflow: hidden;
+  contain: paint;
   visibility: hidden;
 }
 

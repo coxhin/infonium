@@ -263,7 +263,7 @@ The addresses are those of [Spaces and addresses](#spaces-and-addresses): `#/rea
 
 A jump from one tab to another switches to the tab of what it opens and puts that above the list it belongs to there: a posting pressed in a subscription's panel opens in 阅读 above its subscription's list, and 打开 ↗ beside a note opens its item above the list 阅读 keeps. ‹ then goes to that list, and Back to where the jump started. 去设置 opens the group 模型 in 设置.
 
-In 订阅's list, 选择 at its head puts a box beside each subscription; the head then says 已选 N 个, between 取消 and 全选. A bar in the tab bar's place holds 暂停, 移到分类…, 立即检查 and 取消订阅, which act on the subscriptions chosen as above the computer's table.
+In 订阅's list, 选择 at its head puts a box beside each subscription; the head then says 已选 N 个, between 取消 and 全选, and the keyboard goes to 取消. A bar in the tab bar's place holds 暂停, 移到分类…, 立即检查 and 取消订阅, which act on the subscriptions chosen as above the computer's table. 取消 or Escape ends the choosing, the keyboard back on 选择, and so does a list left with none to choose, as 已暂停 after the subscriptions in it were resumed.
 
 The keyboard reaches the tab bar after the layer on show. As a layer comes on show, the keyboard lands on its heading: a first layer's big title, a list's name, or ‹ at a note's head once the editor has drawn it. An item lands it on the item's heading once the reader has drawn it, and on ‹ until then. Back in 阅读's list it lands on the row of the item read last, where the list shows it, and else on the list's name. A screen reader hears ‹ as 返回“…”, with the name of the layer above. With accounts on, what each tab keeps is the account's, and is forgotten as the account signs out.
 

@@ -36,8 +36,9 @@
 }
 
 /* On the phone the spaces and the settings page are tabs, which follow one another in the page,
-   and a tab hidden takes no room of it: it is cut to nothing, laid out as it was inside. What
-   covers the window's head and foot there is told by the layer on show (phone.css). */
+   and a tab hidden takes no room of it: it is cut to nothing, laid out as it was inside, and clips
+   what is placed by the window in it too. What covers the window's head and foot there is told by
+   the layer on show (phone.css). */
 @media (width <= 64rem) {
   .app > .space {
     display: block;
@@ -46,5 +47,6 @@
   .app > .space[data-shown="false"] {
     height: 0;
     overflow: hidden;
+    contain: paint;
   }
 }
