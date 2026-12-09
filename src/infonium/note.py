@@ -1,4 +1,5 @@
 import json
+import re
 from collections.abc import Sequence
 from datetime import datetime
 from typing import Annotated, Self
@@ -15,6 +16,7 @@ from pydantic import (
 )
 from sqlalchemy.dialects import sqlite
 
+from infonium.document import LINE_BREAK
 from infonium.library import (
     Library,
     NotInLibrary,
@@ -39,6 +41,16 @@ MARKDOWN_CHARACTERS = 500_000
 # to show the note's first sentence without reading the whole note.
 OPENING_CHARACTERS = 240
 REPEATED_ID = "each passage of a note has an id of its own"
+# What a line of a note's Markdown says, as the editor shows it (web/src/notemarkdown.ts): a
+# link's words without where it leads, no marks of a block at its head, of emphasis or of code,
+# and the characters that &amp;, &lt; and &gt; stand for. A fence of code, a rule and an empty
+# paragraph say nothing.
+NOTE_LINK = re.compile(r"!?\[([^\]]*)\]\([^)]*\)")
+BLOCK_MARKERS = re.compile(r"^\s*(?:#{1,6}\s+|>\s*|[-+*]\s+|\d{1,9}[.)]\s+)*")
+INLINE_MARKS = re.compile(r"\\(.)|[`*_~]")
+ENTITIES = {"&amp;": "&", "&lt;": "<", "&gt;": ">"}
+ENTITY = re.compile("|".join(map(re.escape, ENTITIES)))
+SAYS_NOTHING = re.compile(r"^(?:```|---|&nbsp;)")
 # What the body of a note's passage is called where it is read beside the body of its note.
 PASSAGE_BODY = "passage_body"
 # Stored with every body, as the library's tables do. Form 1 of a note's row had no edition,
@@ -289,6 +301,21 @@ def listed_items(passages: str | None) -> list[str]:
         (place, item) for place, item in json.loads(passages or EMPTY_ARRAY)
     ]
     return list(dict.fromkeys(item for _, item in sorted(placed)))
+
+
+def line_words(line: str) -> str:
+    # What a line of a note's Markdown says, without its marks; nothing for a line that says
+    # nothing.
+    if SAYS_NOTHING.match(line.strip()):
+        return ""
+    words = BLOCK_MARKERS.sub("", NOTE_LINK.sub(r"\1", line), count=1)
+    words = INLINE_MARKS.sub(lambda marked: marked.group(1) or "", words)
+    return ENTITY.sub(lambda entity: ENTITIES[entity.group(0)], words).strip()
+
+
+def note_lines(markdown: str) -> list[str]:
+    # The lines of a note's Markdown that say something, as the editor shows them.
+    return [words for line in markdown.split(LINE_BREAK) if (words := line_words(line))]
 
 
 def missing_note(note_id: str) -> NotInLibrary:

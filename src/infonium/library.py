@@ -1045,11 +1045,12 @@ class LibraryStore:
 
     @contextmanager
     def every_owner(self) -> Iterator[AcrossOwners]:
-        # A reading of every owner's rows in one transaction, for the schedule of subscriptions,
-        # whose reads across owners are its only use: what is due, what waits to be admitted,
-        # whose poll is under way, and whether an item a subscription brought is being read.
+        # A reading of every owner's rows in one transaction, for the schedule of subscriptions
+        # and the worker that keeps the index of items and notes, whose reads across owners are
+        # its only uses: what is due, what waits to be admitted, whose poll is under way, whether
+        # an item a subscription brought is being read, and which changes wait to be indexed.
         # owners() would not do, for it names only those who hold an item, and a reader may
-        # subscribe before anything is read.
+        # subscribe, or write a note, before anything is read.
         with self.engine.begin() as connection:
             yield AcrossOwners(connection)
 

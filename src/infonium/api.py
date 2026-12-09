@@ -83,6 +83,11 @@ from infonium.document import (
     speaker_numbers,
 )
 from infonium.embedding import EmbeddingEngine
+from infonium.finding.finder import FOUND_PER_PAGE, MOST_FOUND, Finder, FindingFailed
+from infonium.finding.found import Findings, FoundItem, FoundNote, FoundPassage
+from infonium.finding.hits import MarkedText
+from infonium.finding.index import Holder
+from infonium.finding.ranking import Sought
 from infonium.folder import (
     Folder,
     FolderDraft,
@@ -166,7 +171,7 @@ from infonium.recipe import CUSTOM_DESCRIPTION, CUSTOM_NAME, RECIPES, DigestStyl
 from infonium.refinding import standing_in
 from infonium.revalidation import Revalidation
 from infonium.revision import Revision, RevisionNumber, Revisions
-from infonium.search import BlockIndex, IndexFailed
+from infonium.search import BlockIndex, IndexFailed, SearchQuery
 from infonium.settings import Settings
 from infonium.speakers.given import GivenNames
 from infonium.speakers.namer import AwaitedNames, Namer
@@ -275,6 +280,8 @@ CHOSEN_MODEL = (
     " for the operation"
 )
 NAMES_BETWEEN = ", "
+# The longest query a search takes, in characters.
+QUERY_CHARACTERS = 200
 # What an ASGI server's message says of itself, and the message that the connection is gone.
 MESSAGE_TYPE = "type"
 DISCONNECT = "http.disconnect"
@@ -374,6 +381,11 @@ def block_index() -> BlockIndex:
 
 
 @cache
+def finder() -> Finder:
+    return Finder(store=library_store())
+
+
+@cache
 def account_store() -> AccountStore:
     return AccountStore(settings.data_dir)
 
@@ -459,12 +471,14 @@ async def running(service: FastAPI) -> AsyncIterator[None]:
     intake().resume()
     translator().resume()
     block_index().resume()
+    finder().resume()
     poller().start()
     yield
     # The poller hands postings to the intake, so it stops first, and the library is closed
     # last.
     poller().close()
     block_index().close()
+    finder().close()
     intake().close()
     namer().close()
     translator().close()
@@ -783,6 +797,30 @@ class ItemHighlights(BaseModel):
     highlights: list[HighlightView]
 
 
+class FoundItemView(Tagged):
+    # An item that a search found: what it is read as, its title with the words of the query
+    # marked in it, where it came from, when it was added, and the passage that holds the words
+    # best, none where its title alone holds them all.
+    kind: Literal[Holder.ITEM] = Holder.ITEM
+    id: str
+    media: Media | None
+    title: MarkedText
+    origin: Origin
+    added: AwareDatetime
+    passage: FoundPassage | None
+
+
+class FindingsView(BaseModel):
+    # A page of what a search found, best first, with how many items and notes it found in all,
+    # whether more follow the page, and whether a part of the library is not searched yet, as
+    # one kept before there was a search is not while its index is built.
+    building: bool
+    items: int
+    notes: int
+    found: list[Annotated[FoundItemView | FoundNote, Field(discriminator="kind")]]
+    more: bool
+
+
 class NoteEntry(BaseModel):
     # A note as a list of notes shows it: what it is called, how its Markdown begins, when it
     # was first written and last changed, when it was pinned, and the items its passages lie in.
@@ -914,6 +952,7 @@ app.add_exception_handler(UnreadableFeed, failed(HTTPStatus.BAD_REQUEST))
 app.add_exception_handler(ScheduleStopped, explained(HTTPStatus.SERVICE_UNAVAILABLE))
 app.add_exception_handler(FolderNameTaken, explained(HTTPStatus.CONFLICT))
 app.add_exception_handler(FollowsSubscription, explained(HTTPStatus.CONFLICT))
+app.add_exception_handler(FindingFailed, explained(HTTPStatus.SERVICE_UNAVAILABLE))
 
 
 def told_problem(problem: dict[str, Any], owner: str | None) -> dict[str, Any]:
@@ -1840,6 +1879,31 @@ def note_entry(listing: NoteListing) -> NoteEntry:
     )
 
 
+def found_view(found: FoundItem | FoundNote) -> FoundItemView | FoundNote:
+    match found:
+        case FoundItem():
+            return FoundItemView(
+                id=found.id,
+                media=media_of(found.media_type),
+                title=found.title,
+                origin=found.origin,
+                added=found.added,
+                passage=found.passage,
+            )
+        case _:
+            return found
+
+
+def findings_view(findings: Findings) -> FindingsView:
+    return FindingsView(
+        building=findings.building,
+        items=findings.items,
+        notes=findings.notes,
+        found=[found_view(found) for found in findings.found],
+        more=findings.more,
+    )
+
+
 @app.get("/api/items/{item_id}/highlights", responses=NOT_IN_LIBRARY)
 def item_highlights(item_id: str, owner: Owner) -> list[HighlightView]:
     # The highlights of an item: first those that stand in the document it holds now, in the
@@ -1941,6 +2005,23 @@ def pin_note(note_id: str, pinning: Pinning, owner: Owner) -> NoteEntry:
 def remove_note(note_id: str, owner: Owner) -> None:
     with library_store().transaction(owner) as transaction:
         Notes(transaction).remove(note_id)
+
+
+@app.get("/api/search", responses=UNREACHABLE)
+def search_library(
+    query: Annotated[SearchQuery, Query(max_length=QUERY_CHARACTERS)],
+    owner: Owner,
+    preferences: OwnerPreferences,
+    kind: Sought = Sought.ALL,
+    offset: Annotated[int, Query(ge=0)] = 0,
+    limit: Annotated[int, Query(ge=1, le=MOST_FOUND)] = FOUND_PER_PAGE,
+) -> FindingsView:
+    # A page of the owner's items, notes or both that hold every word of the query between
+    # their titles, their text and their translations into the reading language, best first:
+    # those whose title holds every word, then by how many of the words they hold and how rare
+    # those are, a title's above a text's, then the one added or changed last.
+    language = reading_language(preferences.reading_language).name
+    return findings_view(finder().search(owner, query, kind, language, offset, limit))
 
 
 def folder_view(folder: Folder) -> FolderView:
