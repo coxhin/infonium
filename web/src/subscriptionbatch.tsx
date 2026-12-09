@@ -9,7 +9,7 @@ import {
 } from "./client";
 import { KEEP, MOVE_TO_FOLDER } from "./commonwords";
 import type { Placer } from "./folders";
-import { openingAt, useClosedOutOfSight, type Opening } from "./menu";
+import { openingAt, RisenQuestion, useClosedOutOfSight, type Opening } from "./menu";
 import { PlaceMenu } from "./placemenu";
 import {
   CHECK_NOW,
@@ -21,6 +21,7 @@ import {
 } from "./subscriptioncontrols";
 import { isPaused } from "./subscriptionscope";
 import { isGone } from "./subscriptionstate";
+import { useOneColumn } from "./windowwidth";
 import { ENGLISH_LIST, useWords, type Say, type Words } from "./words";
 import "./subscriptionbatch.css";
 
@@ -174,7 +175,8 @@ function commonFolder(
 // one subscription's does, saying how many go and what goes with them. Each press is sent for
 // every one of them, four at a time at most; those it was done to are unticked, and what it did is
 // said, and where it failed for some, which and why, and those stay ticked; one found gone, removed
-// meanwhile, is said to be no longer there, and leaves.
+// meanwhile, is said to be no longer there, and leaves. The question stands in the place of the
+// presses, or in one column in an action sheet over them.
 export function SubscriptionBatch({
   ticked,
   folders,
@@ -202,6 +204,7 @@ export function SubscriptionBatch({
   const [moving, setMoving] = useState<Opening>();
   const offer = useRef<HTMLButtonElement>(null);
   const askId = useId();
+  const oneColumn = useOneColumn();
   const resume = ticked.length > 0 && ticked.every(isPaused);
   const current = commonFolder(ticked, folders);
   // Only the question goes: the rows stay ticked.
@@ -312,8 +315,12 @@ export function SubscriptionBatch({
     requestAnimationFrame(() => offer.current?.focus());
   }
 
-  if (asking) {
-    const [one] = ticked;
+  const [one] = ticked;
+  const asked =
+    ticked.length === 1 && one !== undefined
+      ? say(ASKED_OF_ONE)(one.title) + say(WHAT_GOES)
+      : say(ASKED_OF_SEVERAL)(ticked.length);
+  if (asking && !oneColumn) {
     return (
       <div
         className="subscription-batch confirm"
@@ -326,11 +333,7 @@ export function SubscriptionBatch({
           }
         }}
       >
-        <p id={askId}>
-          {ticked.length === 1 && one !== undefined
-            ? say(ASKED_OF_ONE)(one.title) + say(WHAT_GOES)
-            : say(ASKED_OF_SEVERAL)(ticked.length)}
-        </p>
+        <p id={askId}>{asked}</p>
         <span className="confirm-choices">
           <button className="danger" aria-disabled={working} onClick={remove}>
             {say(working ? UNSUBSCRIBING : UNSUBSCRIBE)}
@@ -374,6 +377,20 @@ export function SubscriptionBatch({
         <span className="batch-working" role="status">
           {say(WORKING)}
         </span>
+      )}
+      {asking && (
+        <RisenQuestion
+          opener={offer}
+          label={say(UNSUBSCRIBE)}
+          onLeave={(refocus) => (refocus ? cancel() : setAsking(false))}
+        >
+          <p>{asked}</p>
+          <div className="choices">
+            <button className="danger" aria-disabled={working} onClick={remove}>
+              {say(working ? UNSUBSCRIBING : UNSUBSCRIBE)}
+            </button>
+          </div>
+        </RisenQuestion>
       )}
       {moving !== undefined && (
         <PlaceMenu

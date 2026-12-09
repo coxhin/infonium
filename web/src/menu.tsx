@@ -8,9 +8,13 @@ import {
   type KeyboardEvent,
   type MouseEvent,
   type ReactNode,
+  type RefObject,
 } from "react";
 import { createPortal } from "react-dom";
+import { CANCEL } from "./commonwords";
 import { hearingAll } from "./hearing";
+import { isOneColumn } from "./windowwidth";
+import { useWords } from "./words";
 import "./menu.css";
 
 // Where a popup opens: under the control that opened it, or, for one opened by a press of the
@@ -100,10 +104,15 @@ export function movedAmong(event: KeyboardEvent<HTMLElement>, items: HTMLElement
   return true;
 }
 
+function drawn(element: HTMLElement): boolean {
+  return element.getClientRects().length > 0;
+}
+
 // Moves the keyboard in a dialog, by Tab and Shift+Tab, to the part after or before the one it
-// is on, round the ends, so that it stays in the dialog until the dialog is left.
+// is on, round the ends, so that it stays in the dialog until the dialog is left. A part the
+// dialog does not draw, as a press an action sheet says in its own way, is passed over.
 function tabbedInDialog(event: KeyboardEvent<HTMLElement>, own: HTMLElement): void {
-  const parts = [...own.querySelectorAll<HTMLElement>(TABBABLE)];
+  const parts = [...own.querySelectorAll<HTMLElement>(TABBABLE)].filter(drawn);
   const at = parts.indexOf(document.activeElement as HTMLElement);
   const step = event.shiftKey ? -1 : 1;
   const next = at < 0 ? (event.shiftKey ? parts.length - 1 : 0) : at + step;
@@ -170,11 +179,23 @@ export function useToggled(edge: Opening["edge"]): {
   };
 }
 
+// How many action sheets stand: one that takes the place of another, as a question takes that of
+// the menu it was asked from, rises over a page dimmed already.
+let sheetsStanding = 0;
+
 // A popup over the page, beside what opened it: a menu; a question asked before a press is sent;
 // or, as a dialog that asks nothing, settings, which are laid out as a menu is. The keyboard goes
 // to its first item, or to the button marked autoFocus, or stays in the field that took it. Escape
 // leaves it for the control that opened it, and so does Tab a menu; in a dialog, Tab and Shift+Tab
 // go round its parts. A press outside it leaves it where the press was.
+//
+// In one column it is an action sheet instead, which rises from the window's foot over the page
+// dimmed, the bar of tabs a phone has at its foot included: what it holds in one rounded group,
+// under its name, or a menu's own heading, and 取消 in a block of its own below the group (menu.css).
+// A press on 取消 or on the page dimmed leaves it, as Escape does, for the control that opened it;
+// the dimmed page takes every press while it stands, and the keyboard goes round its parts as in a
+// popup. A question's own press that declines it gives way to 取消 there. Opened in one column, it
+// stays an action sheet while the window changes its size and stays one column.
 export function Popup({
   opening,
   role,
@@ -191,7 +212,10 @@ export function Popup({
   onLeave: (refocus: boolean) => void;
   children: ReactNode;
 }) {
+  const say = useWords();
   const own = useRef<HTMLDivElement>(null);
+  const [rises] = useState(isOneColumn);
+  const [follows] = useState(() => rises && sheetsStanding > 0);
   // A popup stands over the page, outside the part it was opened in, and would stay there, with
   // the keyboard, over the space shown after Back or a link followed from the keyboard, though
   // nothing of the space it came from is to be reached: it goes as its part goes out of sight, in
@@ -199,7 +223,7 @@ export function Popup({
   const inSight = useClosedOutOfSight(() => onLeave(false));
 
   useLayoutEffect(() => {
-    if (own.current !== null) {
+    if (own.current !== null && !rises) {
       place(own.current, opening);
     }
   }, [opening]);
@@ -210,12 +234,14 @@ export function Popup({
       return undefined;
     }
     openers.set(element, opening.opener);
-    // A part that took the keyboard as it opened, as a field, keeps it.
+    // A part that took the keyboard as it opened, as a field, keeps it. An action sheet's question
+    // gives it to 取消 where it marks none of its own presses for it.
     if (!element.contains(document.activeElement)) {
       const first =
-        element.querySelector<HTMLElement>("[data-autofocus]") ??
+        [...element.querySelectorAll<HTMLElement>("[data-autofocus]")].find(drawn) ??
         menuItems(element)[0] ??
-        element.querySelector<HTMLElement>(TABBABLE) ??
+        (rises && asks ? element.querySelector<HTMLElement>(".action-cancel") : null) ??
+        [...element.querySelectorAll<HTMLElement>(TABBABLE)].find(drawn) ??
         element;
       first.focus({ preventScroll: true });
     }
@@ -227,12 +253,23 @@ export function Popup({
         onLeave(false);
       }
     });
-    // A window that changes its size moves the opener away from where the popup stands.
-    const resized = () => onLeave(false);
+    // A window that changes its size moves the opener away from where the popup stands, and one
+    // that takes the wide layout leaves an action sheet out of place.
+    const resized = () => {
+      if (!rises || !isOneColumn()) {
+        onLeave(false);
+      }
+    };
     addEventListener("resize", resized);
+    if (rises) {
+      sheetsStanding += 1;
+    }
     return () => {
       heardNoMore();
       removeEventListener("resize", resized);
+      if (rises) {
+        sheetsStanding -= 1;
+      }
     };
   }, []);
 
@@ -268,19 +305,76 @@ export function Popup({
   if (!inSight) {
     return null;
   }
+  const kind = asks ? "popup question" : "popup menu";
   return createPortal(
     <div
       ref={own}
-      className={asks ? "popup question" : "popup menu"}
+      className={rises ? `${kind} action-sheet` : kind}
       role={role}
       aria-label={label}
       aria-modal={role === "dialog" ? true : undefined}
       tabIndex={-1}
+      data-follows={follows || undefined}
       onKeyDown={onKeyDown}
     >
-      {children}
+      {rises ? (
+        <>
+          <div className="action-scrim" aria-hidden="true" onClick={() => onLeave(true)} />
+          <div className="action-body">
+            <div className="action-group">
+              <p className="action-title" aria-hidden="true">
+                {label}
+              </p>
+              {children}
+            </div>
+            <div className="action-end">
+              <button
+                type="button"
+                className="action-cancel"
+                role={role === "menu" ? "menuitem" : undefined}
+                tabIndex={role === "menu" ? -1 : undefined}
+                onClick={() => onLeave(true)}
+              >
+                {say(CANCEL)}
+              </button>
+            </div>
+          </div>
+        </>
+      ) : (
+        children
+      )}
     </div>,
     document.body,
+  );
+}
+
+// A question asked before an act that cannot be undone, which in one column, where it is not asked
+// in the place of the press that asks it, rises as an action sheet over that press, which stays
+// where it is (Popup). It says what the caller gives it, the presses that answer it but 取消
+// among them; a question whose press is not drawn is left at once.
+export function RisenQuestion({
+  opener,
+  label,
+  onLeave,
+  children,
+}: {
+  opener: RefObject<HTMLElement | null>;
+  label: string;
+  onLeave: (refocus: boolean) => void;
+  children: ReactNode;
+}) {
+  const [opening, setOpening] = useState<Opening>();
+  useLayoutEffect(() => {
+    if (opener.current === null) {
+      onLeave(false);
+    } else {
+      setOpening(openingAt(opener.current));
+    }
+  }, []);
+  return opening === undefined ? null : (
+    <Popup opening={opening} role="dialog" label={label} onLeave={onLeave}>
+      {children}
+    </Popup>
   );
 }
 

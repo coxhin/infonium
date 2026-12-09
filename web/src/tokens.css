@@ -171,8 +171,9 @@
 
   /* The motions there are, each an `animation` ready to be given to what appears: a text or a
      pane's content arriving; a menu or a popover opening downwards; a bar opening upwards; a
-     small mark appearing, as a new citation's number does; what fades in, as a scrim does; and
-     a pane sliding in from the left edge. Each is over when it ends: none fills forwards, since
+     small mark appearing, as a new citation's number does; what fades in, as a scrim does; a
+     pane sliding in from the left edge; and in one column a menu or a question rising from the
+     window's foot. Each is over when it ends: none fills forwards, since
      an animation that stays in effect keeps its element a layer of its own for good, and what
      is fixed to the window inside such an element is placed by the element instead. */
   --arrive: rise var(--t3) var(--ease) backwards;
@@ -181,6 +182,7 @@
   --appear: appear var(--t3) var(--spring) backwards;
   --fade: fade-in var(--t2) backwards;
   --slide-in: slide-in var(--t3) var(--ease) backwards;
+  --rise-up: rise-up var(--t2) var(--spring) backwards;
   /* How far a control gives when pressed, and a row, which is wide and gives less. */
   --press: 0.94;
   --press-row: 0.985;
@@ -204,6 +206,10 @@
   --brand-left: calc((var(--w-rail) - 1px - var(--brand-mark-w)) / 2); /* 6.7px */
   /* The smallest type of all, for what a row says again at its end in a few letters. */
   --fs-tag: 0.625rem; /* 10px */
+  /* In one column a menu, and a question asked before what cannot be undone, rise from the
+     window's foot as an action sheet, whose presses say their words as large as what is typed on
+     a phone. */
+  --fs-action: 1rem; /* 16px */
 
   /* The reader. */
 
@@ -259,8 +265,8 @@
 
   /* The column beside the reader. */
 
-  /* The corner of a sheet at the window's foot, as the column beside the reader is in one
-     column. */
+  /* The corner of a sheet at the window's foot, as the column beside the reader is in one column,
+     and of the groups of an action sheet. */
   --r-sheet: 0.875rem; /* 14px */
 }
 
@@ -289,6 +295,7 @@
     --appear: none;
     --fade: none;
     --slide-in: none;
+    --rise-up: none;
     --press: 1;
     --press-row: 1;
   }
@@ -331,5 +338,11 @@
 @keyframes slide-in {
   from {
     transform: translateX(-100%);
+  }
+}
+
+@keyframes rise-up {
+  from {
+    transform: translateY(100%);
   }
 }

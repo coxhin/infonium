@@ -9,8 +9,9 @@ import {
   type Way,
 } from "./client";
 import { KEEP } from "./commonwords";
-import { useClosedOutOfSight } from "./menu";
+import { RisenQuestion, useClosedOutOfSight } from "./menu";
 import { usePress, type Press } from "./pressing";
+import { useOneColumn } from "./windowwidth";
 import { useWords, type Words } from "./words";
 
 // What the subscriptions space does to a subscription, one or several at once: how it follows
@@ -162,7 +163,8 @@ export function FollowsRefusal({ choice }: { choice: FollowsChoice }) {
   );
 }
 
-// Removing a subscription is asked once more, saying what goes and what stays.
+// Removing a subscription is asked once more, saying what goes and what stays: in the offer's
+// place, or in one column in an action sheet over it.
 export function Unsubscribe({
   subscription,
   onRemoved,
@@ -175,6 +177,7 @@ export function Unsubscribe({
   const { press, ask } = usePress();
   const offer = useRef<HTMLButtonElement>(null);
   const askId = useId();
+  const oneColumn = useOneColumn();
   useClosedOutOfSight(() => setAsking(false));
 
   function cancel() {
@@ -183,11 +186,32 @@ export function Unsubscribe({
     requestAnimationFrame(() => offer.current?.focus());
   }
 
-  if (!asking) {
+  if (!asking || oneColumn) {
     return (
-      <button ref={offer} className="danger" onClick={() => setAsking(true)}>
-        {say(UNSUBSCRIBE)}
-      </button>
+      <>
+        <button ref={offer} className="danger" onClick={() => setAsking(true)}>
+          {say(UNSUBSCRIBE)}
+        </button>
+        {asking && (
+          <RisenQuestion
+            opener={offer}
+            label={say(UNSUBSCRIBE)}
+            onLeave={(refocus) => (refocus ? cancel() : setAsking(false))}
+          >
+            <p>{say(UNSUBSCRIBE_ASKED)(subscription.title) + say(WHAT_GOES)}</p>
+            <div className="choices">
+              <button
+                className="danger"
+                aria-disabled={press.state === "asking"}
+                onClick={() => ask(() => unsubscribe(subscription.id), onRemoved)}
+              >
+                {say(press.state === "asking" ? UNSUBSCRIBING : UNSUBSCRIBE)}
+              </button>
+            </div>
+            <Refusal press={press} doing={NOT_UNSUBSCRIBED} />
+          </RisenQuestion>
+        )}
+      </>
     );
   }
   return (

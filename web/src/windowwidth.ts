@@ -26,7 +26,8 @@ export function useWidthPassed(act: () => void): void {
 }
 
 // Whether the app is one column, as the stylesheets tell it: there the page scrolls, and not the
-// reader, and the column beside the reader is a sheet at the foot of the window.
+// reader, the column beside the reader is a sheet at the foot of the window, and a popup rises
+// from there as an action sheet.
 const ONE_COLUMN = "(width <= 64rem)";
 export const useOneColumn = widthHook(ONE_COLUMN);
 

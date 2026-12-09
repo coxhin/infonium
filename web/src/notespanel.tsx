@@ -13,6 +13,7 @@ import type { Citing } from "./citing";
 import type { NoteEntry } from "./client";
 import { ADD_TO_NOTE, RETRY } from "./commonwords";
 import { reasonOf } from "./loading";
+import { RisenQuestion } from "./menu";
 import { failureText, onSessions, strandedNotes, useHeld } from "./notekeeping";
 import {
   dropNote,
@@ -29,6 +30,7 @@ import {
 } from "./notelist";
 import type { Seat } from "./seat";
 import { CLOCK, DAY_OF_ANOTHER_YEAR, DAY_OF_THIS_YEAR } from "./when";
+import { useOneColumn } from "./windowwidth";
 import { FORMAT_LANGUAGES, useWords, type Say, type Words } from "./words";
 import "./notes.css";
 
@@ -71,6 +73,12 @@ const DELETE_NOTE: Words<(name: string) => string> = {
 const CONFIRM_DELETE_NOTE: Words<(name: string) => string> = {
   zh: (name) => `确认删除笔记“${name}”`,
   en: (name) => `Confirm deleting the note “${name}”`,
+};
+// The question asked in one column, where a second press of 删除 does not confirm the first.
+const DELETE_TITLE: Words = { zh: "删除笔记", en: "Delete note" };
+const DELETE_ASKED: Words<(name: string) => string> = {
+  zh: (name) => `删除笔记“${name}”？删除后不能恢复。`,
+  en: (name) => `Delete the note “${name}”? It cannot be brought back.`,
 };
 const DELETING: Words = { zh: "删除中…", en: "Deleting…" };
 const CONFIRM_DELETE: Words = { zh: "确认删除", en: "Confirm delete" };
@@ -120,21 +128,31 @@ function useNoteName(entry: NoteEntry): { name: string; titled: boolean } {
 
 function NoteRow({ entry, here }: { entry: NoteEntry; here: boolean }) {
   const say = useWords();
-  // Removing takes a second press, which confirms the first.
+  // Removing takes a second press, which confirms the first; in one column the first asks in an
+  // action sheet over it instead.
   const [confirming, setConfirming] = useState(false);
+  const [asking, setAsking] = useState(false);
+  const removeButton = useRef<HTMLButtonElement>(null);
+  const oneColumn = useOneColumn();
   const { name, titled } = useNoteName(entry);
   const [removing, setRemoving] = useState<Doing>(IDLE);
 
-  function remove() {
-    if (!confirming) {
-      setConfirming(true);
-      return;
-    }
+  function drop() {
     setRemoving({ state: "underway" });
     dropNote(entry.id).catch((error: unknown) => {
       setConfirming(false);
       setRemoving({ state: "failed", reason: failureText(error) });
     });
+  }
+
+  function remove() {
+    if (oneColumn) {
+      setAsking(true);
+    } else if (!confirming) {
+      setConfirming(true);
+    } else {
+      drop();
+    }
   }
 
   return (
@@ -147,6 +165,7 @@ function NoteRow({ entry, here }: { entry: NoteEntry; here: boolean }) {
         </small>
       </button>
       <button
+        ref={removeButton}
         className="remove quiet"
         aria-label={confirming ? say(CONFIRM_DELETE_NOTE)(name) : say(DELETE_NOTE)(name)}
         data-confirming={confirming}
@@ -160,6 +179,31 @@ function NoteRow({ entry, here }: { entry: NoteEntry; here: boolean }) {
             ? say(CONFIRM_DELETE)
             : say(DELETE)}
       </button>
+      {asking && oneColumn && (
+        <RisenQuestion
+          opener={removeButton}
+          label={say(DELETE_TITLE)}
+          onLeave={(refocus) => {
+            setAsking(false);
+            if (refocus) {
+              removeButton.current?.focus();
+            }
+          }}
+        >
+          <p>{say(DELETE_ASKED)(name)}</p>
+          <div className="choices">
+            <button
+              className="danger"
+              onClick={() => {
+                setAsking(false);
+                drop();
+              }}
+            >
+              {say(DELETE)}
+            </button>
+          </div>
+        </RisenQuestion>
+      )}
       {removing.state === "failed" && (
         <p className="status failed" role="alert">
           {say(NOT_DELETED)}
