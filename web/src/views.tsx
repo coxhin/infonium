@@ -56,7 +56,9 @@ export type View = {
 // The document read from the source, in the words the switch asks for, with the reader's
 // highlights drawn and a selection in it handed over. A passage pointed at is shown whole and
 // brought into view at its start where it is on show once this view is on show, and is kept
-// there while the translation arrives around it.
+// there while the translation arrives around it; where only the translation is asked for, it is
+// shown again once its blocks' translation stands in place of their source, which it was shown in
+// while the translation was on its way.
 function TextView({
   entry,
   itemDocument,
@@ -70,6 +72,10 @@ function TextView({
   onLost,
 }: ViewContext) {
   const remember = usePassageKept(pointed?.anchors[0], onShow, setting);
+  const inTranslation =
+    setting === "translation" &&
+    pointed !== undefined &&
+    pointed.anchors.every((anchor) => translation.blocks.has(anchor.block_number));
   useEffect(() => {
     if (onShow && pointed !== undefined) {
       try {
@@ -79,7 +85,7 @@ function TextView({
         onLost(reasonOf(error));
       }
     }
-  }, [pointed, onShow, setting]);
+  }, [pointed, onShow, setting, inTranslation]);
   return (
     <Reader
       entry={entry}
