@@ -24,9 +24,12 @@ const UNPLACED: Words = {
     "The paragraph of this citation has no place of its own in the original, so it cannot be " +
     "marked here; see it in “Text”.",
 };
+// Said wherever the frame comes to hold nothing of the item's page: a connection refused, a
+// gateway's or a browser's page of an error, a blank page. Which one it was the reader cannot
+// tell, as Chrome fires the frame's load for its own page of an error and Safari fires none.
 const UNREACHED: Words = {
-  zh: "没有取到原件的页面，连接失败或被拒绝了",
-  en: "The original page did not arrive: the connection failed or was refused",
+  zh: "没有取到原件的页面",
+  en: "The original page did not arrive",
 };
 const OTHER_PAGE: Words = {
   zh: "取回的不是这一篇的原件页面",

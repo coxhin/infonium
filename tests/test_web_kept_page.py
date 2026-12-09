@@ -2,6 +2,7 @@ import re
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
+from typing import NamedTuple
 from urllib.parse import urlsplit
 
 import pytest
@@ -10,6 +11,7 @@ from playwright.sync_api import (
     BrowserContext,
     Frame,
     Page,
+    Route,
     ViewportSize,
     sync_playwright,
 )
@@ -109,6 +111,27 @@ SENT = "(address) => setTimeout(() => { location.href = address; }, 0)"
 FAILED = ".webpage-failed"
 SHOWN_AGAIN_OR_FAILED = (
     "() => window.visibilities.length >= 2 || document.querySelector('.webpage-failed') !== null"
+)
+# A kept page's address, which the frame asks for; the service's refusal of a pass that has ended,
+# and a page of a gateway's, which says no hello.
+PAGE_ADDRESS = re.compile(r".*/api/items/[0-9a-f]{64}/page\?pass=.*")
+
+
+class Answered(NamedTuple):
+    status: int
+    content_type: str
+    body: str
+
+
+REFUSED_PASS = Answered(403, "application/json", '{"detail": "the page\'s pass has ended"}')
+GATEWAYS_PAGE = Answered(
+    502, "text/html", "<!DOCTYPE html><title>502 Bad Gateway</title><h1>Bad Gateway</h1>"
+)
+# What is told then, which says no more than that the page did not arrive: the reader cannot tell
+# a connection refused from a gateway's page or a blank one.
+NOT_ARRIVED = re.compile(
+    "原件打不开\uff1a没有取到原件的页面。|"
+    r"The original could not be opened: The original page did not arrive\."
 )
 # How long the reader takes to hear what the page tells and to do what it does about it.
 HEARD_MILLISECONDS = 300
@@ -316,3 +339,65 @@ def test_in_safaris_engine_the_page_loaded_again_is_shown_again_and_a_failure_is
     with listening(app_and_service(built), APP_PORT) as base:
         shows_its_page_again_when_the_frame_is_loaded_again(webkit, base, item)
         asks_afresh_for_a_page_that_failed(webkit, base, item, other_items_address(app, base))
+
+
+def answered_instead(page: Page, answer: Answered, times: int) -> list[str]:
+    # The first `times` requests of the page are answered so, the rest by the service; the
+    # addresses asked for are kept.
+    asked: list[str] = []
+
+    def instead(route: Route) -> None:
+        asked.append(route.request.url)
+        if len(asked) <= times:
+            route.fulfill(status=answer.status, content_type=answer.content_type, body=answer.body)
+        else:
+            route.continue_()
+
+    page.route(PAGE_ADDRESS, instead)
+    return asked
+
+
+def is_asked_again_once_and_then_told_it_did_not_arrive(
+    browser: Browser, base: str, item: str
+) -> None:
+    for answer, times, shown in (
+        (REFUSED_PASS, 1, True),
+        (REFUSED_PASS, 2, False),
+        (GATEWAYS_PAGE, 2, False),
+    ):
+        page = browser.new_page(viewport=WINDOW)
+        try:
+            asked = answered_instead(page, answer, times)
+            page.goto(f"{base}/#/items/{item}")
+            page.get_by_role("tab", name=ORIGINAL).click()
+            settled = f"() => ({SHOWN})() || document.querySelector('{FAILED}') !== null"
+            page.wait_for_function(settled, timeout=SHOWN_MILLISECONDS)
+            told = page.locator(FAILED).all_inner_texts()
+        finally:
+            page.close()
+        what = f"a page answered {answer.status} {times} times"
+        assert len(asked) == 2, f"{what} was asked for {len(asked)} times"
+        if shown:
+            assert told == [], f"{what} was not shown when asked again: {told}"
+        else:
+            assert len(told) == 1 and NOT_ARRIVED.search(told[0]), f"{what} was told as {told}"
+
+
+@pytest.mark.chrome
+@pytest.mark.enable_socket
+def test_in_chrome_a_page_refused_or_unanswered_is_asked_again_once_then_told_not_arrived(
+    app: App, built: Path, chrome: Path
+) -> None:
+    item = app.read_page("kept-article", ARTICLE_PAGE.encode())
+    with listening(app_and_service(built), APP_PORT) as base, chrome_browser(chrome) as browser:
+        is_asked_again_once_and_then_told_it_did_not_arrive(browser, base, item)
+
+
+@pytest.mark.webkit
+@pytest.mark.enable_socket
+def test_in_safaris_engine_a_page_refused_or_unanswered_is_asked_again_once_then_told_not_arrived(
+    app: App, built: Path, webkit: Browser
+) -> None:
+    item = app.read_page("kept-article", ARTICLE_PAGE.encode())
+    with listening(app_and_service(built), APP_PORT) as base:
+        is_asked_again_once_and_then_told_it_did_not_arrive(webkit, base, item)
