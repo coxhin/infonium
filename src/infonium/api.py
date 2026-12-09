@@ -672,10 +672,16 @@ def reachable_model(name: str) -> str:
 ChosenModel = Annotated[
     Annotated[str, AfterValidator(offered_model)] | None, Query(description=CHOSEN_MODEL)
 ]
-# An address a reader asks a look at, as long as an address a subscription keeps may be.
-LookedAddress = Annotated[
-    str, Query(min_length=1, max_length=ADDRESS_CHARACTERS, description=LOOKED_ADDRESS)
-]
+
+
+class LookAsked(BaseModel):
+    # An address a reader asks a look at, as long as an address a subscription keeps may be. It
+    # is sent in the request's body, as an address to read or to subscribe to is: an address may
+    # hold a secret, as a private feed's does, which a log of requests would keep from its line.
+    address: Annotated[
+        str,
+        Field(min_length=1, max_length=ADDRESS_CHARACTERS, description=LOOKED_ADDRESS),
+    ]
 
 
 class PreferencesChange(BaseModel):
@@ -1381,25 +1387,26 @@ def import_link(link: LinkImport, owner: Owner) -> ItemEntry:
     return answered_entry(owner, item)
 
 
-@app.get("/api/look")
-def look_at(
-    address: LookedAddress, owner: Owner, given_up: LookGivenUp, response: Response
-) -> Look:
+@app.post("/api/look")
+def look_at(asked: LookAsked, owner: Owner, given_up: LookGivenUp, response: Response) -> Look:
     # What an address is, told as reading or subscribing to it would tell it: a web page, a PDF,
     # a recording, a feed that can be followed, or nothing that infonium reads, and why. Nothing
     # is kept of it, by the service or by the browser; a look whose asker leaves is given up.
+    # A look asks nothing of the library, but it is asked as a change is, so that a page of
+    # another site cannot make the service look at addresses.
     response.headers[CACHING] = NOT_KEPT
-    return looker().look(owner, address, given_up)
+    return looker().look(owner, asked.address, given_up)
 
 
-@app.get("/api/look/following")
+@app.post("/api/look/following")
 def look_at_following(
-    address: LookedAddress, owner: Owner, given_up: LookGivenUp, response: Response
+    asked: LookAsked, owner: Owner, given_up: LookGivenUp, response: Response
 ) -> FollowingLook:
     # The feed that subscribing to an address would subscribe to: for a web page, that of its
-    # site, where the site keeps one. Nothing is kept of it.
+    # site, where the site keeps one; for a recording, its list, show or channel. Nothing is
+    # kept of it.
     response.headers[CACHING] = NOT_KEPT
-    return looker().following(owner, address, given_up)
+    return looker().following(owner, asked.address, given_up)
 
 
 @app.post("/api/items/upload", responses=NAMELESS)
@@ -2065,13 +2072,15 @@ def list_subscriptions(owner: Owner) -> list[SubscriptionView]:
     return [subscription_view(subscription, placed) for subscription in counted]
 
 
-@subscriptions.post("/api/subscriptions", responses=NO_FEED)
+@subscriptions.post("/api/subscriptions", responses=NO_FEED | NOT_IN_LIBRARY)
 def subscribe(draft: SubscriptionDraft, owner: Owner) -> SubscriptionView:
     # Finds the feed the address leads to, reads it, and keeps a subscription to it that
-    # lists the postings the feed holds now; the newest of them, as many as the draft says,
-    # are admitted to the library. A feed the owner is subscribed to already is answered as
-    # that subscription, unchanged. An address that leads to no feed that can be read is
-    # refused with the reason, and nothing is kept.
+    # follows it in the way the draft gives, placed in the draft's folder, and lists the
+    # postings the feed holds now; the newest of them, as many as the draft says, are admitted
+    # to the library. A feed the owner is subscribed to already is answered as that
+    # subscription, unchanged. An address that leads to no feed that can be read is refused
+    # with the reason, and a folder that is not the owner's as not in the library; either way
+    # nothing is kept.
     return subscription_view(poller().subscribe(owner, draft), placed_now(owner))
 
 

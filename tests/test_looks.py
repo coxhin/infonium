@@ -6,7 +6,7 @@ from contextlib import suppress
 from datetime import UTC, datetime
 from http import HTTPStatus
 from pathlib import Path
-from threading import Event, Timer
+from threading import Event, Thread, Timer
 from typing import Any
 
 import httpx
@@ -21,14 +21,21 @@ from infonium.accounts.account import AccountStore
 from infonium.accounts.invite import InviteDraft
 from infonium.document import NOT_PUBLIC_SOURCE, OVERDUE_SOURCE, UNREACHABLE, UnreadableSource
 from infonium.library import LIBRARY_FILE, LOCAL_OWNER, metadata
-from infonium.look import LOOK_LIMIT_SECONDS, Looker
+from infonium.look import BUSY, LOOK_LIMIT_SECONDS, LOOK_PAGE_BYTES, Looker, Turns
 from infonium.medialook import LookedRecording
 from infonium.subscriptions import program
-from infonium.subscriptions.discovery import CHANNEL_ID, YOUTUBE_FEED, Discovered, RoutesAsked
+from infonium.subscriptions.discovery import (
+    CHANNEL_ID,
+    PLAYLIST_ID,
+    YOUTUBE_FEED,
+    Discovered,
+    RoutesAsked,
+)
 from infonium.subscriptions.feed import Feed, Posting, UnreadableFeed
+from infonium.subscriptions.subscription import NO_FEED_ADDRESS
 from tests.feed_standin import FEEDS_SITE, RSSHUB_BASE_URL, FeedStandin
 from tests.library_before_digest_styles import DATA_FOLDER
-from tests.public_sites import PublicSite, moved
+from tests.public_sites import Answer, PublicSite, moved
 from tests.service import SETTLE_SECONDS, App, as_owner, new_owner
 from tests.subscribing import answered, feed_address, served_feed, subscribed
 
@@ -46,7 +53,7 @@ FIRST_SENTENCE = "The first part said how to read the scores."
 FILLER = "".join(f"<p>Paragraph {number} goes on about the questions.</p>" for number in range(12))
 ARTICLE_PAGE = f"""<!doctype html><html><head><title>{ARTICLE_TITLE}</title>
 <meta property="og:site_name" content="{SITE_NAME}">
-<meta property="og:image" content="/covers/eval-2.png">
+<meta property="og:image" content="https://tracker.test/og.png">
 <meta property="article:published_time" content="2026-12-06T08:00:00Z"></head>
 <body><article><h1>{ARTICLE_TITLE}</h1>
 <p>{FIRST_SENTENCE} This part says how to write the questions: retrieval apart from reasoning,
@@ -69,6 +76,27 @@ VIDEO = "https://www.youtube.com/watch?v=dQw4w9WgXcQ"
 ROUTE = "rsshub://example/updates"
 NOT_AN_ADDRESS = "not an address at all"
 LATEST = 5
+# Addresses that name one recording though a list or a show stands in them too, and those of the
+# list, the show and the channel themselves.
+PLAYLIST = "PLabcdefghijklmnopqrstuvwxyz012345"
+WATCH_IN_LIST = f"{VIDEO}&list={PLAYLIST}&index=3"
+SHORT_IN_LIST = f"https://youtu.be/dQw4w9WgXcQ?list={PLAYLIST}"
+PLAYLIST_PAGE = f"https://www.youtube.com/playlist?list={PLAYLIST}"
+APPLE_SHOW = "https://podcasts.apple.com/us/podcast/some-show/id1234567890"
+APPLE_EPISODE = f"{APPLE_SHOW}?i=1000123456789"
+# Addresses whose host holds what a Chinese input method types for a colon or a slash, and one
+# whose brackets do not close: none can be split into its parts.
+UNSPLIT = [
+    "https://blog.test\N{FULLWIDTH COLON}8080/x",
+    "https://blog.test\N{FULLWIDTH SOLIDUS}2026",
+    "https\N{FULLWIDTH COLON}//blog.test/2026",
+    "http://a]b/x",
+]
+# A page whose server holds its answer longer than any look waits; how long a look given up or
+# out of time may take to end its fetch, the server holding still.
+HELD_PAGE = "http://news.test/held"
+HELD_SECONDS = 30
+ENDED_WITHIN_SECONDS = 2.0
 
 
 class LookedSite:
@@ -169,7 +197,7 @@ def looked_app(
 
 
 def looked_at(client: TestClient | httpx2.Client, address: str, path: str = LOOK) -> Any:
-    response = client.get(path, params={"address": address})
+    response = client.post(path, json={"address": address})
     assert response.headers.get("cache-control") == "no-store", (
         f"the browser may keep the look at {address}: {response.headers.get('cache-control')}"
     )
@@ -288,8 +316,8 @@ def test_a_look_tells_what_each_kind_of_address_is_and_keeps_nothing(
     assert article["lead"].startswith(FIRST_SENTENCE) and article["words"] > 100, (
         f"S3c: an article's preview does not begin as the article does: {article}"
     )
-    assert article["picture"] == f"{BLOG}/covers/eval-2.png", (
-        f"S3c: the picture the page names was not given by its whole address: {article}"
+    assert "picture" not in article and "tracker.test" not in repr(article), (
+        f"the picture a page names, which the browser would ask its host for, was given: {article}"
     )
     assert told["unschemed"]["kind"] == "article" and told["unschemed"]["address"] == ARTICLE, (
         f"an address without its scheme was not looked at over HTTPS: {told['unschemed']}"
@@ -303,10 +331,11 @@ def test_a_look_tells_what_each_kind_of_address_is_and_keeps_nothing(
         f"a look downloaded {site.sent[PDF_PATH]} bytes of a PDF of {PDF_BYTES}"
     )
     sound = told["sound"]
-    assert (sound["kind"], sound["name"], sound["size"]) == (
+    assert (sound["kind"], sound["name"], sound["size"], sound["site_unknown"]) == (
         "recording",
         "twelve.mp3",
         len(SOUND),
+        False,
     ), f"a sound file was not told as a recording, by its name and size: {sound}"
     video = told["video"]
     assert (video["kind"], video["name"], video["duration"], video["channel"]) == (
@@ -474,7 +503,7 @@ def test_a_look_whose_asker_leaves_is_given_up_at_once(
     looking(app, feeds, media, monkeypatch, discovered=held.discovered)
     with app.served() as client:
         with pytest.raises(httpx2.ReadTimeout):
-            client.get(FOLLOWING, params={"address": ARTICLE}, timeout=1.0)
+            client.post(FOLLOWING, json={"address": ARTICLE}, timeout=1.0)
         assert held.reached.is_set(), "the held look did not reach its discovery"
         assert held.given_up.wait(5.0), "R4: a look whose asker left was not given up"
 
@@ -535,3 +564,187 @@ def test_a_look_is_refused_local_and_private_addresses_in_accounts_mode(
         admin.close()
         other.close()
         accounts.close()
+
+
+def ended_within(seconds: float, ended: Callable[[], bool]) -> bool:
+    ends = time.monotonic() + seconds
+    while not ended():
+        if time.monotonic() >= ends:
+            return False
+        time.sleep(0.05)
+    return True
+
+
+def test_an_address_that_names_one_recording_is_read_as_it_and_its_list_or_show_is_beside_it(
+    looked_app: App, feeds: FeedStandin, media: MediaStandin
+) -> None:
+    playlist = YOUTUBE_FEED.format(query=f"{PLAYLIST_ID}={PLAYLIST}")
+    feeds.serve(
+        playlist,
+        Feed(title="Some playlist", site=PLAYLIST_PAGE, postings=[posting("v1", VIDEO, 1)]),
+    )
+    show = f"{FEEDS_SITE}/some-show.xml"
+    feeds.serve(
+        show,
+        Feed(
+            title="Some show",
+            site="https://show.test",
+            postings=[posting("e1", f"{FEEDS_SITE}/e1.mp3", 1)],
+        ),
+    )
+    for address in (WATCH_IN_LIST, SHORT_IN_LIST, PLAYLIST_PAGE):
+        feeds.lead(address, playlist)
+    for address in (APPLE_SHOW, APPLE_EPISODE):
+        feeds.lead(address, show)
+    for address in (WATCH_IN_LIST, SHORT_IN_LIST, APPLE_EPISODE):
+        media.pages[address] = LookedRecording(title="The one", channel="C", duration=60.0)
+
+    for address in (WATCH_IN_LIST, SHORT_IN_LIST, APPLE_EPISODE):
+        told = looked_at(looked_app.client, address)
+        assert (told["kind"], told["address"], told["name"], told["site_unknown"]) == (
+            "recording",
+            address,
+            "The one",
+            True,
+        ), f"S-M1: an address that names one recording was not told as it: {told}"
+    for address, following in ((WATCH_IN_LIST, "playlist"), (APPLE_EPISODE, "podcast")):
+        beside = looked_at(looked_app.client, address, FOLLOWING)
+        assert (beside["kind"], beside["following"]) == ("followable", following), (
+            f"S-M1: the {following} of a recording was not offered beside it: {beside}"
+        )
+    for address, following in ((PLAYLIST_PAGE, "playlist"), (APPLE_SHOW, "podcast")):
+        told = looked_at(looked_app.client, address)
+        assert (told["kind"], told["following"]) == ("followable", following), (
+            f"S-M1: a {following} itself was not told as what can be followed: {told}"
+        )
+
+
+def test_an_address_that_cannot_be_split_is_told_why_by_looks_and_by_subscribing(
+    looked_app: App,
+) -> None:
+    for address in UNSPLIT:
+        reason = NO_FEED_ADDRESS.format(address=address)
+        for path in (LOOK, FOLLOWING):
+            told = looked_at(looked_app.client, address, path)
+            assert (told["kind"], told["address"], told["reason"]) == ("untold", None, reason), (
+                f"S-M4: {path} did not tell why it could not look at {address}: {told}"
+            )
+        refused = looked_app.client.post("/api/subscriptions", json={"address": address})
+        assert refused.status_code == HTTPStatus.BAD_REQUEST, (
+            f"S-M4: subscribing to {address} was answered {refused.status_code}"
+        )
+        assert refused.json()["detail"] == reason, (
+            f"S-M4: subscribing to {address} was refused otherwise: {refused.text}"
+        )
+
+
+def test_a_page_longer_than_the_head_a_look_reads_is_told_by_its_head_without_its_words(
+    looked_app: App, site: LookedSite
+) -> None:
+    paragraph = "<p>Another paragraph goes on about how the questions are written.</p>"
+    long_page = ARTICLE_PAGE.replace(
+        b"</article>", paragraph.encode() * (4 * LOOK_PAGE_BYTES // len(paragraph)) + b"</article>"
+    )
+    site.serve("/long", long_page, "text/html; charset=utf-8")
+    told = looked_at(looked_app.client, f"{BLOG}/long")
+    assert (told["kind"], told["title"], told["words"]) == ("article", ARTICLE_TITLE, None), (
+        f"S-M2: a page longer than a look reads was not told by its head, uncounted: {told}"
+    )
+    assert told["lead"].startswith(FIRST_SENTENCE), (
+        f"S-M2: a long page's preview does not begin as the page does: {told}"
+    )
+    assert site.sent["/long"] <= LOOK_PAGE_BYTES + 2 * PIECE, (
+        f"S-M2: a look read {site.sent['/long']} bytes of a page, past its head"
+    )
+
+
+def test_turns_are_taken_up_to_the_bounds_in_all_and_of_an_owner_and_given_back_once() -> None:
+    turns = Turns(at_once=2, of_an_owner=1)
+    first = turns.taken("one")
+    assert first is not None and turns.taken("one") is None, "an owner took a turn past theirs"
+    second = turns.taken("two")
+    assert second is not None and turns.taken("three") is None, "a turn was taken past all"
+    first.hold()
+    first.let_go()
+    assert turns.counted() == 2, "a turn was given back while work still held it"
+    first.let_go()
+    assert turns.counted() == 1 and turns.taken("three") is not None, (
+        "a turn let go of by the look and its work was not given back"
+    )
+
+
+def held_look(client: httpx2.Client, address: str, answers: list[str], timeout: float) -> Thread:
+    # A look whose asker leaves after the time given, unless it is answered before.
+    def asking() -> None:
+        try:
+            told = client.post(LOOK, json={"address": address}, timeout=timeout)
+            answers.append(answered(told, f"the look at {address}")["reason"])
+        except httpx2.ReadTimeout:
+            answers.append("left")
+
+    asked = Thread(target=asking, daemon=True)
+    asked.start()
+    return asked
+
+
+def test_looks_past_an_owners_turns_are_told_busy_at_once_and_held_fetches_end_once_left(
+    start_app: Callable[..., App],
+    feeds: FeedStandin,
+    public_site: PublicSite,
+    media: MediaStandin,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    app = start_app(poller=feeds.poller)
+    monkeypatch.setattr(egress, "public_transport", egress.PublicTransport)
+    looking(app, feeds, media, monkeypatch)
+    turns = api.looker().turns
+    public_site.answers["/held"] = Answer(wait=HELD_SECONDS)
+    with app.served() as client:
+        answers: list[str] = []
+        held = [
+            held_look(client, f"{HELD_PAGE}?{number}", answers, timeout=3.0)
+            for number in range(look.LOOKS_AT_ONCE_OF_AN_OWNER)
+        ]
+        assert ended_within(ENDED_WITHIN_SECONDS, lambda: public_site.answering == len(held)), (
+            "the held looks did not reach the page's server"
+        )
+        began = time.monotonic()
+        busy = looked_at(client, f"{HELD_PAGE}?past")
+        assert time.monotonic() - began < 1.0 and (busy["kind"], busy["address"]) == (
+            "untold",
+            f"{HELD_PAGE}?past",
+        ), f"S-M3: a look past the owner's turns was not told at once, readable: {busy}"
+        assert busy["reason"] == BUSY.format(source=f"{HELD_PAGE}?past"), (
+            f"S-M3: a look past the owner's turns was told otherwise than busy: {busy}"
+        )
+        for asked in held:
+            asked.join()
+        assert answers == ["left"] * len(held), f"the held looks were answered: {answers}"
+        assert ended_within(ENDED_WITHIN_SECONDS, lambda: turns.counted() == 0), (
+            f"M6: looks whose askers left still hold {turns.counted()} turns while the page's"
+            " server holds its answer: their fetches did not end"
+        )
+
+
+def test_a_page_that_never_answers_is_told_overdue_each_time_and_its_fetch_ends_then(
+    start_app: Callable[..., App],
+    feeds: FeedStandin,
+    public_site: PublicSite,
+    media: MediaStandin,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    app = start_app(poller=feeds.poller)
+    monkeypatch.setattr(egress, "public_transport", egress.PublicTransport)
+    monkeypatch.setattr(look, "LOOK_LIMIT_SECONDS", 1.0)
+    looking(app, feeds, media, monkeypatch)
+    turns = api.looker().turns
+    public_site.answers["/held"] = Answer(wait=HELD_SECONDS)
+    for number in range(3):
+        address = f"{HELD_PAGE}?{number}"
+        told = looked_at(app.client, address)
+        assert told["reason"] == OVERDUE_SOURCE.format(source=address), (
+            f"n1: a page that does not answer was not told as overdue: {told}"
+        )
+        assert ended_within(ENDED_WITHIN_SECONDS, lambda: turns.counted() == 0), (
+            "a look's fetch did not end with the look's time while the server held its answer"
+        )

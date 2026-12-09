@@ -188,17 +188,6 @@
             "title": "Lead",
             "type": "string"
           },
-          "picture": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Picture"
-          },
           "published": {
             "anyOf": [
               {
@@ -227,8 +216,15 @@
             "type": "string"
           },
           "words": {
-            "title": "Words",
-            "type": "integer"
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Words"
           }
         },
         "required": [
@@ -239,7 +235,6 @@
           "site",
           "published",
           "lead",
-          "picture",
           "words"
         ],
         "title": "ArticleLook",
@@ -1644,6 +1639,22 @@
         "title": "ListedInvite",
         "type": "object"
       },
+      "LookAsked": {
+        "properties": {
+          "address": {
+            "description": "A web address, with or without its scheme, an address written for a feed (feed:), or a route of RSSHub (rsshub://)",
+            "maxLength": 2000,
+            "minLength": 1,
+            "title": "Address",
+            "type": "string"
+          }
+        },
+        "required": [
+          "address"
+        ],
+        "title": "LookAsked",
+        "type": "object"
+      },
       "Lost": {
         "properties": {
           "kind": {
@@ -2695,6 +2706,10 @@
             "title": "Name",
             "type": "string"
           },
+          "site_unknown": {
+            "title": "Site Unknown",
+            "type": "boolean"
+          },
           "size": {
             "anyOf": [
               {
@@ -2714,7 +2729,8 @@
           "name",
           "size",
           "duration",
-          "channel"
+          "channel",
+          "site_unknown"
         ],
         "title": "RecordingLook",
         "type": "object"
@@ -3213,6 +3229,21 @@
             "minimum": 0.0,
             "title": "Admit",
             "type": "integer"
+          },
+          "folder": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Folder"
+          },
+          "way": {
+            "$ref": "#/components/schemas/Way",
+            "default": "reads"
           }
         },
         "required": [
@@ -6761,23 +6792,18 @@
       }
     },
     "/api/look": {
-      "get": {
-        "operationId": "look_at_api_look_get",
-        "parameters": [
-          {
-            "description": "A web address, with or without its scheme, an address written for a feed (feed:), or a route of RSSHub (rsshub://)",
-            "in": "query",
-            "name": "address",
-            "required": true,
-            "schema": {
-              "description": "A web address, with or without its scheme, an address written for a feed (feed:), or a route of RSSHub (rsshub://)",
-              "maxLength": 2000,
-              "minLength": 1,
-              "title": "Address",
-              "type": "string"
+      "post": {
+        "operationId": "look_at_api_look_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LookAsked"
+              }
             }
-          }
-        ],
+          },
+          "required": true
+        },
         "responses": {
           "200": {
             "content": {
@@ -6810,7 +6836,7 @@
                       "$ref": "#/components/schemas/UntoldLook"
                     }
                   ],
-                  "title": "Response Look At Api Look Get"
+                  "title": "Response Look At Api Look Post"
                 }
               }
             },
@@ -6841,23 +6867,18 @@
       }
     },
     "/api/look/following": {
-      "get": {
-        "operationId": "look_at_following_api_look_following_get",
-        "parameters": [
-          {
-            "description": "A web address, with or without its scheme, an address written for a feed (feed:), or a route of RSSHub (rsshub://)",
-            "in": "query",
-            "name": "address",
-            "required": true,
-            "schema": {
-              "description": "A web address, with or without its scheme, an address written for a feed (feed:), or a route of RSSHub (rsshub://)",
-              "maxLength": 2000,
-              "minLength": 1,
-              "title": "Address",
-              "type": "string"
+      "post": {
+        "operationId": "look_at_following_api_look_following_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LookAsked"
+              }
             }
-          }
-        ],
+          },
+          "required": true
+        },
         "responses": {
           "200": {
             "content": {
@@ -6878,7 +6899,7 @@
                       "$ref": "#/components/schemas/UntoldLook"
                     }
                   ],
-                  "title": "Response Look At Following Api Look Following Get"
+                  "title": "Response Look At Following Api Look Following Post"
                 }
               }
             },
@@ -7659,6 +7680,16 @@
               }
             },
             "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            },
+            "description": "Not Found"
           },
           "422": {
             "content": {

@@ -378,13 +378,13 @@ export function readEntry(itemId: string): Promise<ItemEntry> {
 // What an address is, told without keeping anything. A look the signal aborts is given up by the
 // service as well, which hears its asker leave.
 export function lookAt(address: string, signal: AbortSignal): Promise<Look> {
-  return settled(api.GET("/api/look", { params: { query: { address } }, signal }));
+  return settled(api.POST("/api/look", { body: { address }, signal }));
 }
 
 // The feed subscribing to an address would subscribe to: for a web page, its site's, where the
-// site keeps one. Given up as a look is.
+// site keeps one; for a recording, its list, show or channel. Given up as a look is.
 export function lookForFollowing(address: string, signal: AbortSignal): Promise<FollowingLook> {
-  return settled(api.GET("/api/look/following", { params: { query: { address } }, signal }));
+  return settled(api.POST("/api/look/following", { body: { address }, signal }));
 }
 
 export function readDocument(itemId: string): Promise<ItemDocument> {
@@ -732,9 +732,16 @@ export function listSubscriptions(): Promise<Subscription[]> {
 }
 
 // Subscribes to the feed the address leads to and admits as many of its newest postings as
-// given. An address that leads to no feed that can be read is refused with the reason (400).
-export function subscribe(address: string, admit: number): Promise<Subscription> {
-  return settled(api.POST("/api/subscriptions", { body: { address, admit } }));
+// given; a new subscription follows its feed in the way given, in the folder given, both made in
+// the one request. An address that leads to no feed that can be read is refused with the reason
+// (400), and a folder that is no longer there as not in the library (404).
+export function subscribe(
+  address: string,
+  admit: number,
+  way: Way = "reads",
+  folder: string | null = null,
+): Promise<Subscription> {
+  return settled(api.POST("/api/subscriptions", { body: { address, admit, way, folder } }));
 }
 
 export function readSubscription(subscriptionId: string): Promise<Subscription> {

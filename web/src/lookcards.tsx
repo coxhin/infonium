@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import type {
   ArticleLook,
   FollowableLook,
@@ -7,14 +7,16 @@ import type {
   PdfLook,
   RecordingLook,
 } from "./client";
-import { clockTime } from "./clocktime";
+import { SECONDS_IN_MINUTE, clockTime } from "./clocktime";
 import { DAY_OF_ANOTHER_YEAR, DAY_OF_THIS_YEAR, Moment, toldDay, useNow } from "./when";
 import { FORMAT_LANGUAGES, useWords, type Say, type Words } from "./words";
 import "./lookcards.css";
 
-// What a look tells of an address, as the add panel shows it: a web article by a preview, a PDF
-// or a recording by its name and what its server or its page says of it, and a feed by what it
-// follows, its name and its latest entries, each with the press that reads it.
+// What a look tells of an address, as the add panel shows it: a web article by a preview of its
+// words, a PDF or a recording by its name and what its server or its page says of it, and a feed
+// by what it follows, its name and its latest entries, each with the press that reads it. No
+// picture a page names is shown: the browser would ask the page's host for it before anything
+// is read, past infonium's judgment of where it may fetch from.
 
 const ARTICLE: Words = { zh: "网页文章", en: "Web article" };
 const PDF: Words = { zh: "PDF", en: "PDF" };
@@ -38,9 +40,14 @@ const MINUTES_LONG: Words<(minutes: number) => string> = {
 const LATEST_ON: Words = { zh: "最新的一条：", en: "Latest: " };
 const NO_ENTRIES: Words = { zh: "这个订阅源现在没有条目。", en: "The feed lists no entries now." };
 const ENTRIES: Words = { zh: "最近的条目", en: "Latest entries" };
-const SITE_FOLLOWABLE: Words = { zh: "这个网站也能订阅", en: "This site can be subscribed to too" };
+// What the feed found beside a page or a recording follows, as a line under it says.
+const FOLLOWABLE_BESIDE: Record<Following, Words> = {
+  site: { zh: "这个网站也能订阅", en: "This site can be subscribed to too" },
+  podcast: { zh: "这档播客也能订阅", en: "This podcast can be subscribed to too" },
+  channel: { zh: "这个频道也能订阅", en: "This channel can be subscribed to too" },
+  playlist: { zh: "这个播放列表也能订阅", en: "This playlist can be subscribed to too" },
+};
 const PARTS_APART = " · ";
-const SECONDS_IN_MINUTE = 60;
 // Sizes are told in the units a computer's files are, of a thousand bytes and of a million.
 const BYTES_IN_KILOBYTE = 1000;
 const BYTES_IN_MEGABYTE = 1000 ** 2;
@@ -60,7 +67,7 @@ const COUNTS: Words<Intl.NumberFormat> = {
   en: new Intl.NumberFormat(FORMAT_LANGUAGES.en),
 };
 
-export function sizeText(bytes: number, say: Say): string {
+function sizeText(bytes: number, say: Say): string {
   return bytes < BYTES_IN_MEGABYTE
     ? say(KILOBYTES).format(bytes / BYTES_IN_KILOBYTE)
     : say(MEGABYTES).format(bytes / BYTES_IN_MEGABYTE);
@@ -113,40 +120,30 @@ function LookHead({ kind, host }: { kind: string; host: string }) {
   );
 }
 
-// A web article: its site, what it is called, by whom and when, how long, how it begins, and the
-// picture it is shared by, asked of its site without a referrer and left out where it fails.
+// A web article: its site, what it is called, when, how long where its words were counted, and
+// how it begins.
 export function ArticlePreview({ look }: { look: ArticleLook }) {
   const say = useWords();
   const now = useNow();
-  const [pictureFailed, setPictureFailed] = useState(false);
   return (
-    <div className="look-card look-article">
-      <div className="look-text">
-        <LookHead kind={say(ARTICLE)} host={look.host} />
-        <h3 className="look-title" dir="auto">
-          {look.title}
-        </h3>
-        <Parts
-          parts={[
-            look.site ?? undefined,
-            look.published === null ? undefined : publishedText(look.published, now, say),
-            look.words > 0 ? say(WORDS_HELD)(say(COUNTS).format(look.words)) : undefined,
-          ]}
-        />
-        {look.lead !== "" && (
-          <p className="look-lead" dir="auto">
-            {look.lead}
-          </p>
-        )}
-      </div>
-      {look.picture !== null && !pictureFailed && (
-        <img
-          className="look-picture"
-          src={look.picture}
-          alt=""
-          referrerPolicy="no-referrer"
-          onError={() => setPictureFailed(true)}
-        />
+    <div className="look-card">
+      <LookHead kind={say(ARTICLE)} host={look.host} />
+      <h3 className="look-title" dir="auto">
+        {look.title}
+      </h3>
+      <Parts
+        parts={[
+          look.site ?? undefined,
+          look.published === null ? undefined : publishedText(look.published, now, say),
+          look.words === null || look.words === 0
+            ? undefined
+            : say(WORDS_HELD)(say(COUNTS).format(look.words)),
+        ]}
+      />
+      {look.lead !== "" && (
+        <p className="look-lead" dir="auto">
+          {look.lead}
+        </p>
       )}
     </div>
   );
@@ -229,8 +226,9 @@ export function FollowablePreview({
   );
 }
 
-// The feed of the site of a page looked at, as a line under the page: that it can be subscribed
-// to, its name and its latest day, with the press that subscribes.
+// The feed of the site of a page looked at, or the list, show or channel of a recording, as a line
+// under it: that it can be subscribed to, its name and its latest day, with the press that
+// subscribes.
 export function SiteFollowing({
   followable,
   press,
@@ -243,7 +241,7 @@ export function SiteFollowing({
   return (
     <div className="look-card look-site">
       <div className="look-text">
-        <h3 className="look-site-title">{say(SITE_FOLLOWABLE)}</h3>
+        <h3 className="look-site-title">{say(FOLLOWABLE_BESIDE[followable.following])}</h3>
         <Parts
           parts={[<bdi key="name">{followable.name}</bdi>, latestOf(followable.entries, now, say)]}
         />

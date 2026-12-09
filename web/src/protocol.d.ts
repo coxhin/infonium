@@ -600,10 +600,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Look At */
-        get: operations["look_at_api_look_get"];
+        get?: never;
         put?: never;
-        post?: never;
+        /** Look At */
+        post: operations["look_at_api_look_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -617,10 +617,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Look At Following */
-        get: operations["look_at_following_api_look_following_get"];
+        get?: never;
         put?: never;
-        post?: never;
+        /** Look At Following */
+        post: operations["look_at_following_api_look_following_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1016,8 +1016,6 @@ export interface components {
             kind: "article";
             /** Lead */
             lead: string;
-            /** Picture */
-            picture: string | null;
             /** Published */
             published: string | null;
             /** Site */
@@ -1025,7 +1023,7 @@ export interface components {
             /** Title */
             title: string;
             /** Words */
-            words: number;
+            words: number | null;
         };
         /** Awaited */
         Awaited: {
@@ -1534,6 +1532,14 @@ export interface components {
             /** State */
             state: components["schemas"]["Open"] | components["schemas"]["UsedBy"] | components["schemas"]["Expired"] | components["schemas"]["Revoked"];
         };
+        /** LookAsked */
+        LookAsked: {
+            /**
+             * Address
+             * @description A web address, with or without its scheme, an address written for a feed (feed:), or a route of RSSHub (rsshub://)
+             */
+            address: string;
+        };
         /** Lost */
         Lost: {
             /**
@@ -1953,6 +1959,8 @@ export interface components {
             kind: "recording";
             /** Name */
             name: string;
+            /** Site Unknown */
+            site_unknown: boolean;
             /** Size */
             size: number | null;
         };
@@ -2172,6 +2180,10 @@ export interface components {
              * @default 3
              */
             admit: number;
+            /** Folder */
+            folder?: string | null;
+            /** @default reads */
+            way: components["schemas"]["Way"];
         };
         /** SubscriptionView */
         SubscriptionView: {
@@ -4722,17 +4734,18 @@ export interface operations {
             };
         };
     };
-    look_at_api_look_get: {
+    look_at_api_look_post: {
         parameters: {
-            query: {
-                /** @description A web address, with or without its scheme, an address written for a feed (feed:), or a route of RSSHub (rsshub://) */
-                address: string;
-            };
+            query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LookAsked"];
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {
@@ -4763,17 +4776,18 @@ export interface operations {
             };
         };
     };
-    look_at_following_api_look_following_get: {
+    look_at_following_api_look_following_post: {
         parameters: {
-            query: {
-                /** @description A web address, with or without its scheme, an address written for a feed (feed:), or a route of RSSHub (rsshub://) */
-                address: string;
-            };
+            query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LookAsked"];
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {
@@ -5472,6 +5486,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AccountRefusal"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Failure"];
                 };
             };
             /** @description Validation Error */

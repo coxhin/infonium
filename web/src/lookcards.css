@@ -74,40 +74,9 @@
   overflow-wrap: anywhere;
 }
 
-/* An article's picture stands at the right of its words, cut to a small frame of its own. In the
-   dark theme it is turned down as a picture in the text is. */
-.look-article {
-  display: flex;
-  align-items: flex-start;
-  gap: 1rem;
-}
-
 .look-text {
   flex: 1;
   min-width: 0;
-}
-
-.look-picture {
-  flex: none;
-  width: 6.5rem;
-  height: 4.5rem;
-  border-radius: var(--r-ctl);
-  object-fit: cover;
-  background: var(--hover);
-}
-
-@media (prefers-color-scheme: dark) {
-  .look-picture {
-    filter: brightness(var(--page-dim));
-  }
-}
-
-/* On a phone the picture is smaller, so that the title keeps most of the card's width. */
-@media (width <= 40rem) {
-  .look-picture {
-    width: 4.5rem;
-    height: 3.25rem;
-  }
 }
 
 /* A feed's latest entries, one row each under a rule, the press that reads each at its end. */

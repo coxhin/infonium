@@ -1,24 +1,24 @@
 import mimetypes
 import time
+from collections import Counter
 from collections.abc import Callable, Iterator
 from datetime import date, datetime
 from email.message import Message
 from enum import StrEnum
 from pathlib import PurePosixPath
-from threading import Event, Thread
+from threading import Event, Lock, Thread
 from typing import Annotated, Literal, Protocol
-from urllib.parse import parse_qs, unquote, urljoin, urlsplit
+from urllib.parse import parse_qs, unquote, urlsplit
 
 from pydantic import BaseModel, Field
 
-from infonium import egress, intake, media, webpage
+from infonium import egress, intake, lineage, media, webpage
 from infonium.document import (
     CONTENT_TYPE,
     HTML_MEDIA_TYPE,
     OVERDUE_SOURCE,
     PDF_MEDIA_TYPE,
     UNDECLARED,
-    WEB_SCHEMES,
     WORD_GAP,
     Paragraph,
     Tagged,
@@ -31,8 +31,10 @@ from infonium.library import LibraryStore, item_identity
 from infonium.medialook import LookedRecording
 from infonium.reasons import kept_reason
 from infonium.subscriptions.discovery import (
+    APPLE_PODCASTS_HOST,
     CHANNEL_ID,
     YOUTUBE_FEED,
+    YOUTUBE_HOSTS,
     Discovered,
     RoutesAsked,
     is_found_by_address,
@@ -40,23 +42,32 @@ from infonium.subscriptions.discovery import (
     named_by_address,
 )
 from infonium.subscriptions.feed import Posting
-from infonium.subscriptions.poller import routes_asked_by
 from infonium.subscriptions.subscription import (
     Subscriptions,
     Way,
     first_of_each_key,
+    routes_asked_by,
     subscribed_address,
 )
 
 # A look tells what an address is and keeps nothing: it sorts the address as the import sorts
 # it, and finds a feed as subscribing finds one, by the same code. The longest a look takes in
-# all, and how often the one that waits for its fetch looks whether its time is up or it was
-# given up.
+# all. Its own fetch waits a moment longer, so that a page that does not answer is told by the
+# look's time, as overdue, and not by the fetch's own wait; the look then ends the fetch.
 LOOK_LIMIT_SECONDS = 15.0
-LOOK_WATCH_SECONDS = 0.05
-# The most of a page that is read for its preview: what discovery reads of a page. A page that
-# holds more is previewed by its beginning.
-PAGE_LIMIT_BYTES = 5 * 1024**2
+FETCH_OUTLASTS_SECONDS = 1.0
+# How many looks are under way at once, in all and of one owner, each counted until the work it
+# began has ended, the work it left behind when it was given up or ran out of time among it. A
+# look beyond either is not begun, and is answered at once that infonium is busy, so that looks
+# hold neither the threads that answer every request nor the connections they leave behind. The
+# add panel makes one look at a time, and gives it up before the next.
+LOOKS_AT_ONCE = 8
+LOOKS_AT_ONCE_OF_AN_OWNER = 3
+# The head of a page that is read for its preview, which is extracted from it in the service's
+# own process. Its cost grows with the page: a page of 256 KiB of links took 2.8 seconds with
+# the marks beside headings looked for as they were before the look, and an ordinary article is
+# much less. A page that holds more is previewed by its head, and its words are not counted.
+LOOK_PAGE_BYTES = 256 * 1024
 # How many of a feed's latest postings a look lists, and how much of a page's first paragraphs
 # it gives as the page's beginning.
 LATEST_ENTRIES = 5
@@ -67,6 +78,15 @@ CONTENT_DISPOSITION = "content-disposition"
 # How a host is shown without the name most web hosts carry before their own.
 WEB_HOST_PREFIX = "www."
 GIVEN_UP = "the look at {source} was given up"
+BUSY = "infonium is looking at as many addresses as it does at once; look at {source} again soon"
+# An address that names one recording by its shape, though a list or a show stands in it too:
+# a video of YouTube (watch?v=…, youtu.be/…) and an episode on Apple Podcasts (…?i=…). It is
+# read as that recording, as the import reads it, and its list, show or channel is what
+# following it follows.
+YOUTUBE_WATCH_PATH = "/watch"
+YOUTUBE_VIDEO = "v"
+YOUTUBE_SHORT_HOST = "youtu.be"
+APPLE_EPISODE = "i"
 
 
 class LookKind(StrEnum):
@@ -89,9 +109,9 @@ class Following(StrEnum):
 class ArticleLook(Tagged):
     # A web page as the import reads one: the address the look was asked about, which reading it
     # reads; the host that served it; what it is called; the site it says it belongs to and the
-    # day it was published, where it says them; its beginning; the picture it is shown by where
-    # it is shared; and how many words it holds as its address serves it, which a page its
-    # scripts build may hold more of once read.
+    # day it was published, where it says them; its beginning; and how many words it holds as
+    # its address serves it, which a page its scripts build may hold more of once read, and
+    # which are not counted where the page holds more than its head that the look reads.
     kind: Literal[LookKind.ARTICLE] = LookKind.ARTICLE
     address: str
     host: str
@@ -99,8 +119,7 @@ class ArticleLook(Tagged):
     site: str | None
     published: date | None
     lead: str
-    picture: str | None
-    words: int
+    words: int | None
 
 
 class PdfLook(Tagged):
@@ -116,7 +135,8 @@ class PdfLook(Tagged):
 class RecordingLook(Tagged):
     # A sound or a video, a file or a media page's: the address, the host, its name, its size
     # where a server says it, how long it runs and what it belongs to where a media page says
-    # them.
+    # them; and, of a media page's, that whether its list, show or channel can be followed is
+    # still unknown, as the following look tells.
     kind: Literal[LookKind.RECORDING] = LookKind.RECORDING
     address: str
     host: str
@@ -124,6 +144,7 @@ class RecordingLook(Tagged):
     size: int | None
     duration: float | None
     channel: str | None
+    site_unknown: bool
 
 
 class LatestEntry(BaseModel):
@@ -187,11 +208,12 @@ class LedOn(BaseModel):
 
 class Served(BaseModel):
     # What an address served, as much of it as a look reads: the address that served it, what
-    # kind of file it is, its opening, or for a page as much as its preview needs; the name the
-    # file goes by, and its size where its server says it.
+    # kind of file it is, its opening, or for a page its head; whether that is all of it; the
+    # name the file goes by, and its size where its server says it.
     address: str
     media_type: str
     content: bytes
+    whole: bool
     name: str
     size: int | None
 
@@ -243,9 +265,19 @@ def published_on(written: str | None) -> date | None:
         return None
 
 
-def article_of(address: str, served: str, content: bytes) -> ArticleLook:
+def names_one_recording(address: str) -> bool:
+    parts = urlsplit(address)
+    host = (parts.hostname or "").casefold()
+    query = parse_qs(parts.query)
+    if host in YOUTUBE_HOSTS:
+        return parts.path == YOUTUBE_WATCH_PATH and YOUTUBE_VIDEO in query
+    if host == YOUTUBE_SHORT_HOST:
+        return parts.path.strip("/") != ""
+    return host == APPLE_PODCASTS_HOST and APPLE_EPISODE in query
+
+
+def article_of(address: str, served: str, content: bytes, whole: bool) -> ArticleLook:
     text = intake.checked_text(address, content, served)
-    picture = urljoin(served, text.picture) if text.picture else None
     return ArticleLook(
         address=address,
         host=shown_host(served),
@@ -253,8 +285,7 @@ def article_of(address: str, served: str, content: bytes) -> ArticleLook:
         site=text.site,
         published=published_on(text.published),
         lead=lead_of(text),
-        picture=picture if picture is not None and picture.startswith(WEB_SCHEMES) else None,
-        words=word_count(text.blocks),
+        words=word_count(text.blocks) if whole else None,
     )
 
 
@@ -272,9 +303,13 @@ def bytes_up_to(chunks: Iterator[bytes], most: int, given_up: Event, source: str
 
 
 def served_for_look(address: str, ends: float, given_up: Event) -> Served | LedOn:
-    # What an address serves, told by its opening as the import tells it. Of a page, as much is
-    # read as its preview needs; of anything else, no more than its opening.
-    with egress.waits_ending_by(ends), intake.answered(address) as response:
+    # What an address serves, told by its opening as the import tells it. Of a page, its head is
+    # read, and a byte past it, which tells whether the page holds more; of anything else, no
+    # more than its opening.
+    with (
+        egress.waits_ending_by(ends + FETCH_OUTLASTS_SECONDS),
+        intake.answered(address) as response,
+    ):
         served = intake.served_address(response)
         if media.is_media_page(served):
             return LedOn(served=served)
@@ -284,14 +319,16 @@ def served_for_look(address: str, ends: float, given_up: Event) -> Served | LedO
             opening, response.headers.get(CONTENT_TYPE, UNDECLARED)
         )
         rest = (
-            bytes_up_to(chunks, PAGE_LIMIT_BYTES - len(opening), given_up, address)
+            bytes_up_to(chunks, LOOK_PAGE_BYTES + 1 - len(opening), given_up, address)
             if media_type == HTML_MEDIA_TYPE
             else b""
         )
+        read = opening + rest
         return Served(
             address=served,
             media_type=media_type,
-            content=(opening + rest)[:PAGE_LIMIT_BYTES],
+            content=read[:LOOK_PAGE_BYTES],
+            whole=len(read) <= LOOK_PAGE_BYTES,
             name=declared_name(response.headers.get(CONTENT_DISPOSITION)) or name_in(served),
             size=declared_size(response.headers.get(CONTENT_LENGTH)),
         )
@@ -305,7 +342,7 @@ def source_looked(
         return served
     host = shown_host(served.address)
     if served.media_type == HTML_MEDIA_TYPE:
-        return article_of(address, served.address, served.content)
+        return article_of(address, served.address, served.content, served.whole)
     if served.media_type == PDF_MEDIA_TYPE:
         return PdfLook(address=address, host=host, name=served.name, size=served.size)
     if is_recording(served.media_type):
@@ -316,30 +353,91 @@ def source_looked(
             size=served.size,
             duration=None,
             channel=None,
+            site_unknown=False,
         )
     return Unsorted()
 
 
-def within_look[Done](work: Callable[[], Done], ends: float, given_up: Event, source: str) -> Done:
+class Turn:
+    # A look's place among those under way, held by the look and by the work it began in
+    # threads of their own, and given back once the last of them lets go of it.
+    def __init__(self, release: Callable[[], None]) -> None:
+        self.lock = Lock()
+        self.holders = 1
+        self.release = release
+
+    def hold(self) -> None:
+        with self.lock:
+            self.holders += 1
+
+    def let_go(self) -> None:
+        with self.lock:
+            self.holders -= 1
+            ended = self.holders == 0
+        if ended:
+            self.release()
+
+
+class Turns:
+    # The looks under way, by owner, as many in all and of each owner as given.
+    def __init__(self, at_once: int, of_an_owner: int) -> None:
+        self.lock = Lock()
+        self.at_once = at_once
+        self.of_an_owner = of_an_owner
+        self.under_way: Counter[str] = Counter()
+
+    def taken(self, owner: str) -> Turn | None:
+        # A turn for the owner's look, where there is one now; none is waited for.
+        with self.lock:
+            if self.under_way.total() >= self.at_once or self.under_way[owner] >= self.of_an_owner:
+                return None
+            self.under_way[owner] += 1
+        return Turn(lambda: self.given_back(owner))
+
+    def given_back(self, owner: str) -> None:
+        with self.lock:
+            self.under_way[owner] -= 1
+            if self.under_way[owner] == 0:
+                del self.under_way[owner]
+
+    def counted(self) -> int:
+        with self.lock:
+            return self.under_way.total()
+
+
+def within_look[Done](
+    work: Callable[[], Done], ends: float, given_up: Event, source: str, turn: Turn
+) -> Done:
     # What work done in a thread of its own comes to, waited for until the look's time is up or
-    # the look is given up. Work left behind ends by the time its own waits end.
+    # the look is given up; the work holds the look's turn until it ends. Work left behind has
+    # its connections shut, which ends any wait on them at once.
     done: list[Done] = []
     failed: list[BaseException] = []
     finished = Event()
+    connections = egress.Connections()
 
     def run() -> None:
         try:
-            done.append(work())
+            with egress.connections_kept_in(connections):
+                done.append(work())
         except BaseException as failure:
             failed.append(failure)
         finally:
             finished.set()
+            turn.let_go()
 
-    Thread(target=run, daemon=True).start()
-    while not finished.wait(LOOK_WATCH_SECONDS):
+    turn.hold()
+    try:
+        Thread(target=run, daemon=True).start()
+    except BaseException:
+        turn.let_go()
+        raise
+    while not finished.wait(lineage.WAITING_WATCH_SECONDS):
         if given_up.is_set():
+            connections.shut_every_one()
             raise UnreadableSource(GIVEN_UP.format(source=source))
         if time.monotonic() >= ends:
+            connections.shut_every_one()
             raise UnreadableSource(OVERDUE_SOURCE.format(source=source))
     if failed:
         raise failed[0]
@@ -378,6 +476,7 @@ class Looker:
         self.discovered = discovered
         self.media_looked = media_looked
         self.rsshub = rsshub
+        self.turns = Turns(LOOKS_AT_ONCE, LOOKS_AT_ONCE_OF_AN_OWNER)
 
     def look(self, owner: str, asked: str, given_up: Event) -> Look:
         # What the address is. Whatever keeps the look from telling it is said as the import or
@@ -387,26 +486,36 @@ class Looker:
             address = subscribed_address(asked.strip())
         except ToldFailure as failure:
             return UntoldLook(address=None, reason=kept_reason(failure, owner), site_unknown=False)
+        readable = None if is_route(address) else address
+        turn = self.turns.taken(owner)
+        if turn is None:
+            return UntoldLook(
+                address=readable, reason=BUSY.format(source=address), site_unknown=False
+            )
         try:
-            return self.sorted(owner, address, ends, given_up)
+            return self.kind_of(owner, address, ends, given_up, turn)
         except ToldFailure as failure:
-            readable = None if is_route(address) else address
             return UntoldLook(
                 address=readable, reason=kept_reason(failure, owner), site_unknown=False
             )
+        finally:
+            turn.let_go()
 
-    def sorted(self, owner: str, address: str, ends: float, given_up: Event) -> Look:
-        # A route, an address that names its feed by itself and a media page that lists
-        # recordings are followed, if at all; a media page of one recording is a recording;
-        # every other address is told by what it serves. Where it serves nothing that can be
-        # read, whether its site can be followed is still unknown.
+    def kind_of(self, owner: str, address: str, ends: float, given_up: Event, turn: Turn) -> Look:
+        # An address that names one recording by its shape is that recording. A route, an
+        # address that names its feed by itself and a media page that lists recordings are
+        # followed, if at all; a media page of one recording is a recording; every other
+        # address is told by what it serves. Where it serves nothing that can be read, whether
+        # its site can be followed is still unknown.
+        if names_one_recording(address) and media.is_media_page(address):
+            return self.recording_page(address, address, ends, given_up)
         if is_route(address) or is_found_by_address(address) or media.lists_recordings(address):
             return self.followable(owner, address, ends, given_up)
         if media.is_media_page(address):
             return self.recording_page(address, address, ends, given_up)
         try:
             looked = within_look(
-                lambda: source_looked(address, ends, given_up), ends, given_up, address
+                lambda: source_looked(address, ends, given_up), ends, given_up, address, turn
             )
         except UnreadableSource as failure:
             return UntoldLook(
@@ -433,16 +542,25 @@ class Looker:
             size=None,
             duration=looked.duration,
             channel=looked.channel or None,
+            site_unknown=True,
         )
 
     def following(self, owner: str, asked: str, given_up: Event) -> FollowableLook | UntoldLook:
         # The feed the address leads to, as subscribing to it would find it: for a page, the
-        # feed of its site, where the site keeps one.
+        # feed of its site, where the site keeps one; for a recording, its list, show or
+        # channel. It takes a turn as a look does.
         ends = time.monotonic() + LOOK_LIMIT_SECONDS
+        turn = self.turns.taken(owner)
+        if turn is None:
+            return UntoldLook(
+                address=None, reason=BUSY.format(source=asked.strip()), site_unknown=False
+            )
         try:
             return self.followable(owner, subscribed_address(asked.strip()), ends, given_up)
         except ToldFailure as failure:
             return UntoldLook(address=None, reason=kept_reason(failure, owner), site_unknown=False)
+        finally:
+            turn.let_go()
 
     def followable(self, owner: str, address: str, ends: float, given_up: Event) -> FollowableLook:
         discovered = self.discovered(

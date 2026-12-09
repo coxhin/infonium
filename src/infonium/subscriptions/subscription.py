@@ -3,6 +3,7 @@ from collections.abc import Mapping
 from datetime import UTC, datetime, timedelta
 from enum import StrEnum
 from typing import Annotated, Any, Literal
+from urllib.parse import urlsplit
 
 import sqlalchemy
 from pydantic import AwareDatetime, BaseModel, Field, StrictBool, StringConstraints
@@ -21,6 +22,7 @@ from infonium.library import (
     SeenItem,
     attempt_kind,
     field_path,
+    is_admin,
     item_identity,
     item_table,
     kept_document_id,
@@ -33,7 +35,7 @@ from infonium.library import (
     seen_table,
     timestamp_text,
 )
-from infonium.subscriptions.discovery import ROUTE_ADDRESS_PATTERN, RSSHUB_SCHEME
+from infonium.subscriptions.discovery import ROUTE_ADDRESS_PATTERN, RSSHUB_SCHEME, RoutesAsked
 from infonium.subscriptions.feed import (
     ADDRESS_CHARACTERS,
     WEB_ADDRESS_PATTERN,
@@ -110,11 +112,15 @@ class Way(StrEnum):
 class SubscriptionDraft(BaseModel):
     # What a reader subscribes to: an address, of a feed, of a page, a show or a channel that
     # leads to one, or of a route of RSSHub (rsshub://), and how many of the newest postings
-    # the feed lists now are admitted to the library at once. The others are listed.
+    # the feed lists now are admitted to the library at once. The others are listed. A new
+    # subscription follows its feed in the way given, and is placed in the folder given, none
+    # being its reader's own; one the reader has already stays as it is.
     address: Annotated[
         str, StringConstraints(strip_whitespace=True, min_length=1, max_length=ADDRESS_CHARACTERS)
     ]
     admit: Annotated[int, Field(ge=0, le=MOST_ADMITTED_A_POLL)] = ADMITTED_AT_FIRST
+    way: Way = Way.READS
+    folder: str | None = None
 
 
 class FollowsChoice(BaseModel):
@@ -347,7 +353,19 @@ def subscribed_address(address: str) -> str:
     # A route's scheme is told in any case, as the discovery tells it.
     if not is_web_address and not re.fullmatch(ROUTE_ADDRESS_PATTERN, named, re.IGNORECASE):
         raise UnreadableFeed(NO_FEED_ADDRESS.format(address=address))
+    # An address that cannot be split into its parts, as one whose host holds the fullwidth
+    # colon or slash a Chinese input method types (U+FF1A, U+FF0F), is no address to look into.
+    try:
+        urlsplit(named)
+    except ValueError as failure:
+        raise UnreadableFeed(NO_FEED_ADDRESS.format(address=address)) from failure
     return named
+
+
+def routes_asked_by(owner: str) -> RoutesAsked:
+    # The admin may subscribe to every route of RSSHub, and every other account to those that
+    # name no site's address.
+    return RoutesAsked.EVERY if is_admin(owner) else RoutesAsked.NAMING_NO_HOST
 
 
 def first_of_each_key(feed: Feed) -> list[Posting]:
