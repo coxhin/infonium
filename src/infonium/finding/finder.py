@@ -27,6 +27,13 @@ CHANGES_AT_ONCE = 50
 # How long the worker rests when no change waits, which is how long a change no search took in
 # first may wait.
 REST_SECONDS = 2.0
+# How long the worker takes changes in, one after another, before it rests, and how long it rests
+# then. A writer that finds the library's file held tries again after pauses that grow to a tenth
+# of a second: a worker that let the file go only between one change and the next would leave it
+# no time to find the file free, and a note saved, or a search, while the index of a whole
+# library is built would wait for the last of it.
+TAKING_SECONDS = 0.1
+GIVING_WAY_SECONDS = 0.1
 # How long a search takes in the owner's changes that wait before it reads, so that a note
 # written just before is found, and a library whose index is being built is searched as far as
 # it is built.
@@ -59,6 +66,7 @@ class Finder:
         self.pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="finder")
         # No worker runs until the finder is resumed.
         self.worker: Future[None] = Future()
+        self.rested = monotonic()
 
     def resume(self) -> None:
         self.worker = self.pool.submit(self.work)
@@ -89,6 +97,7 @@ class Finder:
             if not self.work_round():
                 self.woken.wait(REST_SECONDS)
                 self.woken.clear()
+                self.rested = monotonic()
 
     def work_round(self) -> bool:
         # The changes that wait first, of every owner, each in a transaction of its own; whether
@@ -107,6 +116,7 @@ class Finder:
             for change in waiting:
                 if not self.stopped.is_set():
                     self.take(change)
+                    self.give_way()
             return bool(waiting)
         except sqlalchemy.exc.OperationalError as error:
             if not is_busy(error):
@@ -117,6 +127,12 @@ class Finder:
     def take(self, change: Change) -> None:
         with self.store.write_transaction(change.owner) as transaction:
             take_change(transaction, change)
+
+    def give_way(self) -> None:
+        # The worker rests once it has taken changes in for TAKING_SECONDS since it last rested.
+        if monotonic() - self.rested >= TAKING_SECONDS:
+            self.stopped.wait(GIVING_WAY_SECONDS)
+            self.rested = monotonic()
 
     def owner_waiting(self, owner: str) -> list[Change]:
         with self.store.read_transaction(owner) as transaction:

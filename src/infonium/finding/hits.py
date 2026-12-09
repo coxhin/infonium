@@ -33,6 +33,10 @@ MOST_PARTS = 12
 EXCERPT_CHARACTERS = 120
 EXCERPT_LEAD = 30
 ELLIPSIS = "…"
+# A long sentence of a spaced writing is cut at the nearest space within this many characters
+# of where it would be cut, so that no word is cut in two; an unspaced writing is cut anywhere.
+WORD_CUT_REACH = 15
+SPACE = re.compile(r"\s")
 # What ends a sentence: a full stop, question or exclamation mark of Chinese or Japanese wherever
 # it stands, one of Latin script before white space, and the end of a line; with the quotation
 # marks and brackets that close after it.
@@ -206,15 +210,43 @@ def sentence_holding(text: str, found: list[TextRange]) -> TextRange:
     return next((sentence for sentence in sentences if first < sentence.end), sentences[-1])
 
 
+def parts_a_word(text: str, at: int) -> bool:
+    # Whether a cut of the text at this place cuts a word of a spaced writing in two.
+    return 0 < at < len(text) and all(
+        is_word_character(character) and not is_unspaced_letter(character)
+        for character in text[at - 1 : at + 1]
+    )
+
+
+def word_start_from(text: str, at: int, before: int) -> int:
+    # Where a cut of the text at this place goes so as to begin a word: after the next space
+    # within reach and before the place given; at this place where there is none.
+    if not parts_a_word(text, at):
+        return at
+    space = SPACE.search(text, at, min(before, at + WORD_CUT_REACH))
+    return at if space is None else space.end()
+
+
+def word_end_by(text: str, at: int, after: int) -> int:
+    # Where a cut of the text at this place goes so as to end a word: at the last space within
+    # reach and after the place given; at this place where there is none.
+    if not parts_a_word(text, at):
+        return at
+    spaces = [space.start() for space in SPACE.finditer(text, max(after, at - WORD_CUT_REACH), at)]
+    return spaces[-1] if spaces else at
+
+
 def excerpt(text: str, found: list[TextRange]) -> MarkedText:
     # The sentence that holds the first hit, with the hits in it marked; a long one is cut
-    # around that hit, and an ellipsis stands where the text goes on.
+    # around that hit, between words where they are spaced, and an ellipsis stands where the
+    # text goes on.
     sentence = sentence_holding(text, found)
     start, end = sentence.start, sentence.end
     if end - start > EXCERPT_CHARACTERS:
-        first = found[0].start if found else start
-        start = max(start, min(first - EXCERPT_LEAD, end - EXCERPT_CHARACTERS))
-        end = start + EXCERPT_CHARACTERS
+        first = found[0] if found else TextRange(start=start, end=start)
+        start = max(start, min(first.start - EXCERPT_LEAD, end - EXCERPT_CHARACTERS))
+        end = word_end_by(text, start + EXCERPT_CHARACTERS, first.end)
+        start = word_start_from(text, start, first.start)
     head = ELLIPSIS if start > 0 else ""
     tail = ELLIPSIS if end < len(text) else ""
     shift = len(head) - start
