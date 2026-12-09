@@ -409,15 +409,22 @@ export class PageTalk {
   }
 
   // The passage a selection told by the page is, as anchors of the document's blocks; none where
-  // a stretch lies outside its block's text.
+  // its stretches do not run through the blocks in their order, or one lies outside its block's
+  // text. A selection has one stretch in each block it runs through, so no more than there are
+  // blocks: one told with more is let go before any block's text is read.
   private anchorsOf(spans: BlockSpan[]): Anchors | undefined {
     const { blocks } = this.latest;
     const documentId = this.wanted?.parts.document.id;
-    const anchors = spans.map(({ block, start, end }, index) => {
+    const ordered = spans.every(
+      ({ block }, index) => index === 0 || block > (spans[index - 1]?.block ?? Infinity),
+    );
+    if (documentId === undefined || spans.length > blocks.length || !ordered) {
+      return undefined;
+    }
+    const anchors = spans.map(({ block, start, end }) => {
       const text = blocks[block]?.text;
       const characters = text === undefined ? [] : [...text];
-      const ordered = index === 0 || block > (spans[index - 1]?.block ?? Infinity);
-      return text === undefined || documentId === undefined || end > characters.length || !ordered
+      return text === undefined || end > characters.length
         ? undefined
         : {
             document_id: documentId,

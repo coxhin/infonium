@@ -2,9 +2,17 @@ import re
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import pytest
-from playwright.sync_api import Browser, BrowserContext, Page, ViewportSize, sync_playwright
+from playwright.sync_api import (
+    Browser,
+    BrowserContext,
+    Frame,
+    Page,
+    ViewportSize,
+    sync_playwright,
+)
 
 from tests.built_app import app_and_service, built_into, listening
 from tests.service import App
@@ -59,6 +67,32 @@ PRESSED = """([times, gap]) => new Promise((done) => {
   }
   setTimeout(done, times * gap);
 })"""
+# A script that keeps, in every frame but the window's, the port the reader gives the agent, so
+# that a test can tell the reader what the agent would not.
+PORT_KEPT = """(() => {
+  if (window.top === window) return;
+  addEventListener("message", ({ ports }) => {
+    if (ports[0] !== undefined) window.readersPort = ports[0];
+  }, true);
+})();"""
+TOLD = "(told) => window.readersPort.postMessage(told)"
+# Counts, in the reader's window, each time one of the texts given is taken apart into its
+# characters.
+TEXTS_COUNTED = """(texts) => {
+  const known = new Set(texts);
+  const characters = String.prototype[Symbol.iterator];
+  window.textsRead = 0;
+  String.prototype[Symbol.iterator] = function () {
+    if (known.has(String(this))) window.textsRead += 1;
+    return characters.call(this);
+  };
+}"""
+TEXTS_READ = "() => window.textsRead"
+# How long the reader takes to hear what the page tells and to do what it does about it.
+HEARD_MILLISECONDS = 300
+SELECTION_MENU = ".selection-actions"
+# Where a selection the page tells of ends, in the page's window.
+SELECTION_END = {"x": 40, "y": 40, "width": 1, "height": 16}
 
 
 @pytest.fixture(scope="module")
@@ -80,6 +114,16 @@ def opened_original(page: Page, base: str, item: str) -> None:
     page.goto(f"{base}/#/items/{item}")
     page.get_by_role("tab", name=ORIGINAL).click()
     page.wait_for_function(SHOWN, timeout=SHOWN_MILLISECONDS)
+
+
+def kept_frame(page: Page) -> Frame:
+    [frame] = [frame for frame in page.frames if urlsplit(frame.url).path.endswith("/page")]
+    return frame
+
+
+def block_texts(app: App, item: str) -> list[str]:
+    document = app.client.get(f"/api/items/{item}/document").json()
+    return [str(block["text"]) for block in document["blocks"]]
 
 
 def unfolded_after_presses(context: BrowserContext, base: str, item: str, times: int) -> bool:
@@ -129,3 +173,45 @@ def test_in_safaris_engine_each_press_of_the_fold_turns_from_the_last_however_sl
     item = app.read_page("kept-article", ARTICLE_PAGE.encode())
     with listening(app_and_service(built), APP_PORT) as base:
         each_press_turns_the_folding_from_the_last(webkit, base, item)
+
+
+def lets_go_of_a_selection_of_more_stretches_than_blocks(
+    browser: Browser, base: str, item: str, texts: list[str]
+) -> None:
+    # A page that tells of a selection with more stretches than the document has blocks, each in
+    # the first block, is let go of before the reader takes a block's text apart; one stretch in
+    # one block is handed over, and its block's text is taken apart.
+    context = browser.new_context(viewport=WINDOW)
+    context.add_init_script(PORT_KEPT)
+    page = context.new_page()
+    try:
+        opened_original(page, base, item)
+        frame = kept_frame(page)
+        page.evaluate(TEXTS_COUNTED, texts)
+        forged = [{"block": 0, "start": 0, "end": 1}] * (len(texts) + 1)
+        frame.evaluate(TOLD, {"kind": "selected", "spans": forged, "end": SELECTION_END})
+        page.wait_for_timeout(HEARD_MILLISECONDS)
+        read_of_forged = page.evaluate(TEXTS_READ)
+        menus_of_forged = page.locator(SELECTION_MENU).count()
+        honest = [{"block": 1, "start": 0, "end": 9}]
+        frame.evaluate(TOLD, {"kind": "selected", "spans": honest, "end": SELECTION_END})
+        page.locator(SELECTION_MENU).wait_for(timeout=SHOWN_MILLISECONDS)
+        read_of_honest = page.evaluate(TEXTS_READ)
+    finally:
+        context.close()
+    assert (read_of_forged, menus_of_forged) == (0, 0), (
+        f"a selection of {len(forged)} stretches in a document of {len(texts)} blocks had texts "
+        f"taken apart {read_of_forged} times and showed {menus_of_forged} menus"
+    )
+    assert read_of_honest > 0, "a selection handed over took no text apart, so 0 proves nothing"
+
+
+@pytest.mark.chrome
+@pytest.mark.enable_socket
+def test_in_chrome_a_selection_told_with_more_stretches_than_blocks_is_let_go_unread(
+    app: App, built: Path, chrome: Path
+) -> None:
+    item = app.read_page("kept-article", ARTICLE_PAGE.encode())
+    texts = block_texts(app, item)
+    with listening(app_and_service(built), APP_PORT) as base, chrome_browser(chrome) as browser:
+        lets_go_of_a_selection_of_more_stretches_than_blocks(browser, base, item, texts)
