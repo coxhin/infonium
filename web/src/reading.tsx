@@ -106,13 +106,13 @@ export function ReadItem({
   const [made, setMade] = useState<ReadonlySet<ViewName>>(
     () => new Set(shown === undefined ? [] : [shown.name]),
   );
-  // The views share what scrolls the reader, so each keeps the place it was left at, as far as
-  // that had scrolled, measured while it is still laid out.
+  // The views share what scrolls the reader, so each keeps its own place: how far the reader had
+  // scrolled it, read before it is hidden.
   const shownPanel = useRef<HTMLDivElement>(null);
-  const left = useRef(new Map<ViewName, number>());
+  const leftAt = useRef(new Map<ViewName, number>());
   function showView(name: ViewName) {
     if (shown !== undefined && name !== shown.name && shownPanel.current !== null) {
-      left.current.set(shown.name, scrollerAround(shownPanel.current).scrollTop);
+      leftAt.current.set(shown.name, scrollerAround(shownPanel.current).scrollTop);
     }
     setViewName(name);
     setMade((before) => (before.has(name) ? before : new Set(before).add(name)));
@@ -131,7 +131,7 @@ export function ReadItem({
   // A view shown again comes back where it was left. Where a passage is pointed at, the view
   // brings the passage into view itself instead; a view's first showing leaves the reader be.
   useLayoutEffect(() => {
-    const place = shown === undefined ? undefined : left.current.get(shown.name);
+    const place = shown === undefined ? undefined : leftAt.current.get(shown.name);
     if (place !== undefined && pointed === undefined && shownPanel.current !== null) {
       scrollerAround(shownPanel.current).scrollTop = place;
     }

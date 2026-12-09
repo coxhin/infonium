@@ -12,16 +12,19 @@ if (!apiPort) {
 // The files pdf.js fetches as a PDF needs them, by their folders in its package: character maps,
 // standard fonts, image decoders and a colour profile (pages.tsx). They are served at /pdfjs/:
 // the dev server serves them from the package, where they lie, and a build holds a copy of them.
+const RENDERER_PACKAGE = "pdfjs-dist";
 const RENDERER_FOLDERS = ["cmaps", "standard_fonts", "wasm", "iccs"];
 const RENDERER_PATH = new RegExp(`^/pdfjs/(?=(?:${RENDERER_FOLDERS.join("|")})/)`);
 
 function rendererFiles(): Plugin {
-  const installed = dirname(createRequire(import.meta.url).resolve("pdfjs-dist/package.json"));
+  const installed = dirname(
+    createRequire(import.meta.url).resolve(`${RENDERER_PACKAGE}/package.json`),
+  );
   return {
     name: "renderer-files",
     configureServer(server) {
       server.middlewares.use((request, _, next) => {
-        request.url = request.url?.replace(RENDERER_PATH, "/node_modules/pdfjs-dist/");
+        request.url = request.url?.replace(RENDERER_PATH, `/node_modules/${RENDERER_PACKAGE}/`);
         next();
       });
     },
