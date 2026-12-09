@@ -317,8 +317,8 @@ function translatedRanges(anchor: Anchor, source: string): Range[] {
 // sentences of the translation that stand for the passage. Where neither is, as where a
 // recording's lines are on show, the parts marked as pointed at glow whole. Every anchor is
 // checked against the source first, so that a passage whose quoted text is no longer there is
-// refused.
-export function showPassage(anchors: Anchors): void {
+// refused. A passage shown again where it is already is not brought into view.
+export function showPassage(anchors: Anchors, bring = true): void {
   const sources = anchors.map((anchor) => ({ anchor, range: rangeOfAnchor(anchor) }));
   const shown = sources.flatMap(({ anchor, range }) => {
     const blockElement = blockElementOf(anchor);
@@ -334,7 +334,7 @@ export function showPassage(anchors: Anchors): void {
         );
   glowOver(glowing);
   const first = glowing[0];
-  if (first !== undefined) {
+  if (bring && first !== undefined) {
     bringIntoView(first);
   }
 }
