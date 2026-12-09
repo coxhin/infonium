@@ -382,7 +382,8 @@ type Kept = {
 const OVERFLOW_ANCHOR = "overflow-anchor";
 const NO_SCROLL_ANCHORING = "none";
 
-function scrollerAround(element: Element): Element {
+// What scrolls an element: the nearest element around it that scrolls, or else the window.
+export function scrollerAround(element: Element): Element {
   return scrollerOf(element) ?? document.scrollingElement ?? document.documentElement;
 }
 

@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState, type ReactNode } from "react";
+import { useCallback, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { sourceLink, type ItemDocument, type ItemEntry, type TimePlace } from "./client";
 import { CitedBy } from "./citedby";
 import type { Pointer } from "./citing";
@@ -9,7 +9,7 @@ import { NO_MARKING, type Marking, type Selected } from "./marking";
 import { placesOf, surfaceOf, timePlaces } from "./places";
 import { Clock, Player } from "./player";
 import { endGlow } from "./glowing";
-import { checkAnchor } from "./reader";
+import { checkAnchor, scrollerAround } from "./reader";
 import { ReaderPane } from "./readerpane";
 import { useModelChoice } from "./modelchoice";
 import { isRereading, RevisionLines, toldOfRevision, type Revising } from "./revisions";
@@ -106,7 +106,14 @@ export function ReadItem({
   const [made, setMade] = useState<ReadonlySet<ViewName>>(
     () => new Set(shown === undefined ? [] : [shown.name]),
   );
+  // The views share what scrolls the reader, so each keeps its own place: how far the reader had
+  // scrolled it, read before it is hidden.
+  const shownPanel = useRef<HTMLDivElement>(null);
+  const leftAt = useRef(new Map<ViewName, number>());
   function showView(name: ViewName) {
+    if (shown !== undefined && name !== shown.name && shownPanel.current !== null) {
+      leftAt.current.set(shown.name, scrollerAround(shownPanel.current).scrollTop);
+    }
     setViewName(name);
     setMade((before) => (before.has(name) ? before : new Set(before).add(name)));
   }
@@ -121,6 +128,14 @@ export function ReadItem({
     answeringChoice.chosen,
   );
   const [pointed, setPointed] = useState<Pointed>();
+  // A view shown again comes back where it was left. Where a passage is pointed at, the view
+  // brings the passage into view itself instead; a view's first showing leaves the reader be.
+  useLayoutEffect(() => {
+    const place = shown === undefined ? undefined : leftAt.current.get(shown.name);
+    if (place !== undefined && pointed === undefined && shownPanel.current !== null) {
+      scrollerAround(shownPanel.current).scrollTop = place;
+    }
+  }, [shown?.name]);
   const [played, setPlayed] = useState<TimePlace[]>([]);
   const [clock] = useState(() => new Clock());
   const [length, setLength] = useState<number>();
@@ -251,6 +266,7 @@ export function ReadItem({
           .map((view) => (
             <div
               key={view.name}
+              ref={view === shown ? shownPanel : undefined}
               id={views.length > 1 ? viewPanelId(view.name) : undefined}
               role={views.length > 1 ? "tabpanel" : undefined}
               aria-labelledby={views.length > 1 ? viewTabId(view.name) : undefined}
