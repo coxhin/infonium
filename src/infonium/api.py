@@ -1171,12 +1171,21 @@ async def refuse_other_sites(
     if site is not None:
         foreign = site not in OWN_SITES
     else:
-        foreign = origin is not None and urlsplit(origin).netloc != request.headers.get(HOST)
+        foreign = origin is not None and not of_host(origin, request.headers.get(HOST))
     if foreign and request.method not in SAFE_METHODS:
         return refusal(HTTPStatus.FORBIDDEN, OTHER_SITE)
     if site is not None and foreign and not navigated(request) and not asks_for_a_page(request):
         return refusal(HTTPStatus.FORBIDDEN, OTHER_SITE)
     return await answered(request)
+
+
+def of_host(origin: str, host: str | None) -> bool:
+    # Whether an origin names the host, and the port, that a request was sent to; one that cannot
+    # be read names none.
+    try:
+        return urlsplit(origin).netloc == host
+    except ValueError:
+        return False
 
 
 def navigated(request: Request) -> bool:

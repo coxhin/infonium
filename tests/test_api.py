@@ -255,6 +255,26 @@ def test_a_page_of_another_site_asks_nothing_of_infonium_but_to_open_a_page(app:
     )
 
 
+# Origins a browser may name where it tells no site, as it does not over plain HTTP to a named
+# host: another host's, and one that cannot be read as any host's.
+ORIGINS_ELSEWHERE = ("http://elsewhere.test:8000", "http://[::1")
+
+
+@pytest.mark.parametrize("origin", ORIGINS_ELSEWHERE)
+def test_where_no_site_is_told_another_origin_is_refused_only_what_would_change_the_library(
+    app: App, origin: str
+) -> None:
+    read = app.client.get("/api/items", headers={"Origin": origin})
+    assert read.status_code == HTTPStatus.OK, (
+        f"a GET of a page of {origin} that tells no site was answered {read.status_code}"
+    )
+    sent = app.link(f"{SITE}/reader", Origin=origin)
+    assert is_refused_as_another_sites(sent), (
+        f"a POST of a page of {origin} that tells no site was answered {sent.status_code}"
+    )
+    assert app.client.get("/api/items").json() == [], "a refused request left an item"
+
+
 def test_a_kept_page_is_opened_by_its_pass_whatever_page_asks_for_it(app: App) -> None:
     item_id = app.read("/reader")
     blocks = app.client.get(
