@@ -1,0 +1,407 @@
+from collections.abc import Callable, Iterator
+from pathlib import Path
+from typing import Any
+from urllib.parse import urlparse
+
+import pytest
+from playwright.sync_api import Browser, Frame, Locator, Page, ViewportSize, sync_playwright
+from pydantic import BaseModel
+
+from tests.built_app import app_and_service, built_into, listening
+from tests.notebook import marked_view, passage
+from tests.pdf_engine_standin import PDF_DATA
+from tests.service import App, stand
+from tests.test_arrival import ARRIVAL, arrived_entry, held_until
+from tests.test_arrival import PDF as ARRIVING_PDF
+
+# The views of an item in a browser (docs/reference.md, "What it reads"): the app, built as it is
+# served, against the service with its stand-ins. 文本 and 原件 share what scrolls the reader, the
+# pane at 1600 pixels and the window in one column, and each comes back where the reader left it:
+# 文本 at the same scroll, and 原件 with its page where it was in the frame and, in one column, the
+# window where it was. A passage pointed at while a view is away is shown when it comes back, in
+# place of where it was left. A PDF's pages and its text each keep their place too. On a phone,
+# the line 原件 says in place of a PDF's pages or a web page, while it opens and where it cannot be
+# opened, stands in from the window's edges, as the reader's other notes do, and so does the line
+# said in place of the pages a PDF read for the first time shows, where they cannot be opened.
+APP_PORT = 9862
+WINDOW = ViewportSize(width=1600, height=1000)
+# An iPhone 15 Pro's window.
+PHONE = ViewportSize(width=393, height=852)
+# How long a view takes to come on show and settle, its frame or its pages laid out.
+SETTLE_MILLISECONDS = 800
+TEXT, ORIGINAL = "文本", "原件"
+PARAGRAPHS = 60
+POINTED_PARAGRAPH = 55
+ESSAY = "".join(
+    f"<p>Paragraph {number} of the essay on views. It runs for a few sentences so that the "
+    "reader has lines to scroll past: the first says where it stands, the second what it is "
+    f"about, and the third, again, that it is paragraph {number}.</p>"
+    for number in range(1, PARAGRAPHS + 1)
+)
+ESSAY_PAGE = (
+    "<!DOCTYPE html><html><head><title>An Essay on Views</title></head><body><article>"
+    f"<h1>An Essay on Views</h1>{ESSAY}</article></body></html>"
+)
+# Where the kept page is scrolled in its frame, in pixels.
+FRAME_PLACE = 900
+# A scroll this many pixels from another is the same place.
+SAME = 1
+# A PDF of four pages with a text layer, which the engine's stand-in reads as it was once read.
+PDF_SAMPLE = "mixed_layers"
+# What scrolls the reader: the pane, or in one column, where the pane does not, the window.
+SCROLLER = """() => {
+  const main = document.querySelector('main');
+  return ['auto', 'scroll'].includes(getComputedStyle(main).overflowY)
+    ? main
+    : document.scrollingElement;
+}"""
+READER_TOP = f"() => ({SCROLLER})().scrollTop"
+READER_FURTHEST = f"() => {{ const s = ({SCROLLER})(); return s.scrollHeight - s.clientHeight; }}"
+SCROLL_READER = f"(top) => {{ ({SCROLLER})().scrollTop = top; }}"
+# The kept page's scroll and a scroll of it, read and made in its own frame, as the seal leaves
+# the app no way into it.
+FRAME_TOP = "() => scrollY"
+SCROLL_FRAME = "(top) => scrollTo(0, top)"
+# Whether an element stands whole in what the pane shows between the reader's head and its status
+# line.
+UNCOVERED = """(element) => {
+  const place = element.getBoundingClientRect();
+  const head = document.querySelector('.reading-head').getBoundingClientRect().bottom;
+  const foot = document.querySelector('main > .status-line').getBoundingClientRect().top;
+  return place.top >= head && place.bottom <= foot;
+}"""
+# What 原件 says while it opens, and where it cannot be opened.
+OPENING, UNOPENED = "正在打开原件", "原件打不开"
+# How far a line's words stand from either edge of the window, and the pad the reader's notes are
+# set in by.
+FROM_THE_EDGES = """(line) => {
+  const probe = document.createElement('div');
+  probe.style.width = 'var(--pad)';
+  document.body.append(probe);
+  const pad = probe.getBoundingClientRect().width;
+  probe.remove();
+  const words = document.createRange();
+  words.selectNodeContents(line);
+  const boxes = [...words.getClientRects()];
+  return {
+    pad,
+    left: Math.min(...boxes.map((box) => box.left)),
+    right: document.documentElement.clientWidth - Math.max(...boxes.map((box) => box.right)),
+  };
+}"""
+
+
+@pytest.fixture(scope="module")
+def built(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    return built_into(tmp_path_factory.mktemp("built"), APP_PORT)
+
+
+@pytest.fixture
+def gate(tmp_path: Path) -> Iterator[Path]:
+    # Where a held engine waits; opened at the end, so that no engine is left waiting.
+    opened = tmp_path / "gate"
+    yield opened
+    opened.touch()
+
+
+def reader_top(page: Page) -> float:
+    top: float = page.evaluate(READER_TOP)
+    return top
+
+
+def scrolled_to_the_middle(page: Page) -> float:
+    page.evaluate(SCROLL_READER, page.evaluate(READER_FURTHEST) // 2)
+    page.wait_for_timeout(SETTLE_MILLISECONDS)
+    return reader_top(page)
+
+
+def show(page: Page, view: str) -> None:
+    # The view's tab pressed where it stands, as a reader presses it: Playwright's click would
+    # first scroll the tab into view, past the room the pane sets aside for the head it stands in.
+    tab = page.get_by_role("tab", name=view, exact=True)
+    box = tab.bounding_box()
+    assert box is not None, f"the tab {view} is not on show"
+    page.mouse.click(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+    page.wait_for_function(
+        "(tab) => tab.getAttribute('aria-selected') === 'true'", arg=tab.element_handle()
+    )
+    page.wait_for_timeout(SETTLE_MILLISECONDS)
+
+
+def opened(page: Page, base: str, item: str, size: ViewportSize) -> None:
+    page.set_viewport_size(size)
+    page.goto(f"{base}/#/items/{item}")
+    page.locator("main p", has_text=f"Paragraph {PARAGRAPHS} of").wait_for()
+    page.wait_for_timeout(SETTLE_MILLISECONDS)
+
+
+def original_on_show(page: Page) -> None:
+    show(page, ORIGINAL)
+    page.wait_for_function(
+        "() => { const frame = document.querySelector('.webpage-frame');"
+        " return frame !== null && frame.style.visibility !== 'hidden'; }"
+    )
+    page.wait_for_timeout(SETTLE_MILLISECONDS)
+
+
+def kept_frame(page: Page) -> Frame:
+    [frame] = [frame for frame in page.frames if urlparse(frame.url).path.endswith("/page")]
+    return frame
+
+
+def same(first: float, second: float) -> bool:
+    return abs(first - second) <= SAME
+
+
+def keeps_the_texts_place(page: Page, base: str, item: str, size: ViewportSize) -> None:
+    # 文本 scrolled to its middle, 原件 shown, and 文本 again.
+    opened(page, base, item, size)
+    left = scrolled_to_the_middle(page)
+    original_on_show(page)
+    show(page, TEXT)
+    assert same(reader_top(page), left), (
+        f"at {size}, 文本 left at {left} came back at {reader_top(page)}"
+    )
+
+
+def keeps_the_originals_place(page: Page, base: str, item: str, size: ViewportSize) -> None:
+    # 原件 shown, its page scrolled in the frame and, in one column, the window halfway along the
+    # room 原件 leaves it; 文本 shown, and 原件 again.
+    opened(page, base, item, size)
+    original_on_show(page)
+    kept_frame(page).evaluate(SCROLL_FRAME, FRAME_PLACE)
+    scrolled_to_the_middle(page)
+    left = (reader_top(page), kept_frame(page).evaluate(FRAME_TOP))
+    assert left[1] == FRAME_PLACE, "the kept page did not scroll in its frame"
+    show(page, TEXT)
+    show(page, ORIGINAL)
+    back = (reader_top(page), kept_frame(page).evaluate(FRAME_TOP))
+    assert same(back[0], left[0]) and same(back[1], left[1]), (
+        f"at {size}, 原件 left with the reader and its page at {left} came back at {back}"
+    )
+
+
+def shows_a_passage_pointed_at_while_away(page: Page, base: str, item: str) -> None:
+    # 文本 left in its middle; on 原件 the highlight of a paragraph near the end is pressed in the
+    # column beside the reader, which points at its passage.
+    opened(page, base, item, WINDOW)
+    text_place = scrolled_to_the_middle(page)
+    original_on_show(page)
+    page.locator("aside.side").get_by_role("tab", name="笔记", exact=True).click()
+    page.locator("aside.side .marked-words").click()
+    page.wait_for_timeout(SETTLE_MILLISECONDS)
+    show(page, TEXT)
+    pointed = page.locator("main p", has_text=f"Paragraph {POINTED_PARAGRAPH} of")
+    assert pointed.evaluate(UNCOVERED), (
+        f"the passage pointed at while 原件 was on show is not shown in 文本, which stands at "
+        f"{reader_top(page)} where it was left at {text_place}"
+    )
+    assert not same(reader_top(page), text_place), "文本 came back where it was left"
+
+
+def keeps_a_pdfs_places(page: Page, base: str, item: str) -> None:
+    # A PDF opens on its pages; they are scrolled to their middle, and its text, shown, to its
+    # own.
+    page.set_viewport_size(WINDOW)
+    page.goto(f"{base}/#/items/{item}")
+    page.locator("main .page:not([hidden]) canvas").first.wait_for()
+    page.wait_for_timeout(SETTLE_MILLISECONDS)
+    pages_place = scrolled_to_the_middle(page)
+    show(page, TEXT)
+    text_place = scrolled_to_the_middle(page)
+    assert not same(pages_place, text_place), "the PDF's text is scrolled as its pages are"
+    show(page, ORIGINAL)
+    assert same(reader_top(page), pages_place), (
+        f"the pages left at {pages_place} came back at {reader_top(page)}"
+    )
+    show(page, TEXT)
+    assert same(reader_top(page), text_place), (
+        f"the text left at {text_place} came back at {reader_top(page)}"
+    )
+
+
+def essay_with_a_highlight(app: App) -> str:
+    # The essay read, with its kept page, and a highlight of the start of a paragraph near its end.
+    item = app.read_page("views-essay", ESSAY_PAGE.encode())
+    document: dict[str, Any] = app.client.get(f"/api/items/{item}/document").json()
+    blocks = [block["text"] for block in document["blocks"]]
+    [number] = [
+        number
+        for number, text in enumerate(blocks)
+        if text.startswith(f"Paragraph {POINTED_PARAGRAPH} of")
+    ]
+    marked_view(app, item, passage(document["id"], blocks, [(number, 0, len(blocks[number]))]))
+    return item
+
+
+def read_pdf(app: App, standin_pdf_engine: Callable[..., Path]) -> str:
+    standin_pdf_engine("trap").write_text(standin_pdf_engine(PDF_SAMPLE).read_text())
+    content = (PDF_DATA / "samples" / f"{PDF_SAMPLE}.pdf").read_bytes()
+    entry = app.settled(app.upload(f"{PDF_SAMPLE}.pdf", content).json()["id"])
+    if stand(entry) != "read/settled":
+        pytest.fail(f"the PDF sample was not read: {entry['reading']}")
+    return str(entry["id"])
+
+
+def keeps_every_place(browser: Browser, base: str, essay: str, pdf: str) -> None:
+    for size in (WINDOW, PHONE):
+        keeps_the_texts_place(browser.new_page(), base, essay, size)
+        keeps_the_originals_place(browser.new_page(), base, essay, size)
+    shows_a_passage_pointed_at_while_away(browser.new_page(), base, essay)
+    keeps_a_pdfs_places(browser.new_page(), base, pdf)
+
+
+@pytest.mark.chrome
+@pytest.mark.enable_socket
+def test_in_chrome_each_view_comes_back_where_it_was_left(
+    app: App, built: Path, chrome: Path, standin_pdf_engine: Callable[..., Path]
+) -> None:
+    essay, pdf = essay_with_a_highlight(app), read_pdf(app, standin_pdf_engine)
+    with listening(app_and_service(built), APP_PORT) as base, sync_playwright() as playwright:
+        browser = playwright.chromium.launch(executable_path=chrome, chromium_sandbox=True)
+        try:
+            keeps_every_place(browser, base, essay, pdf)
+        finally:
+            browser.close()
+
+
+@pytest.mark.webkit
+@pytest.mark.enable_socket
+def test_in_safaris_engine_each_view_comes_back_where_it_was_left(
+    app: App, built: Path, webkit: Browser, standin_pdf_engine: Callable[..., Path]
+) -> None:
+    essay, pdf = essay_with_a_highlight(app), read_pdf(app, standin_pdf_engine)
+    with listening(app_and_service(built), APP_PORT) as base:
+        keeps_every_place(webkit, base, essay, pdf)
+
+
+def at(path: str) -> Callable[[str], bool]:
+    return lambda url: urlparse(url).path == path
+
+
+def held(page: Page, path: str) -> None:
+    # What the page asks for at the path waits for its answer as long as the page is open.
+    page.route(at(path), lambda route: None)
+
+
+class Items(BaseModel):
+    # What the lines are said of: an article read with its kept page, a PDF read, and a PDF being
+    # read for the first time.
+    essay: str
+    pdf: str
+    arriving: str
+
+
+def arriving_pdf(app: App, standin_pdf_engine: Callable[..., Path], gate: Path) -> str:
+    # A PDF uploaded while the app's engine waits for the gate: until the test ends, it is being
+    # read for the first time and shows its file as it arrived.
+    held_until(standin_pdf_engine("trap"), gate)
+    entry = arrived_entry(app, app.upload("arriving.pdf", ARRIVING_PDF).json()["id"], ARRIVAL)
+    if stand(entry) != "unread/underway":
+        pytest.fail(f"the PDF is not being read for the first time: {entry['reading']}")
+    return str(entry["id"])
+
+
+def items_said_of(app: App, standin_pdf_engine: Callable[..., Path], gate: Path) -> Items:
+    essay = app.read_page("views-essay", ESSAY_PAGE.encode())
+    pdf = read_pdf(app, standin_pdf_engine)
+    # Last, as the engine stays held from then on.
+    return Items(essay=essay, pdf=pdf, arriving=arriving_pdf(app, standin_pdf_engine, gate))
+
+
+def pdf_opening(page: Page, base: str, items: Items) -> Locator:
+    held(page, f"/api/items/{items.pdf}/source")
+    page.goto(f"{base}/#/items/{items.pdf}")
+    return page.locator("main").get_by_text(OPENING)
+
+
+def pdf_unopened(page: Page, base: str, items: Items) -> Locator:
+    page.route(at(f"/api/items/{items.pdf}/source"), lambda route: route.fulfill(status=404))
+    page.goto(f"{base}/#/items/{items.pdf}")
+    return page.locator("main").get_by_text(UNOPENED)
+
+
+def arriving_unopened(page: Page, base: str, items: Items) -> Locator:
+    # The pages are shown in the reader itself, with no view around them, while the PDF is read
+    # for the first time.
+    page.route(at(f"/api/items/{items.arriving}/source"), lambda route: route.fulfill(status=404))
+    page.goto(f"{base}/#/items/{items.arriving}")
+    return page.locator("main").get_by_text(UNOPENED)
+
+
+def original_pressed(page: Page, base: str, item: str) -> None:
+    page.goto(f"{base}/#/items/{item}")
+    page.get_by_role("tab", name=ORIGINAL, exact=True).click()
+
+
+def webpage_opening(page: Page, base: str, items: Items) -> Locator:
+    # Where the article's blocks stand in its kept page is asked for first.
+    held(page, f"/api/items/{items.essay}/page/blocks")
+    original_pressed(page, base, items.essay)
+    return page.locator("main").get_by_text(OPENING)
+
+
+def webpage_unopened(page: Page, base: str, items: Items) -> Locator:
+    page.route(at(f"/api/items/{items.essay}/page/blocks"), lambda route: route.fulfill(status=500))
+    original_pressed(page, base, items.essay)
+    return page.locator("main").get_by_text(UNOPENED)
+
+
+def webpage_framing(page: Page, base: str, items: Items) -> Locator:
+    # The kept page itself, which the frame asks for once the blocks have come: from then on the
+    # line stands over the frame, which shows nothing yet, in place of the line the view said
+    # while the blocks were on their way.
+    held(page, f"/api/items/{items.essay}/page")
+    original_pressed(page, base, items.essay)
+    page.locator("main iframe").wait_for(state="attached")
+    return page.locator("main").get_by_text(OPENING)
+
+
+LINES = {
+    "a PDF's, while it opens": pdf_opening,
+    "a PDF's, where it cannot be opened": pdf_unopened,
+    "a web page's, while it opens": webpage_opening,
+    "a web page's, where it cannot be opened": webpage_unopened,
+    "a web page's, until the frame shows the page": webpage_framing,
+    "a PDF's read for the first time, where it cannot be opened": arriving_unopened,
+}
+
+
+def lines_stand_in_from_the_edges(browser: Browser, base: str, items: Items) -> None:
+    measured: dict[str, dict[str, float]] = {}
+    for name, line_of in LINES.items():
+        page = browser.new_page(viewport=PHONE)
+        line = line_of(page, base, items)
+        line.wait_for()
+        measured[name] = line.evaluate(FROM_THE_EDGES)
+        page.close()
+    near = {
+        name: edges
+        for name, edges in measured.items()
+        if min(edges["left"], edges["right"]) < edges["pad"]
+    }
+    assert not near, f"at {PHONE}, lines nearer an edge of the window than the pad: {near}"
+
+
+@pytest.mark.chrome
+@pytest.mark.enable_socket
+def test_in_chrome_each_line_of_the_original_stands_in_from_a_phones_edges(
+    app: App, built: Path, chrome: Path, standin_pdf_engine: Callable[..., Path], gate: Path
+) -> None:
+    items = items_said_of(app, standin_pdf_engine, gate)
+    with listening(app_and_service(built), APP_PORT) as base, sync_playwright() as playwright:
+        browser = playwright.chromium.launch(executable_path=chrome, chromium_sandbox=True)
+        try:
+            lines_stand_in_from_the_edges(browser, base, items)
+        finally:
+            browser.close()
+
+
+@pytest.mark.webkit
+@pytest.mark.enable_socket
+def test_in_safaris_engine_each_line_of_the_original_stands_in_from_a_phones_edges(
+    app: App, built: Path, webkit: Browser, standin_pdf_engine: Callable[..., Path], gate: Path
+) -> None:
+    items = items_said_of(app, standin_pdf_engine, gate)
+    with listening(app_and_service(built), APP_PORT) as base:
+        lines_stand_in_from_the_edges(webkit, base, items)
