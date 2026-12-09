@@ -1176,16 +1176,26 @@ async def refuse_other_sites(
 async def page_host_alone(
     request: Request, answered: Callable[[Request], Awaitable[Response]]
 ) -> Response:
-    # Where a host of its own serves kept pages, told by the host a request names, in letters of
-    # either case, it answers nothing but a page, and no other host answers one: another site's
-    # page, which has an origin of its own there, stands on no host that knows a session, an
-    # account or the app.
+    # Where a host of its own serves kept pages, it answers nothing but a page, and no other host
+    # answers one: another site's page, which has an origin of its own there, stands on no host
+    # that knows a session, an account or the app. The host is told by its name alone, however
+    # a request spells it, since a browser keeps cookies by the name and not by the port.
     if settings.page_origin is not None:
-        named = request.headers.get(HOST, "").lower()
-        on_page_host = named == urlsplit(settings.page_origin).netloc
+        page_host = host_name(urlsplit(settings.page_origin).netloc)
+        on_page_host = host_name(request.headers.get(HOST, "")) == page_host
         if on_page_host != asks_for_a_page(request):
             return refusal(HTTPStatus.NOT_FOUND, NOT_HERE)
     return await answered(request)
+
+
+def host_name(host: str) -> str | None:
+    # The name a Host header gives, in lower case, without its port and without the one trailing
+    # dot that names the same host; none where the header gives no name.
+    try:
+        name = urlsplit(f"//{host}").hostname
+    except ValueError:
+        return None
+    return (name or "").removesuffix(".") or None
 
 
 def current_owner(request: Request) -> str:

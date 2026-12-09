@@ -45,9 +45,8 @@ def test_the_page_host_answers_the_page_alone_and_the_apps_host_does_not(apart: 
     )
     on_page_host = {"host": PAGE_HOST}
     opened = f"{served_at.path}?{served_at.query}"
-    for named in (PAGE_HOST, PAGE_HOST.upper()):
-        page = apart.client.get(opened, headers={"host": named})
-        assert page.status_code == HTTPStatus.OK, f"the page host {named} refused the page"
+    page = apart.client.get(opened, headers=on_page_host)
+    assert page.status_code == HTTPStatus.OK, "the page host refused the page"
     head = apart.client.head(opened, headers=on_page_host)
     assert head.status_code == HTTPStatus.OK, "the page host refused HEAD of the page"
     assert is_not_here(apart.client.get(opened)), "the app's host serves a kept page"
@@ -73,6 +72,41 @@ def test_the_page_host_answers_the_page_alone_and_the_apps_host_does_not(apart: 
     assert apart.client.get("/api/items").status_code == HTTPStatus.OK, (
         "the app's host no longer answers the app"
     )
+
+
+def spellings(host: str) -> list[str]:
+    # A host told by its name, as a browser keeps cookies: in either case, with the trailing dot
+    # that names the same host, and with any port, the scheme's own among them.
+    return [host.upper(), f"{host}.", f"{host}:443", f"{host}:80", f"{host}.:8443"]
+
+
+@pytest.mark.parametrize("named", spellings(PAGE_HOST))
+def test_the_page_host_is_told_by_its_name_however_a_request_spells_it(
+    apart: App, named: str
+) -> None:
+    item_id = apart.read("/reader")
+    served_at = urlsplit(page_address(apart, item_id))
+    on_page_host = {"host": named}
+    page = apart.client.get(f"{served_at.path}?{served_at.query}", headers=on_page_host)
+    assert page.status_code == HTTPStatus.OK, f"the page host named {named} refused the page"
+    for path in ("/api/items", api.SESSION_PATH, "/"):
+        answer = apart.client.get(path, headers=on_page_host)
+        assert is_not_here(answer), (
+            f"the page host named {named} answered {path} with {answer.status_code}"
+        )
+
+
+@pytest.mark.parametrize("named", spellings(urlsplit(APP_ORIGIN).netloc))
+def test_the_apps_host_is_told_by_its_name_however_a_request_spells_it(
+    apart: App, named: str
+) -> None:
+    item_id = apart.read("/reader")
+    served_at = urlsplit(page_address(apart, item_id))
+    on_apps_host = {"host": named}
+    page = apart.client.get(f"{served_at.path}?{served_at.query}", headers=on_apps_host)
+    assert is_not_here(page), f"the app's host named {named} served a kept page"
+    items = apart.client.get("/api/items", headers=on_apps_host)
+    assert items.status_code == HTTPStatus.OK, f"the app's host named {named} refused the app"
 
 
 @pytest.mark.parametrize(
