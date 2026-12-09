@@ -320,38 +320,42 @@ function FollowChoices({
   const wayId = useId();
   return (
     <div className="add-choices">
-      <label className="add-choice" htmlFor={folderId}>
-        {say(FOLDER)}
-      </label>
-      <select
-        id={folderId}
-        value={folder ?? ""}
-        disabled={busy}
-        onChange={(event) => onFolder(event.target.value === "" ? null : event.target.value)}
-      >
-        <option value="">{say(UNFILED)}</option>
-        {folders.map((each) => (
-          <option key={each.id} value={each.id}>
-            {each.name}
-          </option>
-        ))}
-      </select>
-      <span className="add-choice" id={wayId}>
-        {say(FOLLOWS)}
+      <span className="add-choice">
+        <label className="add-choice-name" htmlFor={folderId}>
+          {say(FOLDER)}
+        </label>
+        <select
+          id={folderId}
+          value={folder ?? ""}
+          disabled={busy}
+          onChange={(event) => onFolder(event.target.value === "" ? null : event.target.value)}
+        >
+          <option value="">{say(UNFILED)}</option>
+          {folders.map((each) => (
+            <option key={each.id} value={each.id}>
+              {each.name}
+            </option>
+          ))}
+        </select>
       </span>
-      <div className="seg" role="group" aria-labelledby={wayId}>
-        {WAYS.map((each) => (
-          <button
-            key={each}
-            type="button"
-            aria-pressed={each === way}
-            aria-disabled={busy}
-            onClick={() => !busy && onWay(each)}
-          >
-            {say(WAY_NAMES[each])}
-          </button>
-        ))}
-      </div>
+      <span className="add-choice">
+        <span className="add-choice-name" id={wayId}>
+          {say(FOLLOWS)}
+        </span>
+        <span className="seg" role="group" aria-labelledby={wayId}>
+          {WAYS.map((each) => (
+            <button
+              key={each}
+              type="button"
+              aria-pressed={each === way}
+              aria-disabled={busy}
+              onClick={() => !busy && onWay(each)}
+            >
+              {say(WAY_NAMES[each])}
+            </button>
+          ))}
+        </span>
+      </span>
     </div>
   );
 }

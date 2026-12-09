@@ -40,11 +40,11 @@ const EMPTY_TEXTS: Record<
   all: {
     zh: (held, media) =>
       media === "any"
-        ? "用侧栏顶上的「＋ 添加」加一篇，它会出现在这里。"
+        ? "用「＋ 添加」加一篇，它会出现在这里。"
         : `文库里没有${held.trimEnd()}。`,
     en: (held, media) =>
       media === "any"
-        ? "Add an item with “+ Add” at the top of the sidebar, and it appears here."
+        ? "Add an item with “+ Add”, and it appears here."
         : `There are no ${held} in the library.`,
   },
   new: {

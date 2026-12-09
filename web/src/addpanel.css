@@ -126,24 +126,30 @@
   font-weight: 600;
 }
 
-/* The folder and the way of a new subscription, each by its name, in one row where they fit. */
+/* The folder and the way of a new subscription, each by its name, in one row where they fit and
+   one under the other where they do not; a name never parts from its choice. */
 .add-choices {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0.5rem 0.625rem;
+  gap: 0.625rem 1.125rem;
 }
 
 .add-choice {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.625rem;
+  min-width: 0;
+}
+
+.add-choice-name {
+  flex: none;
   color: var(--ink-2);
 }
 
 .add-choices select {
+  min-width: 0;
   max-width: 12rem;
-}
-
-.add-choices .add-choice ~ .add-choice {
-  margin-left: 0.5rem;
 }
 
 /* Why an address cannot be told: in the colour of failures on a wash of it, and under that what
@@ -230,10 +236,12 @@
   }
 }
 
-/* In one column the panel takes the window's width but for a margin. */
-@media (width <= 64rem) {
+/* On a phone the panel takes the window's width but for a margin, and stands at the window's top,
+   where the keyboard leaves its field in view. */
+@media (width <= 40rem) {
   .add-panel {
     width: calc(100vw - 1.5rem);
+    margin-block: 0.75rem auto;
     padding: 1rem 1rem 1.25rem;
   }
 }
