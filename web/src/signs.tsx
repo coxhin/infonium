@@ -21,6 +21,7 @@ export function Drawing({ heardAs, children }: { heardAs?: string; children: Rea
 // The signs of the app, but for the media's (mediaicon.tsx): those of the presses, by what they act
 // on or do, and those of the sidebar's rows, by what they are.
 const DRAWINGS = {
+  add: <path d="M8 3.25v9.5M3.25 8h9.5" />,
   again: <path d="M12.6 8a4.6 4.6 0 1 1-1.36-3.25M12.6 3v2.8H9.8" />,
   all: <path d="M4.5 2.5h6.75a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4.5zM7 5.75h2.75M7 8.25h2.75" />,
   // 归档: a box with its lid.
@@ -33,6 +34,7 @@ const DRAWINGS = {
   trash: (
     <path d="M2.75 4.25h10.5M6.25 4.25v-1.5h3.5v1.5M4 4.25l.65 8.1a1 1 0 0 0 1 .9h4.7a1 1 0 0 0 1-.9l.65-8.1M6.75 6.75v4M9.25 6.75v4" />
   ),
+  close: <path d="M4.5 4.5l7 7M11.5 4.5l-7 7" />,
   folder: (
     <path d="M2.5 5a1.25 1.25 0 0 1 1.25-1.25H6l1.25 1.5h5A1.25 1.25 0 0 1 13.5 6.5v5a1.25 1.25 0 0 1-1.25 1.25h-8.5A1.25 1.25 0 0 1 2.5 11.5z" />
   ),

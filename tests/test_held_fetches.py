@@ -27,8 +27,8 @@ from infonium.subscriptions.discovery import (
 )
 from infonium.subscriptions.feed import UnreadableFeed
 from infonium.subscriptions.fetcher import Fetched, Validators, fetched_feed
-from infonium.subscriptions.poller import routes_asked_by
 from infonium.subscriptions.program import Discovery, Poll
+from infonium.subscriptions.subscription import routes_asked_by
 from tests.feed_server import RSSHUB_ERROR
 from tests.feed_sites import HTML, FeedSites, answered, failing, kind_of
 from tests.feed_sites import Answer as FeedAnswer

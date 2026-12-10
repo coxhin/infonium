@@ -1,4 +1,4 @@
-const SECONDS_IN_MINUTE = 60;
+export const SECONDS_IN_MINUTE = 60;
 
 // A moment or a length of a recording, in minutes and seconds, as its lines and the status line
 // show it.

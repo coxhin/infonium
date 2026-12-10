@@ -8,7 +8,7 @@ import "./subscriptions.css";
 // How many of the newest postings a new subscription may have read at once, and how many unless
 // the reader chooses otherwise.
 const ADMITTED_CHOICES = [0, 1, 3, 5, 10];
-const ADMITTED_AT_FIRST = 3;
+export const ADMITTED_AT_FIRST = 3;
 
 const CHECKING: Words = { zh: "检查中…", en: "Checking…" };
 const PAUSED: Words = { zh: "已暂停", en: "Paused" };

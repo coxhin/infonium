@@ -1,0 +1,148 @@
+/* What a look tells of an address, in the add panel: a card on the ground of the panes beside the
+   reader, ruled, with what the thing is in a small ruled tag before its site, its name as a
+   heading, and under that what is known of it in the faint words of what may be passed over. */
+.look-card {
+  padding: 0.875rem 1rem;
+  border: 1px solid var(--line);
+  border-radius: var(--r-pop);
+  background: var(--surface-2);
+}
+
+.look-card > :first-child,
+.look-text > :first-child {
+  margin-top: 0;
+}
+
+.look-card > :last-child,
+.look-text > :last-child {
+  margin-bottom: 0;
+}
+
+.look-head {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0 0 0.375rem;
+  min-width: 0;
+}
+
+.look-kind {
+  flex: none;
+  padding: 0 0.375rem;
+  border: 1px solid var(--line-2);
+  border-radius: var(--r-mark);
+  color: var(--ink-2);
+  font-size: var(--fs-xs);
+  line-height: 1.5;
+  white-space: nowrap;
+}
+
+.look-host {
+  min-width: 0;
+  color: var(--ink-2);
+  font-size: var(--fs-s);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.look-title {
+  margin: 0 0 0.25rem;
+  font-size: var(--fs-h3);
+  font-weight: 650;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.look-meta {
+  margin: 0 0 0.25rem;
+  color: var(--ink-3);
+  font-size: var(--fs-s);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+/* How an article begins: three lines at most, its words those beside a text. */
+.look-lead {
+  display: -webkit-box;
+  margin: 0.375rem 0 0;
+  overflow: hidden;
+  color: var(--ink-2);
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+  overflow-wrap: anywhere;
+}
+
+.look-text {
+  flex: 1;
+  min-width: 0;
+}
+
+/* A feed's latest entries, one row each under a rule, the press that reads each at its end. */
+.look-entries {
+  margin: 0.5rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.look-entries li {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.5rem 0;
+  border-top: 1px solid var(--line);
+}
+
+.look-entries li:last-child {
+  padding-bottom: 0;
+}
+
+.look-entry-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.look-entry-text a {
+  color: var(--ink);
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+
+@media (hover: hover) {
+  .look-entry-text a:hover {
+    text-decoration: underline;
+  }
+}
+
+.look-entry-text .look-meta {
+  margin: 0;
+}
+
+.look-entries li > :last-child:not(.look-entry-text) {
+  flex: none;
+}
+
+/* The feed of a page's site: a line of its own under the page, the press that subscribes at its
+   end, on the panel's own ground. */
+.look-site {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  background: none;
+}
+
+.look-site-title {
+  margin: 0 0 0.125rem;
+  font-size: var(--fs-ui);
+  font-weight: 600;
+}
+
+.look-site .look-meta {
+  margin: 0;
+}
+
+.look-site > button,
+.look-site > .add-done {
+  flex: none;
+}
