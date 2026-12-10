@@ -2,7 +2,8 @@ import { useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { requestReason, type Highlight } from "./client";
 import { CANCEL } from "./commonwords";
 import { unmark } from "./highlights";
-import { useClosedOutOfSight } from "./menu";
+import { RisenQuestion, useClosedOutOfSight } from "./menu";
+import { useOneColumn } from "./windowwidth";
 import { useWords, type Words } from "./words";
 
 // Why the service refused to remove a highlight, by highlight. The entry leaves the list as
@@ -39,8 +40,9 @@ const REMOVE_ASKED: Words<(commented: boolean) => string> = {
     commented ? "Remove this highlight and its comment?" : "Remove this highlight?",
 };
 
-// Removing a highlight takes its comment with it, so it is asked for twice. Removed says that
-// the entry has gone from the list, for the keyboard to be put where the reader goes on.
+// Removing a highlight takes its comment with it, so it is asked for twice: in the press's place,
+// or in one column in an action sheet over it. Removed says that the entry has gone from the list,
+// for the keyboard to be put where the reader goes on.
 export function RemoveControl({
   highlight,
   onRemoved,
@@ -53,6 +55,7 @@ export function RemoveControl({
   const problem = useSyncExternalStore(onRefusal, () => refusals.get(highlight.id));
   const removeButton = useRef<HTMLButtonElement>(null);
   const cancelled = useRef(false);
+  const oneColumn = useOneColumn();
   useClosedOutOfSight(() => setRemoving("idle"));
 
   useLayoutEffect(() => {
@@ -79,7 +82,7 @@ export function RemoveControl({
 
   return (
     <>
-      {removing === "idle" && (
+      {(removing === "idle" || oneColumn) && (
         <button
           ref={removeButton}
           className="bare"
@@ -92,7 +95,21 @@ export function RemoveControl({
           {say(REMOVE)}
         </button>
       )}
-      {removing === "confirming" && (
+      {removing === "confirming" && oneColumn && (
+        <RisenQuestion
+          opener={removeButton}
+          label={say(CONFIRMING)}
+          onLeave={(refocus) => (refocus ? cancel() : setRemoving("idle"))}
+        >
+          <p>{say(REMOVE_ASKED)(highlight.comment !== "")}</p>
+          <div className="choices">
+            <button className="danger" onClick={() => void confirm()}>
+              {say(REMOVE)}
+            </button>
+          </div>
+        </RisenQuestion>
+      )}
+      {removing === "confirming" && !oneColumn && (
         <span
           className="confirm"
           role="group"

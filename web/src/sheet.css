@@ -1,0 +1,165 @@
+/* In one column a column that stands beside the text in a wide window is a sheet held at the
+   window's foot, over the text (sheet.tsx): the column beside the reader while an item is open, and
+   what stands beside a note in the notes space while one is open. It stands on the bar of tabs a
+   phone has at its foot, or where none stands, at the window's foot clear of the home indicator,
+   and is laid out at its height, so that what is at its foot, as the box the chat asks in, shows.
+
+   Its heights: collapsed to the handle's strip over the bar of its tabs; full, up to just under the
+   head of what it stands over, the reader's or the note's; and half, half of that, or in a window as
+   low as a phone's on its side, higher, up to all but two lines under that head, or what stands
+   around the conversation would leave it no room. Below the text it stands over, the page leaves as
+   much room as the sheet covers, so that the end of the text scrolls clear of it: at full height as
+   much as at half, so that the text keeps its place while the sheet goes up and down; and what is
+   brought into view, as a passage pointed at, is put clear of it there (reading.css). */
+@media (max-width: 64rem) {
+  html {
+    --sheet-grip: 1rem;
+    --sheet-inset: max(0px, env(safe-area-inset-bottom) - var(--phone-tabs-height, 0px));
+    --sheet-bar: calc(var(--sheet-grip) + var(--bar-h) + var(--sheet-inset));
+    --sheet-under: var(--head-covers, var(--bar-h));
+    --sheet-full: calc(100dvh - var(--phone-tabs-height, 0px) - var(--sheet-under));
+    --sheet-half: max(var(--sheet-full) / 2, min(15.75rem, var(--sheet-full) - 3.25rem));
+    --sheet-room: 0px;
+    --foot-covers: calc(var(--sheet-room) + var(--phone-tabs-height, 0px));
+  }
+
+  html:has(.space[data-shown="true"] [data-sheet="collapsed"]) {
+    --sheet-room: var(--sheet-bar);
+  }
+
+  html:has(.space[data-shown="true"] :is([data-sheet="half"], [data-sheet="full"])) {
+    --sheet-room: var(--sheet-half);
+  }
+
+  /* A note's head is a bar as high as every pane's. */
+  html:has(.space[data-space="notes"][data-shown="true"]) {
+    --sheet-under: var(--bar-h);
+  }
+
+  /* Below what the sheet stands over, the reader or the note, the page leaves that room. */
+  .space[data-space="read"] > main,
+  .notes-space[data-open="true"] > .notes-middle {
+    padding-bottom: var(--sheet-room);
+  }
+
+  /* It moves as what opens does, sprung, and while a finger moves it, with the finger alone. Its
+     edge is ruled, as a shadow is faint on a dark ground; what scrolls in it scrolls the page no
+     further at its ends. */
+  .space [data-sheet] {
+    position: fixed;
+    inset-inline: 0;
+    bottom: var(--phone-tabs-height, 0px);
+    z-index: 6;
+    display: flex;
+    flex-direction: column;
+    height: var(--sheet-bar);
+    padding-bottom: var(--sheet-inset);
+    overflow: clip;
+    border: 0;
+    border-top: 1px solid var(--line);
+    border-radius: var(--r-sheet) var(--r-sheet) 0 0;
+    background: var(--surface-2);
+    box-shadow: var(--shadow-drawer);
+    transition: height var(--t2) var(--spring);
+  }
+
+  .space [data-sheet] * {
+    overscroll-behavior-y: contain;
+  }
+
+  .space [data-sheet="half"] {
+    height: var(--sheet-half);
+  }
+
+  .space [data-sheet="full"] {
+    height: var(--sheet-full);
+  }
+
+  .space [data-sheet][data-dragging] {
+    transition: none;
+  }
+
+  /* A pointer that moves the sheet selects no words on its way. */
+  html:has(.space [data-sheet][data-dragging]) {
+    -webkit-user-select: none;
+    user-select: none;
+  }
+
+  /* The handle's strip and the bar of tabs are moved by a finger, which scrolls nothing there. */
+  :is(.sheet-grip, [data-sheet] .sheet-bar) {
+    touch-action: none;
+  }
+}
+
+/* The strip at the top of a sheet, with the handle in its middle: a short rounded line, which the
+   keyboard reaches as a press, its ring inside the strip. */
+.sheet-grip {
+  position: relative;
+  display: grid;
+  flex: none;
+  place-items: center;
+  height: var(--sheet-grip);
+}
+
+.sheet-handle {
+  display: grid;
+  place-items: center;
+  width: 4rem;
+  height: 100%;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: grab;
+}
+
+.sheet-handle::before {
+  content: "";
+  width: 2.25rem;
+  height: 0.3125rem;
+  border-radius: 999px;
+  background: var(--line-2);
+  transition: background-color var(--t1);
+}
+
+@media (hover: hover) {
+  .sheet-handle:hover::before {
+    background: var(--ink-3);
+  }
+}
+
+.sheet-handle:focus-visible {
+  outline-offset: -2px;
+}
+
+[data-dragging] .sheet-handle {
+  cursor: grabbing;
+}
+
+/* What measures the heights, unseen and taking no room. */
+.sheet-heights {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.sheet-heights > i {
+  position: absolute;
+  top: 0;
+  width: 0;
+}
+
+.sheet-heights > [data-height="collapsed"] {
+  height: var(--sheet-bar);
+}
+
+.sheet-heights > [data-height="half"] {
+  height: var(--sheet-half);
+}
+
+.sheet-heights > [data-height="full"] {
+  height: var(--sheet-full);
+}

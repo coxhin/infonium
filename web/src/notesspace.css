@@ -439,10 +439,9 @@ button.notes-row {
   color: var(--ink-3);
 }
 
-/* On the phone the space is the notes tab, a flow of blocks in the page, which scrolls: its scopes
-   on the first layer, the list of one on the second, and the note open, then what stands beside
-   it, on the third (phone.css). Nothing scrolls by itself, and the heads stay at the top of the
-   window. */
+/* On the phone the page scrolls: the notes tab shows its scopes in the first layer, a list in the
+   second, and an open note with its sheet in the third. The heads stay at the top of the window,
+   and the sheet's panels scroll on their own. */
 @media (width <= 64rem) {
   .notes-space {
     display: block;
@@ -512,14 +511,21 @@ button.notes-row {
     outline-offset: -2px;
   }
 
+  /* The sheet's bar is the choice of tab, ruled off from the tab chosen while the sheet is open,
+     and what stands in it stands at the width of the note's words, its ground and rules across the
+     window. Collapsed, the bar holds the names of the tabs alone, spread across it, none of them
+     marked as chosen, since none is shown; what the tabs hold is unseen then, but while a finger
+     moves the sheet. */
   .notes-beside {
-    border-top: 1px solid var(--line);
     border-left: 0;
+  }
+
+  /* The sheet's ground is plain: its bar stands under the handle's strip, below the rule a pane's
+     ground draws. */
+  .notes-beside[data-sheet] {
     background: var(--surface-2);
   }
 
-  /* What stands under the note stands at the width of its words, its ground and rules across the
-     page. */
   .notes-tabs {
     margin-inline: max(var(--pad), (100% - var(--measure)) / 2);
   }
@@ -528,7 +534,31 @@ button.notes-row {
     margin-top: 0;
     padding-inline: max(0px, (100% - var(--measure)) / 2 - var(--pad));
     border-top: 1px solid var(--line);
-    overflow: visible;
+  }
+
+  .notes-beside[data-sheet="collapsed"]:not([data-dragging]) > .notes-tabs {
+    align-self: stretch;
+    padding: 0;
+    background: none;
+  }
+
+  .notes-beside[data-sheet="collapsed"]:not([data-dragging]) > .notes-tabs::before {
+    content: none;
+  }
+
+  .notes-beside[data-sheet="collapsed"]:not([data-dragging]) > .notes-tabs > button {
+    color: var(--ink-2);
+    font-weight: inherit;
+  }
+
+  .notes-beside[data-sheet="collapsed"]:not([data-dragging]) > .notes-panel {
+    visibility: hidden;
+  }
+
+  /* The text the browser scrolls to by itself, as where the keyboard types in the note, it puts
+     clear of the sheet, as in the reading space (reading.css). */
+  html:has(.app > .space[data-space="notes"][data-shown="true"] .notes-beside[data-sheet]) {
+    scroll-padding-bottom: var(--foot-covers);
   }
 
   .notes-nothing {

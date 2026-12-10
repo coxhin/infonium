@@ -11,7 +11,7 @@ import {
 } from "react";
 import type { Anchors } from "./client";
 import { ChatPanel, type ScopeKind } from "./chat";
-import { CitingNote, useCiting, type Pointer } from "./citing";
+import { CitingNote, useCiting, type Citing, type Pointer } from "./citing";
 import { DigestPanel } from "./digest";
 import { Announcer } from "./announce";
 import { openedFrom } from "./menu";
@@ -20,6 +20,7 @@ import { NotebookPanel, useNotebookAsked } from "./notebook";
 import { tookTurn, useTurn } from "./notes";
 import { isOneColumn, useOneColumn, useWidthPassed } from "./windowwidth";
 import type { Seat, Unshown } from "./seat";
+import { SheetHandle, useSheet, type Sheet } from "./sheet";
 import { SIDE_COLUMN_ID, SIDE_FOLD_CONTROL, useSideFold } from "./sidefold";
 import { TabRow } from "./tabrow";
 import { useWords, wordsNow, type Words } from "./words";
@@ -155,8 +156,6 @@ const TAB_NAMES: Record<Tab, Words> = {
   chat: { zh: "对话", en: "Chat" },
   notes: { zh: "笔记", en: "Notes" },
 };
-const EXPAND: Words = { zh: "展开", en: "Expand" };
-const COLLAPSE: Words = { zh: "收起", en: "Collapse" };
 const DIGEST_TO_COME: Words = {
   zh: "原文打开后，这里显示它的摘要。",
   en: "Once a source is open, its digest is shown here.",
@@ -170,6 +169,37 @@ function tabId(tab: Tab): string {
 
 function panelId(tab: Tab): string {
   return `side-panel-${tab}`;
+}
+
+// What takes the keyboard back from the sheet the column is in one column, as Escape collapses it,
+// where nothing in the reader held it before: the heading of the item.
+const ITEM_HEADING = "main .reader :is(h1, h2, h3, h4, h5, h6)";
+
+// The column's citing, which in one column first brings the sheet down to half height from full,
+// so that the passage a press points at, in this item or another, shows above it.
+function citingAbove(citing: Citing, sheet: Sheet): Citing {
+  return {
+    ...citing,
+    point(anchors) {
+      sheet.lower();
+      citing.point(anchors);
+    },
+    awaitOpening(anchors, itemId) {
+      sheet.lower();
+      citing.awaitOpening(anchors, itemId);
+    },
+    openInRevision(anchors, itemId, revision) {
+      sheet.lower();
+      citing.openInRevision(anchors, itemId, revision);
+    },
+    opening: citing.opening && {
+      ...citing.opening,
+      open() {
+        sheet.lower();
+        citing.opening?.open();
+      },
+    },
+  };
 }
 
 // The column beside the reader: the digest of the open item, the chat, and the notebook.
@@ -199,11 +229,47 @@ export function SideColumn({
   const tab: Tab = selected === undefined && ITEM_TABS.has(chosen) ? "chat" : chosen;
   // Until the reader shows the selected item, the column points at nothing.
   const seat = seated?.itemId === selected ? seated : undefined;
-  const citing = useCiting(pointer, selected, seat, unshown);
+  const pointing = useCiting(pointer, selected, seat, unshown);
   // The reader says why a passage is lost in words it has said already.
   useLayoutEffect(() => {
-    seating.lose.current = (reason) => citing.fail(() => reason);
+    seating.lose.current = (reason) => pointing.fail(() => reason);
   });
+
+  // Where the app is one column, the column is a sheet at the foot of the window while an item is
+  // open, or while the notebook asked for with none open is (sheet.tsx). It starts collapsed to its
+  // tabs, so that the first screen of a source shows the source, not the sheet over it; a tab
+  // pressed there opens it at half height, another tab pressed changes the tab at the height it is
+  // at, and the tab on show pressed again collapses it. In the wide layout the column folds to
+  // nothing, by the press in the reader's bar, and goes on working while it is folded, out of reach
+  // of the keyboard and unheard. Neither folding touches the other.
+  const oneColumn = useOneColumn();
+  const column = useSideFold();
+  const hidden = column.folded && !oneColumn;
+  const [askedWithNone, setAskedWithNone] = useState(false);
+  // Whether the column has something to show, for which it stands as a sheet in one column.
+  const showing = selected !== undefined || askedWithNone;
+  const sheet = useSheet(oneColumn && showing, ITEM_HEADING);
+  useEffect(() => {
+    if (selected !== undefined || sheet.height === "collapsed") {
+      setAskedWithNone(false);
+    }
+  }, [selected, sheet.height]);
+  const citing = citingAbove(pointing, sheet);
+
+  // Opens the column where something in it is asked for: in one column the sheet at half height,
+  // if it is not open, in the wide layout the folded column.
+  function unfoldAsked() {
+    if (!oneColumn) {
+      column.unfoldAsked();
+      return;
+    }
+    if (selected === undefined) {
+      setAskedWithNone(true);
+    }
+    if (sheet.height === "collapsed") {
+      sheet.to("half");
+    }
+  }
 
   // Opens an item at a passage, which is shown once the item's reader is on show.
   function openAt(itemId: string, anchors: Anchors) {
@@ -222,18 +288,13 @@ export function SideColumn({
     openAt(itemId, anchors);
   }
 
-  // Where the app is one column, the column is a drawer at the foot of the window, which folds
-  // to its tabs; choosing a tab opens it, and choosing the open tab again folds it. It starts
-  // folded, so that the first screen of a source shows the source, not the drawer over it. In the
-  // wide layout the column folds to nothing, by the press in the reader's bar, and goes on working
-  // while it is folded, out of reach of the keyboard and unheard. Neither folding touches the other.
-  const oneColumn = useOneColumn();
-  const [folded, setFolded] = useState(true);
-  const column = useSideFold();
-  const hidden = column.folded && !oneColumn;
-  function choose(name: Tab) {
-    if (oneColumn) {
-      setFolded(name === tab && !folded);
+  function press(name: Tab) {
+    if (sheet.stands) {
+      if (sheet.height === "collapsed") {
+        sheet.to("half");
+      } else if (name === tab) {
+        sheet.to("collapsed");
+      }
     }
     setChosen(name);
   }
@@ -241,11 +302,7 @@ export function SideColumn({
   // The notebook asked for from elsewhere comes on show, unfolded.
   useNotebookAsked(() => {
     setChosen("notes");
-    if (oneColumn) {
-      setFolded(false);
-    } else {
-      column.unfoldAsked();
-    }
+    unfoldAsked();
   });
 
   // A turn from the notes space to a passage of a note (jump ②) is taken once the reading space is
@@ -257,11 +314,7 @@ export function SideColumn({
       return;
     }
     setChosen("notes");
-    if (oneColumn) {
-      setFolded(false);
-    } else {
-      column.unfoldAsked();
-    }
+    unfoldAsked();
     if (turned.anchors !== undefined) {
       citing.awaitOpening(turned.anchors, turned.itemId);
     }
@@ -270,16 +323,16 @@ export function SideColumn({
 
   // A window made narrower or wider takes the column from no reader who has the keyboard in it or in
   // a popup of it, as in a question half asked: where its other layout would have it folded, it is
-  // unfolded.
+  // unfolded. With nothing to show it stands as no sheet, and keeps no height for the next item.
   const inside = useRef<HTMLDivElement>(null);
   useWidthPassed(() => {
     if (!inside.current?.contains(openedFrom(document.activeElement))) {
       return;
     }
-    if (isOneColumn()) {
-      setFolded(false);
-    } else {
+    if (!isOneColumn()) {
       column.stay();
+    } else if (showing && sheet.height === "collapsed") {
+      sheet.to("half");
     }
   });
 
@@ -304,13 +357,15 @@ export function SideColumn({
 
   return (
     <aside
+      ref={sheet.own}
       id={SIDE_COLUMN_ID}
       className="side"
-      data-folded={folded}
       data-column={column.folded ? "folded" : "unfolded"}
+      data-sheet={sheet.stands ? sheet.height : undefined}
     >
       <div ref={inside} className="side-in" inert={hidden}>
-        <div className="side-head">
+        {sheet.stands && <SheetHandle sheet={sheet} />}
+        <div className="side-head sheet-bar">
           <TabRow
             className="tabs seg"
             tabs={(Object.keys(TAB_NAMES) as Tab[]).map((name) => ({
@@ -321,16 +376,15 @@ export function SideColumn({
               disabled: selected === undefined && ITEM_TABS.has(name),
             }))}
             chosen={tab}
-            onChoose={choose}
+            onChoose={setChosen}
+            onPress={press}
+            expanded={sheet.stands ? sheet.height !== "collapsed" : undefined}
           />
           <ModelMenu
             choice={answeringChoice}
             label={say(MODEL_WORDS.answering.label)}
             explanation={say(MODEL_WORDS.answering.explanation)}
           />
-          <button className="fold icon" aria-expanded={!folded} onClick={() => setFolded(!folded)}>
-            {say(folded ? EXPAND : COLLAPSE)}
-          </button>
         </div>
         <CitingNote citing={citing} />
         <div

@@ -128,7 +128,9 @@ function onScrollBar(event: PointerEvent): boolean {
 
 // Puts the element away on Escape and on a press outside it, and moves the focus into it
 // on Tab from outside it, so that a reader who selected with keys reaches it next. A press on
-// a scroll bar leaves it: the view hands the passage over again where it then stands.
+// a scroll bar leaves it: the view hands the passage over again where it then stands. The Escape
+// that puts it away is its own, and does not also collapse the sheet the column beside the reader
+// is in one column (sheet.tsx).
 function useAway(own: RefObject<HTMLDivElement | null>, on: boolean, away: () => void) {
   useEffect(() => {
     if (!on) {
@@ -138,6 +140,7 @@ function useAway(own: RefObject<HTMLDivElement | null>, on: boolean, away: () =>
       !(target instanceof Node && own.current?.contains(target) === true);
     const keyed = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
+        event.preventDefault();
         away();
       } else if (
         event.key === "Tab" &&

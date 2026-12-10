@@ -1,0 +1,317 @@
+from pathlib import Path
+from typing import Any
+
+import pytest
+from playwright.sync_api import FloatRect, Locator, Page, Request, ViewportSize, sync_playwright
+
+from tests.built_app import app_and_service, built_into, listening
+from tests.notebook import passage
+from tests.service import OVERVIEW, App
+from tests.test_notes import note_draft, notes, written
+
+# The sheets of one column in a browser (docs/reference.md, "The phone's sheets"): the app, built
+# as it is served, against the service with its stand-ins, in WebKit as an iPhone 15 Pro. The column
+# beside the reader is a sheet at the window's foot: a tab named in its collapsed bar opens it at
+# half height, a drag of its handle takes it to full height and another back to its bar, and a
+# citation pressed in the digest at full height brings it down to half, the passage glowing in view
+# above it. A row's ⋯ rises as an action sheet over where the phone's bar of tabs stands, which
+# 取消 and Escape close, the keyboard back on the ⋯; deleting a note is asked in an action sheet
+# too, with the keyboard on 取消: 取消 and the dimmed page send nothing, a second press made where
+# the first asked the question answers nothing while it rises, and 删除 pressed once it has risen
+# deletes the note. A drag is made of the pointer events WebKit takes from a mouse: Playwright
+# moves no touch, and the sheet follows any pointer alike.
+APP_PORT = 9072
+DEVICE = "iPhone 15 Pro"
+# How long after the first press of a double press the second is made, in milliseconds: as a
+# finger makes it, long after the question has risen, and before it may be answered.
+DOUBLE_PRESS_MS = 250
+PARAGRAPHS = 40
+FAR = 30
+ESSAY = "".join(
+    f"<p>Paragraph {number} of the essay on tides. It runs for a few sentences so that the reader "
+    "has lines to scroll past: the first says where it stands, the second what it is about, and "
+    f"the third, again, that it is paragraph {number}.</p>"
+    + (
+        "<p>The far paragraph, the longest of all, which the digest cites: the harbour master "
+        "wrote down the hour of every tide for forty years, and the ledgers are kept in the town "
+        "library to this day, where anyone may read them.</p>"
+        if number == FAR
+        else ""
+    )
+    for number in range(1, PARAGRAPHS + 1)
+)
+ESSAY_PAGE = (
+    "<!DOCTYPE html><html><head><title>An Essay on Tides</title></head><body><article>"
+    f"<h1>An Essay on Tides</h1>{ESSAY}</article></body></html>"
+)
+NOTE_TITLE = "Tide notes"
+# A sheet that has settled at the height it says: no change of its height under way, and its height
+# the one the stylesheet gives that height, which the sheet measures by.
+SETTLED = """(height) => {
+  const sheet = document.querySelector('aside.side');
+  const measure = sheet?.querySelector(`.sheet-heights > [data-height="${height}"]`);
+  return sheet?.dataset.sheet === height && sheet.getAnimations().length === 0 &&
+    Math.abs(sheet.getBoundingClientRect().height - measure.getBoundingClientRect().height) < 1;
+}"""
+# Where the passage the reader's glow lies over is drawn, if it lies over the element's words.
+GLOWING_IN = """(element) => {
+  for (const [name, highlight] of CSS.highlights) {
+    if (!name.startsWith('anchor-')) continue;
+    for (const range of highlight) {
+      if (element.contains(range.startContainer)) {
+        const { top, bottom } = range.getBoundingClientRect();
+        return { top, bottom };
+      }
+    }
+  }
+  return null;
+}"""
+
+
+@pytest.fixture(scope="module")
+def built(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    return built_into(tmp_path_factory.mktemp("built"), APP_PORT)
+
+
+def read_essay(app: App) -> tuple[str, str]:
+    # The essay read, with its digest, which cites the far paragraph, and a note citing it.
+    item = app.read_page("sheets-essay", ESSAY_PAGE.encode())
+    digest = app.client.post(f"/api/items/{item}/digest", json=OVERVIEW)
+    assert digest.status_code == 200, f"the digest was not written: {digest.text}"
+    document: dict[str, Any] = app.client.get(f"/api/items/{item}/document").json()
+    blocks = [block.get("text", "") for block in document["blocks"]]
+    far = next(at for at, text in enumerate(blocks) if text.startswith("The far paragraph"))
+    cited = passage(document["id"], blocks, [(far, 0, 40)])
+    note = written(app, note_draft(NOTE_TITLE, "See [the ledgers](passage:far).", [("far", cited)]))
+    return item, note["id"]
+
+
+def settled(page: Page, height: str) -> None:
+    page.wait_for_function(SETTLED, arg=height)
+
+
+def box(locator: Locator) -> FloatRect:
+    found = locator.bounding_box()
+    assert found is not None, f"{locator} is not drawn"
+    return found
+
+
+def window(page: Page) -> ViewportSize:
+    size = page.viewport_size
+    assert size is not None, "the page has no window of its own"
+    return size
+
+
+def drag(page: Page, from_y: float, to_y: float) -> None:
+    # A finger on the handle, moved over a fifth of a second in twelve steps, and let go.
+    x = window(page)["width"] / 2
+    page.mouse.move(x, from_y)
+    page.mouse.down()
+    for step in range(1, 13):
+        page.mouse.move(x, from_y + (to_y - from_y) * step / 12)
+        page.wait_for_timeout(16)
+    page.mouse.up()
+
+
+def opens_and_moves_the_sheet(page: Page, base: str, item: str) -> None:
+    page.goto(f"{base}/#/items/{item}")
+    side = page.locator("aside.side")
+    page.locator("main p", has_text=f"Paragraph {PARAGRAPHS} of").wait_for()
+    assert side.get_attribute("data-sheet") == "collapsed", "the sheet did not start collapsed"
+    # The reader scrolled into the essay, its head held at the top of the window.
+    page.locator("main p", has_text="Paragraph 5 of").evaluate(
+        "(block) => scrollTo(0, block.getBoundingClientRect().top + scrollY - 200)"
+    )
+    digest = side.get_by_role("tab", name="摘要", exact=True)
+    assert digest.get_attribute("aria-expanded") == "false", "the bar did not say it is collapsed"
+    digest.tap()
+    settled(page, "half")
+    assert digest.get_attribute("aria-expanded") == "true", "the bar did not say it is open"
+    assert digest.get_attribute("aria-selected") == "true", "the tab named did not open"
+    assert side.locator(".sheet-grip .heard").inner_text() == "面板在半高"
+    page.locator("#side-panel-digest .citation").first.wait_for()
+    # Dragged by its handle to the top of the window, it settles at full height, just under the
+    # reader's head; dragged down to the window's foot, it collapses to its bar.
+    drag(page, box(side.locator(".sheet-grip"))["y"] + 8, 20)
+    settled(page, "full")
+    head = box(page.locator(".reading-head"))
+    sheet = box(side)
+    assert abs(sheet["y"] - (head["y"] + head["height"])) <= 1, (
+        f"at full height the sheet's top stands at {sheet['y']}, not under the reader's head"
+    )
+    assert side.locator(".sheet-grip .heard").inner_text() == "面板在全高"
+    drag(page, box(side.locator(".sheet-grip"))["y"] + 8, window(page)["height"] - 4)
+    settled(page, "collapsed")
+    # Escape collapses an open sheet and gives the keyboard back to the text.
+    digest.tap()
+    settled(page, "half")
+    digest.focus()
+    page.keyboard.press("Escape")
+    settled(page, "collapsed")
+    assert page.evaluate("document.activeElement.closest('main') !== null"), (
+        "Escape did not give the keyboard back to the text"
+    )
+    # The handle, from the keyboard: ↑ one height up, a press the next height round.
+    side.get_by_role("tab", name="对话", exact=True).tap()
+    settled(page, "half")
+    handle = side.locator(".sheet-handle")
+    handle.focus()
+    page.keyboard.press("ArrowUp")
+    settled(page, "full")
+    page.keyboard.press("Enter")
+    settled(page, "collapsed")
+
+
+def a_citation_brings_the_passage_above_the_sheet(page: Page) -> None:
+    side = page.locator("aside.side")
+    side.get_by_role("tab", name="摘要", exact=True).tap()
+    settled(page, "half")
+    side.locator(".sheet-handle").focus()
+    page.keyboard.press("ArrowUp")
+    settled(page, "full")
+    page.locator("#side-panel-digest .citation").first.tap()
+    settled(page, "half")
+    far = page.locator("main p", has_text="The far paragraph")
+    glowing = far.evaluate(GLOWING_IN)
+    assert glowing is not None, "the passage the citation points at does not glow"
+    head = box(page.locator(".reading-head"))
+    sheet = box(side)
+    assert head["y"] + head["height"] <= glowing["top"] and glowing["bottom"] <= sheet["y"], (
+        f"the passage glows at {glowing}, not between the reader's head and the sheet at "
+        f"{sheet['y']}"
+    )
+
+
+def rises_over_the_tabs(page: Page) -> Locator:
+    # The action sheet on show: over the strip at the window's foot where the bar of tabs stands,
+    # with the keyboard in it.
+    sheet = page.locator("body > .popup.action-sheet")
+    sheet.wait_for()
+    page.wait_for_function("document.querySelector('.action-body').getAnimations().length === 0")
+    foot = window(page)["height"]
+    tabs = box(page.locator(".tab-bar"))
+    covering = page.evaluate(
+        "(y) => document.elementFromPoint(innerWidth / 2, y)?.closest('.popup') !== null",
+        tabs["y"] + tabs["height"] / 2,
+    )
+    assert covering, "the action sheet does not cover the bar of tabs"
+    cancel = box(sheet.locator(".action-cancel"))
+    assert tabs["y"] <= cancel["y"] + cancel["height"] <= foot, (
+        f"取消 stands at {cancel}, not over the bar of tabs"
+    )
+    assert page.evaluate("document.querySelector('.popup').contains(document.activeElement)"), (
+        "the keyboard is not in the action sheet"
+    )
+    return sheet
+
+
+def a_rows_menu_rises(page: Page, base: str) -> None:
+    page.goto(f"{base}/#/read/all")
+    opener = page.locator(".library li[data-item] .row-menu").first
+    opener.tap()
+    sheet = rises_over_the_tabs(page)
+    assert sheet.get_attribute("role") == "menu"
+    sheet.get_by_role("menuitem", name="取消", exact=True).tap()
+    sheet.wait_for(state="detached")
+    assert opener.evaluate("(element) => element === document.activeElement"), (
+        "取消 did not give the keyboard back to the ⋯"
+    )
+    opener.tap()
+    rises_over_the_tabs(page)
+    page.keyboard.press("Escape")
+    sheet.wait_for(state="detached")
+    assert opener.evaluate("(element) => element === document.activeElement"), (
+        "Escape did not give the keyboard back to the ⋯"
+    )
+
+
+def sent_by(page: Page) -> list[str]:
+    # What the page asks of the service that changes the library, from now on.
+    sent: list[str] = []
+
+    def heard(request: Request) -> None:
+        if request.method != "GET" and "/api/" in request.url:
+            sent.append(f"{request.method} {request.url.split('/api/', 1)[1]}")
+
+    page.on("request", heard)
+    return sent
+
+
+def asked_to_delete(page: Page) -> Locator:
+    # The note's ⋯ pressed, and 删除… in the menu that rises: the question that rises in its place,
+    # with the keyboard on 取消.
+    page.locator(".note-more").tap()
+    rises_over_the_tabs(page).get_by_role("menuitem", name="删除…").tap()
+    question = page.locator("body > .popup.question.action-sheet")
+    question.wait_for()
+    assert question.get_attribute("role") == "dialog"
+    assert question.get_attribute("aria-modal") == "true"
+    rises_over_the_tabs(page)
+    assert question.locator(".action-cancel").evaluate(
+        "(cancel) => cancel === document.activeElement"
+    ), "the question did not give the keyboard to 取消"
+    return question
+
+
+def answerable(question: Locator) -> None:
+    # The presses that answer a question are heard a moment after it has risen; 取消 and the
+    # dimmed page are heard at once.
+    question.locator(".action-group:not([data-unheard])").wait_for()
+
+
+def deleting_a_note_rises(page: Page, base: str, app: App, note: str) -> None:
+    page.goto(f"{base}/#/notes/{note}")
+    page.locator(".notes-middle .note-text").wait_for()
+    sent = sent_by(page)
+    question = asked_to_delete(page)
+    assert question.get_by_role("button", name="保留").count() == 0 or not (
+        question.get_by_role("button", name="保留").is_visible()
+    ), "the question offers 保留 beside 取消"
+    question.locator(".action-cancel").tap()
+    question.wait_for(state="detached")
+    asked_to_delete(page)
+    page.touchscreen.tap(window(page)["width"] / 2, 40)
+    question.wait_for(state="detached")
+    assert sent == [], f"取消 or the dimmed page sent {sent}"
+    # Pressed twice where 删除… stands, the second press falling on the question's 删除 in the
+    # same place.
+    page.locator(".note-more").tap()
+    menu = rises_over_the_tabs(page).get_by_role("menuitem", name="删除…")
+    place = box(menu)
+    x, y = place["x"] + place["width"] / 2, place["y"] + place["height"] / 2
+    page.touchscreen.tap(x, y)
+    page.wait_for_timeout(DOUBLE_PRESS_MS)
+    assert page.evaluate(
+        "([x, y]) => document.elementFromPoint(x, y)?.closest('.choices > button.danger') != null",
+        [x, y],
+    ), "the second press does not fall on the question's 删除"
+    page.touchscreen.tap(x, y)
+    answerable(question)
+    assert question.is_visible(), "the second press answered the question"
+    assert sent == [], f"the second press sent {sent}"
+    question.get_by_role("button", name="删除", exact=True).tap()
+    question.wait_for(state="detached")
+    page.wait_for_function("() => location.hash === '#/notes/all'")
+    assert sent == [f"DELETE notes/{note}"], f"删除 sent {sent}"
+    assert all(listed["id"] != note for listed in notes(app)), "the note was not deleted"
+
+
+@pytest.mark.webkit
+@pytest.mark.enable_socket
+def test_in_safaris_engine_on_a_phone_the_sheet_moves_and_menus_and_questions_rise(
+    app: App, built: Path
+) -> None:
+    item, note = read_essay(app)
+    with listening(app_and_service(built), APP_PORT) as base, sync_playwright() as playwright:
+        engine = playwright.webkit
+        if not Path(engine.executable_path).exists():
+            pytest.skip("Playwright's WebKit not found: run uv run playwright install webkit")
+        browser = engine.launch()
+        try:
+            page = browser.new_context(**playwright.devices[DEVICE]).new_page()
+            opens_and_moves_the_sheet(page, base, item)
+            a_citation_brings_the_passage_above_the_sheet(page)
+            a_rows_menu_rises(page, base)
+            deleting_a_note_rises(page, base, app, note)
+        finally:
+            browser.close()

@@ -4,6 +4,7 @@ import {
   memo,
   useContext,
   useLayoutEffect,
+  useRef,
   useState,
   type ReactNode,
   type RefObject,
@@ -12,10 +13,12 @@ import { BlockForm, MarkedText, SourceBlock } from "./blocks";
 import type { Anchor, Block, Segment, TranslatedBlock } from "./client";
 import { CANCEL, TRY_AGAIN } from "./commonwords";
 import { TRANSLATION_ARRIVING, useComingIn } from "./comingin";
+import { RisenQuestion } from "./menu";
 import type { Setting } from "./setting";
 import { Figure } from "./statusline";
 import { ToSettings } from "./tosettings";
 import type { Again, TranslationState } from "./translation";
+import { useOneColumn } from "./windowwidth";
 import { FORMAT_LANGUAGES, useWords, type Say, type Words } from "./words";
 import "./translated.css";
 
@@ -485,16 +488,53 @@ export function TranslationNote({ translation }: { translation: TranslationState
 
 // Translating anew throws away every block translated so far, so it is asked for twice: the
 // first press says what is lost, and only the second translates anew. The question takes the
-// keyboard, and given up, hands it back to the press that asked.
+// keyboard, and given up, hands it back to the press that asked. In one column it is asked in an
+// action sheet over the press, where the press that throws the translation away is one that
+// destroys.
 function AnewControl({ translation, kept }: { translation: TranslationState; kept: number }) {
   const say = useWords();
   const [asking, setAsking] = useState<"not yet" | "now" | "given up">("not yet");
+  const anewButton = useRef<HTMLButtonElement>(null);
+  const oneColumn = useOneColumn();
   const giveUp = () => setAsking("given up");
-  if (asking !== "now") {
+  if (asking !== "now" || oneColumn) {
     return (
-      <button className="bare" autoFocus={asking === "given up"} onClick={() => setAsking("now")}>
-        {say(ANEW)}
-      </button>
+      <>
+        <button
+          ref={anewButton}
+          className="bare"
+          autoFocus={asking === "given up"}
+          onClick={() => setAsking("now")}
+        >
+          {say(ANEW)}
+        </button>
+        {asking === "now" && (
+          <RisenQuestion
+            opener={anewButton}
+            label={say(ASKING_ANEW)}
+            onLeave={(refocus) => {
+              giveUp();
+              if (refocus) {
+                anewButton.current?.focus();
+              }
+            }}
+          >
+            <p>{say(LOST_ANEW)(translation.model, kept)}</p>
+            <div className="choices">
+              <button
+                className="danger"
+                onClick={() => {
+                  giveUp();
+                  anewButton.current?.focus();
+                  translation.anew();
+                }}
+              >
+                {say(DISCARD)}
+              </button>
+            </div>
+          </RisenQuestion>
+        )}
+      </>
     );
   }
   return (

@@ -120,3 +120,214 @@
     min-height: 2.75rem;
   }
 }
+
+/* In one column a popup is an action sheet (menu.tsx): over the page dimmed, it rises from the
+   window's foot, sprung, and is there at once under reduced motion. What it holds stands in one
+   rounded group, at most as wide as a phone held on its side, under the popup's name, or a menu's
+   own heading in its place, in small quiet words; 取消 stands in a block of its own below the
+   group, clear of the home indicator. The group scrolls inside itself where it is taller than
+   what the window leaves it, and scrolls the page no further at its ends; a finger dragged anywhere
+   else, on 取消, between the two or on the page dimmed, scrolls nothing. Two fingers can still
+   zoom the page over the controls. A sheet that takes the place of another rises over the page
+   dimmed already. */
+.popup.action-sheet {
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  min-width: 0;
+  max-width: none;
+  overflow: hidden;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+  touch-action: pinch-zoom;
+}
+
+.action-scrim {
+  position: absolute;
+  inset: 0;
+  background: var(--scrim);
+  animation: var(--fade);
+  touch-action: none;
+}
+
+.action-sheet[data-follows] > .action-scrim {
+  animation: none;
+}
+
+.action-body {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  width: min(100%, 30rem);
+  min-height: 0;
+  margin-inline: auto;
+  padding: 0.5rem 0.5rem max(0.5rem, env(safe-area-inset-bottom));
+  animation: var(--rise-up);
+}
+
+.action-group,
+.action-end {
+  border-radius: var(--r-sheet);
+  background: var(--raised);
+  box-shadow: var(--shadow-pop);
+}
+
+.action-group {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y pinch-zoom;
+}
+
+.action-end {
+  flex: none;
+  display: flex;
+  overflow: clip;
+}
+
+/* What the sheet is, at its head; a menu's own heading stands in its place. A question says what it
+   asks under it, and why the service refused what was asked, ruled off from its rows. */
+.popup.action-sheet :is(.action-title, .menu-heading) {
+  margin: 0;
+  padding: 0.75rem 1rem;
+  color: var(--ink-3);
+  font-size: var(--fs-s);
+  letter-spacing: normal;
+  text-align: center;
+}
+
+.action-group:has(> .action-title + .menu-heading) > .action-title {
+  display: none;
+}
+
+.popup.action-sheet.question .action-title {
+  padding-bottom: 0.25rem;
+  font-weight: 600;
+}
+
+.popup.action-sheet.question .action-group > p:not(.action-title, .status) {
+  margin: 0;
+  padding: 0 1rem 0.875rem;
+  color: var(--ink-3);
+  font-size: var(--fs-s);
+  text-align: center;
+}
+
+.popup.action-sheet .menu-explanation {
+  padding: 0 1rem 0.75rem;
+  text-align: center;
+}
+
+.popup.action-sheet .status {
+  margin: 0;
+  padding: 0.625rem 1rem;
+  border-top: 1px solid var(--line);
+  text-align: center;
+}
+
+.popup.action-sheet [role="separator"] {
+  display: none;
+}
+
+.popup.action-sheet .folder-name {
+  padding: 0.75rem 1rem;
+  border-top: 1px solid var(--line);
+}
+
+/* Its rows, ruled off from one another and from its head: as tall as a finger is wide, their words
+   in the size of what is typed on a phone, centred, in the colour that acts; the press of a
+   question that destroys in the colour of what failed, and one that cannot be pressed faint. A
+   plain item keeps no room for a tick. A question's own press that declines it is 取消's. */
+.popup.action-sheet
+  :is([role^="menuitem"], [role="radio"], .entry, .choices > button):not(.action-cancel) {
+  justify-content: center;
+  width: 100%;
+  min-height: 3.25rem;
+  padding: 0.5rem 1rem;
+  border: 0;
+  border-top: 1px solid var(--line);
+  border-radius: 0;
+  color: var(--accent-ink);
+  font-size: var(--fs-action);
+  font-weight: 400;
+  text-align: center;
+}
+
+.popup.action-sheet [role="menuitem"]:not(.revision)::before {
+  content: none;
+}
+
+/* A row that says under its name what it does, as a style of digest does, reads from its start,
+   as lines of text do. */
+.popup.action-sheet .action-group [role="menuitem"]:has(.description) {
+  justify-content: flex-start;
+  text-align: start;
+}
+
+.popup.action-sheet .choices {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+}
+
+.popup.action-sheet .choices > button {
+  background: none;
+  box-shadow: none;
+}
+
+.popup.action-sheet .choices > button.danger {
+  color: var(--failure);
+}
+
+.popup.action-sheet
+  :is([role^="menuitem"], [role="radio"], .entry, .choices > button)[aria-disabled="true"] {
+  color: var(--ink-off);
+}
+
+.popup.action-sheet .choices > button.quiet {
+  display: none;
+}
+
+.popup.action-sheet .choices > button:focus-visible {
+  outline-offset: -2px;
+}
+
+@media (hover: hover) {
+  .popup.action-sheet .choices > button:not([aria-disabled="true"]):hover {
+    background: var(--hover);
+  }
+}
+
+.popup.action-sheet .action-cancel {
+  flex: 1;
+  justify-content: center;
+  min-height: 3.25rem;
+  padding: 0.5rem 1rem;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  color: var(--ink);
+  font-size: var(--fs-action);
+  font-weight: 600;
+}
+
+.popup.action-sheet .action-cancel::before {
+  content: none;
+}
+
+.popup.action-sheet .action-cancel:focus-visible {
+  outline-offset: -2px;
+}
+
+@media (hover: hover) {
+  .popup.action-sheet .action-cancel:hover {
+    background: var(--hover);
+  }
+}

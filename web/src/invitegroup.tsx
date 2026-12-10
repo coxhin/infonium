@@ -9,8 +9,10 @@ import {
   type NewInvite,
 } from "./client";
 import { Field } from "./field";
+import { RisenQuestion } from "./menu";
 import { Group } from "./settinggroup";
 import { Moment, toldAhead, toldPast, useNow } from "./when";
+import { useOneColumn } from "./windowwidth";
 import { useWords, type Say, type Words } from "./words";
 import "./heard.css";
 import "./invitegroup.css";
@@ -183,7 +185,8 @@ function Made({ invite, now, say }: { invite: ListedInvite; now: Date; say: Say 
 }
 
 // One code of the list: its note, how it stands, when it was made and when it expires, and for an
-// open one, a press that revokes it, asked for twice.
+// open one, a press that revokes it, asked for twice: in the press's place, or in one column in an
+// action sheet over it.
 function InviteRow({
   invite,
   now,
@@ -197,6 +200,8 @@ function InviteRow({
 }) {
   const [revoking, setRevoking] = useState<"idle" | "asking" | "revoking">("idle");
   const [refusal, setRefusal] = useState<unknown>(undefined);
+  const revokeButton = useRef<HTMLButtonElement>(null);
+  const oneColumn = useOneColumn();
 
   async function revoke() {
     setRevoking("revoking");
@@ -217,12 +222,35 @@ function InviteRow({
       <span className="invite-made">
         <Made invite={invite} now={now} say={say} />
       </span>
-      {invite.state.kind === "open" && revoking === "idle" && (
-        <button className="bare" onClick={() => setRevoking("asking")}>
+      {invite.state.kind === "open" && (revoking === "idle" || oneColumn) && (
+        <button ref={revokeButton} className="bare" onClick={() => setRevoking("asking")}>
           {say(REVOKE)}
         </button>
       )}
-      {revoking !== "idle" && (
+      {revoking !== "idle" && oneColumn && (
+        <RisenQuestion
+          opener={revokeButton}
+          label={say(REVOKE)}
+          onLeave={(refocus) => {
+            setRevoking("idle");
+            if (refocus) {
+              revokeButton.current?.focus();
+            }
+          }}
+        >
+          <p>{say(REVOKE_ASKED)}</p>
+          <div className="choices">
+            <button
+              className="danger"
+              aria-disabled={revoking === "revoking"}
+              onClick={() => revoking === "asking" && void revoke()}
+            >
+              {say(REVOKE)}
+            </button>
+          </div>
+        </RisenQuestion>
+      )}
+      {revoking !== "idle" && !oneColumn && (
         <span className="invite-confirm" role="group" aria-label={say(REVOKE_ASKED)}>
           {say(REVOKE_ASKED)}
           <button

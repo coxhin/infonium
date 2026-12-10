@@ -28,11 +28,12 @@ import {
   type Place,
   type Scope,
 } from "./conversations";
-import { useClosedOutOfSight } from "./menu";
+import { RisenQuestion, useClosedOutOfSight } from "./menu";
 import { NOTE_GUTTER, NoteDown, statementTaking } from "./notedown";
 import { plainWords } from "./statementwords";
 import type { Seat } from "./seat";
 import { ToSettings } from "./tosettings";
+import { useOneColumn } from "./windowwidth";
 import { useWords, type Words } from "./words";
 import "./chat.css";
 import "./heard.css";
@@ -380,6 +381,7 @@ function Thread({
   );
 }
 
+// 清空, asked for twice: in the press's place, or in one column in an action sheet over it.
 function Forget({
   chat,
   scope,
@@ -394,6 +396,7 @@ function Forget({
   const say = useWords();
   const forgetButton = useRef<HTMLButtonElement>(null);
   const cancelled = useRef(false);
+  const oneColumn = useOneColumn();
   const empty = chat.conversation.state !== "ready" || chat.conversation.value.turns.length === 0;
 
   // The control that was pressed goes away, so the focus is put where the reader goes on.
@@ -416,17 +419,37 @@ function Forget({
 
   switch (chat.forgetting) {
     case "idle":
-      return (
-        <button
-          ref={forgetButton}
-          className="quiet"
-          disabled={empty || chat.pending !== undefined}
-          onClick={() => conversations.setForgetting(scope, "confirming")}
-        >
-          {say(CLEAR)}
-        </button>
-      );
     case "confirming":
+      if (chat.forgetting === "idle" || oneColumn) {
+        return (
+          <>
+            <button
+              ref={forgetButton}
+              className="quiet"
+              disabled={empty || chat.pending !== undefined}
+              onClick={() => conversations.setForgetting(scope, "confirming")}
+            >
+              {say(CLEAR)}
+            </button>
+            {chat.forgetting === "confirming" && (
+              <RisenQuestion
+                opener={forgetButton}
+                label={say(CONFIRM_CLEARING)}
+                onLeave={(refocus) =>
+                  refocus ? cancel() : conversations.setForgetting(scope, "idle")
+                }
+              >
+                <p>{say(CLEAR_ASKED)}</p>
+                <div className="choices">
+                  <button className="danger" onClick={confirm}>
+                    {say(CLEAR)}
+                  </button>
+                </div>
+              </RisenQuestion>
+            )}
+          </>
+        );
+      }
       return (
         <span
           className="confirm"

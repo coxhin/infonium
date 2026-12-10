@@ -264,23 +264,8 @@
   background: var(--surface);
 }
 
-/* What covers the window's foot on the phone, for what is brought into view there and what floats
-   over it: the tab bar, and on the third layer of the reading tab also the column beside the
-   reader, a drawer over the tab bar, folded to its bar or open (side.css). What covers its head:
-   nothing on a first layer, the layer's bar on the others, and on the reader's the reader's head,
-   which holds the bar, but while the keyboard is in that head (reading.css). */
-html:has(.tab-bar) {
-  --foot-covers: var(--phone-tabs-height, 0px);
-}
-
-html:has(.tab-bar):has(.space[data-shown="true"][data-layer="3"] > .side) {
-  --foot-covers: calc(var(--bar-h) + 1px + var(--phone-tabs-height, 0px));
-}
-
-html:has(.tab-bar):has(.space[data-shown="true"][data-layer="3"] > .side[data-folded="false"]) {
-  --foot-covers: calc(var(--drawer-h) + var(--phone-tabs-height, 0px));
-}
-
+/* The first layer has no head overlay. The other layers leave room for their bars when
+   bringing content into view. The reader's head covers that space except while it holds focus. */
 html:has(.app[data-layer]) {
   scroll-padding-top: 0;
 }
@@ -295,10 +280,6 @@ html:has(.app[data-space="read"][data-layer="3"]) {
 
 html:has(.app[data-space="read"][data-layer="3"] .reading-head:focus-within) {
   scroll-padding-top: 0;
-}
-
-.space[data-layer] > .side {
-  bottom: var(--phone-tabs-height, 0px);
 }
 
 /* Each layer is at least as tall as the window leaves it above the tab bar, on its own ground, so
@@ -322,16 +303,11 @@ html:has(.app[data-space="read"][data-layer="3"] .reading-head:focus-within) {
   min-height: calc(100dvh - var(--foot-covers, 0px));
 }
 
-/* A note and what stands beside it fill the window above the tab bar between them: what stands
-   beside a short note follows it, and grows to the tab bar on its own ground. */
+/* A short note fills the window above the tab bar. */
 .space[data-space="notes"][data-layer="3"] .notes-space {
   display: flex;
   flex-direction: column;
   min-height: calc(100dvh - var(--phone-tabs-height, 0px));
-}
-
-.space[data-space="notes"][data-layer="3"] .notes-space > .notes-beside {
-  flex-grow: 1;
 }
 
 /* While several subscriptions are chosen, the bar that acts on them stands in the tab bar's place
