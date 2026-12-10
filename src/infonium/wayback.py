@@ -7,6 +7,7 @@ import httpx
 
 from infonium.document import HTML_MEDIA_TYPE, PDF_MEDIA_TYPE, Document
 from infonium.library import Link, Origin, Subscribed
+from infonium.media import is_media_page
 
 
 class ArchiveRefused(Exception):
@@ -14,11 +15,11 @@ class ArchiveRefused(Exception):
 
 
 def archive_address(origin: Origin, document: Document, archive: str) -> str:
-    if not isinstance(origin, (Link, Subscribed)) or document.media_type not in (
-        HTML_MEDIA_TYPE,
-        PDF_MEDIA_TYPE,
-    ):
-        raise ArchiveRefused("Only linked web pages and PDFs can be released.")
+    if not isinstance(origin, (Link, Subscribed)):
+        raise ArchiveRefused("A linked source is required.")
+    audio = document.media_type.startswith("audio/") and not is_media_page(origin.url)
+    if document.media_type not in (HTML_MEDIA_TYPE, PDF_MEDIA_TYPE) and not audio:
+        raise ArchiveRefused("Only linked web pages, PDFs and direct audio files can be released.")
     source = urlsplit(origin.url)
     host = source.hostname or ""
     if (
