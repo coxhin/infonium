@@ -1167,3 +1167,7 @@ The 58 tests of the fetcher's program poll and find feeds in the program, as inf
 ```bash
 uv run pytest -m apart     # polls and discoveries in the fetcher's program
 ```
+
+### Download an offline copy
+
+Choose 下载离线阅读文件 (Download offline copy) in an item's ⋯ menu. Open the downloaded HTML file directly in a browser. It holds the current revision's text, the available translation into your reading language, saved pictures, digests with passage links, highlights and linked notes. Annotations are read-only. Excerpts from other items remain readable in notes. PDF pages, original web layouts and recording playback are available in the online reader.

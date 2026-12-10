@@ -17,7 +17,7 @@ import openai
 from fastapi import APIRouter, Depends, FastAPI, Query, Request, Response, UploadFile
 from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, HTMLResponse
 from pydantic import (
     AfterValidator,
     AwareDatetime,
@@ -185,6 +185,7 @@ from infonium.note import (
     ShownNote,
     StaleDraft,
 )
+from infonium.offline import offline_book
 from infonium.pagepass import (
     PassRefusal,
     PassRefused,
@@ -1914,6 +1915,26 @@ def passage_standing(item_id: str, passage: Passage, owner: Owner) -> Standing:
     if marked_in.item_id != item_id:
         raise NotInLibrary(f"document {marked_in.id} is no revision of item {item_id}")
     return standing_in(held_passage(passage, marked_in), marked_in, holding.document)
+
+
+@app.get("/api/items/{item_id}/offline", responses=NOT_IN_LIBRARY, response_class=HTMLResponse)
+def download_book(item_id: str, owner: Owner, preferences: OwnerPreferences) -> HTMLResponse:
+    store = library_store()
+    with store.read_transaction(owner) as transaction:
+        book = offline_book(
+            store,
+            transaction,
+            item_id,
+            reading_language(preferences.reading_language).name,
+            preferences.interface_language == "en",
+        )
+    return HTMLResponse(
+        book,
+        headers={
+            "Content-Disposition": f'attachment; filename="infonium-{item_id}.html"',
+            "Cache-Control": "private, no-store",
+        },
+    )
 
 
 @app.get("/api/items/{item_id}/source", responses=NOT_IN_LIBRARY, response_class=FileResponse)
