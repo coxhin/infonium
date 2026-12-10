@@ -624,6 +624,56 @@
         "title": "Figure",
         "type": "object"
       },
+      "FindingsView": {
+        "properties": {
+          "building": {
+            "title": "Building",
+            "type": "boolean"
+          },
+          "found": {
+            "items": {
+              "discriminator": {
+                "mapping": {
+                  "item": "#/components/schemas/FoundItemView",
+                  "note": "#/components/schemas/FoundNote"
+                },
+                "propertyName": "kind"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/FoundItemView"
+                },
+                {
+                  "$ref": "#/components/schemas/FoundNote"
+                }
+              ]
+            },
+            "title": "Found",
+            "type": "array"
+          },
+          "items": {
+            "title": "Items",
+            "type": "integer"
+          },
+          "more": {
+            "title": "More",
+            "type": "boolean"
+          },
+          "notes": {
+            "title": "Notes",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "building",
+          "items",
+          "notes",
+          "found",
+          "more"
+        ],
+        "title": "FindingsView",
+        "type": "object"
+      },
       "FirstUnderway": {
         "properties": {
           "arrival": {
@@ -890,6 +940,167 @@
           "exact"
         ],
         "title": "Found",
+        "type": "object"
+      },
+      "FoundItemView": {
+        "properties": {
+          "added": {
+            "format": "date-time",
+            "title": "Added",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "const": "item",
+            "default": "item",
+            "title": "Kind",
+            "type": "string"
+          },
+          "media": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Media"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "origin": {
+            "discriminator": {
+              "mapping": {
+                "link": "#/components/schemas/Link",
+                "subscribed": "#/components/schemas/Subscribed",
+                "upload": "#/components/schemas/Upload"
+              },
+              "propertyName": "kind"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Link"
+              },
+              {
+                "$ref": "#/components/schemas/Upload"
+              },
+              {
+                "$ref": "#/components/schemas/Subscribed"
+              }
+            ],
+            "title": "Origin"
+          },
+          "passage": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FoundPassage"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "title": {
+            "$ref": "#/components/schemas/MarkedText"
+          }
+        },
+        "required": [
+          "kind",
+          "id",
+          "media",
+          "title",
+          "origin",
+          "added",
+          "passage"
+        ],
+        "title": "FoundItemView",
+        "type": "object"
+      },
+      "FoundNote": {
+        "properties": {
+          "changed": {
+            "format": "date-time",
+            "title": "Changed",
+            "type": "string"
+          },
+          "cites": {
+            "title": "Cites",
+            "type": "integer"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "const": "note",
+            "default": "note",
+            "title": "Kind",
+            "type": "string"
+          },
+          "opening": {
+            "title": "Opening",
+            "type": "string"
+          },
+          "sentence": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MarkedText"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "title": {
+            "$ref": "#/components/schemas/MarkedText"
+          },
+          "words": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Words",
+            "type": "array"
+          }
+        },
+        "required": [
+          "kind",
+          "id",
+          "title",
+          "opening",
+          "sentence",
+          "words",
+          "cites",
+          "changed"
+        ],
+        "title": "FoundNote",
+        "type": "object"
+      },
+      "FoundPassage": {
+        "properties": {
+          "anchor": {
+            "$ref": "#/components/schemas/Anchor"
+          },
+          "translation": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TranslatedHit"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "words": {
+            "$ref": "#/components/schemas/MarkedText"
+          }
+        },
+        "required": [
+          "words",
+          "anchor",
+          "translation"
+        ],
+        "title": "FoundPassage",
         "type": "object"
       },
       "HTTPValidationError": {
@@ -1734,6 +1945,27 @@
           "before"
         ],
         "title": "MarkedEntry",
+        "type": "object"
+      },
+      "MarkedText": {
+        "properties": {
+          "found": {
+            "items": {
+              "$ref": "#/components/schemas/TextRange"
+            },
+            "title": "Found",
+            "type": "array"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text",
+          "found"
+        ],
+        "title": "MarkedText",
         "type": "object"
       },
       "Marking": {
@@ -3057,6 +3289,15 @@
         "title": "SingleUser",
         "type": "object"
       },
+      "Sought": {
+        "enum": [
+          "all",
+          "items",
+          "notes"
+        ],
+        "title": "Sought",
+        "type": "string"
+      },
       "SpeakerNaming": {
         "properties": {
           "name": {
@@ -3435,6 +3676,28 @@
         "title": "Table",
         "type": "object"
       },
+      "TextRange": {
+        "properties": {
+          "end": {
+            "description": "A position in a block's text, counted in Unicode code points.",
+            "minimum": 0.0,
+            "title": "End",
+            "type": "integer"
+          },
+          "start": {
+            "description": "A position in a block's text, counted in Unicode code points.",
+            "minimum": 0.0,
+            "title": "Start",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "start",
+          "end"
+        ],
+        "title": "TextRange",
+        "type": "object"
+      },
       "TimePlace": {
         "properties": {
           "duration": {
@@ -3519,6 +3782,23 @@
           "segments"
         ],
         "title": "TranslatedBlock",
+        "type": "object"
+      },
+      "TranslatedHit": {
+        "properties": {
+          "sentence": {
+            "$ref": "#/components/schemas/TextRange"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text",
+          "sentence"
+        ],
+        "title": "TranslatedHit",
         "type": "object"
       },
       "Translating": {
@@ -7995,6 +8275,98 @@
           }
         },
         "summary": "Change Preferences"
+      }
+    },
+    "/api/search": {
+      "get": {
+        "operationId": "search_library_api_search_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "query",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "title": "Query",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "kind",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/Sought",
+              "default": "all"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 50,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FindingsView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountRefusal"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Search Library"
       }
     },
     "/api/session": {

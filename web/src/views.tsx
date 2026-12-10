@@ -1,4 +1,4 @@
-import { useEffect, type ReactNode } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 import type { Anchors, ItemDocument, ItemEntry } from "./client";
 import { ORIGINAL } from "./commonwords";
 import { itemTitle } from "./entry";
@@ -56,7 +56,12 @@ export type View = {
 // The document read from the source, in the words the switch asks for, with the reader's
 // highlights drawn and a selection in it handed over. A passage pointed at is shown whole and
 // brought into view at its start where it is on show once this view is on show, and is kept
-// there while the translation arrives around it.
+// there while the translation arrives around it; where only the translation is asked for, it is
+// shown again once its blocks' translation stands in place of their source, which it was shown in
+// while the translation was on its way: it glows there, but is not brought into view again, for
+// the reader may have scrolled away from it meanwhile.
+type ShownFor = { pointed: Pointed | undefined; onShow: boolean; setting: Setting };
+
 function TextView({
   entry,
   itemDocument,
@@ -70,16 +75,28 @@ function TextView({
   onLost,
 }: ViewContext) {
   const remember = usePassageKept(pointed?.anchors[0], onShow, setting);
+  const inTranslation =
+    setting === "translation" &&
+    pointed !== undefined &&
+    pointed.anchors.every((anchor) => translation.blocks.has(anchor.block_number));
+  const shownBefore = useRef<ShownFor>(undefined);
   useEffect(() => {
+    const before = shownBefore.current;
+    const arrived =
+      before !== undefined &&
+      before.pointed === pointed &&
+      before.onShow === onShow &&
+      before.setting === setting;
+    shownBefore.current = { pointed, onShow, setting };
     if (onShow && pointed !== undefined) {
       try {
-        showPassage(pointed.anchors);
+        showPassage(pointed.anchors, !arrived);
         remember();
       } catch (error) {
         onLost(reasonOf(error));
       }
     }
-  }, [pointed, onShow, setting]);
+  }, [pointed, onShow, setting, inTranslation]);
   return (
     <Reader
       entry={entry}

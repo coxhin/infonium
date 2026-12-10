@@ -119,7 +119,7 @@ export function ReadItem({
     setViewName(name);
     setMade((before) => (before.has(name) ? before : new Set(before).add(name)));
   }
-  const chosenSetting = useSetting();
+  const chosenSetting = useSetting(entry.id);
   const setting = earlier ? "source" : chosenSetting;
   const translationChoice = useModelChoice("translation");
   const answeringChoice = useModelChoice("answering");

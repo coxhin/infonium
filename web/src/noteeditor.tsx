@@ -13,6 +13,7 @@ import {
 import type { Opener } from "./chat";
 import type { Citing } from "./citing";
 import { CANCEL, RETRY, SAVING } from "./commonwords";
+import { useFoundWordsMarked } from "./foundwords";
 import {
   addLinked,
   attachWriter,
@@ -487,6 +488,7 @@ function Writing({ noteId, place, ready, anew }: Shown & { ready: Ready; anew: b
     },
     onBlur: () => handInTyped(false),
   });
+  useFoundWordsMarked(noteId, place.kind === "space", editor);
 
   // A note just made is to be written in, so its title takes the keyboard. Beside the reader, a
   // note opened from a control that has gone with the list gives the keyboard to the way back,

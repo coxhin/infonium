@@ -51,7 +51,7 @@ from tests.feed_standin import Clock, FeedStandin
 from tests.library_before_digest_styles import DATA_FOLDER
 from tests.model_standin import MODEL_HOST, Rejection
 from tests.notebook import passage, refusal
-from tests.service import OVERVIEW, SITE, App, keep_sources
+from tests.service import OVERVIEW, SITE, App, article, keep_sources
 from tests.subscribing import served_feed, subscribed
 from tests.test_chat import conversation_path, says
 from tests.test_pictures import PNG, drawing, name_of, pictured_page
@@ -348,6 +348,30 @@ def test_one_accounts_pin_is_neither_seen_nor_changed_by_another(served: Served)
     assert mine.get("/api/notes").json() == [her_entry], (
         "another account changed the first's pin, or is shown among its notes"
     )
+
+
+def test_a_search_finds_what_the_account_that_asks_keeps_and_nothing_of_anothers(
+    served: Served,
+) -> None:
+    app, now = served.app, datetime.now(UTC)
+    mine, theirs = app.client, served.browser(THERE)
+    registered(mine, served.code(now), "ada")
+    registered(theirs, served.code(now), "bea")
+    item = app.read_page("tides", article("Quillmoor tides", ("The tide tables of Quillmoor.",)))
+    draft = {"edition": 1, "title": "Quillmoor", "markdown": "Tides at noon.", "passages": []}
+    note = mine.post("/api/notes", json=draft).json()["id"]
+    own = theirs.post("/api/notes", json={**draft, "title": "Quillmoor too"}).json()["id"]
+
+    def found(browser: TestClient) -> list[str]:
+        answer = browser.get("/api/search", params={"query": "quillmoor"})
+        assert answer.status_code == HTTPStatus.OK, f"a search failed: {answer.text}"
+        return sorted(found["id"] for found in answer.json()["found"])
+
+    assert found(mine) == sorted([item, note]), "an account's search missed what it keeps"
+    assert found(theirs) == [own], "an account's search found what another account keeps"
+    assert served.browser().get("/api/search", params={"query": "quillmoor"}).status_code == (
+        HTTPStatus.UNAUTHORIZED
+    ), "a search was answered without a session"
 
 
 # E11: a failure of the model, in a question's lines and in an answer of the service, tells the

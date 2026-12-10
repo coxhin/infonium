@@ -19,6 +19,7 @@ from sqlalchemy.pool import ConnectionPoolEntry, Pool
 
 from infonium import api, egress, embedding, intake, media, search, speech
 from infonium.deletion import TrashSweeper
+from infonium.finding.finder import Finder
 from infonium.language_model import WireApi
 from infonium.library import LibraryStore
 from infonium.settings import Settings
@@ -95,6 +96,7 @@ SERVICE_WORKERS = (
     "reader",
     "picture",
     "indexer",
+    "finder",
     "namer",
     "translator",
     "translation-request",
@@ -290,6 +292,8 @@ def start_app(
             ),
         )
         monkeypatch.setattr(api, "block_index", lambda: index)
+        finding = Finder(store=store)
+        monkeypatch.setattr(api, "finder", lambda: finding)
 
         # The namer, the translator and the models are made anew for each start by the service's
         # own providers, on the test's library, speaking the wire API given. The default model
