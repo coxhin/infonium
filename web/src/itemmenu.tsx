@@ -171,6 +171,16 @@ export function ItemMenu({
           <div role="separator" />
         </>
       )}
+      {entry.reading.kind === "read" && (
+        <MenuItem onChoose={chosen(() => {
+          const link = document.createElement("a");
+          link.href = `/api/items/${encodeURIComponent(entry.id)}/offline`;
+          link.download = "";
+          link.click();
+        })}>
+          {say({ zh: "下载离线阅读文件", en: "Download offline copy" })}
+        </MenuItem>
+      )}
       <DangerItem onChoose={chosen(() => trashing(entry))}>{say(MOVE_TO_TRASH)}</DangerItem>
     </Popup>
   );
