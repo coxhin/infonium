@@ -8,6 +8,8 @@ from infonium.finding.index import (
     IndexedText,
     Place,
     held_by,
+    indexable_document_id,
+    indexable_title,
     indexed_item_table,
     indexed_note_table,
     indexed_text_table,
@@ -19,8 +21,6 @@ from infonium.library import (
     OwnerTransaction,
     document_table,
     item_table,
-    kept_document_id,
-    kept_title,
     timestamp_text,
 )
 from infonium.note import note_lines, note_table, note_text
@@ -133,7 +133,7 @@ def take_item(transaction: OwnerTransaction, item_id: str) -> None:
     owner = transaction.owner
     live = held_document(
         transaction.connection.execute(
-            sqlalchemy.select(kept_document_id, kept_title).where(
+            sqlalchemy.select(indexable_document_id, indexable_title).where(
                 item_table.c.owner == owner, item_table.c.id == item_id
             )
         ).first()

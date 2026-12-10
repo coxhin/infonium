@@ -6,7 +6,7 @@ from pydantic import AwareDatetime, BaseModel, Field
 from infonium.anchor import Anchor
 from infonium.document import Tagged, TextRange
 from infonium.finding.hits import MarkedText, Needle, excerpt, found_in, sentence_holding
-from infonium.finding.index import Holder, Place, indexed_text_table
+from infonium.finding.index import Holder, Place, indexable_document_id, indexed_text_table
 from infonium.finding.ranking import MOST_MARKED_TEXTS, RankedHolder
 from infonium.library import (
     TIMESTAMP,
@@ -15,7 +15,6 @@ from infonium.library import (
     OwnerTransaction,
     Read,
     item_table,
-    kept_document_id,
     media_type_table,
 )
 from infonium.note import (
@@ -177,7 +176,7 @@ def found_items(
     best = {holder.holder_id: texts[holder.text_id] for holder in ranked}
     rows = transaction.connection.execute(
         sqlalchemy.select(item_table.c.body, media_type_table.c.media_type)
-        .outerjoin(media_type_table, media_type_table.c.document_id == kept_document_id)
+        .outerjoin(media_type_table, media_type_table.c.document_id == indexable_document_id)
         .where(item_table.c.owner == transaction.owner, item_table.c.id.in_(list(best)))
     ).all()
     found = {}

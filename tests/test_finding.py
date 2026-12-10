@@ -433,6 +433,31 @@ def index_rows(store: LibraryStore, holder_id: str) -> int:
         ).scalar_one()
 
 
+def test_a_damaged_item_does_not_stop_indexing_and_is_found_again_when_repaired(
+    library_alone: tuple[LibraryStore, Finder], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store, finder = library_alone
+    (damaged,) = keep_sources(store, LOCAL_OWNER, [("Dock", ["A brackish pool."])])
+    assert ids_of(search_all(finder, "brackish"), "item") == [damaged.item]
+    with sqlite3.connect(str(store.engine.url.database)) as connection:
+        (body,) = connection.execute(
+            "SELECT body FROM item WHERE id = ?", (damaged.item,)
+        ).fetchone()
+        connection.execute("UPDATE item SET body = ? WHERE id = ?", ("{", damaged.item))
+
+    monkeypatch.setattr(finder_module, "CATCH_UP_SECONDS", 0.0)
+    assert not search_all(finder, "brackish").found
+    (kept,) = keep_sources(store, LOCAL_OWNER, [("Bay", ["A brackish bay."])])
+    assert finder.work_round()
+    assert ids_of(search_all(finder, "brackish"), "item") == [kept.item]
+    assert index_rows(store, damaged.item) == 0
+
+    with sqlite3.connect(str(store.engine.url.database)) as connection:
+        connection.execute("UPDATE item SET body = ? WHERE id = ?", (body, damaged.item))
+    assert finder.work_round()
+    assert set(ids_of(search_all(finder, "brackish"), "item")) == {kept.item, damaged.item}
+
+
 def test_a_note_and_an_item_deleted_leave_nothing_of_theirs_in_the_index(
     library_alone: tuple[LibraryStore, Finder],
 ) -> None:
@@ -599,6 +624,8 @@ def test_a_library_kept_before_the_search_says_it_is_built_only_once_it_is(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     items, notes = made_before_search(tmp_path)
+    with sqlite3.connect(tmp_path / LIBRARY_FILE) as connection:
+        connection.execute("UPDATE item SET body = ? WHERE id = ?", ("{", items.pop()))
     store = LibraryStore(tmp_path)
     try:
         finder = Finder(store=store)

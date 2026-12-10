@@ -16,6 +16,7 @@ from infonium.library import (
     OwnerTransaction,
     item_table,
     kept_document_id,
+    kept_title,
     metadata,
 )
 from infonium.note import kept_changed, note_table
@@ -38,6 +39,12 @@ WORDS_TABLES = (
 )
 DROP_TABLE = "DROP TABLE IF EXISTS {table}"
 WORDS_TABLE_MADE = "SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = ?"
+
+# SQLite's JSON extraction raises on malformed input. Treat a damaged item as unread until
+# its row is repaired so that the rest of the library can still be indexed and searched.
+valid_item_body = sqlalchemy.func.json_valid(item_table.c.body)
+indexable_document_id = sqlalchemy.case((valid_item_body, kept_document_id))
+indexable_title = sqlalchemy.case((valid_item_body, kept_title))
 
 
 class Holder(StrEnum):
@@ -159,7 +166,7 @@ def build_anew(connection: sqlalchemy.Connection) -> None:
             sqlalchemy.literal(NO_LANGUAGE),
             sqlalchemy.literal(NO_BLOCK),
         )
-        .where(kept_document_id.is_not(None))
+        .where(indexable_document_id.is_not(None))
         .order_by(item_table.c.added.desc())
     )
     notes = sqlalchemy.select(

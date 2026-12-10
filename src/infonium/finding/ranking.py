@@ -8,10 +8,11 @@ from infonium.finding.index import (
     Holder,
     Place,
     finding_words,
+    indexable_document_id,
     indexed_item_table,
     indexed_text_table,
 )
-from infonium.library import TIMESTAMP, OwnerTransaction, item_table, kept_document_id
+from infonium.library import TIMESTAMP, OwnerTransaction, item_table
 from infonium.note import kept_changed, note_table
 from infonium.search import MATERIALIZED, RANK_LABEL, ROW_ID
 
@@ -266,7 +267,7 @@ def held_ranks(
             sqlalchemy.and_(
                 item_table.c.id == indexed_item_table.c.item_id,
                 item_table.c.owner == owner,
-                kept_document_id == indexed_item_table.c.document_id,
+                indexable_document_id == indexed_item_table.c.document_id,
                 SEARCHABLE_ITEM,
             ),
         )

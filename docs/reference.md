@@ -805,6 +805,7 @@ Many routes write a part of theirs into the host of their site's address (`https
 - The phone has no search of its own yet: the box stands at the head of the sidebar opened over the page.
 - A search waits for the library's file no longer than the 0.1 seconds it may take changes in for: while another writer holds the file, it reads the index as it is and says that the index is still being built. A search with a change waiting while another writer held the file for 4 seconds took 4.1 seconds before, and takes 0.1 seconds now. The worker waits for the file up to 30 seconds, then a round.
 - A change whose row does not hold what it should, as a translation whose body is not a translated block, is set aside: the log names the row as an error, the index keeps what it took in of the row before, and every other row and account is searched on. The row is taken in again once it is written again, as mending it by hand does; starting infonium again does not take it in. Any other fault of the index stops every search until infonium starts again.
+- An item whose stored JSON cannot be read is left out of search, even while its index update waits or an index is first built. When the row is repaired, the next index update takes the item in again.
 
 ### Subscriptions
 
