@@ -19,14 +19,23 @@ export type SidebarDrop = {
   onDrop: (event: DragEvent<HTMLElement>) => void;
 };
 
+// The rows a drop is refused on: 稍后读, 归档 and 回收站, where an item is put by its ⋯ alone, and a
+// drop that moved it out of its folder would be taken for marking it or trashing it.
+const REFUSING: ReadonlySet<string> = new Set(["later", "archive", "trash"]);
+
 // Where what is dragged over the sidebar goes: into the folder it is over, a subscription under a
-// folder counting as that folder, and anywhere else out of its folder; nowhere where it is
-// already.
+// folder counting as that folder, and anywhere else out of its folder, but a row that refuses it;
+// nowhere where it is already.
 function dropOf(
   event: DragEvent<HTMLElement>,
 ): { dragged: Dragged; folderId: string | null } | undefined {
   const dragged = draggedOver(event);
   if (dragged === undefined || !(event.target instanceof Element)) {
+    return undefined;
+  }
+  const rowKey = event.target.closest<HTMLElement>("li[data-key]")?.dataset.key ?? "";
+  const row = selectionOfKey(rowKey);
+  if (row !== undefined && REFUSING.has(row.kind)) {
     return undefined;
   }
   const over = selectionOfKey(event.target.closest<HTMLElement>("li.folder")?.dataset.key ?? "");

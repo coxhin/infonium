@@ -7,7 +7,7 @@ from enum import StrEnum
 from hashlib import file_digest, sha256
 from pathlib import Path
 from tempfile import NamedTemporaryFile
-from typing import Annotated, Any, BinaryIO, Literal
+from typing import Annotated, Any, BinaryIO, Literal, overload
 
 import sqlalchemy
 import sqlite_vec
@@ -444,6 +444,7 @@ MEDIA_TYPE_PATH = field_path((Document, "media_type"))
 SPEAKERS_PATH = field_path((Document, "speakers"))
 BLOCKS_PATH = field_path((Document, "blocks"))
 SPEAKER_PATH = field_path((Paragraph, "speaker"))
+PICTURE_NAME_PATH = field_path((Figure, "picture"), (KeptPicture, "name"))
 document_snapshot = sqlalchemy.func.json_extract(document_table.c.body, SNAPSHOT_PATH)
 document_media_type = sqlalchemy.func.json_extract(document_table.c.body, MEDIA_TYPE_PATH)
 document_speakers = sqlalchemy.func.json_extract(document_table.c.body, SPEAKERS_PATH)
@@ -472,6 +473,10 @@ def timestamp_text(instant: datetime) -> str:
     return str(TIMESTAMP.dump_python(instant, mode="json"))
 
 
+@overload
+def kept_time(kept: str) -> datetime: ...
+@overload
+def kept_time(kept: str | None) -> datetime | None: ...
 def kept_time(kept: str | None) -> datetime | None:
     # A time as the library keeps it where there may be none: when an item was seen, where it
     # was, or when a note was pinned, where it is.
@@ -816,10 +821,10 @@ class Library:
         # In place of the digest of the same document and style, if one is kept.
         self.connection.execute(replacing_insert(digest_table, digest_row(digest, self.owner)))
 
-    def items(self) -> list[Item]:
+    def items(self, *where: sqlalchemy.ColumnElement[bool]) -> list[Item]:
         bodies = self.connection.execute(
             sqlalchemy.select(item_table.c.body)
-            .where(item_table.c.owner == self.owner)
+            .where(item_table.c.owner == self.owner, *where)
             .order_by(item_table.c.added.desc())
         ).scalars()
         return [Item.model_validate_json(body) for body in bodies]
@@ -874,6 +879,17 @@ class Library:
             .on_conflict_do_nothing(index_elements=[seen_table.c.item_id])
         )
         return self.seen_as(item)
+
+    def keep_seen(self, item_id: str, seen: datetime | None) -> None:
+        # The item was seen at the time given, or never, as an operation that a reader takes
+        # back, or the trash's restoring, puts it back.
+        self.connection.execute(
+            sqlalchemy.delete(seen_table).where(
+                seen_table.c.owner == self.owner, seen_table.c.item_id == item_id
+            )
+        )
+        if seen is not None:
+            self.see(item_id, seen)
 
     def sought(self, item_id: str) -> list[Item]:
         # The item of this id when the library holds it, and nothing when it does not.
@@ -1046,9 +1062,10 @@ class LibraryStore:
 
     @contextmanager
     def every_owner(self) -> Iterator[AcrossOwners]:
-        # A reading of every owner's rows in one transaction, for the schedule of subscriptions,
-        # whose reads across owners are its only use: what is due, what waits to be admitted,
-        # whose poll is under way, and whether an item a subscription brought is being read.
+        # A reading of every owner's rows in one transaction, for the schedule of subscriptions
+        # and the queue of flashes, whose reads across owners are its only uses: what is due,
+        # what waits to be admitted, whose poll is under way, whether an item a subscription
+        # brought is being read, and which flashes wait for which model.
         # owners() would not do, for it names only those who hold an item, and a reader may
         # subscribe before anything is read.
         with self.engine.begin() as connection:
@@ -1146,6 +1163,40 @@ class LibraryStore:
         with self.engine.begin() as connection:
             if not connection.execute(held).scalar_one():
                 self.snapshot(arrival.snapshot).unlink()
+
+    def release_files(self, snapshots: set[str], pictures: set[str]) -> None:
+        # The files of sources and the pictures that the documents of an item deleted for good
+        # named go, but those that a document of anyone's, or a reading under way, names still.
+        # The documents are read once for all the names: a figure's picture is named by it alone.
+        # Its caller keeps every other change to the files and to what names them waiting
+        # meanwhile.
+        block = sqlalchemy.func.json_each(document_table.c.body, BLOCKS_PATH).table_valued(
+            "value", joins_implicitly=True
+        )
+        picture_name = sqlalchemy.func.json_extract(block.c.value, PICTURE_NAME_PATH)
+        with self.engine.begin() as connection:
+            held_snapshots = set(
+                connection.execute(
+                    sqlalchemy.union(
+                        sqlalchemy.select(document_snapshot).where(
+                            document_snapshot.in_(snapshots)
+                        ),
+                        sqlalchemy.select(arrival_snapshot).where(arrival_snapshot.in_(snapshots)),
+                    )
+                ).scalars()
+            )
+            held_pictures = set(
+                connection.execute(
+                    sqlalchemy.select(picture_name)
+                    .distinct()
+                    .select_from(document_table)
+                    .where(picture_name.in_(pictures))
+                ).scalars()
+            )
+        for name in snapshots - held_snapshots:
+            self.snapshot(name).unlink(missing_ok=True)
+        for name in pictures - held_pictures:
+            self.picture(name).unlink(missing_ok=True)
 
     def upload(self, item_id: str) -> Path:
         # Where an upload waits, under the id of its item, while its reading is under way.

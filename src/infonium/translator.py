@@ -132,6 +132,11 @@ def restarted(
             return []
 
 
+def still_holds(library: Library, run: Run) -> bool:
+    # Whether the run's item is in the library still and holds the run's document.
+    return any(holds_document(item, run.document_id) for item in library.sought(run.item_id))
+
+
 def gather_failure(failures: list[BaseException], request: Future[None]) -> None:
     if not request.cancelled() and (failure := request.exception()) is not None:
         logger.warning("blocks are left untranslated: %s", failure_reason(failure))
@@ -155,9 +160,9 @@ class Translator:
         # of keeps nothing.
         self.turn = Lock()
         # The end of each run at work, by owner, document and language: set when a later run
-        # takes its place, when its item is read again, or when the service stops. A run that
-        # has ended makes no more requests and gives up its place among the translations at
-        # work.
+        # takes its place, when its item is read again or deleted for good, or when the service
+        # stops. A run that has ended makes no more requests and gives up its place among the
+        # translations at work.
         self.ends: dict[tuple[str, str, str], Event] = {}
         # Set when the service stops: a run then stays running, to go on when the service
         # starts again.
@@ -187,6 +192,20 @@ class Translator:
             blocks=blocks,
             blocks_to_translate=translated_numbers(document),
         )
+
+    @contextmanager
+    def quiesced(self) -> Iterator[None]:
+        # While it is held, no translation starts, keeps a block or stops: the turn, taken by a
+        # thread that holds nothing of the translator's.
+        with self.turn:
+            yield
+
+    def end_runs(self, owner: str, documents: list[str]) -> None:
+        # The runs of the documents of an item deleted for good end. Called with the translator
+        # quiesced.
+        for (run_owner, document_id, _), ended in self.ends.items():
+            if run_owner == owner and document_id in documents:
+                ended.set()
 
     def new_end(self, run: Run) -> Event:
         # The end of a run that starts, which ends the run before it into the same language.
@@ -322,11 +341,11 @@ class Translator:
     ) -> bool:
         # Blocks that a run translated, and the tokens they took, kept while the run is the
         # current one and its item holds its document; a block kept already stays as it is.
-        # A run whose item was read again keeps nothing more, and stops.
+        # A run whose item was read again, or deleted for good, keeps nothing more, and stops.
         with self.turn, self.opened(run.owner) as (library, shelf):
             records = shelf.records(run.document_id, run.language.name)
             current = is_current(records, run.number)
-            holds = holds_document(library.item(run.item_id), run.document_id)
+            holds = still_holds(library, run)
             for record in records if current and not holds else []:
                 shelf.keep_record(record.model_copy(update={"course": Halted(reason=READ_AGAIN)}))
             for record in records if current and holds else []:
@@ -356,11 +375,11 @@ class Translator:
 
     def goes_on(self, run: Run, ended: Event) -> bool:
         # Whether a run is still to ask for blocks: it has not ended, and its item still holds
-        # its document. A run whose item was read again stops.
+        # its document. A run whose item was read again, or deleted for good, stops.
         if ended.is_set():
             return False
         with self.store.transaction(run.owner) as transaction:
-            holds = holds_document(Library(transaction).item(run.item_id), run.document_id)
+            holds = still_holds(Library(transaction), run)
         if not holds:
             ended.set()
             self.course_changed(run, Halted(reason=READ_AGAIN))
@@ -453,7 +472,9 @@ class Translator:
             if self.ends.get(run.end_key()) is ended:
                 del self.ends[run.end_key()]
         error = None if finished.cancelled() else finished.exception()
-        if error is not None:
+        if isinstance(error, NotInLibrary) and ended.is_set():
+            logger.info("the translation of document %s ended with its item", run.document_id)
+        elif error is not None:
             logger.error("translating document %s failed", run.document_id, exc_info=error)
             self.course_changed(run, Halted(reason=kept_reason(error, run.owner)))
 

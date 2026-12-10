@@ -210,6 +210,8 @@
      window's foot as an action sheet, whose presses say their words as large as what is typed on
      a phone. */
   --fs-action: 1rem; /* 16px */
+  /* How long the ring beside a flash being written takes to turn once. */
+  --flash-turn: 1s;
 
   /* The reader. */
 

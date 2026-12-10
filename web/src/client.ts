@@ -6,6 +6,9 @@ import { wordsNow, type Words } from "./words";
 
 type Schemas = components["schemas"];
 export type ItemEntry = Schemas["ItemEntry"];
+export type Marking = Schemas["Marking"];
+export type MarkedEntry = Schemas["MarkedEntry"];
+export type MarkKind = Schemas["MarkKind"];
 export type ItemDocument = Schemas["DocumentView"];
 export type Speakers = Schemas["SpeakersView"];
 export type Block = ItemDocument["blocks"][number];
@@ -53,6 +56,11 @@ export type Admission = Posting["admission"];
 export type Media = Schemas["Media"];
 export type Folder = Schemas["FolderView"];
 export type Placing = Schemas["Placing"];
+// An item read in, and how its flash stands: not written, waiting in the queue, being written,
+// written, or failed.
+export type ItemFlash = Schemas["ItemFlash"];
+export type Flash = ItemFlash["flash"];
+export type FlashCause = Schemas["FlashCause"];
 export type Account = Schemas["AccountView"];
 // Whom the service serves this browser: one person, where accounts are off; where they are on,
 // nobody signed in, or an account.
@@ -414,6 +422,40 @@ export function readDigests(itemId: string): Promise<Digest[]> {
   );
 }
 
+// How many items one request about flashes names: so many ids keep a GET's first line short,
+// and the service takes no more than a hundred at once.
+export const FLASHES_TOLD_AT_ONCE = 50;
+const FLASHES_ASKED_AT_ONCE = 100;
+
+function inRuns<Each>(all: readonly Each[], size: number): Each[][] {
+  return Array.from({ length: Math.ceil(all.length / size) }, (_, run) =>
+    all.slice(run * size, (run + 1) * size),
+  );
+}
+
+// How the flash of each item named stands, in the order named, of those read in; an item not
+// read in, or not the owner's, is left out.
+export async function readFlashes(itemIds: readonly string[]): Promise<ItemFlash[]> {
+  const told = await Promise.all(
+    inRuns(itemIds, FLASHES_TOLD_AT_ONCE).map((items) =>
+      settled(api.GET("/api/flashes", { params: { query: { items } } })),
+    ),
+  );
+  return told.flat();
+}
+
+// Asks for the flashes of the items named, to be written in the background in the order named;
+// one that waits, is being written or is written is left as it is, and one that failed is asked
+// for again. Answers how each stands then. The items are asked for a hundred at a time, one
+// request after another, so that they wait in the order named.
+export async function askFlashes(itemIds: readonly string[]): Promise<ItemFlash[]> {
+  const answered: ItemFlash[] = [];
+  for (const items of inRuns(itemIds, FLASHES_ASKED_AT_ONCE)) {
+    answered.push(...(await settled(api.POST("/api/flashes", { body: { items } }))));
+  }
+  return answered;
+}
+
 // A writing of a digest that failed: the style it asked, with the instructions of a custom one,
 // and why it failed.
 export type FailedWriting = { state: "failed"; asked: ChosenStyle; reason: string };
@@ -693,6 +735,63 @@ export function removeNote(noteId: string): Promise<void> {
 // The reader has the item's document on show; the first time is kept as when it was seen.
 export function seeItem(itemId: string): Promise<ItemEntry> {
   return settled(api.PUT("/api/items/{item_id}/seen", { params: { path: { item_id: itemId } } }));
+}
+
+// Gives an item the mark later or archive in place of the one it has, which sees it, or clears
+// its mark (null); answered with the item after, and its marking as the service held it before.
+// An item in the trash is refused (409).
+export function markItem(itemId: string, mark: MarkKind | null): Promise<MarkedEntry> {
+  return settled(
+    api.PUT("/api/items/{item_id}/mark", {
+      params: { path: { item_id: itemId } },
+      body: { mark },
+    }),
+  );
+}
+
+// Puts an item's mark and when it was seen back as they were, as 撤销 does.
+export function putMarkBack(itemId: string, before: Marking): Promise<ItemEntry> {
+  return settled(
+    api.PUT("/api/items/{item_id}/marking", {
+      params: { path: { item_id: itemId } },
+      body: before,
+    }),
+  );
+}
+
+// Moves an item to the trash, which sees it; and restores one from it, as it was.
+export function trashItem(itemId: string): Promise<ItemEntry> {
+  return settled(api.PUT("/api/items/{item_id}/trash", { params: { path: { item_id: itemId } } }));
+}
+
+export function restoreItem(itemId: string): Promise<ItemEntry> {
+  return settled(
+    api.DELETE("/api/items/{item_id}/trash", { params: { path: { item_id: itemId } } }),
+  );
+}
+
+// Deletes an item in the trash for good. One being read, or about which a question is being
+// answered, is refused (409) until that has ended.
+export function deleteItem(itemId: string): Promise<void> {
+  return done(api.DELETE("/api/items/{item_id}", { params: { path: { item_id: itemId } } }));
+}
+
+// The items in the trash, the one moved there last first.
+export function listTrash(): Promise<ItemEntry[]> {
+  return settled(api.GET("/api/trash"));
+}
+
+// Deletes for good the items named that are in the trash, and no other; answered with those named
+// that the library still holds, as one being read.
+export function deleteFromTrash(itemIds: string[]): Promise<ItemEntry[]> {
+  return settled(api.POST("/api/trash/deletions", { body: { items: itemIds } }));
+}
+
+// The notes whose passages lie in an item, the one changed last first.
+export function readCitingNotes(itemId: string): Promise<NoteEntry[]> {
+  return settled(
+    api.GET("/api/items/{item_id}/citing", { params: { path: { item_id: itemId } } }),
+  );
 }
 
 // The subscriptions, the one added last first.

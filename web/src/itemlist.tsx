@@ -1,16 +1,21 @@
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Adding, type ImportInto } from "./adding";
 import type { ItemEntry } from "./client";
 import { RETRY } from "./commonwords";
 import { isNew, itemTitle, originLabel } from "./entry";
+import { FlashesUnread, FlashPageLine } from "./flashview";
 import type { Placer } from "./folders";
 import { Interruption } from "./interruption";
+import { ItemMenu } from "./itemmenu";
 import { ItemRow } from "./itemrow";
 import { keyboardIsNowhere, useKeyboardHolder } from "./keyboarding";
+import { isMissing, isUnderway, useListFlashes, type ListFlashes } from "./listflashes";
 import type { Loaded } from "./loading";
 import type { Opening } from "./menu";
-import { PlaceMenu } from "./placemenu";
+import { usePreferences } from "./preferences";
+import type { ListView } from "./remembered";
 import { followed } from "./sidebarselection";
+import { trashLine } from "./trashing";
 import { useWords, type Say, type Words } from "./words";
 
 // Of an item a subscription brought, while the subscriptions are not read: whether it still
@@ -73,6 +78,39 @@ function useRowsDrawn(total: number, listKey: string) {
 // The menu open of an item, and where it opened.
 type MenuOpen = { entry: ItemEntry; opening: Opening };
 
+// The flashes of the rows a list shows, in its flash view: of the items read in among them, each
+// one's flash; the press that asks for one; and at the list's top, while 自动写快讯 is off, the
+// line on the rows that have none.
+export function useRowFlashes(
+  entries: readonly ItemEntry[],
+  view: ListView,
+  resting: boolean,
+): ListFlashes & {
+  askOne: (itemId: string) => Promise<void>;
+  missing: string[];
+  underway: number;
+  lineShown: boolean;
+} {
+  const readIds = useMemo(
+    () => entries.filter((entry) => entry.reading.kind === "read").map((entry) => entry.id),
+    [entries],
+  );
+  const listFlashes = useListFlashes(readIds, view, resting);
+  const { flashes, ask } = listFlashes;
+  const askOne = useCallback((itemId: string) => ask([itemId]), [ask]);
+  const writable = entries.filter((entry) => entry.trash === null);
+  const missing = writable.filter((entry) => isMissing(flashes.get(entry.id))).map((entry) => entry.id);
+  const underway = writable.filter((entry) => isUnderway(flashes.get(entry.id))).length;
+  const autoFlash = usePreferences()?.auto_flash;
+  return {
+    ...listFlashes,
+    askOne,
+    missing,
+    underway,
+    lineShown: view === "flashes" && autoFlash === false,
+  };
+}
+
 // The row that holds the keyboard: its item, and whether on its link or on its ⋯.
 type HeldRow = { itemId: string; control: "link" | "menu" };
 
@@ -84,12 +122,13 @@ function heldRowOf(element: Element): HeldRow | undefined {
 }
 
 // The items the selection lists, in the order the service gives them, each by its title and where
-// it came from, a subscription by its title. Above them, where the selection takes them, adding
-// by an address or a file. A hand-added item can be moved between folders; an item that follows
-// its subscription says so. A row that leaves the list with the keyboard in it, as one moved
-// elsewhere or one of 新来源 seen, hands the keyboard to the row that stands in its place, or to
-// the one before it at the end of the list, on the same control where that row has it; to the
-// list's head where none is left.
+// it came from, a subscription by its title, or in the trash by when it was moved there and how
+// many days it has left. Above them, where the selection takes them, adding by an address or a
+// file. Each has its menu (itemmenu.tsx). A hand-added item can be moved between folders; an item
+// that follows its subscription says so. A row that leaves the list with the keyboard in it, as
+// one moved elsewhere or one of 新来源 seen, hands the keyboard to the row that stands in its
+// place, or to the one before it at the end of the list, on the same control where that row has
+// it; to the list's head where none is left.
 export function ItemList({
   entries,
   listed,
@@ -109,6 +148,9 @@ export function ItemList({
   onEmptied,
   onRetry,
   onOpenFolder,
+  now,
+  view,
+  resting,
 }: {
   entries: Loaded<ItemEntry[]>;
   listed: ItemEntry[];
@@ -135,10 +177,17 @@ export function ItemList({
   // Reads the list of items again, after a first reading that the service refused.
   onRetry: () => void;
   onOpenFolder: (folderId: string) => void;
+  // The present, by which the trash's list tells the days each item has left.
+  now?: Date;
+  // What the list shows of each item, and whether the reading space is out of sight.
+  view: ListView;
+  resting: boolean;
 }) {
   const say = useWords();
   const [menu, setMenu] = useState<MenuOpen>();
   const rows = useRowsDrawn(listed.length, listKey);
+  const shownEntries = useMemo(() => listed.slice(0, rows.count), [listed, rows.count]);
+  const rowFlashes = useRowFlashes(shownEntries, view, resting);
   const describedPrefix = useId();
   const list = useRef<HTMLUListElement>(null);
   const holder = useKeyboardHolder(list, heldRowOf);
@@ -172,6 +221,9 @@ export function ItemList({
   // An item that a subscription brought is told by the subscription's title, and by its site
   // once the subscription is gone.
   function sourceName(entry: ItemEntry): string {
+    if (entry.trash !== null && now !== undefined) {
+      return trashLine(entry.trash, now, say);
+    }
     return entry.origin.kind === "subscribed"
       ? (subscriptionTitles.get(entry.origin.subscription) ?? originLabel(entry.origin))
       : originLabel(entry.origin);
@@ -202,7 +254,7 @@ export function ItemList({
   );
 
   const loaded = entries.state === "ready";
-  const shown = listed.slice(0, rows.count);
+  const shown = shownEntries;
   return (
     <>
       <Adding
@@ -219,7 +271,18 @@ export function ItemList({
         </p>
       )}
       {interrupted && <Interruption refusal={refusal} />}
+      {rowFlashes.unread !== undefined && (
+        <FlashesUnread reason={rowFlashes.unread.reason} onRetry={rowFlashes.retry} />
+      )}
       {loaded && listed.length === 0 && <p className="status">{emptyText}</p>}
+      {rowFlashes.lineShown && (
+        <FlashPageLine
+          missing={rowFlashes.missing}
+          underway={rowFlashes.underway}
+          onAsk={rowFlashes.ask}
+          onLeft={onEmptied}
+        />
+      )}
       {shown.length > 0 && (
         <ul ref={list} className="items">
           {shown.map((entry) => (
@@ -234,6 +297,8 @@ export function ItemList({
               describedId={`${describedPrefix}${entry.id}`}
               menuOpen={menu?.entry.id === entry.id}
               onMenu={openMenu}
+              flash={rowFlashes.flashes.get(entry.id)}
+              onFlash={rowFlashes.askOne}
             />
           ))}
           {rows.count < listed.length && (
@@ -244,15 +309,11 @@ export function ItemList({
         </ul>
       )}
       {menu !== undefined && (
-        <PlaceMenu
+        <ItemMenu
           opening={menu.opening}
-          what={itemTitle(menu.entry)}
-          folders={placer.folders}
-          current={menu.entry.folder}
-          onPlace={(folderId) =>
-            placer.place({ folder: folderId, subscriptions: [], items: [menu.entry.id] })
-          }
-          onMake={placer.make}
+          entry={menu.entry}
+          title={itemTitle(menu.entry)}
+          moving={{ placer, unmovable: unmovableText(menu.entry) }}
           onLeave={(refocus) => {
             setMenu(undefined);
             if (refocus) {

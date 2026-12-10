@@ -127,6 +127,17 @@ const REVISION: Words<(revision: number) => string> = {
   zh: (revision) => `第 ${revision} 版`,
   en: (revision) => `Revision ${revision}`,
 };
+// Of a passage whose item was deleted for good: the note keeps its words, and the chip leads
+// nowhere.
+const SOURCE_DELETED: Words = { zh: "来源已删除", en: "source deleted" };
+const DELETED_SINCE: Words = {
+  zh: "这段引文所在的一篇已永久删除，打不开了。",
+  en: "The item this passage was in has been deleted for good, so it cannot be opened.",
+};
+const DELETED_LOOK: Words<ChipLook> = {
+  zh: { title: DELETED_SINCE.zh, standing: "deleted", revision: SOURCE_DELETED.zh, pressed: false },
+  en: { title: DELETED_SINCE.en, standing: "deleted", revision: SOURCE_DELETED.en, pressed: false },
+};
 
 function chipTitle(linked: Linked, say: Say): string {
   const lines = [
@@ -665,11 +676,12 @@ function Writing({ noteId, place, ready, anew }: Shown & { ready: Ready; anew: b
     }
   }, [linking === undefined]);
 
-  const looks = new Map(
-    [...ready.linked]
+  const looks = new Map([
+    ...ready.note.deleted.map((passageId) => [passageId, say(DELETED_LOOK)] as const),
+    ...[...ready.linked]
       .filter(([passageId]) => !ready.refused.has(passageId))
-      .map(([passageId, linked]) => [passageId, lookOf(passageId, linked, place, say)]),
-  );
+      .map(([passageId, linked]) => [passageId, lookOf(passageId, linked, place, say)] as const),
+  ]);
   const lookKey = JSON.stringify([...looks]);
   useEffect(() => showChips(editor, looks), [lookKey, editor]);
 

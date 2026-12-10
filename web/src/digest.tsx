@@ -13,7 +13,7 @@ import {
   type StyleOffer,
   type WritingEnd,
 } from "./client";
-import { ADD_TO_NOTE, CANCEL } from "./commonwords";
+import { ADD_TO_NOTE, CANCEL, RETRY } from "./commonwords";
 import { useComingIn, type ComingIn } from "./comingin";
 import {
   Citations,
@@ -24,7 +24,8 @@ import {
   type CitationNumbers,
   type Citing,
 } from "./citing";
-import { useLoaded } from "./loading";
+import { onFlashWritten, tellFlashBegun, tellFlashesChanged } from "./listflashes";
+import { reasonOf, useLoaded } from "./loading";
 import { MenuItem, Popup, useToggled } from "./menu";
 import { NOTE_GUTTER, NoteDown, statementTaking } from "./notedown";
 import { Sign } from "./signs";
@@ -34,6 +35,8 @@ import { FORMAT_LANGUAGES, useWords, type Words } from "./words";
 import "./digest.css";
 
 const CUSTOM = "custom" satisfies DigestStyle;
+// The 快讯 style, whose digest is the item's flash in the reading space's lists.
+const FLASH = "flash" satisfies DigestStyle;
 // The most characters a custom style's instructions may have, as the service holds them to.
 const CUSTOM_INSTRUCTIONS_CHARACTERS = 2000;
 const SAID_SOMETHING = /\S/;
@@ -73,6 +76,10 @@ const WRITTEN: Words<(description: string) => string> = {
 const WRITE_AGAIN: Words = { zh: "重新生成", en: "Write again" };
 const READING_DIGESTS: Words = { zh: "正在读取摘要…", en: "Reading the digests…" };
 const DIGESTS_UNREAD: Words = { zh: "读不到摘要：", en: "The digests could not be read: " };
+const FLASH_UNREAD: Words = {
+  zh: "读不到刚写好的快讯：",
+  en: "The flash just written could not be read: ",
+};
 
 // The service offers the same styles until it starts again, so they are asked for once; a
 // failure is asked again the next time.
@@ -467,6 +474,42 @@ function Digests({
     }
   }, []);
 
+  // A flash of the item that a list saw written, as one the queue wrote, is its 快讯 here. Where
+  // the digests cannot be read for it, the column says why, with the press that reads them again.
+  const [flashUnread, setFlashUnread] = useState<string>();
+  function readFlash() {
+    setFlashUnread(undefined);
+    readDigests(itemId).then(
+      (digests) => {
+        const flash = digests.find((digest) => digest.style === FLASH);
+        if (flash !== undefined) {
+          setKept((before) =>
+            before.get(FLASH)?.written === flash.written
+              ? before
+              : new Map(before).set(FLASH, flash),
+          );
+        }
+      },
+      (error: unknown) => setFlashUnread(reasonOf(error)),
+    );
+  }
+  useEffect(
+    () =>
+      onFlashWritten((written) => {
+        if (written === itemId) {
+          readFlash();
+        }
+      }),
+    [itemId],
+  );
+  const flashUnreadLine = flashUnread !== undefined && (
+    <p className="status failed">
+      {say(FLASH_UNREAD)}
+      {flashUnread}
+      <button onClick={readFlash}>{say(RETRY)}</button>
+    </p>
+  );
+
   function choose(style: DigestStyle) {
     KEPT_STYLE.keep(style);
     setPicked(style);
@@ -483,6 +526,10 @@ function Digests({
     const writing = writeDigest(itemId, asked, model);
     setWritings((before) => new Map(before).set(asked.style, writing));
     follow(asked.style, writing.end);
+    if (asked.style === FLASH) {
+      tellFlashBegun(itemId);
+      writing.end.then(tellFlashesChanged);
+    }
   }
 
   const lastChosen = KEPT_STYLE.read();
@@ -499,23 +546,26 @@ function Digests({
 
   if (offer === undefined) {
     return (
-      <div className="digest-offers">
-        <p className="lead">{say(NO_DIGEST)}</p>
-        <ul>
-          {styles.map((style) => (
-            <li key={style.id}>
-              <button
-                onClick={() =>
-                  style.id === CUSTOM ? choose(style.id) : write({ style: style.id })
-                }
-              >
-                <span className="name">{say(style.name)}</span>
-                <span className="description">{say(style.description)}</span>
-              </button>
-            </li>
-          ))}
-        </ul>
-      </div>
+      <>
+        {flashUnreadLine}
+        <div className="digest-offers">
+          <p className="lead">{say(NO_DIGEST)}</p>
+          <ul>
+            {styles.map((style) => (
+              <li key={style.id}>
+                <button
+                  onClick={() =>
+                    style.id === CUSTOM ? choose(style.id) : write({ style: style.id })
+                  }
+                >
+                  <span className="name">{say(style.name)}</span>
+                  <span className="description">{say(style.description)}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      </>
     );
   }
   const digest = kept.get(offer.id);
@@ -563,6 +613,7 @@ function Digests({
           </button>
         )}
       </div>
+      {flashUnreadLine}
       <StylePane
         key={offer.id}
         itemId={itemId}

@@ -142,6 +142,24 @@ export interface paths {
         patch: operations["name_speaker_api_documents__document_id__speakers__speaker_id__patch"];
         trace?: never;
     };
+    "/api/flashes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Item Flashes */
+        get: operations["item_flashes_api_flashes_get"];
+        put?: never;
+        /** Ask Flashes */
+        post: operations["ask_flashes_api_flashes_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/folders": {
         parameters: {
             query?: never;
@@ -276,6 +294,24 @@ export interface paths {
         get: operations["item_entry_api_items__item_id__get"];
         put?: never;
         post?: never;
+        /** Delete Item */
+        delete: operations["delete_item_api_items__item_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/items/{item_id}/citing": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Citing Notes */
+        get: operations["citing_notes_api_items__item_id__citing_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -397,6 +433,40 @@ export interface paths {
         get?: never;
         /** Comment Highlight */
         put: operations["comment_highlight_api_items__item_id__highlights__highlight_id__comment_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/items/{item_id}/mark": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Mark Item */
+        put: operations["mark_item_api_items__item_id__mark_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/items/{item_id}/marking": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Put Back Marking */
+        put: operations["put_back_marking_api_items__item_id__marking_put"];
         post?: never;
         delete?: never;
         options?: never;
@@ -577,6 +647,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/items/{item_id}/trash": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Trash Item */
+        put: operations["trash_item_api_items__item_id__trash_put"];
+        post?: never;
+        /** Restore Item */
+        delete: operations["restore_item_api_items__item_id__trash_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/languages": {
         parameters: {
             query?: never;
@@ -586,6 +674,23 @@ export interface paths {
         };
         /** Languages Offered */
         get: operations["languages_offered_api_languages_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/marked/{mark}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Marked */
+        get: operations["list_marked_api_marked__mark__get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -891,6 +996,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/trash": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Trash */
+        get: operations["list_trash_api_trash_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/trash/deletions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Delete From Trash */
+        post: operations["delete_from_trash_api_trash_deletions_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1035,6 +1174,14 @@ export interface components {
              */
             style: "custom";
         };
+        /** Deleted */
+        Deleted: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "deleted";
+        };
         /**
          * DigestStyle
          * @enum {string}
@@ -1138,6 +1285,61 @@ export interface components {
             kind: "underway";
             /** Starts */
             starts: number;
+        };
+        /**
+         * FlashCause
+         * @enum {string}
+         */
+        FlashCause: "busy" | "unreachable" | "refused" | "unusable" | "failed";
+        /** FlashFailed */
+        FlashFailed: {
+            cause: components["schemas"]["FlashCause"];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "failed";
+            /** Reason */
+            reason: string;
+        };
+        /** FlashQueued */
+        FlashQueued: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "queued";
+        };
+        /** FlashUnwritten */
+        FlashUnwritten: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "unwritten";
+        };
+        /** FlashWriting */
+        FlashWriting: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "writing";
+        };
+        /** FlashWritten */
+        FlashWritten: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "written";
+            /** Statements */
+            statements: string[];
+        };
+        /** FlashesAsked */
+        FlashesAsked: {
+            /** Items */
+            items: string[];
         };
         /** FolderDraft */
         FolderDraft: {
@@ -1249,6 +1451,19 @@ export interface components {
             /** Standing */
             standing: components["schemas"]["Found"] | components["schemas"]["Lost"];
         };
+        /** InTrash */
+        InTrash: {
+            /**
+             * Expires
+             * Format: date-time
+             */
+            expires: string;
+            /**
+             * Trashed
+             * Format: date-time
+             */
+            trashed: string;
+        };
         /**
          * InterfaceLanguage
          * @enum {string}
@@ -1273,6 +1488,7 @@ export interface components {
             folder: string | null;
             /** Id */
             id: string;
+            mark: components["schemas"]["ReadingMark"] | null;
             media: components["schemas"]["Media"] | null;
             /** Origin */
             origin: components["schemas"]["Link"] | components["schemas"]["Upload"] | components["schemas"]["Subscribed"];
@@ -1280,6 +1496,14 @@ export interface components {
             reading: components["schemas"]["Unread"] | components["schemas"]["Read"];
             /** Seen */
             seen: string | null;
+            trash: components["schemas"]["InTrash"] | null;
+        };
+        /** ItemFlash */
+        ItemFlash: {
+            /** Flash */
+            flash: components["schemas"]["FlashUnwritten"] | components["schemas"]["FlashQueued"] | components["schemas"]["FlashWriting"] | components["schemas"]["FlashWritten"] | components["schemas"]["FlashFailed"];
+            /** Item */
+            item: string;
         };
         /** ItemHighlights */
         ItemHighlights: {
@@ -1449,6 +1673,26 @@ export interface components {
              */
             kind: "lost";
         };
+        /** MarkChoice */
+        MarkChoice: {
+            mark: components["schemas"]["MarkKind"] | null;
+        };
+        /**
+         * MarkKind
+         * @enum {string}
+         */
+        MarkKind: "later" | "archive";
+        /** MarkedEntry */
+        MarkedEntry: {
+            before: components["schemas"]["Marking"];
+            entry: components["schemas"]["ItemEntry"];
+        };
+        /** Marking */
+        Marking: {
+            mark: components["schemas"]["ReadingMark"] | null;
+            /** Seen */
+            seen: string | null;
+        };
         /**
          * Media
          * @enum {string}
@@ -1535,6 +1779,11 @@ export interface components {
              * Format: date-time
              */
             changed: string;
+            /**
+             * Deleted
+             * @description The ids of passages the note's Markdown linked to whose items were deleted for good since: the note keeps its text, and the links no longer lead anywhere.
+             */
+            deleted: string[];
             /**
              * Edition
              * @description Which writing of a note a draft is, or the note holds. A writer reads a note at one edition and sends its next drafts at the editions after it; a draft is taken only of a later edition than the note holds.
@@ -1746,7 +1995,7 @@ export interface components {
             /** Address */
             address: string;
             /** Admission */
-            admission: components["schemas"]["Unadmitted"] | components["schemas"]["Awaited"] | components["schemas"]["AdmittedItem"];
+            admission: components["schemas"]["Unadmitted"] | components["schemas"]["Awaited"] | components["schemas"]["AdmittedItem"] | components["schemas"]["Deleted"];
             /**
              * Number
              * @description The place of a posting among the postings of its subscription, counted from 1 in the order the subscription came to list them: of two postings, the one with the higher number is the newer.
@@ -1761,6 +2010,8 @@ export interface components {
         Preferences: {
             /** Answering Model */
             answering_model: string;
+            /** Auto Flash */
+            auto_flash: boolean;
             interface_language: components["schemas"]["InterfaceLanguage"];
             /** Reading Language */
             reading_language: string;
@@ -1773,6 +2024,8 @@ export interface components {
         PreferencesChange: {
             /** Answering Model */
             answering_model?: string | null;
+            /** Auto Flash */
+            auto_flash?: boolean | null;
             interface_language?: components["schemas"]["InterfaceLanguage"] | null;
             /** Reading Language */
             reading_language?: string | null;
@@ -1816,6 +2069,15 @@ export interface components {
             kind: "read";
             /** Title */
             title: string;
+        };
+        /** ReadingMark */
+        ReadingMark: {
+            kind: components["schemas"]["MarkKind"];
+            /**
+             * Marked
+             * Format: date-time
+             */
+            marked: string;
         };
         /** RecipeChoice */
         RecipeChoice: {
@@ -2177,6 +2439,11 @@ export interface components {
             output_tokens: number;
             /** Progress */
             progress: components["schemas"]["Unasked"] | components["schemas"]["Translating"] | components["schemas"]["Stopped"] | components["schemas"]["Translated"] | components["schemas"]["Unneeded"];
+        };
+        /** TrashDeletion */
+        TrashDeletion: {
+            /** Items */
+            items: string[];
         };
         /** Turn */
         Turn: {
@@ -2792,6 +3059,89 @@ export interface operations {
             };
         };
     };
+    item_flashes_api_flashes_get: {
+        parameters: {
+            query: {
+                /** @description The items whose flashes are asked about, by their ids; one id to each of them */
+                items: string[];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ItemFlash"][];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountRefusal"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    ask_flashes_api_flashes_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FlashesAsked"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ItemFlash"][];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountRefusal"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_folders_api_folders_get: {
         parameters: {
             query?: never;
@@ -3335,6 +3685,111 @@ export interface operations {
             };
         };
     };
+    delete_item_api_items__item_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                item_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountRefusal"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Failure"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Failure"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    citing_notes_api_items__item_id__citing_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                item_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NoteEntry"][];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountRefusal"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Failure"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     item_conversation_api_items__item_id__conversation_get: {
         parameters: {
             query?: never;
@@ -3552,6 +4007,15 @@ export interface operations {
             };
             /** @description Not Found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Failure"];
+                };
+            };
+            /** @description Conflict */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -3881,6 +4345,130 @@ export interface operations {
             };
             /** @description Not Found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Failure"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    mark_item_api_items__item_id__mark_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                item_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MarkChoice"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MarkedEntry"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountRefusal"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Failure"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Failure"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    put_back_marking_api_items__item_id__marking_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                item_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Marking"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ItemEntry"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountRefusal"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Failure"];
+                };
+            };
+            /** @description Conflict */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -4623,6 +5211,104 @@ export interface operations {
             };
         };
     };
+    trash_item_api_items__item_id__trash_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                item_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ItemEntry"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountRefusal"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Failure"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    restore_item_api_items__item_id__trash_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                item_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ItemEntry"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountRefusal"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Failure"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     languages_offered_api_languages_get: {
         parameters: {
             query?: never;
@@ -4648,6 +5334,46 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AccountRefusal"];
+                };
+            };
+        };
+    };
+    list_marked_api_marked__mark__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                mark: components["schemas"]["MarkKind"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ItemEntry"][];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountRefusal"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -5934,6 +6660,77 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Failure"];
+                };
+            };
+        };
+    };
+    list_trash_api_trash_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ItemEntry"][];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountRefusal"];
+                };
+            };
+        };
+    };
+    delete_from_trash_api_trash_deletions_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TrashDeletion"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ItemEntry"][];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountRefusal"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

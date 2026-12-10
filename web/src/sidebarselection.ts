@@ -3,14 +3,21 @@ import { isNew } from "./entry";
 import { byName } from "./nameorder";
 import type { Say, Words } from "./words";
 
-// What the sidebar has selected, which the list column shows: every item, the new ones, the
-// hand-added items in no folder, one folder, or one subscription.
+// What the sidebar has selected, which the list column shows: every item, the new ones, those
+// marked later, the hand-added items in no folder, one folder, one subscription, the archived
+// items, or the trash.
 export type Selection =
   | { kind: "all" }
   | { kind: "new" }
+  | { kind: "later" }
   | { kind: "unfiled" }
   | { kind: "folder"; folderId: string }
-  | { kind: "subscription"; subscriptionId: string };
+  | { kind: "subscription"; subscriptionId: string }
+  | { kind: "archive" }
+  | { kind: "trash" };
+
+// The selections the sidebar names by a word of their own, in the order they stand.
+export type FixedKind = "all" | "new" | "later" | "unfiled" | "archive" | "trash";
 
 export const ALL: Selection = { kind: "all" };
 
@@ -37,10 +44,13 @@ export const ITEM_MEDIA_NAMES: Record<Media, Words> = {
 // largest first.
 export type Order = "name" | "new";
 
-export const FIXED_NAMES: Record<"all" | "new" | "unfiled", Words> = {
+export const FIXED_NAMES: Record<FixedKind, Words> = {
   all: { zh: "全部", en: "All items" },
   new: { zh: "新来源", en: "New items" },
+  later: { zh: "稍后读", en: "Read later" },
   unfiled: { zh: "未分类", en: "Unfiled" },
+  archive: { zh: "归档", en: "Archive" },
+  trash: { zh: "回收站", en: "Trash" },
 };
 // A count of new items, as a row of the sidebar and the rail say it.
 export const NEW_ITEMS: Words<(count: number) => string> = {
@@ -71,7 +81,10 @@ export function selectionOfKey(key: string): Selection | undefined {
   switch (kind) {
     case "all":
     case "new":
+    case "later":
     case "unfiled":
+    case "archive":
+    case "trash":
       return id === undefined ? { kind } : undefined;
     case "folder":
       return id === undefined || id === "" ? undefined : { kind, folderId: id };
@@ -135,6 +148,11 @@ function holdsOpened(selection: Selection, entry: ItemEntry, lists: OpeningLists
       return true;
     case "new":
       return false;
+    case "later":
+    case "archive":
+      return entry.mark?.kind === selection.kind;
+    case "trash":
+      return entry.trash !== null;
     case "folder":
       return entry.folder === selection.folderId;
     case "unfiled": {
@@ -198,7 +216,8 @@ export function openingSelection(
   return there === true && held === true ? remembered : undefined;
 }
 
-// Whether the selection holds the item, whatever its media.
+// Whether the selection holds the item, whatever its media. The items listed are those out of
+// the trash, which the trash's own list holds.
 export function holds(
   selection: Selection,
   entry: ItemEntry,
@@ -210,6 +229,11 @@ export function holds(
       return true;
     case "new":
       return isNew(entry, seen);
+    case "later":
+    case "archive":
+      return entry.mark?.kind === selection.kind;
+    case "trash":
+      return entry.trash !== null;
     case "unfiled":
       return entry.folder === null && followed(entry, present) === undefined;
     case "folder":
@@ -219,7 +243,13 @@ export function holds(
   }
 }
 
-// The items the list column lists for a selection and a media, in the order the service gives.
+// When an item was marked, as a number a list is ordered by.
+function markedAt(entry: ItemEntry): number {
+  return entry.mark === null ? 0 : Date.parse(entry.mark.marked);
+}
+
+// The items the list column lists for a selection and a media, in the order the service gives:
+// 稍后读 and 归档 list theirs the one marked last first.
 export function listed(
   entries: ItemEntry[],
   selection: Selection,
@@ -227,16 +257,20 @@ export function listed(
   present: ReadonlySet<string>,
   seen: ReadonlySet<string>,
 ): ItemEntry[] {
-  return entries.filter(
+  const held = entries.filter(
     (entry) => isOfMedia(entry, media) && holds(selection, entry, present, seen),
   );
+  return selection.kind === "later" || selection.kind === "archive"
+    ? held.sort((one, other) => markedAt(other) - markedAt(one))
+    : held;
 }
 
 // What the sidebar counts and keeps, of the items of a media: how many are new, in all, of
-// each subscription, in each folder and of the hand-added items in no folder; and which
-// subscriptions and folders hold any.
+// each subscription, in each folder and of the hand-added items in no folder; how many are
+// marked later; and which subscriptions and folders hold any.
 export type Tally = {
   fresh: number;
+  later: number;
   freshOfSubscription: ReadonlyMap<string, number>;
   freshInFolder: ReadonlyMap<string, number>;
   freshUnfiled: number;
@@ -255,6 +289,7 @@ export function tallied(
   seen: ReadonlySet<string>,
 ): Tally {
   let fresh = 0;
+  let later = 0;
   let freshUnfiled = 0;
   const freshOfSubscription = new Map<string, number>();
   const freshInFolder = new Map<string, number>();
@@ -266,6 +301,9 @@ export function tallied(
     }
     const subscription = followed(entry, present);
     const isFresh = isNew(entry, seen);
+    if (entry.mark?.kind === "later") {
+      later += 1;
+    }
     if (subscription !== undefined) {
       holdingSubscriptions.add(subscription);
     }
@@ -289,6 +327,7 @@ export function tallied(
   }
   return {
     fresh,
+    later,
     freshOfSubscription,
     freshInFolder,
     freshUnfiled,

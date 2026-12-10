@@ -1,6 +1,7 @@
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from concurrent.futures import Future, ThreadPoolExecutor
+from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 from threading import Event, Lock
 from typing import Protocol
@@ -19,6 +20,7 @@ from infonium.library import (
     is_busy,
     item_identity,
 )
+from infonium.marks import Marks
 from infonium.reasons import failure_reason, kept_reason
 from infonium.subscriptions.discovery import Discovered, RoutesAsked
 from infonium.subscriptions.feed import UnreadableFeed
@@ -28,6 +30,7 @@ from infonium.subscriptions.subscription import (
     Admitted,
     Awaited,
     CountedSubscription,
+    Deleted,
     Follows,
     PollSettled,
     PollUnderway,
@@ -165,6 +168,13 @@ class Poller:
                     at=stop.at.isoformat(timespec="seconds"), kind=type(stop.fault).__name__
                 )
             ) from stop.fault
+
+    @contextmanager
+    def quiesced(self) -> Iterator[None]:
+        # While it is held, no subscription and no posting changes, and no posting is admitted:
+        # the turn, taken by a thread that holds nothing of the poller's.
+        with self.turn:
+            yield
 
     def stop_on(self, fault: BaseException) -> None:
         # The schedule stops on a fault: the watch ends at its next round, and every operation
@@ -416,20 +426,25 @@ class Poller:
             subscriptions.remove(subscription_id)
 
     def read_posting(self, owner: str, subscription_id: str, number: int) -> ShownPosting:
-        # A posting is read at the reader's word: one that is not admitted, or waits, is
-        # admitted now without waiting for its turn, and one whose item's reading failed is read
-        # again with the origin the item has. One whose item is being read, or is read, is left
-        # as it stands.
+        # A posting is read at the reader's word: one that is not admitted, waits, or was
+        # admitted as an item deleted for good since, is admitted now without waiting for its
+        # turn, and one whose item's reading failed is read again with the origin the item has,
+        # unless the item is in the trash. One whose item is being read, or is read, is left as
+        # it stands.
         with self.turn:
             with self.store.transaction(owner) as transaction:
                 admission = (
                     Subscriptions(transaction).listed_posting(subscription_id, number).admission
                 )
-                failed = isinstance(admission, Admitted) and isinstance(
-                    Library(transaction).item(admission.item).reading.attempt, Failed
+                failed = (
+                    isinstance(admission, Admitted)
+                    and isinstance(
+                        Library(transaction).item(admission.item).reading.attempt, Failed
+                    )
+                    and not Marks(transaction).is_trashed(admission.item)
                 )
             match admission:
-                case Unadmitted() | Awaited():
+                case Unadmitted() | Awaited() | Deleted():
                     self.admit(owner, subscription_id, number)
                 case Admitted(item=item_id) if failed:
                     self.intake.begin_again(owner, item_id)

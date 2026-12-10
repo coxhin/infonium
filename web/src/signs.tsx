@@ -27,6 +27,16 @@ const DRAWINGS = {
   all: <path d="M4.5 2.5h6.75a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4.5zM7 5.75h2.75M7 8.25h2.75" />,
   // The way back to the layer above, on the phone.
   back: <path d="M10 3 5 8l5 5" />,
+  // 归档: a box with its lid.
+  archive: (
+    <path d="M2.75 3.25h10.5v2.5H2.75zM3.75 5.75v6a1 1 0 0 0 1 1h6.5a1 1 0 0 0 1-1v-6M6.5 8.25h3" />
+  ),
+  // 稍后读: a bookmark.
+  later: <path d="M4.75 2.75h6.5v10.5L8 10.75l-3.25 2.5z" />,
+  // 回收站: a bin.
+  trash: (
+    <path d="M2.75 4.25h10.5M6.25 4.25v-1.5h3.5v1.5M4 4.25l.65 8.1a1 1 0 0 0 1 .9h4.7a1 1 0 0 0 1-.9l.65-8.1M6.75 6.75v4M9.25 6.75v4" />
+  ),
   folder: (
     <path d="M2.5 5a1.25 1.25 0 0 1 1.25-1.25H6l1.25 1.5h5A1.25 1.25 0 0 1 13.5 6.5v5a1.25 1.25 0 0 1-1.25 1.25h-8.5A1.25 1.25 0 0 1 2.5 11.5z" />
   ),

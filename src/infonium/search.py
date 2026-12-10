@@ -1,7 +1,9 @@
 import logging
 import re
 from array import array
+from collections.abc import Iterator
 from concurrent.futures import Future, ThreadPoolExecutor
+from contextlib import contextmanager
 from enum import StrEnum
 from threading import Event, Lock
 from typing import Annotated
@@ -23,6 +25,7 @@ from infonium.library import (
     kept_title,
     metadata,
 )
+from infonium.marks import outside_trash
 from infonium.reasons import failure_reason
 from infonium.terms import (
     TOKENIZER,
@@ -111,12 +114,14 @@ indexed_block_table = sqlalchemy.Table(
     sqlalchemy.Index("search_block_vectors", "owner", "vector_model"),
     sqlite_autoincrement=True,
 )
+BLOCK_OUTSIDE_TRASH = outside_trash(indexed_block_table.c.item_id, indexed_block_table.c.owner)
 # The words of each block of an owner's as the index takes them, under the block's id; only the
 # index's terms are kept, not the words.
 CREATE_WORDS = (
     f"CREATE VIRTUAL TABLE IF NOT EXISTS {{table}} USING fts5({WORDS_COLUMN}, content='', "
     f"contentless_delete=1, tokenize='{TOKENIZER}')"
 )
+MERGE_ALL = "INSERT INTO {table}({table}) VALUES('optimize')"
 DROP_SHARED_WORDS = f"DROP TABLE IF EXISTS {WORDS_TABLE}"
 DROP_LEFT_OWNERS = f"DROP TABLE IF EXISTS {WORDS_TABLE}_content"
 RANK_LABEL = "rank"
@@ -292,7 +297,9 @@ def found_by_words(
         transaction.connection.execute(
             sqlalchemy.select(matched.c[ROW_ID])
             .join(indexed_block_table, indexed_block_table.c.id == matched.c[ROW_ID])
-            .where(indexed_block_table.c.owner == transaction.owner, *conditions)
+            .where(
+                indexed_block_table.c.owner == transaction.owner, BLOCK_OUTSIDE_TRASH, *conditions
+            )
             .order_by(matched.c[RANK_LABEL])
             .limit(cap)
         ).scalars()
@@ -312,6 +319,7 @@ def uncommon_pieces(transaction: OwnerTransaction, pieces: list[str]) -> list[st
                 .where(
                     indexed_block_table.c.owner == transaction.owner,
                     indexed_block_table.c.meaningful,
+                    BLOCK_OUTSIDE_TRASH,
                 )
             ).scalar_one()
         ),
@@ -331,6 +339,7 @@ def found_by_meaning(transaction: OwnerTransaction, model: str, vector: Vector) 
             .where(
                 indexed_block_table.c.owner == transaction.owner,
                 indexed_block_table.c.vector_model == model,
+                BLOCK_OUTSIDE_TRASH,
             )
             .order_by(
                 sqlalchemy.func.vec_distance_cosine(
@@ -360,6 +369,7 @@ def found_blocks(transaction: OwnerTransaction, ranked: list[RankedBlock]) -> li
             indexed_block_table.c.owner == transaction.owner,
             item_table.c.owner == transaction.owner,
             kept_document_id == indexed_block_table.c.document_id,
+            BLOCK_OUTSIDE_TRASH,
         )
     ).all()
     kept = {row[0]: row[1:] for row in rows}
@@ -436,6 +446,15 @@ def take_out(transaction: OwnerTransaction, document: str) -> None:
     )
 
 
+def purge_words(transaction: OwnerTransaction) -> None:
+    # The words of the blocks taken out are kept in the owner's table, as words of rows that are
+    # gone, until the table merges its parts: merged now, nothing of them is left in it. It takes
+    # 0.3 seconds for 100,000 blocks of 40 words.
+    make_words(transaction)
+    table = words_table_name(transaction.owner)
+    transaction.connection.exec_driver_sql(MERGE_ALL.format(table=table))
+
+
 def take_in(transaction: OwnerTransaction, document_id: str) -> None:
     owner = transaction.owner
     connection = transaction.connection
@@ -443,7 +462,10 @@ def take_in(transaction: OwnerTransaction, document_id: str) -> None:
         sqlalchemy.select(document_table.c.body).where(
             document_table.c.owner == owner, document_table.c.id == document_id
         )
-    ).scalar_one()
+    ).scalar_one_or_none()
+    # A document deleted for good since it was found missing is not there to take in.
+    if body is None:
+        return
     document = Document.model_validate_json(body)
     worded = [
         (number, block) for number, block in enumerate(document.blocks) if has_word(block.text)
@@ -509,6 +531,13 @@ class BlockIndex:
         self.pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="indexer")
         # No worker runs until the index is resumed.
         self.worker: Future[None] = Future()
+
+    @contextmanager
+    def quiesced(self) -> Iterator[None]:
+        # While it is held, no document is taken into the index or out of it: the turn, taken by
+        # a thread that holds nothing of the index's.
+        with self.turn:
+            yield
 
     def resume(self) -> None:
         # An owner's part of the index that is not whole is built again from nothing.
@@ -707,6 +736,7 @@ class BlockIndex:
                 sqlalchemy.select(indexed_block_table.c.id).where(
                     indexed_block_table.c.owner == owner,
                     indexed_block_table.c.vector_model == model,
+                    BLOCK_OUTSIDE_TRASH,
                 )
             ).first()
         query_vectors = self.query_vectors(query) if has_vectors else []

@@ -3,6 +3,7 @@ import type { ImportInto } from "./adding";
 import type { Browsing } from "./browsing";
 import {
   isUnanswered,
+  listTrash,
   requestReason,
   unseenItems,
   type ItemEntry,
@@ -10,11 +11,15 @@ import {
 } from "./client";
 import { CANCEL, OPENING, RETRY } from "./commonwords";
 import { isNew } from "./entry";
+import { ListViewSwitch } from "./flashview";
 import { Interruption } from "./interruption";
 import { ItemList } from "./itemlist";
+import { keyboardIsNowhere } from "./keyboarding";
 import { addressLink, addressNow, readScopeAddress, useAddress } from "./links";
-import { useWatched, type Loaded, type Watched } from "./loading";
+import { LIST_INTERVAL_MS, useWatched, type Loaded, type Watched } from "./loading";
 import { LayerBar } from "./phone";
+import { deletesForGood, useMarksHeard } from "./readingmarks";
+import { useRememberedListView } from "./remembered";
 import {
   MEDIA_CHOICE_NAMES,
   keyOf,
@@ -28,6 +33,8 @@ import { withSubscription } from "./subscriptionlist";
 import { SubscribeForm, SubscribingHint } from "./subscriptions";
 import { SubscriptionPane } from "./subscriptionpane";
 import { checkKey } from "./subscriptionstate";
+import { EmptyTrash, KEPT_THIRTY_DAYS } from "./trashing";
+import { useNow } from "./when";
 import { useWords, type Say, type Words } from "./words";
 import "./listcolumn.css";
 
@@ -68,7 +75,25 @@ const EMPTY_TEXTS: Record<
     en: (held) =>
       `This folder holds no ${held} yet. Drag subscriptions or items onto it in the sidebar, or choose “Move to folder…” in their menu.`,
   },
+  later: {
+    zh: (held) =>
+      `稍后读里没有${held.trimEnd()}。在一篇的“⋯”菜单里或阅读器头上按“稍后读”，它就会列在这里。`,
+    en: (held) =>
+      `No ${held} to read later. Choose “Read later” in an item’s ⋯ menu or at the head of the reader, and it is listed here.`,
+  },
+  archive: {
+    zh: (held) =>
+      `归档里没有${held.trimEnd()}。在一篇的“⋯”菜单里或阅读器头上按“归档”，它就会列在这里，也仍在原来的分类里。`,
+    en: (held) =>
+      `No ${held} archived. Choose “Archive” in an item’s ⋯ menu or at the head of the reader, and it is listed here, and stays in its folder.`,
+  },
+  trash: {
+    zh: (held, media) => (media === "any" ? "回收站是空的。" : `回收站里没有${held.trimEnd()}。`),
+    en: (held, media) => (media === "any" ? "The trash is empty." : `The trash holds no ${held}.`),
+  },
 };
+// The selections whose list takes adding by an address or a file, into the selection.
+const IMPORTABLE: ReadonlySet<Selection["kind"]> = new Set(["all", "unfiled", "folder"]);
 
 // What the list says where a selection lists nothing, of every media or of one.
 function emptyText(selection: Selection, media: MediaChoice, say: Say): string {
@@ -79,15 +104,19 @@ function emptyText(selection: Selection, media: MediaChoice, say: Say): string {
 
 // The lists besides the items that the list of a selection rests on: the subscriptions, which
 // tell the items that follow one, for 未分类, a folder and a subscription; and the folders, for a
-// folder. 全部 and 新来源 need the items alone, which say themselves why they cannot be listed.
-// Until the selection the page opens with is decided, the list waits on all three.
+// folder. 全部, 新来源, 稍后读 and 归档 need the items alone, which say themselves why they cannot
+// be listed, and 回收站 its own list, which does as well. Until the selection the page opens with
+// is decided, the list waits on all three.
 type ListName = "items" | "subscriptions" | "folders";
 const RESTS_ON: Record<Selection["kind"], ListName[]> = {
   all: [],
   new: [],
+  later: [],
   unfiled: ["subscriptions"],
   folder: ["subscriptions", "folders"],
   subscription: ["subscriptions"],
+  archive: [],
+  trash: [],
 };
 const OPENING_RESTS_ON: ListName[] = ["items", "subscriptions", "folders"];
 const LIST_NAMES: Record<ListName, Words> = {
@@ -195,9 +224,10 @@ function useUnseen(
 // listed, the items the sidebar selected, with adding by an address or a file where the selection
 // takes it; or the subscription selected, under a head of its own, with what it brought whatever
 // the media, or with its new items alone where the address asks for them; or the form that
-// subscribes. A list that rests on a list that cannot be read says so, and why, in place of
-// a wrong list. On the phone it is the reading tab's second layer, under the bar with ‹ that leads
-// to the first.
+// subscribes. Every list shows its items by their titles or with their flashes, as the reader last
+// chose in this browser at the head of any of them. A list that rests on a list that cannot be
+// read says so, and why, in place of a wrong list. On the phone the list is the reading tab's
+// second layer, under the bar with ‹ that leads to the first.
 export function ListColumn({
   entries,
   interrupted,
@@ -251,17 +281,76 @@ export function ListColumn({
       ),
     [subscriptionList, folderMap],
   );
+  // The trash's items are not among the library's, and are read apart, while its list is on show.
+  // What this page does to the trash changes them at once.
+  const resting = spaceShown(useAddress()) !== "read";
+  const inTrash = selection.kind === "trash";
+  const trash = useWatched(listTrash, "trash", () => false, {
+    interval: () => LIST_INTERVAL_MS,
+    unanswered: isUnanswered,
+    resting: resting || !inTrash,
+  });
+  // The item open, deleted for good, leaves the reader for the trash's list (app.tsx).
+  const openDeleted = useRef(false);
+  useMarksHeard((change) => {
+    if (change.kind === "seen") {
+      return;
+    }
+    const held = trash.loaded.state === "ready" ? trash.loaded.value : [];
+    openDeleted.current = selected !== undefined && deletesForGood(change, selected);
+    switch (change.kind) {
+      case "changed": {
+        const { entry } = change;
+        if (entry.trash !== null || held.some((other) => other.id === entry.id)) {
+          trash.answer((before) => [
+            ...(entry.trash === null ? [] : [entry]),
+            ...before.filter((other) => other.id !== entry.id),
+          ]);
+        }
+        break;
+      }
+      case "deleted":
+        trash.answer((before) => before.filter((other) => other.id !== change.itemId));
+        break;
+      case "deletedEach": {
+        // Those named that the library still holds stay as they are now; the rest are gone.
+        const named = new Set(change.named);
+        const stayed = new Map(change.stayed.map((entry) => [entry.id, entry]));
+        trash.answer((before) =>
+          before.flatMap((entry) => {
+            const now = named.has(entry.id) ? stayed.get(entry.id) : entry;
+            return now !== undefined && now.trash !== null ? [now] : [];
+          }),
+        );
+        break;
+      }
+    }
+  });
+  const now = useNow();
+  const shownEntries = inTrash ? trash.loaded : entries;
   const listedEntries = useMemo(
     () =>
-      entries.state === "ready" ? listed(entries.value, selection, media, present, seen) : [],
-    [entries, selection, media, present, seen],
+      shownEntries.state === "ready"
+        ? listed(shownEntries.value, selection, media, present, seen)
+        : [],
+    [shownEntries, selection, media, present, seen],
   );
 
   const subscribing = browsing.subscribing;
+  const [listView, chooseListView] = useRememberedListView();
   const name = subscribing ? say(SUBSCRIBE) : selectionName(selection, folderMap, say);
   const listKey = `${keyOf(selection)}|${media}`;
   const view = useRef<HTMLDivElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
+  // The keyboard, gone with the item open as it was deleted for good, goes to the list's head.
+  useEffect(() => {
+    if (selected === undefined && openDeleted.current) {
+      openDeleted.current = false;
+      if (keyboardIsNowhere()) {
+        heading.current?.focus();
+      }
+    }
+  }, [selected]);
   // Another selection or media is listed from its top, not where the one before was scrolled.
   useLayoutEffect(() => {
     view.current?.scrollTo({ top: 0 });
@@ -285,15 +374,13 @@ export function ListColumn({
   // The column lists the selection's items, but where it shows the form that subscribes, whose
   // head tells neither a media nor how many, or a subscription, which has a head of its own.
   const listsItems = !subscribing && selection.kind !== "subscription";
-  const isRead = !waiting && unread.length === 0 && entries.state === "ready";
+  const isRead = !waiting && unread.length === 0 && shownEntries.state === "ready";
   // The subscription selected, shown with a head of its own in place of the column's.
   const pane =
     !subscribing && unread.length === 0 && !waiting && selection.kind === "subscription"
       ? browsing.pane
       : undefined;
   const { freshOnly, listAll } = useFreshOnly(selection);
-  // The subscription selected is not read while another space is on show.
-  const resting = spaceShown(useAddress()) !== "read";
   const paneListed = subscriptionList.find(
     (subscription) => subscription.id === pane?.subscriptionId,
   );
@@ -348,11 +435,24 @@ export function ListColumn({
           {listsItems && isRead && listedEntries.length > 0 && (
             <span className="list-count">{say(ITEMS)(listedEntries.length)}</span>
           )}
+          {listsItems && inTrash && isRead && listedEntries.length > 0 && (
+            <EmptyTrash
+              itemIds={listedEntries.map((entry) => entry.id)}
+              media={media}
+              onEmptied={() => heading.current?.focus()}
+            />
+          )}
+          {listsItems && !inTrash && <ListViewSwitch view={listView} onChoose={chooseListView} />}
           {subscribing && (
             <button className="quiet" onClick={browsing.stopSubscribing}>
               {say(CANCEL)}
             </button>
           )}
+        </div>
+      )}
+      {listsItems && inTrash && (
+        <div className="trash-views">
+          <ListViewSwitch view={listView} onChoose={chooseListView} />
         </div>
       )}
       {subscribing ? (
@@ -394,6 +494,8 @@ export function ListColumn({
           placer={placer}
           subscriptionTitles={subscriptionTitles}
           subscriptionFolders={subscriptionFolders}
+          listView={listView}
+          onChooseListView={chooseListView}
           freshOnly={
             freshOnly
               ? {
@@ -423,6 +525,8 @@ export function ListColumn({
                       onEmptied={() => heading.current?.focus()}
                       onRetry={unseen.loaded.state === "failed" ? unseen.readNow : onChanged}
                       onOpenFolder={(folderId) => browsing.select({ kind: "folder", folderId })}
+                      view={listView}
+                      resting={resting}
                     />
                   ),
                 }
@@ -437,18 +541,19 @@ export function ListColumn({
         />
       ) : (
         <div className="list-view" ref={view}>
+          {inTrash && <p className="trash-kept">{say(KEPT_THIRTY_DAYS)}</p>}
           {waiting ? (
             <p className="status">{say(OPENING)}</p>
           ) : (
             <ItemList
-              entries={entries}
+              entries={shownEntries}
               listed={listedEntries}
               listKey={listKey}
-              importable={selection.kind !== "new"}
+              importable={IMPORTABLE.has(selection.kind)}
               importInto={importInto}
               emptyText={emptyText(selection, media, say)}
-              interrupted={interrupted}
-              refusal={refusal}
+              interrupted={inTrash ? trash.interrupted : interrupted}
+              refusal={inTrash ? trash.refusal : refusal}
               selected={selected}
               seen={seen}
               present={subscriptions.loaded.state === "ready" ? present : undefined}
@@ -457,8 +562,11 @@ export function ListColumn({
               placer={placer}
               onImported={onImported}
               onEmptied={() => heading.current?.focus()}
-              onRetry={onChanged}
+              onRetry={inTrash ? trash.readNow : onChanged}
               onOpenFolder={(folderId) => browsing.select({ kind: "folder", folderId })}
+              now={inTrash ? now : undefined}
+              view={listView}
+              resting={resting}
             />
           )}
         </div>

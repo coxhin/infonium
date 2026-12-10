@@ -355,6 +355,7 @@ export function startNote(): string {
         title: "",
         markdown: "",
         passages: [],
+        deleted: [],
         made: now,
         changed: now,
         edition: 0,

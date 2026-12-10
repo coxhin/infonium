@@ -1,7 +1,8 @@
 import { memo, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
-import type { ItemEntry } from "./client";
-import { MOVE_TO_FOLDER } from "./commonwords";
+import type { Flash, ItemEntry } from "./client";
 import { endDrag, startDrag } from "./dragging";
+import { FlashLine, FlashText } from "./flashview";
+import { ITEM_ACTIONS } from "./itemmenu";
 import { itemLink } from "./links";
 import { MediaIcon, MediaTag, NO_MEDIA_NAME } from "./mediaicon";
 import { isMenuKey, openingAt, openingOfContextMenu, type Opening } from "./menu";
@@ -17,10 +18,7 @@ const ATTEMPT_NOTES: Record<ItemEntry["reading"]["attempt"]["kind"], Words> = {
   settled: { zh: "", en: "" },
   failed: { zh: " · 读取失败", en: " · Reading failed" },
 };
-const MOVE: Words<(title: string) => string> = {
-  zh: (title) => `移动“${title}”…`,
-  en: (title) => `Move “${title}”…`,
-};
+const ACTIONS: Words = { zh: "操作", en: "Actions" };
 
 // How long the pointer rests on a title, in milliseconds, before it is found whether the title's
 // end shows: less than a browser waits before it shows what is on hover, and longer than a title
@@ -70,12 +68,14 @@ function ItemTitle({
   );
 }
 
-// The row of an item: the sign of its media, its title, and under that where it came from, when,
-// where the list knows it, how a reading of it stands where that is not done, and its media again
-// as a tag. A hand-added item can be moved between folders by the row's ⋯, by the pointer's other
-// button on the row, or by dragging it onto the sidebar; of any other the row says why it does not
-// move. Drawn again only when its own values change, so that a list of thousands is not drawn
-// again as more of it is.
+// The row of an item: the sign of its media, its title, and under that where it came from, or in
+// the trash's list when it was moved there and how many days it has left, when, where the list
+// knows it, how a reading of it stands where that is not done, and its media again as a tag. Its
+// menu, by the row's ⋯ or the pointer's other button on the row, marks it, moves it and moves it
+// to the trash (itemmenu.tsx). A hand-added item out of the trash can be moved between folders by
+// the menu, or by dragging it onto the sidebar; of any other the row says why it does not move.
+// Drawn again only when its own values change, so that a list of thousands is not drawn again as
+// more of it is.
 export const ItemRow = memo(function ItemRow({
   entry,
   title,
@@ -88,6 +88,8 @@ export const ItemRow = memo(function ItemRow({
   onMenu,
   published,
   posting,
+  flash,
+  onFlash,
 }: {
   entry: ItemEntry;
   title: string;
@@ -105,40 +107,38 @@ export const ItemRow = memo(function ItemRow({
   published?: { at: string; told: string } | undefined;
   // Its entry's number in the subscription's list it stands in.
   posting?: number | undefined;
+  // Its flash, in a list's flash view, and what asks for it.
+  flash?: Flash | undefined;
+  onFlash?: ((itemId: string) => Promise<void>) | undefined;
 }) {
   const say = useWords();
   const movable = unmovable === undefined;
+  const drags = movable && entry.trash === null;
   const { attempt } = entry.reading;
 
   function onKeyDown(event: KeyboardEvent<HTMLAnchorElement>) {
-    if (movable && isMenuKey(event)) {
+    if (isMenuKey(event)) {
       event.preventDefault();
       onMenu(entry, openingAt(event.currentTarget));
     }
   }
 
   function onContextMenu(event: MouseEvent<HTMLAnchorElement>) {
-    if (movable) {
-      event.preventDefault();
-      onMenu(entry, openingOfContextMenu(event.currentTarget, event.clientX, event.clientY));
-    }
+    event.preventDefault();
+    onMenu(entry, openingOfContextMenu(event.currentTarget, event.clientX, event.clientY));
   }
 
   return (
-    <li
-      data-item={entry.id}
-      data-posting={posting}
-      className={movable ? "has-menu" : undefined}
-    >
+    <li data-item={entry.id} data-posting={posting} className="has-menu">
       <a
         href={itemLink(entry.id)}
         className={fresh ? "new" : undefined}
         aria-current={current}
-        draggable={movable}
+        draggable={drags}
         title={unmovable}
         aria-describedby={movable ? undefined : describedId}
         onDragStart={(event) =>
-          movable && startDrag(event, { kind: "item", id: entry.id, folder: entry.folder })
+          drags && startDrag(event, { kind: "item", id: entry.id, folder: entry.folder })
         }
         onDragEnd={endDrag}
         onKeyDown={onKeyDown}
@@ -169,20 +169,24 @@ export const ItemRow = memo(function ItemRow({
             </span>
             {entry.media !== null && <MediaTag media={entry.media} />}
           </small>
+          {flash?.kind === "written" && <FlashText statements={flash.statements} />}
         </span>
       </a>
-      {movable ? (
-        <RowMenu
-          label={say(MOVE)(title)}
-          title={say(MOVE_TO_FOLDER)}
-          open={menuOpen}
-          onPress={(event) => onMenu(entry, openingAt(event.currentTarget))}
-        />
-      ) : (
+      <RowMenu
+        label={say(ITEM_ACTIONS)(title)}
+        title={say(ACTIONS)}
+        open={menuOpen}
+        onPress={(event) => onMenu(entry, openingAt(event.currentTarget))}
+      />
+      {!movable && (
         <span id={describedId} className="heard">
           {unmovable}
         </span>
       )}
+      {entry.trash === null &&
+        flash !== undefined &&
+        flash.kind !== "written" &&
+        onFlash !== undefined && <FlashLine itemId={entry.id} flash={flash} onAsk={onFlash} />}
     </li>
   );
 });

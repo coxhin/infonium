@@ -25,6 +25,7 @@ from pydantic import (
     Field,
     HttpUrl,
     StrictBool,
+    StringConstraints,
 )
 from pydantic_core import PydanticCustomError
 from starlette._utils import get_route_path
@@ -66,6 +67,7 @@ from infonium.chat import (
     Unanswered,
 )
 from infonium.citing import numbered_blocks
+from infonium.deletion import SWEEP_INTERVAL, Deletion, ReadingUnderway, TrashSweeper
 from infonium.digest import (
     ChosenStyle,
     Digest,
@@ -85,12 +87,12 @@ from infonium.document import (
     SpeakerName,
     SpeakerNumber,
     Tagged,
-    ToldFailure,
     error_text,
     is_recording,
     speaker_numbers,
 )
 from infonium.embedding import EmbeddingEngine
+from infonium.flashes import FlashQueue, ItemFlash, flash_written
 from infonium.folder import (
     Folder,
     FolderDraft,
@@ -116,7 +118,9 @@ from infonium.language_model import (
     GlmEndpoint,
     LanguageModel,
     UnmeteredCompletion,
+    UnreachableModel,
     UnstructuredCompletion,
+    background_glm_model,
     endable_glm_model,
     endable_openai_model,
     glm_model,
@@ -150,6 +154,16 @@ from infonium.library_conversation import (
     library_shelf,
     library_turns,
 )
+from infonium.marks import (
+    InTrash,
+    ItemInTrash,
+    Marked,
+    Marking,
+    MarkKind,
+    Marks,
+    NotInTrash,
+    ReadingMark,
+)
 from infonium.model_connection import Ending, Pace
 from infonium.note import (
     OPENING_CHARACTERS,
@@ -157,6 +171,7 @@ from infonium.note import (
     NoteDraft,
     NoteListing,
     Notes,
+    PassageId,
     Pinning,
     PinTime,
     ShownNote,
@@ -194,6 +209,7 @@ from infonium.subscriptions.subscription import (
     AdmissionKind,
     Awaited,
     CountedSubscription,
+    Deleted,
     Follows,
     FollowsChoice,
     HeldItem,
@@ -276,6 +292,11 @@ NO_GLM_KEY = (
 )
 MODEL_AWAY = "{model} cannot be reached now; infonium's log holds why"
 NOT_OFFERED = "no model is offered by the name {model}; the models are {models}"
+# The most items whose flashes one request names. A list names the items of the rows it shows,
+# in a few requests where they are many; so many ids keep a GET's first line well within the
+# 16 KiB that a server reads of it.
+MOST_FLASHES_ASKED = 100
+ITEMS_NAMED = "The items whose flashes are asked about, by their ids; one id to each of them"
 # What the refusals of a model are called among the reasons a value is refused.
 UNOFFERED_MODEL = "unoffered_model"
 UNREACHABLE_MODEL = "unreachable_model"
@@ -356,7 +377,13 @@ def intake() -> Intake:
         browser=settings.browser,
         speakers=settings.speaker_engine,
     )
-    return Intake(store=library_store(), readers=READERS, engines=engines, namer=namer())
+    return Intake(
+        store=library_store(),
+        readers=READERS,
+        engines=engines,
+        namer=namer(),
+        flashes=flash_queue(),
+    )
 
 
 @cache
@@ -364,6 +391,13 @@ def namer() -> Namer:
     # Speakers are named by the model that translates, over connections that the service's
     # stopping cuts.
     return Namer(store=library_store(), model=partial(answering_model, settings.translation_model))
+
+
+@cache
+def flash_queue() -> FlashQueue:
+    # Flashes are written by the model that writes an owner's digests, over connections that the
+    # service's stopping cuts.
+    return FlashQueue(store=library_store(), models=flash_model, defaults=preference_defaults)
 
 
 @cache
@@ -402,11 +436,6 @@ def account_store() -> AccountStore:
 @cache
 def throttle() -> Throttle:
     return Throttle(clock=partial(datetime.now, UTC))
-
-
-class UnreachableModel(ToldFailure):
-    # infonium lacks what it needs to reach the model's endpoint.
-    pass
 
 
 def offered_models() -> list[str]:
@@ -453,6 +482,15 @@ def answering_model(name: str) -> LanguageModel:
 
 
 @cache
+def flash_model(name: str) -> LanguageModel:
+    # The same model, for the flashes that wait in their queue: one of GLM's takes the turns of
+    # the endpoint's pace that no reader's request waits for.
+    if name in settings.glm_models:
+        return background_glm_model(name=name, endpoint=glm_endpoint(name))
+    return endable_openai_model(name=name, wire_api=settings.wire_api)
+
+
+@cache
 def answering() -> Answering:
     return Answering()
 
@@ -460,6 +498,29 @@ def answering() -> Answering:
 @cache
 def translator() -> Translator:
     return Translator(store=library_store(), models=language_model)
+
+
+def deletion() -> Deletion:
+    # Made when it is needed, of the service's workers as they are then.
+    return Deletion(
+        store=library_store(),
+        intake=intake(),
+        poller=poller(),
+        translator=translator(),
+        index=block_index(),
+        answering=answering(),
+        pages=kept_pages(),
+    )
+
+
+@cache
+def trash_sweeper() -> TrashSweeper:
+    return TrashSweeper(
+        store=library_store(),
+        deletion=deletion,
+        clock=partial(datetime.now, UTC),
+        interval=SWEEP_INTERVAL,
+    )
 
 
 @asynccontextmanager
@@ -479,15 +540,19 @@ async def running(service: FastAPI) -> AsyncIterator[None]:
         account_store()
     namer().resume()
     intake().resume()
+    flash_queue().resume()
     translator().resume()
     block_index().resume()
     poller().start()
+    trash_sweeper().start()
     yield
-    # The poller hands postings to the intake, so it stops first, and the library is closed
-    # last.
+    # The trash's deletions hold every other worker's turn, so they stop first; the poller hands
+    # postings to the intake, so it stops next, and the library is closed last.
+    trash_sweeper().close()
     poller().close()
     block_index().close()
     intake().close()
+    flash_queue().close()
     namer().close()
     translator().close()
     if settings.accounts:
@@ -559,17 +624,46 @@ def media_of(media_type: str | None) -> Media | None:
 
 
 class ItemEntry(BaseModel):
-    # An item as a list shows it. It was seen when its reader first had its document on show;
-    # an item that a subscription brought, that is read and was not seen yet, is new to its
-    # reader. Its media is none while no file of it has arrived, or where the file is of
-    # another kind. Its folder is its subscription's while it follows its subscription, and
-    # that of its own placement otherwise.
+    # An item as a list shows it. It was seen when its reader first had its document on show,
+    # marked it or moved it to the trash; an item that a subscription brought, that is read and
+    # was not seen yet, is new to its reader. Its media is none while no file of it has arrived,
+    # or where the file is of another kind. Its folder is its subscription's while it follows
+    # its subscription, and that of its own placement otherwise. Its mark is later or archive,
+    # with when it was set, or none; while it is in the trash, the trash says when it was moved
+    # there and when the service deletes it for good.
     id: str
     origin: Origin
     reading: Reading
     seen: AwareDatetime | None
     media: Media | None
     folder: str | None
+    mark: ReadingMark | None
+    trash: InTrash | None
+
+
+class MarkChoice(BaseModel):
+    # The mark an item takes, or none to clear the one it has.
+    mark: MarkKind | None
+
+
+# The most items one request names to delete for good, far more than a trash is likely to hold:
+# each id named costs the request a turn of the workers and a transaction, deleted or not.
+MOST_DELETED_AT_ONCE = 5000
+# An item's id, as item_identity makes it.
+ItemId = Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{64}$")]
+
+
+class TrashDeletion(BaseModel):
+    # The items in the trash to delete for good, by their ids: those the question asked before
+    # it named, and no other.
+    items: list[ItemId] = Field(max_length=MOST_DELETED_AT_ONCE)
+
+
+class MarkedEntry(BaseModel):
+    # An item as marking it left it, and its marking as the service held it before, which taking
+    # the marking back puts back.
+    entry: ItemEntry
+    before: Marking
 
 
 class SpeakersView(BaseModel):
@@ -683,7 +777,7 @@ class PreferencesChange(BaseModel):
     # The preferences a change names, each to the value it gives, the others as they were; one
     # given as null is unchosen, and follows its default again. A preference it does not know
     # is refused, as a value not offered is, and so is anything but true or false for whether
-    # opening translates.
+    # opening translates and whether the flashes of what subscriptions bring are written.
     model_config = ConfigDict(extra="forbid")
 
     interface_language: InterfaceLanguage | None = None
@@ -691,6 +785,7 @@ class PreferencesChange(BaseModel):
     translation_model: Annotated[str, AfterValidator(reachable_model)] | None = None
     answering_model: Annotated[str, AfterValidator(reachable_model)] | None = None
     translate_on_opening: StrictBool | None = None
+    auto_flash: StrictBool | None = None
 
 
 def preference_defaults() -> Defaults:
@@ -843,6 +938,12 @@ class NoteView(BaseModel):
     title: str
     markdown: str
     passages: list[LinkedPassage]
+    deleted: list[PassageId] = Field(
+        description=(
+            "The ids of passages the note's Markdown linked to whose items were deleted for good"
+            " since: the note keeps its text, and the links no longer lead anywhere."
+        )
+    )
     made: AwareDatetime
     changed: AwareDatetime
     pinned: PinTime
@@ -896,7 +997,7 @@ class PostingView(BaseModel):
     title: str
     address: str
     published: AwareDatetime | None
-    admission: Annotated[Unadmitted | Awaited | AdmittedItem, Field(discriminator="kind")]
+    admission: Annotated[Unadmitted | Awaited | AdmittedItem | Deleted, Field(discriminator="kind")]
 
 
 def refusal(status: HTTPStatus, detail: str) -> Response:
@@ -938,6 +1039,9 @@ app.add_exception_handler(UnreadableFeed, failed(HTTPStatus.BAD_REQUEST))
 app.add_exception_handler(ScheduleStopped, explained(HTTPStatus.SERVICE_UNAVAILABLE))
 app.add_exception_handler(FolderNameTaken, explained(HTTPStatus.CONFLICT))
 app.add_exception_handler(FollowsSubscription, explained(HTTPStatus.CONFLICT))
+app.add_exception_handler(ItemInTrash, explained(HTTPStatus.CONFLICT))
+app.add_exception_handler(NotInTrash, explained(HTTPStatus.CONFLICT))
+app.add_exception_handler(ReadingUnderway, explained(HTTPStatus.CONFLICT))
 
 
 def told_problem(problem: dict[str, Any], owner: str | None) -> dict[str, Any]:
@@ -1056,6 +1160,11 @@ SCHEDULE_STOPPED: dict[int | str, dict[str, Any]] = {
 NAME_TAKEN: dict[int | str, dict[str, Any]] = {HTTPStatus.CONFLICT: {"model": Failure}}
 # An item named follows its subscription, and so is placed only with it.
 FOLLOWING: dict[int | str, dict[str, Any]] = {HTTPStatus.CONFLICT: {"model": Failure}}
+# An item in the trash takes no mark until it is restored.
+IN_TRASH: dict[int | str, dict[str, Any]] = {HTTPStatus.CONFLICT: {"model": Failure}}
+# An item is deleted for good only from the trash, and not while it is being read or a question
+# about it or the library is being answered.
+NOT_DELETABLE: dict[int | str, dict[str, Any]] = {HTTPStatus.CONFLICT: {"model": Failure}}
 # How many postings a list of them holds unless more or fewer are asked for, and at most.
 POSTINGS_LISTED = 50
 MOST_POSTINGS_LISTED = 200
@@ -1300,7 +1409,7 @@ async def answer_ending(request: Request) -> AsyncIterator[Ending]:
 AnswerEnding = Annotated[Ending, Depends(answer_ending)]
 
 
-def entry_of(seen: SeenItem, placed: Placed) -> ItemEntry:
+def entry_of(seen: SeenItem, placed: Placed, marked: Marked) -> ItemEntry:
     item = seen.item
     return ItemEntry(
         id=item.id,
@@ -1309,15 +1418,26 @@ def entry_of(seen: SeenItem, placed: Placed) -> ItemEntry:
         seen=seen.seen,
         media=media_of(seen.media_type),
         folder=placed.item_folder(item),
+        mark=marked.marks.get(item.id),
+        trash=marked.trash.get(item.id),
     )
 
 
 def answered_entry(owner: str, item: Item) -> ItemEntry:
-    # The entry of an item as an operation left it, with when it was seen and where it is.
+    # The entry of an item as an operation left it, with when it was seen, where it is and how
+    # it is marked.
     with library_store().read_transaction(owner) as transaction:
         seen = Library(transaction).seen_as(item)
         placed = Folders(transaction).placed()
-    return entry_of(seen, placed)
+        marked = Marks(transaction).marked()
+    return entry_of(seen, placed, marked)
+
+
+def entry_now(transaction: OwnerTransaction, item_id: str) -> ItemEntry:
+    # The entry of an item as the transaction finds it.
+    library = Library(transaction)
+    seen = library.seen_as(library.item(item_id))
+    return entry_of(seen, Folders(transaction).placed(), Marks(transaction).marked())
 
 
 def placed_now(owner: str) -> Placed:
@@ -1325,6 +1445,13 @@ def placed_now(owner: str) -> Placed:
     # in a transaction of its own.
     with library_store().read_transaction(owner) as transaction:
         return Folders(transaction).placed()
+
+
+def marked_now(owner: str) -> Marked:
+    # How the owner's items are marked, and which are in the trash, for what an operation of the
+    # poller left in a transaction of its own.
+    with library_store().read_transaction(owner) as transaction:
+        return Marks(transaction).marked()
 
 
 def subscription_view(counted: CountedSubscription, placed: Placed) -> SubscriptionView:
@@ -1346,14 +1473,14 @@ def subscription_view(counted: CountedSubscription, placed: Placed) -> Subscript
     )
 
 
-def posting_view(shown: ShownPosting, placed: Placed) -> PostingView:
+def posting_view(shown: ShownPosting, placed: Placed, marked: Marked) -> PostingView:
     match shown.admission:
         case HeldItem(item=item):
-            admission: Unadmitted | Awaited | AdmittedItem = AdmittedItem(
-                item=entry_of(item, placed)
+            admission: Unadmitted | Awaited | AdmittedItem | Deleted = AdmittedItem(
+                item=entry_of(item, placed, marked)
             )
-        case Unadmitted() | Awaited() as waiting:
-            admission = waiting
+        case Unadmitted() | Awaited() | Deleted() as unheld:
+            admission = unheld
     posting = shown.posting
     return PostingView(
         number=shown.number,
@@ -1417,24 +1544,44 @@ def written_digest(
         output_tokens=completion.output_tokens,
         sections=grounded_sections(holding.document, completion.output),
     )
-    with library_store().library(owner) as library:
-        library.keep_digest(digest)
+    if chosen.style is DigestStyle.FLASH:
+        with library_store().write_transaction(owner) as transaction:
+            Marks(transaction).untrashed(holding.document.item_id)
+            Library(transaction).keep_digest(digest)
+            flash_written(transaction, holding.document)
+    else:
+        with library_store().library(owner) as library:
+            library.keep_digest(digest)
     return digest
 
 
 @app.get("/api/items")
 def list_items(owner: Owner) -> list[ItemEntry]:
+    # Every item of the library but those in the trash, the one added last first.
     with library_store().read_transaction(owner) as transaction:
         listed = Library(transaction).seen_items()
         placed = Folders(transaction).placed()
-    return [entry_of(seen, placed) for seen in listed]
+        marked = Marks(transaction).marked()
+    return [entry_of(seen, placed, marked) for seen in listed if seen.item.id not in marked.trash]
+
+
+def restored(owner: str, item: Item) -> Item:
+    # An item its reader adds again comes out of the trash, as it was when it was moved there.
+    with library_store().write_transaction(owner) as transaction:
+        marks = Marks(transaction)
+        was_trashed = marks.is_trashed(item.id)
+        marks.restore(item.id)
+    if was_trashed:
+        flash_queue().wake()
+    return item
 
 
 @app.post("/api/items")
 def import_link(link: LinkImport, owner: Owner) -> ItemEntry:
-    # A fragment names a place in a page, not another page.
+    # A fragment names a place in a page, not another page. An item in the trash that the link
+    # leads to is restored, and read again.
     item = intake().begin_address(owner, Link(url=urldefrag(str(link.url)).url))
-    return answered_entry(owner, item)
+    return answered_entry(owner, restored(owner, item))
 
 
 @app.post("/api/items/upload", responses=NAMELESS)
@@ -1445,26 +1592,136 @@ def import_upload(file: UploadFile, owner: Owner) -> ItemEntry:
     if not name:
         raise NamelessUpload(NAMELESS_UPLOAD)
     item = intake().begin_upload(owner, name, library_store().staged(file.file))
-    return answered_entry(owner, item)
+    return answered_entry(owner, restored(owner, item))
 
 
 @app.get("/api/items/{item_id}", responses=NOT_IN_LIBRARY)
 def item_entry(item_id: str, owner: Owner) -> ItemEntry:
+    # The item, in the trash or not.
     with library_store().read_transaction(owner) as transaction:
-        library = Library(transaction)
-        seen = library.seen_as(library.item(item_id))
-        placed = Folders(transaction).placed()
-    return entry_of(seen, placed)
+        return entry_now(transaction, item_id)
 
 
 @app.put("/api/items/{item_id}/seen", responses=NOT_IN_LIBRARY)
 def see_item(item_id: str, owner: Owner) -> ItemEntry:
     # The reader has the item's document on show. The first time is kept as when the item was
     # seen; a later one changes nothing.
-    with library_store().transaction(owner) as transaction:
+    with library_store().write_transaction(owner) as transaction:
         seen = Library(transaction).see(item_id, datetime.now(UTC))
         placed = Folders(transaction).placed()
-    return entry_of(seen, placed)
+        marked = Marks(transaction).marked()
+    return entry_of(seen, placed, marked)
+
+
+@app.put("/api/items/{item_id}/mark", responses=NOT_IN_LIBRARY | IN_TRASH)
+def mark_item(item_id: str, choice: MarkChoice, owner: Owner) -> MarkedEntry:
+    # Gives the item the mark chosen in place of the one it has, and takes it for seen; or
+    # clears its mark, which leaves it as seen as it was. Marking it as it is marked already
+    # keeps when it was marked. An item in the trash is refused.
+    with library_store().write_transaction(owner) as transaction:
+        before = Marks(transaction).mark(item_id, choice.mark, datetime.now(UTC))
+        return MarkedEntry(entry=entry_now(transaction, item_id), before=before)
+
+
+@app.put("/api/items/{item_id}/marking", responses=NOT_IN_LIBRARY | IN_TRASH)
+def put_back_marking(item_id: str, before: Marking, owner: Owner) -> ItemEntry:
+    # Puts the item's mark and when it was seen back as they were before an operation that the
+    # reader takes back, exactly as given. An item in the trash is refused.
+    with library_store().write_transaction(owner) as transaction:
+        Marks(transaction).put_back(item_id, before)
+        return entry_now(transaction, item_id)
+
+
+@app.put("/api/items/{item_id}/trash", responses=NOT_IN_LIBRARY)
+def trash_item(item_id: str, owner: Owner) -> ItemEntry:
+    # Moves the item to the trash, and takes it for seen: it leaves every list but the trash's,
+    # with its mark and its folders kept for its restoring. An item in the trash already stays
+    # as it was moved there.
+    with library_store().write_transaction(owner) as transaction:
+        Marks(transaction).trash(item_id, datetime.now(UTC))
+        return entry_now(transaction, item_id)
+
+
+@app.delete("/api/items/{item_id}/trash", responses=NOT_IN_LIBRARY)
+def restore_item(item_id: str, owner: Owner) -> ItemEntry:
+    # Takes the item out of the trash as it was when it was moved there: with its mark, in its
+    # folders, and unseen again if it was unseen then. An item not in the trash stays as it is.
+    with library_store().write_transaction(owner) as transaction:
+        Marks(transaction).restore(item_id)
+        entry = entry_now(transaction, item_id)
+    flash_queue().wake()
+    return entry
+
+
+@app.delete(
+    "/api/items/{item_id}",
+    responses=NOT_IN_LIBRARY | NOT_DELETABLE,
+    status_code=HTTPStatus.NO_CONTENT,
+)
+def delete_item(item_id: str, owner: Owner) -> None:
+    # Deletes an item in the trash for good, with everything the library keeps of it: its
+    # documents and their files, digests, translations, highlights, its conversation and its
+    # rows in the index. Notes that cite it keep their text; their citations of it say it was
+    # deleted. An item not in the trash is refused, and so is one that is being read, or while a
+    # question about it or the library is being answered.
+    deletion().delete(owner, item_id)
+
+
+@app.get("/api/trash")
+def list_trash(owner: Owner) -> list[ItemEntry]:
+    # The items in the trash, the one moved there last first, each saying when the service
+    # deletes it for good.
+    with library_store().read_transaction(owner) as transaction:
+        listed = Library(transaction).seen_items()
+        placed = Folders(transaction).placed()
+        marked = Marks(transaction).marked()
+    held = {seen.item.id: seen for seen in listed if seen.item.id in marked.trash}
+    newest = sorted(held, key=lambda item_id: marked.trash[item_id].trashed, reverse=True)
+    return [entry_of(held[item_id], placed, marked) for item_id in newest]
+
+
+@app.post("/api/trash/deletions")
+def delete_from_trash(named: TrashDeletion, owner: Owner) -> list[ItemEntry]:
+    # Deletes for good each item named that is in the trash, as deleting each one does; one that
+    # is being read, about which a question is being answered, or that is no longer in the trash
+    # stays, and an item not named, as one moved to the trash after the question was asked, is
+    # left alone. The items named that the library still holds, as they are now.
+    item_ids = list(dict.fromkeys(named.items))
+    deletion().delete_each(owner, item_ids)
+    with library_store().read_transaction(owner) as transaction:
+        listed = Library(transaction).seen_items()
+        placed = Folders(transaction).placed()
+        marked = Marks(transaction).marked()
+    held = set(item_ids)
+    return [entry_of(seen, placed, marked) for seen in listed if seen.item.id in held]
+
+
+@app.get("/api/marked/{mark}")
+def list_marked(mark: MarkKind, owner: Owner) -> list[ItemEntry]:
+    # The items of the mark given, but those in the trash, the one marked last first.
+    with library_store().read_transaction(owner) as transaction:
+        listed = Library(transaction).seen_items()
+        placed = Folders(transaction).placed()
+        marked = Marks(transaction).marked()
+    held = {
+        seen.item.id: seen
+        for seen in listed
+        if seen.item.id not in marked.trash
+        and seen.item.id in marked.marks
+        and marked.marks[seen.item.id].kind == mark
+    }
+    newest = sorted(held, key=lambda item_id: marked.marks[item_id].marked, reverse=True)
+    return [entry_of(held[item_id], placed, marked) for item_id in newest]
+
+
+@app.get("/api/items/{item_id}/citing", responses=NOT_IN_LIBRARY)
+def citing_notes(item_id: str, owner: Owner) -> list[NoteEntry]:
+    # The notes whose passages lie in the item, the one changed last first: those that lose
+    # their citations when the item is deleted for good.
+    with library_store().read_transaction(owner) as transaction:
+        Library(transaction).item(item_id)
+        listed = Notes(transaction).citing(item_id)
+    return [note_entry(note) for note in listed]
 
 
 def speakers_view(transaction: OwnerTransaction, document: Document) -> SpeakersView:
@@ -1610,7 +1867,10 @@ def item_digests(item_id: str, owner: Owner) -> list[DigestView]:
     return [digest_view(digest) for digest in kept]
 
 
-@app.post("/api/items/{item_id}/digest", responses=NOT_IN_LIBRARY | UPSTREAM_FAILED | UNREACHABLE)
+@app.post(
+    "/api/items/{item_id}/digest",
+    responses=NOT_IN_LIBRARY | IN_TRASH | UPSTREAM_FAILED | UNREACHABLE,
+)
 def write_digest(
     item_id: str,
     chosen: ChosenStyle,
@@ -1620,15 +1880,45 @@ def write_digest(
 ) -> DigestView:
     # Writes the digest of the item's document in the style chosen with the model chosen, in
     # the owner's reading language, and keeps it in place of the one of that style kept
-    # before. A digest that cannot be written leaves that one as it was.
-    with library_store().library(owner) as library:
-        holding = library.holding(item_id)
+    # before. A digest that cannot be written leaves that one as it was. While the item's 快讯
+    # is written, the lists say so, and the queue of flashes leaves it to this writing.
+    with library_store().read_transaction(owner) as transaction:
+        if chosen.style is DigestStyle.FLASH:
+            Marks(transaction).untrashed(item_id)
+        holding = Library(transaction).holding(item_id)
     model_asked = language_model(answering_with(model, preferences))
-    return digest_view(
-        written_digest(
-            holding, owner, chosen, model_asked, reading_language(preferences.reading_language)
-        )
-    )
+    language = reading_language(preferences.reading_language)
+    if chosen.style is not DigestStyle.FLASH:
+        return digest_view(written_digest(holding, owner, chosen, model_asked, language))
+    with flash_queue().written_for_reader(owner, item_id):
+        return digest_view(written_digest(holding, owner, chosen, model_asked, language))
+
+
+class FlashesAsked(BaseModel):
+    # The items whose flashes a reader asks for, by their ids.
+    model_config = ConfigDict(extra="forbid")
+
+    items: Annotated[list[str], Field(max_length=MOST_FLASHES_ASKED)]
+
+
+@app.get("/api/flashes")
+def item_flashes(
+    owner: Owner,
+    items: Annotated[list[str], Query(max_length=MOST_FLASHES_ASKED, description=ITEMS_NAMED)],
+) -> list[ItemFlash]:
+    # How the flash of each item named stands, in the order named, of those of the owner's
+    # items that are read in; in the trash only previously written flashes are shown.
+    with library_store().read_transaction(owner) as transaction:
+        return flash_queue().states(transaction, items)
+
+
+@app.post("/api/flashes")
+def ask_flashes(asked: FlashesAsked, owner: Owner) -> list[ItemFlash]:
+    # The flash of each item named that holds a document without one, and that neither waits
+    # nor is being written, waits in the queue to be written in the background by the model
+    # that writes the owner's digests, in the owner's reading language; one that failed is
+    # asked for again. Answers how each stands then, as GET does.
+    return flash_queue().ask_for(owner, asked.items)
 
 
 @app.get("/api/items/{item_id}/translation", responses=NOT_IN_LIBRARY)
@@ -1917,6 +2207,7 @@ def note_view(shown: ShownNote) -> NoteView:
             )
             for linked in shown.passages
         ],
+        deleted=shown.deleted,
         made=shown.text.made,
         changed=shown.text.changed,
         pinned=shown.pinned,
@@ -2206,17 +2497,20 @@ def subscription_postings(
     with library_store().read_transaction(owner) as transaction:
         page = Subscriptions(transaction).page(subscription_id, before, limit)
         placed = Folders(transaction).placed()
-    return [posting_view(shown, placed) for shown in page]
+        marked = Marks(transaction).marked()
+    return [posting_view(shown, placed, marked) for shown in page]
 
 
 @subscriptions.post(
     "/api/subscriptions/{subscription_id}/postings/{number}/reading", responses=NOT_IN_LIBRARY
 )
 def read_posting(subscription_id: str, number: PostingNumber, owner: Owner) -> PostingView:
-    # Has the posting read at the reader's word: one that is not admitted, or that waits, is
-    # admitted to the library now, and one whose item's reading failed is read again. One
-    # whose item is being read, or is read, is answered as it stands.
-    return posting_view(poller().read_posting(owner, subscription_id, number), placed_now(owner))
+    # Has the posting read at the reader's word: one that is not admitted, that waits, or whose
+    # item was deleted for good, is admitted to the library now, and one whose item's reading
+    # failed is read again, unless the item is in the trash. One whose item is being read, or is
+    # read, is answered as it stands.
+    shown = poller().read_posting(owner, subscription_id, number)
+    return posting_view(shown, placed_now(owner), marked_now(owner))
 
 
 app.include_router(subscriptions)

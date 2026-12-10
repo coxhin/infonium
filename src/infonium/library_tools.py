@@ -1,11 +1,13 @@
 from typing import Annotated, Any, Self
 
+import sqlalchemy
 from pydantic import BaseModel, Field, StringConstraints, model_validator
 
 from infonium.citing import GivenBlock, given_block, given_json
 from infonium.document import Document, is_recording
 from infonium.language_model import MOST_CALLS_PER_ROUND, Tool
-from infonium.library import Library, LibraryStore, Read
+from infonium.library import Library, LibraryStore, Read, item_table
+from infonium.marks import outside_trash
 from infonium.search import BlockIndex, FoundBy
 
 # The two tools over the library's blocks that a model answering about the whole library is
@@ -194,7 +196,7 @@ def cut(text: str, length: int) -> str:
 
 
 def library_outline(library: Library) -> Outline:
-    items = library.items()
+    items = library.items(outside_trash(item_table.c.id, library.owner))
     read = [(item.id, item.reading) for item in items if isinstance(item.reading, Read)]
     handles = document_handles([reading.document for _, reading in read])
     return Outline(
@@ -259,12 +261,25 @@ class Shelf:
         )
 
     def documents(self, handles: set[str]) -> dict[str, Document]:
-        # The documents that these handles name, by the handle as it was given.
+        # The documents that these handles name, if the items are still in the library.
         named = {handle: source for handle in handles for source in self.outline.named(handle)}
+        if not named:
+            return {}
         with self.store.transaction(self.owner) as transaction:
+            visible = set(
+                transaction.connection.execute(
+                    sqlalchemy.select(item_table.c.id).where(
+                        item_table.c.owner == self.owner,
+                        item_table.c.id.in_(source.item for source in named.values()),
+                        outside_trash(item_table.c.id, self.owner),
+                    )
+                ).scalars()
+            )
             library = Library(transaction)
             return {
-                handle: library.owned_document(source.document) for handle, source in named.items()
+                handle: library.owned_document(source.document)
+                for handle, source in named.items()
+                if source.item in visible
             }
 
     def read_blocks(self, arguments: ReadArguments) -> str:

@@ -87,7 +87,7 @@ const FOLDERS = "folders";
 const REVISIONS = "revisions";
 const NEW = "new";
 const ALL = "all";
-const READ_WORDS = [ALL, "new", "unfiled"] as const;
+const READ_WORDS = [ALL, "new", "later", "unfiled", "archive", "trash"] as const;
 const NOTES_WORDS = ["pinned", "recent", "unfiled", "uncited"] as const;
 const SUBSCRIPTIONS_WORDS = ["failed", "paused", "unfiled"] as const;
 

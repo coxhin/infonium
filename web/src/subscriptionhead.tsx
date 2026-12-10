@@ -1,8 +1,10 @@
 import type { ReactNode, RefObject } from "react";
 import { seeSubscription, type Subscription } from "./client";
+import { ListViewSwitch } from "./flashview";
 import { subscriptionLink } from "./links";
 import { MenuItem, Popup, useToggled } from "./menu";
 import { usePress, type Press } from "./pressing";
+import type { ListView } from "./remembered";
 import { CHECK_NOW, CHECKING, Refusal } from "./subscriptioncontrols";
 import { Moment, toldAhead, toldPast } from "./when";
 import { useWords, type Words } from "./words";
@@ -166,10 +168,12 @@ function CheckLine({ subscription, now }: { subscription: Subscription; now: Dat
   );
 }
 
-// What stands over a subscription's list in the reading space, under its head: how its checks
-// stand, where the reader is to know it, and why a check asked for did not start; how many entries
-// it has and how many of its items are new, or, where the list holds its new items alone, how many
-// those are and the press that lists all of them; and taking its new items for seen.
+// What stands over a subscription's list in the reading space, under its head: the switch between
+// the list's titles and flashes, on a row of its own, so that the subscription's name keeps the
+// head's room; how its checks stand, where the reader is to know it, and why a check asked for did
+// not start; how many entries it has and how many of its items are new, or, where the list holds
+// its new items alone, how many those are and the press that lists all of them; and taking its new
+// items for seen.
 export function SubscriptionHead({
   subscription,
   now,
@@ -178,6 +182,8 @@ export function SubscriptionHead({
   onListAll,
   onSeenAll,
   onSeenAllFocus,
+  view,
+  onChooseView,
 }: {
   subscription: Subscription;
   now: Date;
@@ -189,6 +195,8 @@ export function SubscriptionHead({
   onSeenAll: (subscription: Subscription) => void;
   // The press is gone once nothing is new: where the keyboard goes then.
   onSeenAllFocus: () => void;
+  view: ListView;
+  onChooseView: (view: ListView) => void;
 }) {
   const say = useWords();
   const seeing = usePress();
@@ -205,6 +213,9 @@ export function SubscriptionHead({
 
   return (
     <header className="subscription-head">
+      <div className="subscription-views">
+        <ListViewSwitch view={view} onChoose={onChooseView} />
+      </div>
       <CheckLine subscription={subscription} now={now} />
       <Refusal press={checkPress} doing={NOT_CHECKED} />
       <div className="subscription-controls">

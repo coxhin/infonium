@@ -184,6 +184,7 @@ export function SettingsPage({
                 <SettingsPart group="reading">
                   {parts.readingLanguage}
                   {parts.onOpening}
+                  {parts.autoFlash}
                 </SettingsPart>
               )}
               {shows("models") && <SettingsPart group="models">{parts.models}</SettingsPart>}

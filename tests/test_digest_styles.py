@@ -17,6 +17,7 @@ from infonium import api
 from infonium.anchor import Citation
 from infonium.citing import CITING_RULES, DraftStatement, grounded, numbered_blocks
 from infonium.library import LOCAL_OWNER
+from tests.before_marks import entry_before_marks, note_before_deletions
 from tests.library_before_digest_styles import (
     ANSWERS,
     DATA_FOLDER,
@@ -955,7 +956,11 @@ def as_answered_before(entry: dict[str, Any]) -> dict[str, Any]:
     assert entry[FOLDER_FIELD] is None, (
         f"an item of a library kept before folders is said to be in one: {entry}"
     )
-    return {field: value for field, value in entry.items() if field not in LATER_FIELDS}
+    return {
+        field: value
+        for field, value in entry_before_marks(entry).items()
+        if field not in LATER_FIELDS
+    }
 
 
 def without_speakers(document: dict[str, Any]) -> dict[str, Any]:
@@ -997,9 +1002,8 @@ def test_a_library_kept_before_digest_styles_opens_with_all_else_it_held_as_it_w
         "the notes of a library kept before digest styles are not listed as they were"
     )
     for note, view in answers.note_views.items():
-        assert note_before_pins(answered(app, f"/api/notes/{note}")) == view, (
-            "a note of a library kept before digest styles is not as it was"
-        )
+        now = note_before_deletions(note_before_pins(answered(app, f"/api/notes/{note}")))
+        assert now == view, "a note of a library kept before digest styles is not as it was"
 
 
 def test_the_digests_of_a_library_kept_before_digest_styles_are_overview_digests_as_they_were(

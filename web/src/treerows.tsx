@@ -5,14 +5,21 @@ import { endDrag, startDrag } from "./dragging";
 import { FolderNameField, type NameDone } from "./foldername";
 import { openingAt, openingOfContextMenu, type Opening } from "./menu";
 import { RowMenu } from "./rowmenu";
-import { FIXED_NAMES, NEW_ITEMS, keyOf } from "./sidebarselection";
+import { FIXED_NAMES, NEW_ITEMS, keyOf, type FixedKind } from "./sidebarselection";
 import { Sign } from "./signs";
 import { stateWord } from "./subscriptions";
 import { useWords, type Say, type Words } from "./words";
 
 // The rows of the sidebar's tree, each drawn again only when its own values change: the fixed
-// entries, in the order they stand; a folder, with the subscriptions under it; a subscription.
-export const FIXED = [{ kind: "all" }, { kind: "new" }, { kind: "unfiled" }] as const;
+// entries above the folders and those under them, each in the order they stand; a folder, with
+// the subscriptions under it; a subscription.
+export const FIXED = [
+  { kind: "all" },
+  { kind: "new" },
+  { kind: "later" },
+  { kind: "unfiled" },
+] as const;
+export const TAIL = [{ kind: "archive" }, { kind: "trash" }] as const;
 // The ids of the subscriptions a folder holds, as one value a row compares cheaply.
 export const ID_SEPARATOR = " ";
 
@@ -33,10 +40,22 @@ const FOLDER_ACTIONS: Words<(name: string) => string> = {
   en: (name) => `Actions for folder “${name}”`,
 };
 
-// What a screen reader hears of a row: its name, how it stands, and its count of new items. A
-// folder is named by its own row alone, not by the subscriptions under it.
-function heardName(name: string, fresh: number, word: string | undefined, say: Say): string {
-  return [name, word, fresh > 0 ? say(NEW_ITEMS)(fresh) : undefined]
+// The count of the items marked later, which are not new for being so.
+const MARKED_ITEMS: Words<(count: number) => string> = {
+  zh: (count) => `${count} 篇`,
+  en: (count) => (count === 1 ? "1 item" : `${count} items`),
+};
+
+// What a screen reader hears of a row: its name, how it stands, and its count of new items, or
+// of 稍后读's items. A folder is named by its own row alone, not by the subscriptions under it.
+function heardName(
+  name: string,
+  fresh: number,
+  word: string | undefined,
+  say: Say,
+  counted: Words<(count: number) => string> = NEW_ITEMS,
+): string {
+  return [name, word, fresh > 0 ? say(counted)(fresh) : undefined]
     .filter((part) => part !== undefined)
     .join(say(PARTS_APART));
 }
@@ -81,13 +100,21 @@ function RowMenuButton({
   );
 }
 
-// A row's count of new items, which a screen reader hears in the row's name.
-function RowCount({ count }: { count: number }) {
-  return count > 0 ? (
+// A row's count of new items, which a screen reader hears in the row's name; 稍后读's count of
+// its items is told quietly, as what stands beside a row's name is, for they are not new.
+function RowCount({ count, quiet = false }: { count: number; quiet?: boolean }) {
+  if (count === 0) {
+    return null;
+  }
+  return quiet ? (
+    <small className="marked-count" aria-hidden="true">
+      {count}
+    </small>
+  ) : (
     <span className="new-count" aria-hidden="true">
       {count}
     </span>
-  ) : null;
+  );
 }
 
 // A row of the tree: a sign of what it is, a name and what stands beside that; an item that takes
@@ -165,6 +192,13 @@ function TreeRow({
   );
 }
 
+// The class of a fixed row: the last above the folders is ruled off from them, and the first
+// under them stands apart.
+const FIXED_CLASSES: Partial<Record<FixedKind, string>> = {
+  unfiled: "fixed last-fixed",
+  archive: "fixed first-tail",
+};
+
 export const FixedRow = memo(function FixedRow({
   kind,
   fresh,
@@ -172,7 +206,8 @@ export const FixedRow = memo(function FixedRow({
   tabbable,
   actions,
 }: {
-  kind: (typeof FIXED)[number]["kind"];
+  kind: FixedKind;
+  // Its count: of new items, or of 稍后读's items.
   fresh: number;
   selected: boolean;
   tabbable: boolean;
@@ -180,20 +215,21 @@ export const FixedRow = memo(function FixedRow({
 }) {
   const say = useWords();
   const name = say(FIXED_NAMES[kind]);
+  const marked = kind === "later";
   return (
     <TreeRow
       rowKey={kind}
       level={1}
-      heard={heardName(name, fresh, undefined, say)}
+      heard={heardName(name, fresh, undefined, say, marked ? MARKED_ITEMS : NEW_ITEMS)}
       selected={selected}
       tabbable={tabbable}
-      className={kind === "unfiled" ? "fixed last-fixed" : "fixed"}
+      className={FIXED_CLASSES[kind] ?? "fixed"}
       menu={false}
       actions={actions}
     >
       <Sign of={kind} />
       <span className="name">{name}</span>
-      <RowCount count={fresh} />
+      <RowCount count={fresh} quiet={marked} />
       <span className="row-menu-room" />
     </TreeRow>
   );
