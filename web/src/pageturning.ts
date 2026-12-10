@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, type RefObject } from "react";
+import type { ZoomPoint } from "./readingzoom";
 import { scrollerOf, uncovered } from "./scrolling";
-import { useWheelZoom, useZoom } from "./zoom";
+import { useReaderZoomInput, useZoom } from "./zoom";
 
 // Where the reader stands in the pages of a PDF, how the pages are turned to a place, and how
 // the place is kept while the pages are zoomed. The pages are the viewer's children, one for
@@ -47,18 +48,18 @@ function markSideways(viewer: HTMLElement): void {
 // point as parts of its width and height, and where the pointer was in the window.
 type Pin = { page: number; x: number; y: number; clientX: number; clientY: number };
 
-function pinOf(viewer: Element, event: WheelEvent): Pin | undefined {
+function pinOf(viewer: Element, point: ZoomPoint): Pin | undefined {
   const pages = [...viewer.children];
-  const page = pages.findIndex((shown) => shown.getBoundingClientRect().bottom > event.clientY);
+  const page = pages.findIndex((shown) => shown.getBoundingClientRect().bottom > point.clientY);
   const place = pages[page]?.getBoundingClientRect();
   return place === undefined
     ? undefined
     : {
         page,
-        x: (event.clientX - place.left) / place.width,
-        y: (event.clientY - place.top) / place.height,
-        clientX: event.clientX,
-        clientY: event.clientY,
+        x: (point.clientX - place.left) / place.width,
+        y: (point.clientY - place.top) / place.height,
+        clientX: point.clientX,
+        clientY: point.clientY,
       };
 }
 
@@ -105,12 +106,12 @@ export function usePagesZoom(
   }, [viewer, onTurned]);
 
   const zooming = useCallback(
-    (event: WheelEvent) => {
-      pinned.current = viewer.current === null ? undefined : pinOf(viewer.current, event);
+    (point: ZoomPoint) => {
+      pinned.current = viewer.current === null ? undefined : pinOf(viewer.current, point);
     },
     [viewer],
   );
-  useWheelZoom(viewer, "pages", zooming);
+  useReaderZoomInput(viewer, "pages", zooming);
 
   useEffect(() => {
     const shown = viewer.current;

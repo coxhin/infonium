@@ -21,6 +21,7 @@ export function placeToKeep(
   page: Document,
   holders: string,
   pointed: Element | null,
+  at = 0,
 ): Place | undefined {
   const shown = page.documentElement.clientHeight;
   const place = pointed === null ? undefined : placeOf(pointed);
@@ -30,7 +31,7 @@ export function placeToKeep(
   }
   for (const element of page.querySelectorAll(holders)) {
     const held = placeOf(element);
-    if (held.height > 0 && held.top + held.height > 0) {
+    if (held.height > 0 && held.top + held.height > at) {
       return held;
     }
   }
@@ -38,14 +39,18 @@ export function placeToKeep(
 }
 
 // Changes the page and keeps the reader where they were: the element whose place is kept is
-// put back where it stood, as large a share of it above the frame's top as before, as near as
-// its changed height allows.
-export function keepingPlace(before: Place | undefined, view: Window, change: () => void): void {
+// put back where it stood, with the same share of it above the point being kept.
+export function keepingPlace(
+  before: Place | undefined,
+  view: Window,
+  change: () => void,
+  at = 0,
+): void {
   change();
   if (before === undefined || !before.element.isConnected) {
     return;
   }
-  const share = before.height > 0 ? Math.min(1, Math.max(0, -before.top / before.height)) : 0;
+  const share = before.height > 0 ? Math.min(1, Math.max(0, (at - before.top) / before.height)) : 0;
   const after = placeOf(before.element);
   const shift = after.top + share * after.height - (before.top + share * before.height);
   if (Math.abs(shift) >= 1) {

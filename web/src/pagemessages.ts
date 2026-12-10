@@ -1,6 +1,7 @@
 import type { Block, Mark, PageBlocks } from "./client";
 import { READER_INPUT, type ReaderInput } from "./hearing";
 import type { Marked } from "./marking";
+import type { ZoomPoint } from "./readingzoom";
 import type { Setting } from "./setting";
 
 // What the reader and the agent of a kept page say to each other. The page stands in a frame of
@@ -76,11 +77,13 @@ export const STATE_PARTS: readonly StatePart[] = [
 ];
 
 // What the reader tells the page: a change of what it shows, each change by a number of its own;
+// a pinch over the frame that the browser delivered to the reader;
 // to take where the reader stands, to put them back there, and that the keeping is over; to let go
 // of the selection; and that the reader has moved in the app, which ends the following of a
 // passage.
 export const TO_PAGE = {
   state: "state",
+  zoom: "zoom",
   stand: "stand",
   putBack: "put-back",
   stood: "stood",
@@ -90,6 +93,7 @@ export const TO_PAGE = {
 export type StateChange = { kind: typeof TO_PAGE.state; number: number } & Partial<PageState>;
 export type ToPage =
   | StateChange
+  | { kind: typeof TO_PAGE.zoom; factor: number; point: ZoomPoint; continuing: boolean }
   | { kind: typeof TO_PAGE.stand }
   | { kind: typeof TO_PAGE.putBack }
   | { kind: typeof TO_PAGE.stood }
@@ -234,6 +238,22 @@ export function toldByReader(data: unknown): ToPage | undefined {
         ([part, shape]) => !(part in data) || shape(data[part]),
       );
       return shaped && isCount(data.number) ? (data as StateChange) : undefined;
+    }
+    case TO_PAGE.zoom: {
+      const { factor, point, continuing } = data;
+      return isMeasure(factor) &&
+        factor > 0 &&
+        isFields(point) &&
+        isMeasure(point.clientX) &&
+        isMeasure(point.clientY) &&
+        typeof continuing === "boolean"
+        ? {
+            kind: data.kind,
+            factor,
+            point: { clientX: point.clientX, clientY: point.clientY },
+            continuing,
+          }
+        : undefined;
     }
     case TO_PAGE.stand:
     case TO_PAGE.putBack:

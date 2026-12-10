@@ -177,6 +177,7 @@
    follow while it does, and only over them, as the list of pages is a layer of its own under
    the reader's head. */
 .pages {
+  touch-action: pan-x pan-y;
   isolation: isolate;
 }
 

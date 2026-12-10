@@ -19,6 +19,7 @@
 	];
 	var TO_PAGE = {
 		state: "state",
+		zoom: "zoom",
 		stand: "stand",
 		putBack: "put-back",
 		stood: "stood",
@@ -42,6 +43,9 @@
 	function isCount(value) {
 		return Number.isSafeInteger(value) && value >= 0;
 	}
+	function isMeasure(value) {
+		return typeof value === "number" && Number.isFinite(value);
+	}
 	function isAnswer(data) {
 		return isFields(data) && data.kind === "infonium-page-answer";
 	}
@@ -57,6 +61,18 @@
 		if (!isFields(data)) return;
 		switch (data.kind) {
 			case TO_PAGE.state: return Object.entries(PART_SHAPES).every(([part, shape]) => !(part in data) || shape(data[part])) && isCount(data.number) ? data : void 0;
+			case TO_PAGE.zoom: {
+				const { factor, point, continuing } = data;
+				return isMeasure(factor) && factor > 0 && isFields(point) && isMeasure(point.clientX) && isMeasure(point.clientY) && typeof continuing === "boolean" ? {
+					kind: data.kind,
+					factor,
+					point: {
+						clientX: point.clientX,
+						clientY: point.clientY
+					},
+					continuing
+				} : void 0;
+			}
 			case TO_PAGE.stand:
 			case TO_PAGE.putBack:
 			case TO_PAGE.stood:
@@ -64,6 +80,123 @@
 			case TO_PAGE.moved: return { kind: data.kind };
 			default: return;
 		}
+	}
+	// src/readingzoom.ts
+	var LEAST_ZOOM = .5;
+	function clamped(zoom) {
+		return Math.min(3, Math.max(LEAST_ZOOM, zoom));
+	}
+	function boundedZoom(zoom) {
+		return Math.round(clamped(zoom) * 100) / 100;
+	}
+	function applyingZoom(read, apply) {
+		let last;
+		return (factor, point, continuing) => {
+			const current = read();
+			const exact = clamped((continuing && last?.shown === current ? last.exact : current) * factor);
+			const shown = boundedZoom(exact);
+			last = {
+				exact,
+				shown
+			};
+			if (shown !== current) apply(shown, point);
+		};
+	}
+	var PINCH_RATE = .01;
+	var LARGEST_TURN = 20;
+	var LINE_PIXELS = 16;
+	var GESTURE_GAP = 300;
+	function touchPinch(event, target) {
+		const [first, second] = Array.from(event.touches).filter((touch) => touch.target instanceof Node && target.contains(touch.target));
+		if (first === void 0 || second === void 0) return;
+		return {
+			clientX: (first.clientX + second.clientX) / 2,
+			clientY: (first.clientY + second.clientY) / 2,
+			distance: Math.hypot(first.clientX - second.clientX, first.clientY - second.clientY)
+		};
+	}
+	function listenForZoom(target, zoomBy, inputs, accepts = () => true) {
+		const listening = new AbortController();
+		const options = {
+			capture: true,
+			passive: false,
+			signal: listening.signal
+		};
+		let prior;
+		let wheeledAt = -Infinity;
+		let distance = 0;
+		let webKitScale;
+		let webKitUsesTouch = false;
+		const zoom = (input, factor, point) => {
+			zoomBy(factor, point, prior === input);
+			prior = input;
+		};
+		const wheeled = (input) => {
+			const event = input;
+			if (!event.ctrlKey || !accepts(event)) return;
+			event.preventDefault();
+			if (distance > 0 || webKitScale !== void 0) return;
+			const pixels = event.deltaMode === WheelEvent.DOM_DELTA_LINE ? event.deltaY * LINE_PIXELS : event.deltaY;
+			const turn = Math.min(LARGEST_TURN, Math.max(-20, pixels));
+			if (event.timeStamp - wheeledAt > GESTURE_GAP) prior = void 0;
+			wheeledAt = event.timeStamp;
+			zoom("wheel", Math.exp(-turn * PINCH_RATE), event);
+		};
+		target.addEventListener("wheel", wheeled, options);
+		if (inputs === "all" && target instanceof Node) {
+			const resetTouch = () => {
+				distance = 0;
+				if (prior === "touch") prior = void 0;
+			};
+			const touched = (input) => {
+				const event = input;
+				const pinch = touchPinch(event, target);
+				if (pinch === void 0) {
+					resetTouch();
+					return;
+				}
+				event.preventDefault();
+				webKitUsesTouch = true;
+				if (distance > 0 && pinch.distance > 0) zoom("touch", pinch.distance / distance, pinch);
+				distance = pinch.distance;
+			};
+			target.addEventListener("touchstart", (event) => {
+				resetTouch();
+				touched(event);
+			}, options);
+			target.addEventListener("touchmove", touched, options);
+			target.addEventListener("touchend", resetTouch, options);
+			target.addEventListener("touchcancel", resetTouch, options);
+		}
+		if (inputs !== "wheel") {
+			const gestureStarted = (event) => {
+				if (accepts(event)) {
+					event.preventDefault();
+					webKitUsesTouch = distance > 0;
+					webKitScale = 1;
+					prior = void 0;
+				}
+			};
+			const gestureChanged = (event) => {
+				if (webKitScale === void 0) return;
+				event.preventDefault();
+				const gesture = event;
+				if (!webKitUsesTouch && Number.isFinite(gesture.scale) && gesture.scale > 0) {
+					zoom("gesture", gesture.scale / webKitScale, gesture);
+					webKitScale = gesture.scale;
+				}
+			};
+			const gestureEnded = (event) => {
+				if (webKitScale !== void 0) {
+					event.preventDefault();
+					webKitScale = void 0;
+				}
+			};
+			target.addEventListener("gesturestart", gestureStarted, options);
+			target.addEventListener("gesturechange", gestureChanged, options);
+			target.addEventListener("gestureend", gestureEnded, options);
+		}
+		return () => listening.abort();
 	}
 	// src/standing.ts
 	var SAME = 1;
@@ -1430,19 +1563,19 @@ a, a * {
 			height: place.height
 		};
 	}
-	function placeToKeep(page, holders, pointed) {
+	function placeToKeep(page, holders, pointed, at = 0) {
 		const shown = page.documentElement.clientHeight;
 		const place = pointed === null ? void 0 : placeOf(pointed);
 		if (place !== void 0 && place.top + place.height > 0 && place.top < shown && place.height > 0) return place;
 		for (const element of page.querySelectorAll(holders)) {
 			const held = placeOf(element);
-			if (held.height > 0 && held.top + held.height > 0) return held;
+			if (held.height > 0 && held.top + held.height > at) return held;
 		}
 	}
-	function keepingPlace(before, view, change) {
+	function keepingPlace(before, view, change, at = 0) {
 		change();
 		if (before === void 0 || !before.element.isConnected) return;
-		const share = before.height > 0 ? Math.min(1, Math.max(0, -before.top / before.height)) : 0;
+		const share = before.height > 0 ? Math.min(1, Math.max(0, (at - before.top) / before.height)) : 0;
 		const after = placeOf(before.element);
 		const shift = after.top + share * after.height - (before.top + share * before.height);
 		if (Math.abs(shift) >= 1) view.scrollBy({
@@ -1547,6 +1680,7 @@ a, a * {
 	var shownAct;
 	var kept;
 	var keeping;
+	var zoomFromInput;
 	function tell(message) {
 		port?.postMessage(message);
 	}
@@ -1646,6 +1780,30 @@ a, a * {
 		if (page.readyState !== LOADED) view.addEventListener("load", relaid, { once: true });
 		page.addEventListener("toggle", relaid, true);
 		view.addEventListener("resize", relaid);
+		return relaid;
+	}
+	function zoomPage(now, relaid) {
+		const body = page.body;
+		if (body === null) return;
+		page.documentElement.style.setProperty("touch-action", "pan-x pan-y", "important");
+		const originalZoom = body.style.getPropertyValue("zoom");
+		const originalPriority = body.style.getPropertyPriority("zoom");
+		let natural = 1;
+		let zoom = 1;
+		zoomFromInput = applyingZoom(() => zoom, (next, point) => {
+			if (state.view?.onShow !== true) return;
+			stopKeeping();
+			if (now.following.leave()) tell({ kind: TO_READER.unfollowed });
+			if (zoom === 1) natural = parseFloat(view.getComputedStyle(body).zoom) || 1;
+			const at = Math.max(0, Math.min(point.clientY, view.innerHeight));
+			keepingPlace(placeToKeep(page, holders?.selector ?? "", null, at), view, () => {
+				if (next === 1) body.style.setProperty("zoom", originalZoom, originalPriority);
+				else body.style.setProperty("zoom", String(natural * next), "important");
+			}, at);
+			zoom = next;
+			relaid();
+		});
+		listenForZoom(page, zoomFromInput, "all");
 	}
 	function canvasKept(now) {
 		const paint = () => now.writtenPage.paintCanvas();
@@ -1679,7 +1837,7 @@ a, a * {
 			}),
 			following: new PassageFollowing(view, roomNow, () => tell({ kind: TO_READER.unfollowed }))
 		};
-		relaidOut(now);
+		zoomPage(now, relaidOut(now));
 		canvasKept(now);
 		return now;
 	}
@@ -1761,6 +1919,9 @@ a, a * {
 		switch (told?.kind) {
 			case TO_PAGE.state:
 				take(told);
+				break;
+			case TO_PAGE.zoom:
+				zoomFromInput?.(told.factor, told.point, told.continuing);
 				break;
 			case TO_PAGE.stand:
 				tell({

@@ -22,6 +22,7 @@ import {
   type ToPage,
   type WrittenBlock,
 } from "./pagemessages";
+import { listenForZoom } from "./readingzoom";
 import type { Standing } from "./standing";
 import { SEGMENT_GAP } from "./translated";
 
@@ -321,6 +322,33 @@ export class PageTalk {
       };
       this.standingAnswered = answered;
     });
+  }
+
+  // Some browsers deliver a touchpad pinch over a sealed frame to the outer window.
+  listenForFrameZoom(): () => void {
+    return listenForZoom(
+      window,
+      (factor, point, continuing) => {
+        const frame = this.frame;
+        if (frame !== null) {
+          const box = frame.getBoundingClientRect();
+          this.post({
+            kind: TO_PAGE.zoom,
+            factor,
+            point: {
+              clientX: point.clientX - box.left - frame.clientLeft,
+              clientY: point.clientY - box.top - frame.clientTop,
+            },
+            continuing,
+          });
+        }
+      },
+      "trackpad",
+      (point) =>
+        this.port !== undefined &&
+        this.frame !== null &&
+        document.elementFromPoint(point.clientX, point.clientY) === this.frame,
+    );
   }
 
   private post(message: ToPage): void {

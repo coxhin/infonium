@@ -243,6 +243,11 @@ export function WebpageView({
     return () => talk.end();
   }, [talk]);
 
+  useEffect(
+    () => (onShow && revealed ? talk.listenForFrameZoom() : undefined),
+    [talk, onShow, revealed, address],
+  );
+
   // Each address the frame is given is a new page asked for, whose agent says hello anew.
   useLayoutEffect(() => {
     if (address !== undefined && failure === undefined && frame.current !== null) {

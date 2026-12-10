@@ -28,7 +28,7 @@ import {
 } from "./translated";
 import type { TranslationState } from "./translation";
 import { useWords, wordsNow, type Words } from "./words";
-import { useWheelZoom, useZoom } from "./zoom";
+import { useReaderZoomInput, useZoom } from "./zoom";
 
 const DOCUMENT_ATTRIBUTE = "data-document";
 const NONE_LEFT_OUT: ReadonlySet<number> = new Set();
@@ -133,7 +133,7 @@ export function Reader({
   // The text is zoomed as a whole, by the control under Aa in the reader's bar, or by a pinch or
   // the wheel with Ctrl held over it; the browser keeps the words at the top where they were.
   const zoom = useZoom("text");
-  useWheelZoom(article, "text", undefined);
+  useReaderZoomInput(article, "text", undefined);
   // The passage glowing in this document goes when the document leaves the page. React runs
   // this before the effects of a reader that takes its place, so the passage that reader is
   // opened for glows.

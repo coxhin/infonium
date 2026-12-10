@@ -243,6 +243,37 @@ def read_pdf(app: App, standin_pdf_engine: Callable[..., Path]) -> str:
     return str(entry["id"])
 
 
+@pytest.mark.chrome
+@pytest.mark.enable_socket
+def test_in_chrome_a_phone_pinch_zooms_the_pdf_without_zooming_the_reader(
+    app: App, built: Path, chrome: Path, standin_pdf_engine: Callable[..., Path]
+) -> None:
+    item = read_pdf(app, standin_pdf_engine)
+    with listening(app_and_service(built), APP_PORT) as base, sync_playwright() as playwright:
+        browser = playwright.chromium.launch(executable_path=chrome, chromium_sandbox=True)
+        page = browser.new_page(viewport=PHONE, is_mobile=True, has_touch=True)
+        page.goto(f"{base}/#/items/{item}")
+        canvas = page.locator("main .page:not([hidden]) canvas").first
+        canvas.wait_for()
+        box = canvas.bounding_box()
+        assert box is not None
+        session = page.context.new_cdp_session(page)
+        session.send(
+            "Input.synthesizePinchGesture",
+            {
+                "x": int(box["x"] + box["width"] / 2),
+                "y": int(box["y"] + min(box["height"], PHONE["height"] - box["y"]) / 2),
+                "scaleFactor": 1.6,
+                "gestureSourceType": "touch",
+            },
+        )
+        page.wait_for_function(
+            "() => Number(document.querySelector('.pages').style.getPropertyValue('--zoom')) > 1.2"
+        )
+        assert page.evaluate("() => visualViewport.scale") == 1
+        browser.close()
+
+
 def keeps_every_place(browser: Browser, base: str, essay: str, pdf: str) -> None:
     for size in (WINDOW, PHONE):
         keeps_the_texts_place(browser.new_page(), base, essay, size)

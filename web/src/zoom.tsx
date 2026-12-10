@@ -1,5 +1,15 @@
-import { useEffect, useRef, useSyncExternalStore, type RefObject } from "react";
+import { useEffect, useSyncExternalStore, type RefObject } from "react";
 import { kept, type Kept } from "./browserkeeping";
+import {
+  applyingZoom,
+  boundedZoom,
+  LEAST_ZOOM,
+  listenForZoom,
+  MOST_ZOOM,
+  NATURAL_ZOOM,
+  PERCENT,
+  type ZoomPoint,
+} from "./readingzoom";
 import { useWords, type Words } from "./words";
 import "./zoom.css";
 
@@ -11,22 +21,6 @@ export type ZoomKind = "pages" | "text";
 
 // The steps the buttons go by, and the bounds a pinch or the wheel goes within.
 const STEPS = [0.5, 0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3];
-const LEAST = 0.5;
-const MOST = 3;
-const NATURAL = 1;
-// How much a pinch, or a turn of the wheel with Ctrl held, zooms by. Chrome tells a pinch as
-// such turns whose pixels add up to 100 times the natural logarithm of the fingers' scale, so
-// at this rate the pages follow the fingers. A turn counts for no more than a step of this many
-// pixels, so that a notch of a wheel, 100 pixels, zooms by about a fifth, not by e. A turn told
-// in lines is taken at this many pixels a line.
-const PINCH_RATE = 0.01;
-const LARGEST_TURN = 20;
-const LINE_PIXELS = 16;
-// Turns this many milliseconds apart or closer are one gesture, which zooms from where the
-// last turn left it, unrounded: turns too small to change the zoom by a whole percent add up.
-const GESTURE_GAP = 300;
-// A zoom is kept to whole percents.
-export const PERCENT = 100;
 // The shown zoom is near enough a step to count as on it.
 const NEAR_STEP = 0.005;
 
@@ -69,13 +63,9 @@ const listeners = new Set<() => void>();
 // Where the browser keeps each zoom, which is the device's: it stays when an account signs out.
 const KEPT_ZOOMS: Record<ZoomKind, Kept> = { pages: kept("zoom.pages"), text: kept("zoom.text") };
 
-function bounded(zoom: number): number {
-  return Math.round(Math.min(MOST, Math.max(LEAST, zoom)) * PERCENT) / PERCENT;
-}
-
 function storedZoom(kind: ZoomKind): number {
   const value = Number(KEPT_ZOOMS[kind].read());
-  return Number.isFinite(value) && value > 0 ? bounded(value) : NATURAL;
+  return Number.isFinite(value) && value > 0 ? boundedZoom(value) : NATURAL_ZOOM;
 }
 
 // Another window of the app that changes a zoom changes it here too.
@@ -89,7 +79,7 @@ function onZoomChange(notify: () => void): () => void {
 }
 
 export function chooseZoom(kind: ZoomKind, zoom: number): void {
-  KEPT_ZOOMS[kind].keep(String(bounded(zoom)));
+  KEPT_ZOOMS[kind].keep(String(boundedZoom(zoom)));
   listeners.forEach((notify) => notify());
 }
 
@@ -102,45 +92,31 @@ function stepped(zoom: number, up: boolean): number {
   const next = up
     ? STEPS.find((step) => step > zoom + NEAR_STEP)
     : [...STEPS].reverse().find((step) => step < zoom - NEAR_STEP);
-  return next ?? (up ? MOST : LEAST);
+  return next ?? (up ? MOST_ZOOM : LEAST_ZOOM);
 }
 
-// Ctrl held with the wheel, or a pinch, which the browser tells as the same, zooms what the
-// element shows, and not the window; the zoom it comes to is told first, with the event, to
-// whoever keeps a place still while it changes.
-export function useWheelZoom(
+// Tell whoever keeps a place still where the gesture is centred before applying the zoom.
+export function useReaderZoomInput(
   element: RefObject<HTMLElement | null>,
   kind: ZoomKind,
-  onZooming: ((event: WheelEvent) => void) | undefined,
+  onZooming: ((point: ZoomPoint) => void) | undefined,
 ): void {
-  const gesture = useRef<{ zoom: number; at: number }>(undefined);
   useEffect(() => {
     const shown = element.current;
     if (shown === null) {
       return;
     }
-    const wheeled = (event: WheelEvent) => {
-      if (!event.ctrlKey) {
-        return;
-      }
-      event.preventDefault();
-      const last = gesture.current;
-      const from =
-        last !== undefined && event.timeStamp - last.at <= GESTURE_GAP
-          ? last.zoom
-          : storedZoom(kind);
-      const pixels =
-        event.deltaMode === WheelEvent.DOM_DELTA_LINE ? event.deltaY * LINE_PIXELS : event.deltaY;
-      const turn = Math.min(LARGEST_TURN, Math.max(-LARGEST_TURN, pixels));
-      const zoom = Math.min(MOST, Math.max(LEAST, from * Math.exp(-turn * PINCH_RATE)));
-      gesture.current = { zoom, at: event.timeStamp };
-      if (bounded(zoom) !== storedZoom(kind)) {
-        onZooming?.(event);
-        chooseZoom(kind, zoom);
-      }
-    };
-    shown.addEventListener("wheel", wheeled, { passive: false });
-    return () => shown.removeEventListener("wheel", wheeled);
+    return listenForZoom(
+      shown,
+      applyingZoom(
+        () => storedZoom(kind),
+        (zoom, point) => {
+          onZooming?.(point);
+          chooseZoom(kind, zoom);
+        },
+      ),
+      kind === "pages" ? "all" : "wheel",
+    );
   }, [element, kind, onZooming]);
 }
 
@@ -161,7 +137,7 @@ export function ZoomControl({ kind }: { kind: ZoomKind }) {
           type="button"
           className="icon"
           onClick={() => chooseZoom(kind, stepped(zoom, false))}
-          aria-disabled={zoom <= LEAST}
+          aria-disabled={zoom <= LEAST_ZOOM}
           aria-label={say(SMALLER)(zoomed)}
           title={say(SMALLER_HINT)(zoomed)}
         >
@@ -170,7 +146,7 @@ export function ZoomControl({ kind }: { kind: ZoomKind }) {
         <button
           type="button"
           className="zoom-value quiet"
-          onClick={() => chooseZoom(kind, NATURAL)}
+          onClick={() => chooseZoom(kind, NATURAL_ZOOM)}
           title={say(NATURAL_SIZE)(zoomed)}
           aria-label={say(AT_PERCENT)(zoomed, percent)}
         >
@@ -180,7 +156,7 @@ export function ZoomControl({ kind }: { kind: ZoomKind }) {
           type="button"
           className="icon"
           onClick={() => chooseZoom(kind, stepped(zoom, true))}
-          aria-disabled={zoom >= MOST}
+          aria-disabled={zoom >= MOST_ZOOM}
           aria-label={say(LARGER)(zoomed)}
           title={say(LARGER_HINT)(zoomed)}
         >

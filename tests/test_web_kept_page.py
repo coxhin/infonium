@@ -176,6 +176,96 @@ def kept_frame(page: Page) -> Frame:
     return frame
 
 
+@pytest.mark.chrome
+@pytest.mark.enable_socket
+@pytest.mark.parametrize("source", ["touch", "mouse"])
+def test_in_chrome_a_pinch_zooms_the_kept_page_inside_its_frame(
+    app: App, built: Path, chrome: Path, source: Literal["touch", "mouse"]
+) -> None:
+    item = app.read_page("kept-article", ARTICLE_PAGE.encode())
+    with listening(app_and_service(built), APP_PORT) as base, chrome_browser(chrome) as browser:
+        mobile = source == "touch"
+        viewport = ViewportSize(width=393, height=852) if mobile else WINDOW
+        page = browser.new_page(
+            viewport=viewport,
+            is_mobile=mobile,
+            has_touch=mobile,
+        )
+        opened_original(page, base, item)
+        frame = kept_frame(page)
+        inner = page.locator("iframe.webpage-frame")
+        box = inner.bounding_box()
+        assert box is not None
+        x = int(box["x"] + box["width"] / 2)
+        y = int(box["y"] + min(box["height"], viewport["height"]) / 3)
+        size = frame.locator("article p").first.evaluate("p => p.getBoundingClientRect().height")
+        page.mouse.move(x, y)
+        session = page.context.new_cdp_session(page)
+
+        def pinch(scale: float) -> None:
+            session.send(
+                "Input.synthesizePinchGesture",
+                {
+                    "x": x,
+                    "y": y,
+                    "scaleFactor": scale,
+                    "gestureSourceType": source,
+                },
+            )
+
+        pinch(1.6)
+        frame.wait_for_function("() => Number(getComputedStyle(document.body).zoom) > 1.2")
+        assert (
+            frame.locator("article p").first.evaluate("p => p.getBoundingClientRect().height")
+            > size
+        )
+        assert page.evaluate("() => visualViewport.scale") == 1
+        assert inner.bounding_box() == box
+        pinch(0.5)
+        frame.wait_for_function("() => Number(getComputedStyle(document.body).zoom) < 1")
+        assert page.evaluate("() => visualViewport.scale") == 1
+        frame.evaluate("() => scrollTo(0, 0)")
+        if mobile:
+            for offset in range(0, 126, 25):
+                session.send(
+                    "Input.dispatchTouchEvent",
+                    {
+                        "type": "touchStart" if offset == 0 else "touchMove",
+                        "touchPoints": [{"x": x, "y": y - offset}],
+                    },
+                )
+            session.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
+        else:
+            page.mouse.wheel(0, 250)
+        frame.wait_for_function("() => scrollY > 0")
+
+
+@pytest.mark.webkit
+@pytest.mark.enable_socket
+def test_in_safaris_engine_a_gesture_zooms_the_kept_page_inside_its_frame(
+    app: App, built: Path, webkit: Browser
+) -> None:
+    item = app.read_page("kept-article", ARTICLE_PAGE.encode())
+    with listening(app_and_service(built), APP_PORT) as base:
+        page = webkit.new_page(viewport=WINDOW)
+        opened_original(page, base, item)
+        frame = kept_frame(page)
+        cancelled = frame.evaluate("""() => {
+          const target = document.querySelector('article p');
+          return [['gesturestart', 1], ['gesturechange', 1.5], ['gestureend', 1.5]]
+            .every(([type, scale]) => {
+              const event = new MouseEvent(type, {
+                bubbles: true, cancelable: true, clientX: 100, clientY: 100,
+              });
+              Object.defineProperty(event, 'scale', { value: scale });
+              return !target.dispatchEvent(event);
+            });
+        }""")
+        assert cancelled
+        assert frame.evaluate("() => Number(getComputedStyle(document.body).zoom)") == 1.5
+        assert page.evaluate("() => visualViewport.scale") == 1
+
+
 def block_texts(app: App, item: str) -> list[str]:
     document = app.client.get(f"/api/items/{item}/document").json()
     return [str(block["text"]) for block in document["blocks"]]

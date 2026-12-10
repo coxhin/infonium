@@ -123,6 +123,8 @@ Under Aa (显示与翻译) in the reader's bar, 翻译模型 chooses the model a
 
 Under Aa, − 100% + makes what the reader shows smaller or larger, apart from the rest of the window: a PDF's pages by their width, and the text as a whole. The two keep a zoom each, from one source to the next; pressing the percentage returns to 100%. Pinching on a touchpad over the pages or the text zooms them as far as the fingers go, and so does holding Ctrl while turning the wheel, a notch by about a fifth; the pages zoom around the place under the pointer. Pages zoomed wider than the column scroll sideways inside it. Once the zoom stands still, a page zoomed in past the drawing it has is drawn again at its new size, so that its print stays sharp, and a translation over the pages is set again for their new width, as on a page made narrower or wider.
 
+In 原件, pinch over the content on a touchscreen or a touchpad to zoom a web page or a PDF within the reader. A kept web page reflows at its new size and keeps its zoom while it stays open. Ctrl and the wheel zoom it too.
+
 ### Links in a PDF
 
 The links of a PDF's pages work as in a PDF reader. One to a place of the paper, as a citation, a figure, a table or a section, turns the pages there, and ↩ at the foot of the pages returns to where you were. One to an address on the web opens it in a new tab. A link shows when the pointer is on it. Over a translation set on the page, the translation's words carry the links: a citation, a year or an address where the translation keeps them, and a label such as "Figure 3" where it gives it as 图 3.

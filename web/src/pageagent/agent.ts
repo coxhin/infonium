@@ -15,6 +15,7 @@ import {
   type StatePart,
   type ToReader,
 } from "../pagemessages";
+import { applyingZoom, listenForZoom, NATURAL_ZOOM, type ZoomBy } from "../readingzoom";
 import { standingInText, standsHeld, type Standing } from "../standing";
 import { PageHighlights } from "./pagehighlights";
 import { PageSelection, type Selectable } from "./pageselection";
@@ -81,6 +82,7 @@ let shownAct: number | undefined;
 // Where the reader stood when the reader last asked, and what ends the keeping of that place.
 let kept: Standing | undefined;
 let keeping: AbortController | undefined;
+let zoomFromInput: ZoomBy | undefined;
 
 function tell(message: ToReader): void {
   port?.postMessage(message);
@@ -204,7 +206,7 @@ function draw(now: Shown, asked: PageState): void {
 // stylesheets and pictures all arriving, a details element opened or closed, the frame made
 // narrower or wider, as the page's own media rules may tell; so its words are found and drawn
 // again.
-function relaidOut(now: Shown): void {
+function relaidOut(now: Shown): () => void {
   let relaying = 0;
   const relaid = () => {
     if (relaying === 0) {
@@ -223,6 +225,52 @@ function relaidOut(now: Shown): void {
   }
   page.addEventListener("toggle", relaid, true);
   view.addEventListener("resize", relaid);
+  return relaid;
+}
+
+// Keep the frame and its scroll coordinates in the reader's pixels. The body reflows at its
+// new size and the article stays near the gesture's midpoint.
+function zoomPage(now: Shown, relaid: () => void): void {
+  const body = page.body;
+  if (body === null) {
+    return;
+  }
+  page.documentElement.style.setProperty("touch-action", "pan-x pan-y", "important");
+  const originalZoom = body.style.getPropertyValue("zoom");
+  const originalPriority = body.style.getPropertyPriority("zoom");
+  let natural = NATURAL_ZOOM;
+  let zoom = NATURAL_ZOOM;
+  zoomFromInput = applyingZoom(
+    () => zoom,
+    (next, point) => {
+      if (state.view?.onShow !== true) {
+        return;
+      }
+      stopKeeping();
+      if (now.following.leave()) {
+        tell({ kind: TO_READER.unfollowed });
+      }
+      if (zoom === NATURAL_ZOOM) {
+        natural = parseFloat(view.getComputedStyle(body).zoom) || NATURAL_ZOOM;
+      }
+      const at = Math.max(0, Math.min(point.clientY, view.innerHeight));
+      keepingPlace(
+        placeToKeep(page, holders?.selector ?? "", null, at),
+        view,
+        () => {
+          if (next === NATURAL_ZOOM) {
+            body.style.setProperty("zoom", originalZoom, originalPriority);
+          } else {
+            body.style.setProperty("zoom", String(natural * next), "important");
+          }
+        },
+        at,
+      );
+      zoom = next;
+      relaid();
+    },
+  );
+  listenForZoom(page, zoomFromInput, "all");
 }
 
 // Whether the page paints a background of its own may change after it was parsed: each of its
@@ -257,7 +305,7 @@ function begin(asked: PageState): Shown {
     }),
     following: new PassageFollowing(view, roomNow, () => tell({ kind: TO_READER.unfollowed })),
   };
-  relaidOut(now);
+  zoomPage(now, relaidOut(now));
   canvasKept(now);
   return now;
 }
@@ -396,6 +444,9 @@ function heard(data: unknown): void {
   switch (told?.kind) {
     case TO_PAGE.state:
       take(told);
+      break;
+    case TO_PAGE.zoom:
+      zoomFromInput?.(told.factor, told.point, told.continuing);
       break;
     case TO_PAGE.stand:
       tell({ kind: TO_READER.standing, held: stand() });

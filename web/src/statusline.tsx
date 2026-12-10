@@ -4,7 +4,8 @@ import { clockTime } from "./clocktime";
 import { pagePlaces } from "./places";
 import { ITEM_MEDIA_NAMES } from "./sidebarselection";
 import { useWords, type Words } from "./words";
-import { PERCENT, useZoom, type ZoomKind } from "./zoom";
+import { PERCENT } from "./readingzoom";
+import { useZoom, type ZoomKind } from "./zoom";
 import "./statusline.css";
 
 // What follows a count of a PDF's pages or of a web page's blocks.
