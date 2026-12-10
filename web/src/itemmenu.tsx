@@ -1,5 +1,5 @@
 import { useId, useState, type ReactNode } from "react";
-import { releaseSource, type ItemEntry, type MarkKind } from "./client";
+import { downloadOfflineBook, releaseSource, type ItemEntry, type MarkKind } from "./client";
 import { MOVE_TO_FOLDER } from "./commonwords";
 import type { Placer } from "./folders";
 import { MenuItem, Popup, type Opening } from "./menu";
@@ -190,12 +190,9 @@ export function ItemMenu({
         </>
       )}
       {entry.reading.kind === "read" && (
-        <MenuItem onChoose={chosen(() => {
-          const link = document.createElement("a");
-          link.href = `/api/items/${encodeURIComponent(entry.id)}/offline`;
-          link.download = "";
-          link.click();
-        })}>
+        <MenuItem onChoose={chosen(() =>
+          downloadOfflineBook(entry.id).catch((error: unknown) => sayNotDone(notDone(error))),
+        )}>
           {say({ zh: "下载离线阅读文件", en: "Download offline copy" })}
         </MenuItem>
       )}
