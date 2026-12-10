@@ -712,7 +712,7 @@ class SpeakersView(BaseModel):
 class DocumentView(BaseModel):
     # The media type is that of the source kept beside the document, which says what a
     # reader can show of it: a page, the pages of a file, or a recording.
-    archive_url: str | None = None
+    archive_url: str | None = Field(default=None, exclude_if=lambda address: address is None)
     id: str
     media_type: MediaType
     blocks: list[Block]
