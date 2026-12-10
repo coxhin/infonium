@@ -117,7 +117,7 @@ function drawn(element: HTMLElement): boolean {
 // Moves the keyboard in a dialog, by Tab and Shift+Tab, to the part after or before the one it
 // is on, round the ends, so that it stays in the dialog until the dialog is left. A part the
 // dialog does not draw, as a press an action sheet says in its own way, is passed over.
-function tabbedInDialog(event: KeyboardEvent<HTMLElement>, own: HTMLElement): void {
+export function tabbedInDialog(event: KeyboardEvent<HTMLElement>, own: HTMLElement): void {
   const parts = [...own.querySelectorAll<HTMLElement>(TABBABLE)].filter(drawn);
   const at = parts.indexOf(document.activeElement as HTMLElement);
   const step = event.shiftKey ? -1 : 1;

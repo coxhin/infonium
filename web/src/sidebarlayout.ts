@@ -20,6 +20,12 @@ const FOLD_CONTROL = ".sidebar-fold";
 // The press that opens the sidebar of what is on show: the rail's lit sign.
 const OPENER_NOW = '.rail [aria-current="page"][aria-expanded]';
 
+// The press that opens the sidebar over what is on show, for what the sidebar laid over the page
+// opens as it closes, as the add panel: the keyboard goes back to that press from it.
+export function sidebarOpenerNow(): HTMLElement | null {
+  return document.querySelector<HTMLElement>(OPENER_NOW);
+}
+
 export type SidebarLayout = {
   width: Width;
   // Shown as a column of its own.

@@ -19,7 +19,7 @@ from ipaddress import (
 from pathlib import Path
 from queue import SimpleQueue
 from socketserver import BaseRequestHandler, ThreadingTCPServer
-from threading import BoundedSemaphore, Thread, local
+from threading import BoundedSemaphore, Lock, Thread, local
 from typing import Any
 
 import httpcore
@@ -116,8 +116,39 @@ HTTPX_FAILURES: dict[type[Exception], type[httpx.TransportError]] = {
 }
 
 # The moment, on the monotonic clock, by which every wait on a connection that a thread makes
-# through the public transport ends, where the thread set one.
+# through the public transport ends, where the thread set one; and where the thread keeps the
+# connections it makes, where it keeps them.
 waits_end = local()
+
+
+class Connections:
+    # The connections a thread made through the public transport, kept so that another thread
+    # can end every wait on them at once, as a look given up does: each is shut for reading and
+    # writing, which wakes a read that waits on it, and left for its own thread to close. One
+    # made once they were shut is shut as it is made.
+    def __init__(self) -> None:
+        self.lock = Lock()
+        self.made: list[socket.socket] = []
+        self.shut = False
+
+    def keep(self, connection: socket.socket) -> None:
+        with self.lock:
+            self.made.append(connection)
+            if self.shut:
+                shut(connection)
+
+    def shut_every_one(self) -> None:
+        with self.lock:
+            self.shut = True
+            for connection in self.made:
+                shut(connection)
+
+
+def shut(connection: socket.socket) -> None:
+    # A secure connection is shut by its socket's own operation, which leaves the secure layer
+    # as it is for its thread to find the connection ended; one closed already is passed over.
+    with suppress(OSError):
+        socket.socket.shutdown(connection, socket.SHUT_RDWR)
 
 
 class AddressKind(IntEnum):
@@ -282,6 +313,17 @@ def waits_ending_by(moment: float) -> Iterator[None]:
         del waits_end.at
 
 
+@contextmanager
+def connections_kept_in(kept: Connections) -> Iterator[None]:
+    # While it lasts, every connection this thread makes through the public transport is kept
+    # in the connections given.
+    waits_end.kept = kept
+    try:
+        yield
+    finally:
+        del waits_end.kept
+
+
 def within(timeout: float | None) -> float | None:
     # A wait on a connection, cut to end when its thread's time is up, where the thread set a
     # moment for it; one that would end at once has timed out.
@@ -330,6 +372,9 @@ class JudgedStream(httpcore.NetworkStream):
     # httpcore's own streams speak over a socket.
     def __init__(self, connection: socket.socket) -> None:
         self.connection = connection
+        kept: Connections | None = getattr(waits_end, "kept", None)
+        if kept is not None:
+            kept.keep(connection)
 
     def read(self, max_bytes: int, timeout: float | None = None) -> bytes:
         with failing_as(httpcore.ReadTimeout, httpcore.ReadError):

@@ -173,6 +173,9 @@ def shown_space(page: Page) -> str | None:
 
 def leaves_the_space_as_it_was(page: Page, base: str) -> None:
     before = opened(page, base)
+    tools = page.locator(".sidebar-tools")
+    assert tools.locator(":scope > :first-child").locator("input[role=combobox]").count() == 1
+    assert tools.locator(":scope > :nth-child(2).sidebar-add").count() == 1
     row = page.locator(TREE_ROW).first
     row.focus()
     came_from: ElementHandle = row.element_handle()
@@ -323,6 +326,14 @@ def brings_the_box_over_the_rail(page: Page, base: str) -> None:
     assert page.evaluate(FOCUSED, press.element_handle()), (
         "Escape did not give the keyboard back to the rail's press"
     )
+    add = page.locator(".rail-search + .rail-add")
+    add.click()
+    panel = page.locator("dialog.add-panel[open]")
+    panel.wait_for(timeout=SHOWN_MS)
+    assert page.evaluate(FOCUSED, panel.locator("input[type=text]").element_handle())
+    page.keyboard.press("Escape")
+    panel.wait_for(state="detached", timeout=SHOWN_MS)
+    assert page.evaluate(FOCUSED, add.element_handle())
     page.mouse.click(RAIL_WINDOW["width"] / 2, RAIL_WINDOW["height"] / 2)
     page.keyboard.press("/")
     page.locator(FLOAT_BOX).wait_for(timeout=SHOWN_MS)

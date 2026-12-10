@@ -15,7 +15,9 @@
 # - posting: the postings admitted as it, or naming the address it was read from, which say it
 #   was deleted (subscriptions/subscription.py);
 # - search_document, search_block and the owner's table of words: its documents in the index,
-#   their blocks, their vectors and their words.
+#   their blocks, their vectors and their words;
+# - finding_item, finding_text and the owner's search words: its title, texts, translations and
+#   any pending changes to them.
 #
 # Its files are the snapshots of its sources, a recording's sound among them, which are kept
 # under their documents' names for them, the pictures of its documents' figures, and the copy
@@ -37,6 +39,8 @@ from pydantic import AwareDatetime, BaseModel, TypeAdapter
 
 from infonium.chat import Answering, ConversationBusy
 from infonium.document import Document, Figure
+from infonium.finding.index import purge_words as purge_finding_words
+from infonium.finding.intake import forget_item as forget_findings
 from infonium.folder import item_placement_table
 from infonium.framedpage import KeptPages
 from infonium.highlight import highlight_table
@@ -264,6 +268,7 @@ def forget_rows(transaction: OwnerTransaction, item: Item) -> Forgotten:
     connection.execute(
         sqlalchemy.delete(item_table).where(item_table.c.owner == owner, item_table.c.id == item.id)
     )
+    forget_findings(transaction, item.id, document_ids)
     return Forgotten(
         documents=document_ids,
         snapshots={document.snapshot for document in documents}
@@ -367,6 +372,7 @@ class Deletion:
     def purge_words(self, owner: str) -> None:
         with self.index.quiesced(), self.store.write_transaction(owner) as transaction:
             purge_words(transaction)
+            purge_finding_words(transaction)
 
     def forget(self, owner: str, doomed: Doomed) -> None:
         item_id = doomed.item_id

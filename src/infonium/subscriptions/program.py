@@ -1,12 +1,12 @@
+import math
 import os
 import re
-import subprocess
 import sys
 import traceback
 from enum import StrEnum
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from threading import Thread
+from threading import Event, Thread
 from typing import Annotated, Literal
 from urllib.parse import quote, quote_plus
 
@@ -249,23 +249,26 @@ def main() -> None:
 
 
 def answered_apart[Answer](
-    operation: Operation, answers: TypeAdapter[Answer], key: SecretStr | None
+    operation: Operation,
+    answers: TypeAdapter[Answer],
+    key: SecretStr | None,
+    limit: float = math.inf,
+    given_up: Event | None = None,
 ) -> Answer:
     # The answer of the fetcher to an operation, started in a session of its own with the key
-    # of the RSSHub instance, and ended with all of it at its limit. Whatever ends it without
-    # an answer, or with one that is not what was asked for, is refused as the address it was
-    # given.
+    # of the RSSHub instance, and ended with all of it at its limit or the shorter one given, or
+    # as soon as whoever asked for it gives it up. Whatever ends it without an answer, or with
+    # one that is not what was asked for, is refused as the address it was given.
     given = {KEY_VARIABLE: key.get_secret_value()} if key else {}
     with TemporaryDirectory() as directory:
         folder = Path(directory)
         (folder / COMMAND_FILE).write_bytes(OPERATION.dump_json(operation))
         command = [*FETCHER, directory]
         with lineage.started_in_own_session(command, FETCHER_TAKES, given) as fetcher:
-            try:
-                status = fetcher.wait(timeout=FETCHER_LIMIT_SECONDS)
-            except subprocess.TimeoutExpired as overdue:
-                said = OVERDUE_SOURCE.format(source=operation.address)
-                raise UnreadableFeed(refusal(operation, said)) from overdue
+            status = lineage.ended_within(fetcher, min(limit, FETCHER_LIMIT_SECONDS), given_up)
+        if status is None:
+            said = OVERDUE_SOURCE.format(source=operation.address)
+            raise UnreadableFeed(refusal(operation, said))
         unanswered = UNANSWERED.format(source=operation.address, status=status)
         if status != 0:
             raise UnreadableFeed(refusal(operation, unanswered))
@@ -299,12 +302,14 @@ def discovered_apart(
     rsshub: str,
     key: SecretStr | None = None,
     routes: RoutesAsked = RoutesAsked.NAMING_NO_HOST,
+    limit: float = math.inf,
+    given_up: Event | None = None,
 ) -> Discovered:
-    # The feed an address a reader gave leads to, found by the fetcher among the routes given.
-    # Whatever ends it without a feed is raised as an UnreadableFeed that tells what to give
-    # instead.
+    # The feed an address a reader gave leads to, found by the fetcher among the routes given,
+    # within the time given and until whoever asked gives it up. Whatever ends it without a
+    # feed is raised as an UnreadableFeed that tells what to give instead.
     operation = Discovery(address=address, rsshub=rsshub, routes=routes)
-    match answered_apart(operation, DISCOVERY_ANSWER, key):
+    match answered_apart(operation, DISCOVERY_ANSWER, key, limit, given_up):
         case Found(discovered=discovered):
             return discovered
         case Refused(reason=reason, shared=shared):

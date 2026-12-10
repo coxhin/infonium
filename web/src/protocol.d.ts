@@ -682,6 +682,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/look": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Look At */
+        post: operations["look_at_api_look_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/look/following": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Look At Following */
+        post: operations["look_at_following_api_look_following_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/marked/{mark}": {
         parameters: {
             query?: never;
@@ -1126,6 +1160,28 @@ export interface components {
             kind: "answered";
             turn: components["schemas"]["Turn"];
         };
+        /** ArticleLook */
+        ArticleLook: {
+            /** Address */
+            address: string;
+            /** Host */
+            host: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "article";
+            /** Lead */
+            lead: string;
+            /** Published */
+            published: string | null;
+            /** Site */
+            site: string | null;
+            /** Title */
+            title: string;
+            /** Words */
+            words: number | null;
+        };
         /** Awaited */
         Awaited: {
             /**
@@ -1388,6 +1444,33 @@ export interface components {
             /** Name */
             name: string;
         };
+        /** FollowableLook */
+        FollowableLook: {
+            /** Address */
+            address: string;
+            /** Entries */
+            entries: components["schemas"]["LatestEntry"][];
+            /** Folder */
+            folder: string | null;
+            following: components["schemas"]["Following"];
+            /** Host */
+            host: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "followable";
+            /** Name */
+            name: string;
+            /** Subscribed */
+            subscribed: string | null;
+            way: components["schemas"]["Way"];
+        };
+        /**
+         * Following
+         * @enum {string}
+         */
+        Following: "site" | "podcast" | "channel" | "playlist";
         /**
          * Follows
          * @enum {string}
@@ -1642,6 +1725,15 @@ export interface components {
             /** Languages */
             languages: components["schemas"]["LanguageView"][];
         };
+        /** LatestEntry */
+        LatestEntry: {
+            /** Address */
+            address: string;
+            /** Published */
+            published: string | null;
+            /** Title */
+            title: string;
+        };
         /** Link */
         Link: {
             /**
@@ -1743,6 +1835,14 @@ export interface components {
             note: string;
             /** State */
             state: components["schemas"]["Open"] | components["schemas"]["UsedBy"] | components["schemas"]["Expired"] | components["schemas"]["Revoked"];
+        };
+        /** LookAsked */
+        LookAsked: {
+            /**
+             * Address
+             * @description A web address, with or without its scheme, an address written for a feed (feed:), or a route of RSSHub (rsshub://)
+             */
+            address: string;
         };
         /** Lost */
         Lost: {
@@ -2004,6 +2104,22 @@ export interface components {
             /** Paused */
             paused: boolean;
         };
+        /** PdfLook */
+        PdfLook: {
+            /** Address */
+            address: string;
+            /** Host */
+            host: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "pdf";
+            /** Name */
+            name: string;
+            /** Size */
+            size: number | null;
+        };
         /** Pinning */
         Pinning: {
             /** Pinned */
@@ -2174,6 +2290,28 @@ export interface components {
              * @enum {string}
              */
             style: "brief" | "faq" | "flash" | "guide" | "outline" | "overview" | "paper";
+        };
+        /** RecordingLook */
+        RecordingLook: {
+            /** Address */
+            address: string;
+            /** Channel */
+            channel: string | null;
+            /** Duration */
+            duration: number | null;
+            /** Host */
+            host: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "recording";
+            /** Name */
+            name: string;
+            /** Site Unknown */
+            site_unknown: boolean;
+            /** Size */
+            size: number | null;
         };
         /**
          * RefusalKind
@@ -2396,6 +2534,10 @@ export interface components {
              * @default 3
              */
             admit: number;
+            /** Folder */
+            folder?: string | null;
+            /** @default reads */
+            way: components["schemas"]["Way"];
         };
         /** SubscriptionView */
         SubscriptionView: {
@@ -2614,6 +2756,20 @@ export interface components {
              * @enum {string}
              */
             kind: "unread";
+        };
+        /** UntoldLook */
+        UntoldLook: {
+            /** Address */
+            address: string | null;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "untold";
+            /** Reason */
+            reason: string;
+            /** Site Unknown */
+            site_unknown: boolean;
         };
         /** Upload */
         Upload: {
@@ -5448,6 +5604,90 @@ export interface operations {
             };
         };
     };
+    look_at_api_look_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LookAsked"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ArticleLook"] | components["schemas"]["PdfLook"] | components["schemas"]["RecordingLook"] | components["schemas"]["FollowableLook"] | components["schemas"]["UntoldLook"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountRefusal"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    look_at_following_api_look_following_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LookAsked"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FollowableLook"] | components["schemas"]["UntoldLook"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountRefusal"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_marked_api_marked__mark__get: {
         parameters: {
             query?: never;
@@ -6208,6 +6448,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AccountRefusal"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Failure"];
                 };
             };
             /** @description Validation Error */

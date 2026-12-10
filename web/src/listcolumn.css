@@ -45,13 +45,6 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* The press that closes the form that subscribes; the words in it stand nearer the column's edge
-   than its box, which shows only under the pointer. */
-.library .list-head .quiet {
-  flex: none;
-  margin: 0 -0.5rem 0 auto;
-}
-
 .library > .status {
   margin: 1rem var(--pad);
 }

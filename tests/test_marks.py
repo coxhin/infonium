@@ -32,6 +32,7 @@ from infonium.deletion import (
     release_table,
 )
 from infonium.digest import Digest, RecipeChoice
+from infonium.finding.index import finding_words
 from infonium.item_conversation import item_turns
 from infonium.library import (
     LIBRARY_FILE,
@@ -112,6 +113,8 @@ HELD_TABLES = (
     "library_turn",
     "search_document",
     "search_block",
+    "finding_item",
+    "finding_text",
 )
 
 
@@ -128,7 +131,7 @@ def test_trash_hides_an_item_from_search_chat_and_all_highlights_until_restored(
     read = ReadArguments(document=handle, first_block=0, last_block=0)
 
     def find_items() -> list[str]:
-        response = app.client.get("/api/search", params={"query": UNIQUE_WORD, "kind": "items"})
+        response = app.client.get("/api/search", params={"query": UNIQUE_WORD})
         return [entry["id"] for entry in answered(response, "library search")["found"]]
 
     assert find_items() == [source.item]
@@ -629,6 +632,7 @@ def test_deleting_an_item_for_good_leaves_nothing_of_it_and_everything_of_anothe
     marked(app, lantern, LATER)
     marked(app, harbour, ARCHIVE)
     trashed(app, lantern)
+    waited(lambda: api.finder().catch_up(LOCAL_OWNER), "the items' new search index")
     file = library_file(app)
     files = [app.store.snapshot(name) for name in (first_snapshot, snapshot)]
     harbour_needles = [harbour, harbour_document["id"], harbour_snapshot]
@@ -644,9 +648,11 @@ def test_deleting_an_item_for_good_leaves_nothing_of_it_and_everything_of_anothe
         "marks-lantern",
         UNIQUE_WORD,
     ]
-    assert set(rows_holding(file, lantern_needles)) == {*HELD_TABLES, words_shards()}, (
-        "the item to delete is not held in the tables an item's rows are in"
-    )
+    assert set(rows_holding(file, lantern_needles)) - {"finding_change"} == {
+        *HELD_TABLES,
+        words_shards(),
+        f"{finding_words(LOCAL_OWNER).name}_data",
+    }, "the item to delete is not held in the tables an item's rows are in"
     assert all(kept.exists() for kept in files), "the files of the page to delete are missing"
     deleted(app, lantern)
     assert rows_holding(file, lantern_needles) == {}, (

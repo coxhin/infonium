@@ -147,7 +147,7 @@ COMMON_FEED_PATHS = ("/feed", "/rss", "/rss.xml", "/atom.xml", "/feed.xml", "/in
 # channel's id or the playlist's. A channel named by its handle or its old names is found
 # through its page, which names the feed or carries the channel's id in its canonical link.
 # The places where a site's feed commonly is are not tried on YouTube.
-YOUTUBE_HOSTS = frozenset({"youtube.com", "www.youtube.com", "m.youtube.com"})
+YOUTUBE_HOSTS = frozenset({"youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.com"})
 YOUTUBE_FEED = "https://www.youtube.com/feeds/videos.xml?{query}"
 CHANNEL_ID = "channel_id"
 PLAYLIST_ID = "playlist_id"
@@ -480,6 +480,7 @@ def named_channel(address: str) -> str:
         SILENCE_LIMIT_SECONDS,
         UNCOLOURED,
         HeldDownloader,
+        extractor_address,
         unreached_host,
     )
 
@@ -497,7 +498,7 @@ def named_channel(address: str) -> str:
         }
     ) as finder:
         try:
-            found = finder.extract_info(address, download=False)
+            found = finder.extract_info(extractor_address(address), download=False)
         except yt_dlp.utils.DownloadError as failure:
             refusal = finder.refused()
             if refusal is not None and refusal.kind == RefusalKind.NOT_PUBLIC:
@@ -799,13 +800,26 @@ def routes_by_rules(
         raise
 
 
-def found_at(address: str, allowance: Allowance, instance: Instance) -> Discovered:
-    # The feed an address leads to by its site's own means: a show on Apple Podcasts, a channel
-    # or a playlist of YouTube named by its id, the feed itself, or a page that leads to one.
+def named_by_address(address: str) -> tuple[list[str], list[str]]:
+    # What an address names that leads to a feed by the address alone: the shows on Apple
+    # Podcasts it names by their ids, the last the show itself, and the feed YouTube keeps of a
+    # channel or a playlist it names by its id.
     parts = urlsplit(address)
     host = (parts.hostname or "").casefold()
     shows = APPLE_SHOW.findall(parts.path) if host == APPLE_PODCASTS_HOST else []
     kept = youtube_feed(address) if host in YOUTUBE_HOSTS else []
+    return shows, kept
+
+
+def is_found_by_address(address: str) -> bool:
+    shows, kept = named_by_address(address)
+    return bool(shows or kept)
+
+
+def found_at(address: str, allowance: Allowance, instance: Instance) -> Discovered:
+    # The feed an address leads to by its site's own means: a show on Apple Podcasts, a channel
+    # or a playlist of YouTube named by its id, the feed itself, or a page that leads to one.
+    shows, kept = named_by_address(address)
     if shows:
         return apple_podcasts_feed(address, shows[-1], allowance, instance)
     if kept:

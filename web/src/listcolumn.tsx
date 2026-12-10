@@ -1,18 +1,15 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import type { ImportInto } from "./adding";
 import type { Browsing } from "./browsing";
 import {
   isUnanswered,
   listTrash,
-  requestReason,
   unseenItems,
   type ItemEntry,
   type Subscription,
 } from "./client";
-import { CANCEL, OPENING, RETRY } from "./commonwords";
+import { OPENING, RETRY } from "./commonwords";
 import { isNew } from "./entry";
 import { ListViewSwitch } from "./flashview";
-import { Interruption } from "./interruption";
 import { ItemList } from "./itemlist";
 import { keyboardIsNowhere } from "./keyboarding";
 import { addressLink, addressNow, readScopeAddress, useAddress } from "./links";
@@ -30,7 +27,6 @@ import {
 } from "./sidebarselection";
 import { moveSpace, readingPlace, spaceShown, useKeptPlaces } from "./spaces";
 import { withSubscription } from "./subscriptionlist";
-import { SubscribeForm, SubscribingHint } from "./subscriptions";
 import { SubscriptionPane } from "./subscriptionpane";
 import { checkKey } from "./subscriptionstate";
 import { EmptyTrash, KEPT_THIRTY_DAYS } from "./trashing";
@@ -53,11 +49,11 @@ const EMPTY_TEXTS: Record<
   all: {
     zh: (held, media) =>
       media === "any"
-        ? "粘贴一个网址或上传一个文件，它会出现在这里。"
+        ? "用「＋ 添加」加一篇，它会出现在这里。"
         : `文库里没有${held.trimEnd()}。`,
     en: (held, media) =>
       media === "any"
-        ? "Paste an address or upload a file, and it appears here."
+        ? "Add an item with “+ Add”, and it appears here."
         : `There are no ${held} in the library.`,
   },
   new: {
@@ -92,8 +88,6 @@ const EMPTY_TEXTS: Record<
     en: (held, media) => (media === "any" ? "The trash is empty." : `The trash holds no ${held}.`),
   },
 };
-// The selections whose list takes adding by an address or a file, into the selection.
-const IMPORTABLE: ReadonlySet<Selection["kind"]> = new Set(["all", "unfiled", "folder"]);
 
 // What the list says where a selection lists nothing, of every media or of one.
 function emptyText(selection: Selection, media: MediaChoice, say: Say): string {
@@ -131,7 +125,6 @@ const UNLISTED: Words<(lists: string) => string> = {
   zh: (lists) => `这里的文章还列不出来，因为${lists}没有读到：`,
   en: (lists) => `The items here cannot be listed yet, because ${lists} could not be read: `,
 };
-const SUBSCRIBE: Words = { zh: "订阅", en: "Subscribe" };
 const LIST: Words = { zh: "列表", en: "List" };
 const ITEMS: Words<(count: number) => string> = {
   zh: (count) => `${count} 篇`,
@@ -221,13 +214,10 @@ function useUnseen(
 }
 
 // The list column: under a head that names the selection and the media and counts the items
-// listed, the items the sidebar selected, with adding by an address or a file where the selection
-// takes it; or the subscription selected, under a head of its own, with what it brought whatever
-// the media, or with its new items alone where the address asks for them; or the form that
-// subscribes. Every list shows its items by their titles or with their flashes, as the reader last
-// chose in this browser at the head of any of them. A list that rests on a list that cannot be
-// read says so, and why, in place of a wrong list. On the phone the list is the reading tab's
-// second layer, under the bar with ‹ that leads to the first.
+// listed, it shows the sidebar selection. A subscription has a head of its own and shows all
+// its items, or just new items when the address asks for them. The browser remembers whether to
+// show titles or flashes. On the phone the list is the reading tab's second layer, under the
+// bar with ‹ that leads to the first.
 export function ListColumn({
   entries,
   interrupted,
@@ -235,7 +225,6 @@ export function ListColumn({
   selected,
   seen,
   browsing,
-  onImported,
   onChanged,
 }: {
   entries: Loaded<ItemEntry[]>;
@@ -246,14 +235,11 @@ export function ListColumn({
   // The items told as seen from this page.
   seen: ReadonlySet<string>;
   browsing: Browsing;
-  onImported: (entry: ItemEntry) => void;
   // What the library holds has changed by a press in the column.
   onChanged: () => void;
 }) {
   const say = useWords();
   const { selection, media, present, subscriptions, folders, placer } = browsing;
-  // Why a subscription made was not put in the folder selected.
-  const [unplaced, setUnplaced] = useState<Words>();
   const folderMap = useMemo(
     () =>
       new Map(
@@ -336,9 +322,8 @@ export function ListColumn({
     [shownEntries, selection, media, present, seen],
   );
 
-  const subscribing = browsing.subscribing;
   const [listView, chooseListView] = useRememberedListView();
-  const name = subscribing ? say(SUBSCRIBE) : selectionName(selection, folderMap, say);
+  const name = selectionName(selection, folderMap, say);
   const listKey = `${keyOf(selection)}|${media}`;
   const view = useRef<HTMLDivElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
@@ -355,10 +340,6 @@ export function ListColumn({
   useLayoutEffect(() => {
     view.current?.scrollTo({ top: 0 });
   }, [listKey]);
-  const importInto: ImportInto =
-    selection.kind === "folder"
-      ? { folderId: selection.folderId, name: folderMap.get(selection.folderId)?.name ?? "" }
-      : undefined;
   const lists: Record<ListName, Read> = {
     items: { loaded: entries, readNow: onChanged },
     subscriptions,
@@ -371,15 +352,11 @@ export function ListColumn({
   const waiting =
     unread.length === 0 &&
     (!browsing.opened || restsOn.some((list) => lists[list].loaded.state === "loading"));
-  // The column lists the selection's items, but where it shows the form that subscribes, whose
-  // head tells neither a media nor how many, or a subscription, which has a head of its own.
-  const listsItems = !subscribing && selection.kind !== "subscription";
+  const listsItems = selection.kind !== "subscription";
   const isRead = !waiting && unread.length === 0 && shownEntries.state === "ready";
   // The subscription selected, shown with a head of its own in place of the column's.
   const pane =
-    !subscribing && unread.length === 0 && !waiting && selection.kind === "subscription"
-      ? browsing.pane
-      : undefined;
+    unread.length === 0 && !waiting && selection.kind === "subscription" ? browsing.pane : undefined;
   const { freshOnly, listAll } = useFreshOnly(selection);
   const paneListed = subscriptionList.find(
     (subscription) => subscription.id === pane?.subscriptionId,
@@ -406,21 +383,6 @@ export function ListColumn({
         ? { state: "failed", reason: unseen.loaded.reason }
         : { state: "loading" };
 
-  function onSubscribed(subscription: Subscription) {
-    setUnplaced(undefined);
-    const folderName = importInto?.name ?? "";
-    browsing.subscribed(subscription).then(
-      () => onChanged(),
-      (error: unknown) => {
-        const reason = requestReason(error);
-        setUnplaced({
-          zh: `已订阅，但没有放进分类“${folderName}”：${reason}`,
-          en: `Subscribed, but not put in the folder “${folderName}”: ${reason}`,
-        });
-      },
-    );
-  }
-
   return (
     <nav className="library" aria-label={say(LIST)}>
       <LayerBar to="home" />
@@ -443,11 +405,6 @@ export function ListColumn({
             />
           )}
           {listsItems && !inTrash && <ListViewSwitch view={listView} onChoose={chooseListView} />}
-          {subscribing && (
-            <button className="quiet" onClick={browsing.stopSubscribing}>
-              {say(CANCEL)}
-            </button>
-          )}
         </div>
       )}
       {listsItems && inTrash && (
@@ -455,20 +412,7 @@ export function ListColumn({
           <ListViewSwitch view={listView} onChoose={chooseListView} />
         </div>
       )}
-      {subscribing ? (
-        <div className="list-view">
-          <SubscribeForm onSubscribed={onSubscribed} />
-          {unplaced !== undefined && (
-            <p className="status failed" role="alert">
-              {say(unplaced)}
-            </p>
-          )}
-          {subscriptions.interrupted && <Interruption refusal={subscriptions.refusal} />}
-          {subscriptions.loaded.state === "ready" && subscriptionList.length === 0 && (
-            <SubscribingHint />
-          )}
-        </div>
-      ) : unread.length > 0 ? (
+      {unread.length > 0 ? (
         <div className="list-view">
           <p className="status failed">
             {say(UNLISTED)(unread.map((list) => say(LIST_NAMES[list])).join(say(LISTS_APART)))}
@@ -510,8 +454,6 @@ export function ListColumn({
                       entries={freshLoaded}
                       listed={freshEntries}
                       listKey={`${listKey}|new`}
-                      importable={false}
-                      importInto={undefined}
                       emptyText={say(NO_FRESH)}
                       interrupted={interrupted || unseen.interrupted}
                       refusal={refusal ?? unseen.refusal}
@@ -521,10 +463,8 @@ export function ListColumn({
                       subscriptionTitles={subscriptionTitles}
                       subscriptionFolders={subscriptionFolders}
                       placer={placer}
-                      onImported={onImported}
                       onEmptied={() => heading.current?.focus()}
                       onRetry={unseen.loaded.state === "failed" ? unseen.readNow : onChanged}
-                      onOpenFolder={(folderId) => browsing.select({ kind: "folder", folderId })}
                       view={listView}
                       resting={resting}
                     />
@@ -549,8 +489,6 @@ export function ListColumn({
               entries={shownEntries}
               listed={listedEntries}
               listKey={listKey}
-              importable={IMPORTABLE.has(selection.kind)}
-              importInto={importInto}
               emptyText={emptyText(selection, media, say)}
               interrupted={inTrash ? trash.interrupted : interrupted}
               refusal={inTrash ? trash.refusal : refusal}
@@ -560,10 +498,8 @@ export function ListColumn({
               subscriptionTitles={subscriptionTitles}
               subscriptionFolders={subscriptionFolders}
               placer={placer}
-              onImported={onImported}
               onEmptied={() => heading.current?.focus()}
               onRetry={inTrash ? trash.readNow : onChanged}
-              onOpenFolder={(folderId) => browsing.select({ kind: "folder", folderId })}
               now={inTrash ? now : undefined}
               view={listView}
               resting={resting}

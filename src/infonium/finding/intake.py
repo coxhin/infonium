@@ -7,6 +7,7 @@ from infonium.finding.index import (
     Holder,
     IndexedText,
     Place,
+    has_words,
     held_by,
     indexable_document_id,
     indexable_title,
@@ -284,5 +285,28 @@ def set_aside(transaction: OwnerTransaction, change: Change) -> None:
     transaction.connection.execute(
         sqlalchemy.delete(change_table).where(
             change_table.c.owner == transaction.owner, change_table.c.id == change.id
+        )
+    )
+
+
+def forget_item(transaction: OwnerTransaction, item_id: str, document_ids: list[str]) -> None:
+    # A permanent deletion clears the index and its pending changes in its own transaction.
+    # The triggers for the item's row and translations have already fired.
+    owner = transaction.owner
+    if has_words(transaction):
+        take_out(transaction, *held_by(Holder.ITEM, item_id))
+    transaction.connection.execute(
+        sqlalchemy.delete(indexed_item_table).where(
+            indexed_item_table.c.owner == owner, indexed_item_table.c.item_id == item_id
+        )
+    )
+    transaction.connection.execute(
+        sqlalchemy.delete(change_table).where(
+            change_table.c.owner == owner,
+            sqlalchemy.or_(
+                (change_table.c.kind == ChangeKind.ITEM) & (change_table.c.subject == item_id),
+                (change_table.c.kind == ChangeKind.TRANSLATION)
+                & change_table.c.subject.in_(document_ids),
+            ),
         )
     )

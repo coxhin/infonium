@@ -20,7 +20,7 @@ from infonium.library import (
     metadata,
 )
 from infonium.note import kept_changed, note_table
-from infonium.search import CREATE_WORDS, NO_OWNER_ID, OWNER_ID, ROW_ID, WORDS_COLUMN
+from infonium.search import CREATE_WORDS, MERGE_ALL, NO_OWNER_ID, OWNER_ID, ROW_ID, WORDS_COLUMN
 from infonium.terms import has_word, indexed_words
 
 # How the index of the library's items and notes is kept: the form of its words (infonium.terms)
@@ -146,6 +146,12 @@ def has_words(transaction: OwnerTransaction) -> bool:
         WORDS_TABLE_MADE, (finding_words(transaction.owner).name,)
     )
     return made.first() is not None
+
+
+def purge_words(transaction: OwnerTransaction) -> None:
+    if has_words(transaction):
+        table = finding_words(transaction.owner).name
+        transaction.connection.exec_driver_sql(MERGE_ALL.format(table=table))
 
 
 def build_anew(connection: sqlalchemy.Connection) -> None:

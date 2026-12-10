@@ -1,6 +1,5 @@
-/* The sidebar: the app's name and the press that folds it in the bar at its head, the row of its
-   tools, the switch between the spaces, the media, the tree, which scrolls, and the presses at
-   its foot; as a column of the app, as a rail, or over the page. Its rows are one line each, a name cut where it
+/* The sidebar holds the brand, fold control, tools, space switch, media, scrolling tree and
+   footer. It can be a column, a rail or an overlay. Its rows are one line each, a name cut where it
    is long with the whole of it on hover. Each part has a row of its own, so that the tree takes
    what room is left whether or not a refusal stands over it. */
 .sidebar {
@@ -54,9 +53,8 @@
   margin: 0;
 }
 
-/* The row of the sidebar's tools under its head, the same in every space and on the settings page:
-   the search's box (searchbox.css), which takes what room the row leaves it. */
-.sidebar-tools {
+/* The search box fills the row under the sidebar head, with 「＋ 添加」 at its right. */
+.sidebar > .sidebar-tools {
   grid-row: 2;
   display: flex;
   align-items: center;
@@ -64,8 +62,18 @@
   margin: 0.5rem 0.5rem 0;
 }
 
+.sidebar-tools .sidebar-add {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  margin-left: auto;
+  padding-inline: 0.5rem 0.625rem;
+  white-space: nowrap;
+}
+
 @media (pointer: coarse) {
-  .sidebar-tools {
+  .sidebar > .sidebar-tools {
     margin-inline: 0.375rem;
   }
 }
@@ -514,15 +522,6 @@
   margin-left: auto;
 }
 
-/* The English presses are wider than the row of a sidebar 13rem wide has room for beside the
-   signs, which would be pushed past its edge and hidden: there the signs go under the presses,
-   still at the right. The Chinese ones keep their one line: they are a few pixels wider than the
-   row too, which the foot's padding takes, and a wrap would send the sign of the order alone
-   under them. */
-.foot-row:lang(en) {
-  flex-wrap: wrap;
-}
-
 /* The press that opens the settings is washed while the page is open. */
 :is(.foot-row, .rail) .icon[aria-current="page"] {
   background: var(--active);
@@ -569,10 +568,8 @@
   animation: var(--slide-in);
 }
 
-/* The rail: the app's mark in its bar, where every pane's first rule stands under it; the press
-   that unfolds the sidebar; the signs of the spaces, the one on show lit; and at the foot the press
-   that opens the settings. The rail keeps its own width while the column narrows to it as the
-   sidebar folds. */
+/* The rail holds the brand and unfold control, then the space signs, search and add.
+   Settings sits at the foot. The rail keeps its own width as the sidebar folds. */
 .app > .sidebar-place {
   display: flex;
   flex-direction: column;
@@ -662,9 +659,12 @@ a.rail-space {
   right: 0.3125rem;
 }
 
-/* The press of the search stands under the signs of the spaces, apart from them. */
-.rail .rail-search {
+/* Search and add sit under the space signs, in that order. */
+.rail :is(.rail-search, .rail-add) {
   flex: none;
+}
+
+.rail .rail-search {
   margin-top: 0.5rem;
 }
 

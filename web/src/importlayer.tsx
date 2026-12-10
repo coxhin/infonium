@@ -47,11 +47,7 @@ export function ImportLayer({
   }
 
   function subscribed(subscription: Subscription) {
-    void browsing.subscribed(subscription, false);
-    moveSpace(
-      readScopeAddress({ kind: "subscription", subscriptionId: subscription.id }),
-      "push",
-    );
+    void browsing.subscribed(subscription, null);
   }
 
   return (

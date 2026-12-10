@@ -107,6 +107,47 @@ def test_every_answer_that_carries_a_subscription_tells_the_folder_of_its_placem
                 )
 
 
+def test_a_subscription_made_with_a_way_and_a_folder_follows_and_stands_as_asked_at_once(
+    subscribing_app: App, feeds: FeedStandin
+) -> None:
+    """W-M1: one request makes a subscription with the way and the folder given, as the add
+    panel sends them, so that nothing the reader chose waits on a request after it; a folder
+    that is not the reader's refuses the whole request, and nothing is kept; subscribing again
+    leaves a subscription as it stands."""
+    app = subscribing_app
+    with as_owner(new_owner()):
+        tag = uuid4().hex
+        address = served_feed(feeds, tag, [missing_posting(tag)])
+        papers = made_folder(app, "Papers")["id"]
+        missing = app.client.post(
+            "/api/subscriptions",
+            json={"address": address, "admit": 0, "way": "lists", "folder": uuid4().hex},
+        )
+        assert missing.status_code == HTTPStatus.NOT_FOUND and listed(app) == [], (
+            f"a subscription into a folder that is not the reader's was kept or told otherwise:"
+            f" {missing.status_code} {listed(app)}"
+        )
+        made = answered(
+            app.client.post(
+                "/api/subscriptions",
+                json={"address": address, "admit": 0, "way": "lists", "folder": papers},
+            ),
+            "subscribing with a way and a folder",
+        )
+        assert (made["follows"], made["folder"]) == ("lists", papers), (
+            f"W-M1: a subscription was not made in the way and the folder asked: {made}"
+        )
+        again = answered(
+            app.client.post(
+                "/api/subscriptions", json={"address": address, "way": "reads", "folder": None}
+            ),
+            "subscribing again",
+        )
+        assert (again["follows"], again["folder"]) == ("lists", papers), (
+            f"subscribing again changed a subscription the reader had: {again}"
+        )
+
+
 # S9: a subscription removed.
 
 

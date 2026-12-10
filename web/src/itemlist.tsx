@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { Adding, type ImportInto } from "./adding";
 import type { ItemEntry } from "./client";
 import { RETRY } from "./commonwords";
 import { isNew, itemTitle, originLabel } from "./entry";
@@ -123,8 +122,7 @@ function heldRowOf(element: Element): HeldRow | undefined {
 
 // The items the selection lists, in the order the service gives them, each by its title and where
 // it came from, a subscription by its title, or in the trash by when it was moved there and how
-// many days it has left. Above them, where the selection takes them, adding by an address or a
-// file. Each has its menu (itemmenu.tsx). A hand-added item can be moved between folders; an item
+// many days it has left. Each has its own menu (itemmenu.tsx). A hand-added item can be moved between folders; an item
 // that follows its subscription says so. A row that leaves the list with the keyboard in it, as
 // one moved elsewhere or one of 新来源 seen, hands the keyboard to the row that stands in its
 // place, or to the one before it at the end of the list, on the same control where that row has
@@ -133,8 +131,6 @@ export function ItemList({
   entries,
   listed,
   listKey,
-  importable,
-  importInto,
   emptyText,
   interrupted,
   refusal,
@@ -144,10 +140,8 @@ export function ItemList({
   subscriptionTitles,
   subscriptionFolders,
   placer,
-  onImported,
   onEmptied,
   onRetry,
-  onOpenFolder,
   now,
   view,
   resting,
@@ -156,8 +150,6 @@ export function ItemList({
   listed: ItemEntry[];
   // Names the list shown, so that the rows drawn start again when it changes.
   listKey: string;
-  importable: boolean;
-  importInto: ImportInto;
   emptyText: string;
   interrupted: boolean;
   // Why reading the list again failed, where the service said so.
@@ -171,12 +163,10 @@ export function ItemList({
   // The name of the folder each subscription is in, of those in one.
   subscriptionFolders: ReadonlyMap<string, string>;
   placer: Placer;
-  onImported: (entry: ItemEntry) => void;
   // The last row has left the list with the keyboard in it.
   onEmptied: () => void;
   // Reads the list of items again, after a first reading that the service refused.
   onRetry: () => void;
-  onOpenFolder: (folderId: string) => void;
   // The present, by which the trash's list tells the days each item has left.
   now?: Date;
   // What the list shows of each item, and whether the reading space is out of sight.
@@ -257,13 +247,6 @@ export function ItemList({
   const shown = shownEntries;
   return (
     <>
-      <Adding
-        shown={importable}
-        importInto={importInto}
-        placer={placer}
-        onImported={onImported}
-        onOpenFolder={onOpenFolder}
-      />
       {entries.state === "failed" && (
         <p className="status failed">
           {entries.reason}
