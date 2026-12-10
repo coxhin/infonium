@@ -149,7 +149,7 @@ export function ItemMenu({
   return (
     <Popup opening={opening} role="menu" label={say(ITEM_ACTIONS)(title)} onLeave={onLeave}>
       {entry.reading.kind === "read" && entry.origin.kind !== "upload" &&
-        (entry.media === "web" || entry.media === "pdf") && (
+        (entry.media === "web" || entry.media === "pdf" || entry.media === "recording") && (
           <MenuItem onChoose={chosen(releaseOriginal)}>
             {say({ zh: "验证存档并释放原件…", en: "Verify archive and release original…" })}
           </MenuItem>

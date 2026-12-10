@@ -99,7 +99,7 @@ export function ReadItem({
 }) {
   const say = useWords();
   const earlier = revision.kind === "earlier";
-  const surface = earlier ? "flow" : surfaceOf(itemDocument.blocks);
+  const surface = earlier || itemDocument.archive_url ? "flow" : surfaceOf(itemDocument.blocks);
   const views = viewsOf(itemDocument).filter((view) => !earlier || view.name === "text");
   const [viewName, setViewName] = useState(views[0]?.name);
   const shown = views.find((view) => view.name === viewName) ?? views[0];
