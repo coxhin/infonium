@@ -34,6 +34,7 @@ from starlette.concurrency import run_in_threadpool
 from starlette.middleware.gzip import DEFAULT_EXCLUDED_CONTENT_TYPES, GZipMiddleware
 from starlette.routing import compile_path
 
+from infonium import pdf_collection
 from infonium.accesslog import ACCESS_LOGGER, ValueHidden
 from infonium.accounts.account import (
     Account,
@@ -2003,6 +2004,71 @@ def document_picture(document_id: str, name: str, owner: Owner) -> FileResponse:
     return FileResponse(
         store.picture(picture.name), media_type=picture.media_type, headers=PICTURE_HEADERS
     )
+
+
+@app.get("/api/documents/{document_id}/collection", responses=NOT_IN_LIBRARY)
+def pdf_collection_kept(document_id: str, owner: Owner) -> pdf_collection.Collection | None:
+    with library_store().library(owner) as library:
+        pdf_collection.pdf_document(library, document_id)
+        return pdf_collection.collection_of(library, document_id)
+
+
+@app.post(
+    "/api/documents/{document_id}/collection",
+    responses=NOT_IN_LIBRARY | UPSTREAM_FAILED | UNREACHABLE,
+)
+def assess_pdf_collection(
+    document_id: str, owner: Owner, preferences: OwnerPreferences, model: ChosenModel = None
+) -> pdf_collection.Collection:
+    with library_store().library(owner) as library:
+        document = pdf_collection.pdf_document(library, document_id)
+        kept = pdf_collection.collection_of(library, document_id)
+    if kept is not None:
+        return kept
+    collection = pdf_collection.assessed(
+        document, language_model(answering_with(model, preferences))
+    )
+    with library_store().write_transaction(owner) as transaction:
+        library = Library(transaction)
+        pdf_collection.pdf_document(library, document_id)
+        return pdf_collection.keep_collection(library, document_id, collection)
+
+
+@app.get("/api/documents/{document_id}/works/{start}/digest", responses=NOT_IN_LIBRARY)
+def kept_pdf_work_digest(
+    document_id: str, start: int, owner: Owner
+) -> pdf_collection.WorkDigest | None:
+    with library_store().library(owner) as library:
+        pdf_collection.pdf_document(library, document_id)
+        pdf_collection.work_of(library, document_id, start)
+        return pdf_collection.digest_of(library, document_id, start)
+
+
+@app.post(
+    "/api/documents/{document_id}/works/{start}/digest",
+    responses=NOT_IN_LIBRARY | UPSTREAM_FAILED | UNREACHABLE,
+)
+def digest_pdf_work(
+    document_id: str,
+    start: int,
+    owner: Owner,
+    preferences: OwnerPreferences,
+    model: ChosenModel = None,
+) -> pdf_collection.WorkDigest:
+    with library_store().library(owner) as library:
+        document = pdf_collection.pdf_document(library, document_id)
+        work = pdf_collection.work_of(library, document_id, start)
+    digest = pdf_collection.write_work(
+        document,
+        work,
+        language_model(answering_with(model, preferences)),
+        reading_language(preferences.reading_language),
+    )
+    with library_store().write_transaction(owner) as transaction:
+        library = Library(transaction)
+        pdf_collection.pdf_document(library, document_id)
+        pdf_collection.keep_work_digest(library, document_id, start, digest)
+    return digest
 
 
 @app.get("/api/digest-styles")

@@ -3,6 +3,7 @@
 // readers made since the app began it is. An item opened again gets a reader of a new life,
 // even when it shows the same document.
 export type Seat = {
+  pdf: boolean;
   itemId: string;
   documentId: string;
   holding: string;

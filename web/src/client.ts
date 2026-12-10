@@ -452,6 +452,43 @@ export function readDigests(itemId: string): Promise<Digest[]> {
   );
 }
 
+export type Collection = Schemas["Collection"];
+export type WorkDigest = Schemas["WorkDigest"];
+
+export function readCollection(documentId: string): Promise<Collection | null> {
+  return settled(api.GET("/api/documents/{document_id}/collection", {
+    params: { path: { document_id: documentId } },
+  }));
+}
+
+// A reader may start identification and then write a digest, or reopen the same PDF
+// while the request runs. All such views share the assessment for this revision.
+const assessingDocuments = new Map<string, Promise<Collection>>();
+
+export function assessCollection(documentId: string, model?: string): Promise<Collection> {
+  const pending = assessingDocuments.get(documentId);
+  if (pending) return pending;
+  const assessment = settled(
+    api.POST("/api/documents/{document_id}/collection", {
+      params: { path: { document_id: documentId }, query: chosen(model) },
+    }),
+  ).finally(() => assessingDocuments.delete(documentId));
+  assessingDocuments.set(documentId, assessment);
+  return assessment;
+}
+
+export function readWorkDigest(documentId: string, start: number): Promise<WorkDigest | null> {
+  return settled(api.GET("/api/documents/{document_id}/works/{start}/digest", {
+    params: { path: { document_id: documentId, start } },
+  }));
+}
+
+export function writeWorkDigest(documentId: string, start: number, model?: string): Promise<WorkDigest> {
+  return settled(api.POST("/api/documents/{document_id}/works/{start}/digest", {
+    params: { path: { document_id: documentId, start }, query: chosen(model) },
+  }));
+}
+
 // How many items one request about flashes names: so many ids keep a GET's first line short,
 // and the service takes no more than a hundred at once.
 export const FLASHES_TOLD_AT_ONCE = 50;

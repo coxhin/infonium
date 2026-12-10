@@ -127,6 +127,14 @@ In 原件, pinch over the content on a touchscreen or a touchpad to zoom a web p
 
 When Tesseract and its language data are installed, each horizontal label it recognises in a saved PDF figure has a passage of its own beneath the picture in 文本 (Text). A citation leads back to its box on the page. The ordinary translation command translates these labels and sets each over its own box in 原件 (Original). Small lettering, curved or rotated words, photographs and patterned backgrounds can give poor results. Tesseract runs locally on new readings, for up to 15 seconds per figure and 120 seconds per document. If it is unavailable, the reader keeps the picture.
 
+### Reading a collection of independent works
+
+Under Digest, choose **Identify independent works in this PDF** (识别 PDF 中的独立篇目). The selected digest model considers the source's structure and text, including changes in purpose, attribution and editorial framing. Chapters that develop one argument stay together. An ambiguous PDF opens as one work. The first whole-PDF digest you ask for also starts recognition, alongside the digest. Either can finish if the other fails. Opening a PDF or queuing a background flash does not start recognition. The result stays with that reading of the file.
+
+For a collection, choose a contribution by title. **Open the work in the source** goes to its opening in the original PDF. **Show identifying passage** opens the source phrase used to identify the work. **Write a digest of this work** uses only that contribution and keeps its digest separately. Its citations open passages in the original PDF and can go into notes. The ordinary digest styles still cover the whole file.
+
+The document's `/api/documents/{document_id}/collection` resource returns the assessment on GET and assesses on POST. A work identifies its inclusive original block and page ranges, counted from zero. The reader displays pages counted from one. GET and POST on `/api/documents/{document_id}/works/{start}/digest` read and write the digest of the work starting at that original block.
+
 ### Links in a PDF
 
 The links of a PDF's pages work as in a PDF reader. One to a place of the paper, as a citation, a figure, a table or a section, turns the pages there, and ↩ at the foot of the pages returns to where you were. One to an address on the web opens it in a new tab. A link shows when the pointer is on it. Over a translation set on the page, the translation's words carry the links: a citation, a year or an address where the translation keeps them, and a label such as "Figure 3" where it gives it as 图 3.
