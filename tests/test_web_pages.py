@@ -2,6 +2,7 @@ import contextlib
 import gzip
 import json
 import os
+import re
 import shutil
 import signal
 import socket
@@ -17,10 +18,12 @@ import httpx
 import pikepdf
 import pytest
 from pikepdf import Name
+from PIL import Image, ImageDraw, ImageFont
 from playwright.sync_api import Browser, Page, sync_playwright
 from starlette.exceptions import HTTPException
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
+from infonium import api
 from infonium.mineru import (
     BACKEND_KEY,
     READ_AS_PICTURES_KEY,
@@ -33,6 +36,7 @@ from infonium.mineru import (
 from tests.built_app import LOOPBACK, WEB, app_and_service, built_into, listening
 from tests.pdf_engine_standin import DRAWN
 from tests.service import App, stand
+from tests.translation_standin import translating
 
 # pdf.js's own files and a PDF's pages (docs/reference.md, "How it works"). pdf.js fetches files
 # of its own as a PDF needs them, from the four folders of its package that the reader names to
@@ -408,3 +412,69 @@ def test_the_dev_server_serves_each_folder_of_pdfjs_that_the_reader_names_and_no
         f"files of pdf.js's package outside its folders are served under {RENDERER_FILES}: "
         f"{served_besides}"
     )
+
+
+@pytest.mark.chrome
+@pytest.mark.enable_socket
+def test_a_raster_figure_label_is_translated_in_its_own_box(
+    app: App, built: Path, chrome: Path, standin_pdf_engine: Callable[..., Path], tmp_path: Path
+) -> None:
+    if shutil.which("tesseract") is None:
+        pytest.skip("Tesseract with English trained data is required")
+    # The uploaded page has only pixels. The layout engine identifies the figure, then
+    # Tesseract reads the label from the crop saved by the production extractor.
+    picture = Image.new("RGB", (500, 220), "white")
+    ImageDraw.Draw(picture).text(
+        (60, 70), "North Harbour", font=ImageFont.load_default(size=36), fill="black"
+    )
+    file = tmp_path / "harbour.pdf"
+    picture.save(file, resolution=72)
+    box = [0, 0, 500, 220]
+    figure = {"type": "image", "bbox": box, "blocks": [{"type": "image_body", "bbox": box}]}
+    page_result = {
+        "page_idx": 0,
+        "page_size": [500, 220],
+        "preproc_blocks": [figure],
+        "para_blocks": [],
+        "discarded_blocks": [],
+    }
+    [version] = get_args(EngineVersion)
+    [hybrid] = get_args(HybridBackend)
+    middle = {
+        BACKEND_KEY: hybrid,
+        VERSION_KEY: version,
+        READ_AS_PICTURES_KEY: False,
+        "pdf_info": [page_result],
+    }
+    stored = tmp_path / "harbour.json.gz"
+    stored.write_bytes(gzip.compress(json.dumps({"middle": middle}).encode()))
+    standin_pdf_engine("trap").write_text(standin_pdf_engine(DRAWN, stored).read_text())
+    api.intake().engines.figure_languages = "eng"
+    app.model.reset(translating(lambda passage: "北港"))
+    item = app.upload(file.name, file.read_bytes()).json()["id"]
+    entry = app.settled(item)
+    assert stand(entry) == "read/settled", entry["reading"]
+    blocks = app.client.get(f"/api/items/{item}/document").json()["blocks"]
+    assert [block["text"] for block in blocks] == ["", "North Harbour"]
+    [place] = blocks[1]["places"]
+    with listening(app_and_service(built), APP_PORT) as base, sync_playwright() as playwright:
+        browser = playwright.chromium.launch(executable_path=chrome, chromium_sandbox=True)
+        try:
+            page = browser.new_page()
+            page.goto(f"{base}/#/items/{item}")
+            page.locator(".setting-switch button").filter(
+                has_text=re.compile("^(译文|Translation)$")
+            ).click()
+            translated = page.locator(".page-translation .flow").filter(has_text="北港")
+            translated.wait_for(state="visible")
+            actual = translated.evaluate("""flow => {
+                const box = flow.getBoundingClientRect();
+                const page = flow.parentElement.getBoundingClientRect();
+                return [(box.left-page.left)/page.width, (box.top-page.top)/page.height,
+                    box.width/page.width, box.height/page.height];
+            }""")
+            assert actual == pytest.approx(
+                [place[key] for key in ("left", "top", "width", "height")], abs=0.01
+            )
+        finally:
+            browser.close()

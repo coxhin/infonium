@@ -54,7 +54,9 @@ class StandinPdf:
         self.readings = readings
         self.count = 0
 
-    def extract_pdf(self, file: Path, name: str, engine: Path, folder: Path) -> Extracted:
+    def extract_pdf(
+        self, file: Path, name: str, engine: Path, folder: Path, figure_languages: str | None = None
+    ) -> Extracted:
         words, drawings = self.readings[min(self.count, len(self.readings) - 1)]
         self.count += 1
         blocks: list[Block] = [Paragraph(text=words, marks=[])]

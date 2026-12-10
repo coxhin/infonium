@@ -384,6 +384,22 @@ function flowOf(
   }
   const vertical = first.area.vertical;
   const print = flowPrintOf(whole, vertical, body);
+  // Figure labels sit against their own artwork, even when a column of prose is nearby.
+  if (first.kind === "figure") {
+    return {
+      key: first.key,
+      texts,
+      pieces: new Set(),
+      room: first.area.box,
+      tails: [],
+      drawn: { over: 0, under: 0 },
+      vertical,
+      gaps: [0],
+      weights: [0],
+      clear: 0,
+      print,
+    };
+  }
   const blocks = new Set(texts.map((text) => text.blockNumber));
   const reach = vertical
     ? verticalReachOf(first, [...lines.map((line) => line.box), ...rooms], print, facts)
@@ -483,11 +499,12 @@ export function flowsOf(
   body: BodyPrint,
   facts: PageFacts,
 ): Flow[] {
-  const pieces = piecesOf(texts);
+  const pieces = piecesOf(texts.filter((text) => text.kind !== "figure"));
   const alone: { texts: AreaText[]; column: Column | undefined }[] = [];
   const byColumn = new Map<Column, AreaText[]>();
   for (const text of texts.filter((each) => !pieces.has(each))) {
-    const column = text.area.vertical ? undefined : columnOf(text.area.room, columns);
+    const column =
+      text.area.vertical || text.kind === "figure" ? undefined : columnOf(text.area.room, columns);
     if (column === undefined) {
       alone.push({ texts: [text], column: undefined });
     } else {

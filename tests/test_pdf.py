@@ -17,6 +17,7 @@ from infonium import pdf, pdfium
 from infonium.document import (
     Code,
     Extracted,
+    ExtractedPicture,
     Figure,
     FormulaMark,
     ListItem,
@@ -484,6 +485,7 @@ def drawn_reading(
     regions: list[dict[str, Any]],
     standin_pdf_engine: Callable[..., Path],
     folder: Path,
+    figure_languages: str | None = None,
 ) -> Extracted:
     # A PDF a test drew, read from the engine's results it writes for its one page: the page
     # read from its text layer, holding these regions.
@@ -502,7 +504,9 @@ def drawn_reading(
     }
     stored = folder / "drawn.json.gz"
     stored.write_bytes(gzip.compress(json.dumps({"middle": results}).encode()))
-    return pdf.extract_pdf(file, file.stem, standin_pdf_engine(DRAWN, stored), folder)
+    return pdf.extract_pdf(
+        file, file.stem, standin_pdf_engine(DRAWN, stored), folder, figure_languages
+    )
 
 
 def picture_of(extracted: Extracted, block: int) -> Image.Image:
@@ -945,3 +949,54 @@ def test_a_picture_on_a_page_the_file_only_shows_turned_is_its_region_turned_wit
     assert image.size == turned and (sides["left"], sides["right"]) == ("blue", "red"), (
         f"the picture of a page shown turned, {image.size}, is not blue left of red: {sides}"
     )
+
+
+def test_figure_labels_keep_their_own_boxes_and_picture_numbers(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    program = tmp_path / "tesseract"
+    program.write_text(
+        "#!/bin/sh\nprintf 'header\\n5\\t1\\t1\\t1\\t1\\t1\\t10\\t20\\t30\\t10"
+        "\\t90\\tHarbour\\n5\\t1\\t1\\t1\\t2\\t1\\t-1\\t0\\t10\\t10\\t90\\tBad\\n'\n"
+    )
+    program.chmod(0o700)
+    monkeypatch.setenv("PATH", str(tmp_path))
+    area = pdf.Area(page=3, left=0.25, top=0.5, width=0.5, height=0.25)
+    read = pdf.PdfReading(
+        blocks=[Figure(source="", text=""), Figure(source="", text="")], figures={0: area, 1: area}
+    )
+    pictures = {
+        index: ExtractedPicture(
+            block=index,
+            file=tmp_path / f"{index}.webp",
+            media_type="image/webp",
+            width=100,
+            height=100,
+        )
+        for index in (0, 1)
+    }
+    blocks, kept = pdf.without_unpictured_figures(read, pictures, "eng")
+    assert [picture.block for picture in kept] == [0, 2]
+    assert [block.text for block in blocks] == ["", "Harbour", "", "Harbour"]
+    [place] = blocks[1].places
+    assert isinstance(place, PagePlace)
+    assert (place.page, place.start, place.end) == (3, 0, 7)
+    assert (place.left, place.top, place.width, place.height) == pytest.approx(
+        (0.30, 0.55, 0.15, 0.025)
+    )
+
+
+def test_a_figure_only_page_can_be_read_from_its_label(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, standin_pdf_engine: Callable[..., Path]
+) -> None:
+    program = tmp_path / "tesseract"
+    program.write_text(
+        "#!/bin/sh\nprintf 'header\\n5\\t1\\t1\\t1\\t1\\t1\\t10\\t20\\t30\\t10\\t90\\tHarbour\\n'\n"
+    )
+    program.chmod(0o700)
+    monkeypatch.setenv("PATH", str(tmp_path))
+    document = drawn_pdf(tmp_path / "harbour.pdf", [(LETTER, 0, "")])
+    regions = [group(RegionType.IMAGE, [body(RegionType.IMAGE_BODY, (72.0, 120.0, 312.0, 300.0))])]
+    extracted = drawn_reading(document, regions, standin_pdf_engine, tmp_path, "eng")
+    assert [block.text for block in extracted.blocks] == ["", "Harbour"]
+    assert extracted.pictures[0].block == 0
