@@ -16,6 +16,8 @@ from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 
 from infonium import api
+from infonium.finding.changes import change_table
+from infonium.finding.index import indexed_text_table
 from infonium.library import LIBRARY_FILE, LOCAL_OWNER, LibraryStore, item_identity
 from infonium.search import WORDS_TABLE, indexed_block_table, indexed_document_table
 from infonium.subscriptions.feed import UnreadableFeed
@@ -63,6 +65,8 @@ REWRITTEN_TABLES = frozenset({"digest"})
 INDEX_TABLES = (indexed_document_table.name, indexed_block_table.name, WORDS_TABLE)
 # Where SQLite keeps the last number it gave in each table that numbers its rows.
 SEQUENCE_TABLE = "sqlite_sequence"
+# The search index for items and notes also allocates row numbers as it catches up.
+INDEX_COUNTERS = (*INDEX_TABLES, change_table.name, indexed_text_table.name)
 VIRTUAL_TABLE = "CREATE VIRTUAL TABLE"
 STATEMENT_EVENT = "before_cursor_execute"
 COMMIT_EVENT = "commit"
@@ -93,7 +97,7 @@ def rows_of(file: Path, tables: list[str]) -> dict[str, list[tuple[Any, ...]]]:
                 (
                     row
                     for row in connection.execute(f'SELECT * FROM "{table}"').fetchall()
-                    if table != SEQUENCE_TABLE or not str(row[0]).startswith(INDEX_TABLES)
+                    if table != SEQUENCE_TABLE or not str(row[0]).startswith(INDEX_COUNTERS)
                 ),
                 key=repr,
             )
