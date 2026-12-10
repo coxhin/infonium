@@ -504,7 +504,11 @@ class Intake:
         # document the item holds, under its name: for a recording, the sound that was kept.
         with self.store.library(owner) as library:
             item = library.item(item_id)
-            kept = [library.kept_source(item_id)] if isinstance(item.reading, Read) else []
+            kept = (
+                [library.kept_source(item_id)]
+                if isinstance(item.origin, Upload) and isinstance(item.reading, Read)
+                else []
+            )
         if is_underway(item.reading):
             return item
         match item.origin:
@@ -664,6 +668,11 @@ class Intake:
                     new_document = library.keep_document(document, datetime.now(UTC))
                     if new_document:
                         self.store.keep_snapshot(snapshot)
+                    else:
+                        held = library.owned_document(document.id)
+                        if held.archive_url and held.snapshot == snapshot.name:
+                            self.store.keep_snapshot(snapshot)
+                            library.record_release(held, None)
                     given = set() if new_document else library.give_pictures(document)
                     for picture in pictures.values():
                         if new_document or picture.name in given:

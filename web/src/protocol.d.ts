@@ -526,6 +526,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/items/{item_id}/release": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Release Source */
+        post: operations["release_source_api_items__item_id__release_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/items/{item_id}/revisions": {
         parameters: {
             query?: never;
@@ -1160,6 +1177,13 @@ export interface components {
             kind: "answered";
             turn: components["schemas"]["Turn"];
         };
+        /** ArchiveCapture */
+        ArchiveCapture: {
+            /** Address */
+            address: string;
+            /** Document */
+            document: string;
+        };
         /** ArticleLook */
         ArticleLook: {
             /** Address */
@@ -1289,6 +1313,8 @@ export interface components {
         };
         /** DocumentView */
         DocumentView: {
+            /** Archive Url */
+            archive_url?: string | null;
             /** Blocks */
             blocks: (components["schemas"]["Heading"] | components["schemas"]["Paragraph"] | components["schemas"]["ListItem"] | components["schemas"]["Quotation"] | components["schemas"]["Code"] | components["schemas"]["Table"] | components["schemas"]["Figure"])[];
             /** Id */
@@ -4946,6 +4972,66 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["ItemEntry"];
                 };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountRefusal"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Failure"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Failure"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    release_source_api_items__item_id__release_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                item_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ArchiveCapture"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Unauthorized */
             401: {

@@ -634,6 +634,12 @@ export function forgetLibraryConversation(): Promise<void> {
 
 // Starts a new reading of the item's source; the document it holds stays until that has given
 // another.
+export function releaseSource(itemId: string, document: string, address: string): Promise<void> {
+  return done(api.POST("/api/items/{item_id}/release", {
+    params: { path: { item_id: itemId } }, body: { document, address },
+  }));
+}
+
 export function readAgain(itemId: string): Promise<ItemEntry> {
   return settled(
     api.POST("/api/items/{item_id}/reading", { params: { path: { item_id: itemId } } }),

@@ -138,6 +138,7 @@ const WEBPAGE: View = {
 // the reader opens on. Every source has its text; a PDF also has its pages, and a web article
 // the page it was read from.
 export function viewsOf(itemDocument: ItemDocument): View[] {
+  if (itemDocument.archive_url) return [TEXT];
   switch (itemDocument.media_type) {
     case PDF_MEDIA_TYPE:
       return [PAGES, TEXT];

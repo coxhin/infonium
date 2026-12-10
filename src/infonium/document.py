@@ -484,6 +484,7 @@ class Document(BaseModel):
     item_id: str
     extractor: str
     snapshot: str
+    archive_url: str | None = None
     media_type: MediaType
     blocks: DocumentBlocks
     speakers: dict[SpeakerId, Speaker] = {}

@@ -168,6 +168,25 @@
         "title": "Answered",
         "type": "object"
       },
+      "ArchiveCapture": {
+        "properties": {
+          "address": {
+            "maxLength": 8192,
+            "title": "Address",
+            "type": "string"
+          },
+          "document": {
+            "title": "Document",
+            "type": "string"
+          }
+        },
+        "required": [
+          "document",
+          "address"
+        ],
+        "title": "ArchiveCapture",
+        "type": "object"
+      },
       "ArticleLook": {
         "properties": {
           "address": {
@@ -503,6 +522,17 @@
       },
       "DocumentView": {
         "properties": {
+          "archive_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Archive Url"
+          },
           "blocks": {
             "items": {
               "discriminator": {
@@ -7254,6 +7284,78 @@
           }
         },
         "summary": "Read Again"
+      }
+    },
+    "/api/items/{item_id}/release": {
+      "post": {
+        "operationId": "release_source_api_items__item_id__release_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "item_id",
+            "required": true,
+            "schema": {
+              "title": "Item Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ArchiveCapture"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountRefusal"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Release Source"
       }
     },
     "/api/items/{item_id}/revisions": {
