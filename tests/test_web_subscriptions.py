@@ -1,3 +1,4 @@
+import codecs
 from collections.abc import Callable
 from pathlib import Path
 from threading import Event
@@ -8,7 +9,7 @@ from playwright.sync_api import FilePayload, Page, ViewportSize, sync_playwright
 from infonium.subscriptions.discovery import Discovered, RoutesAsked
 from tests.built_app import app_and_service, built_into, listening
 from tests.feed_standin import FeedStandin
-from tests.service import SETTLE_SECONDS, App
+from tests.service import SETTLE_SECONDS, App, as_owner, new_owner
 from tests.subscribing import (
     admissions_ended,
     answered,
@@ -164,8 +165,23 @@ def test_in_chrome_a_count_lists_new_items_alone_and_a_late_subscription_leaves_
 
 @pytest.mark.chrome
 @pytest.mark.enable_socket
+@pytest.mark.parametrize(
+    ("encoding", "signature", "declaration"),
+    [
+        ("utf-8", b"", "UTF-8"),
+        ("utf-16-le", codecs.BOM_UTF16_LE, "UTF-16"),
+        ("utf-16-be", codecs.BOM_UTF16_BE, "UTF-16"),
+        ("cp1252", b"", "windows-1252"),
+    ],
+)
 def test_opml_imports_folders_and_exports_the_whole_account(
-    start_app: Callable[..., App], feeds: FeedStandin, built: Path, chrome: Path
+    start_app: Callable[..., App],
+    feeds: FeedStandin,
+    built: Path,
+    chrome: Path,
+    encoding: str,
+    signature: bytes,
+    declaration: str,
 ) -> None:
     from xml.etree import ElementTree
 
@@ -173,8 +189,12 @@ def test_opml_imports_folders_and_exports_the_whole_account(
     alpha = served_feed(feeds, "alpha", [page_posting(app, "old-posting")], title="A & B")
     beta = served_feed(feeds, "beta", [])
     existing = subscribed(app, beta, admit=0)
-    source = f"""<opml version="2.0"><body>
-       <outline text="Science &amp; Arts"><outline text="Nested">
+    other = new_owner()
+    with as_owner(other):
+        private = subscribed(app, served_feed(feeds, "private", []), admit=0)
+        other_subscriptions = listed(app)
+    source = f"""<?xml version="1.0" encoding="{declaration}"?><opml version="2.0"><body>
+       <outline text="Café &amp; Arts"><outline text="Nested">
        <outline xmlUrl="{alpha}"/><outline xmlUrl="{alpha}"/>
        <outline xmlUrl="{beta}"/><outline type="rss" text="Missing"/>
        </outline></outline></body></opml>"""
@@ -187,14 +207,14 @@ def test_opml_imports_folders_and_exports_the_whole_account(
             upload: FilePayload = {
                 "name": "feeds.opml",
                 "mimeType": "text/xml",
-                "buffer": source.encode(),
+                "buffer": signature + source.encode(encoding),
             }
             status_text = "document.querySelector('.feeds-opml [role=status]').textContent"
             file.set_input_files(upload)
             page.wait_for_function(f"() => /1.*2.*1/.test({status_text})")
             page.locator(".feeds-opml li", has_text="Missing").wait_for()
             folders = app.client.get("/api/folders").json()
-            assert [f["name"] for f in folders] == ["Science & Arts"]
+            assert [f["name"] for f in folders] == ["Café & Arts"]
             views = {v["feed"]: v for v in listed(app)}
             assert views[alpha]["folder"] == folders[0]["id"]
             assert views[beta]["folder"] == existing["folder"]
@@ -205,7 +225,10 @@ def test_opml_imports_folders_and_exports_the_whole_account(
             path = downloaded.value.path()
             assert path
             exported = ElementTree.parse(path)
-            nested = exported.find("./body/outline/outline")
+            group = exported.find("./body/outline[@text='Café & Arts']")
+            assert group is not None
+            assert exported.find(f".//outline[@xmlUrl='{private['feed']}']") is None
+            nested = group.find("outline")
             assert nested is not None
             assert nested.attrib == {
                 "type": "rss",
@@ -218,6 +241,24 @@ def test_opml_imports_folders_and_exports_the_whole_account(
             page.wait_for_function(f"() => /0.*2.*0/.test({status_text})")
             file.set_input_files({**upload, "buffer": b"<opml>"})
             page.locator(".feeds-opml li", has_text="OPML").wait_for()
+            # A rejected byte sequence or DTD must fail before any feed or folder is added.
+            for bad in (
+                b'<?xml version="1.0" encoding="not-a-charset"?><opml/>',
+                b"<opml><body>\xff</body></opml>",
+            ):
+                file.set_input_files({**upload, "buffer": bad})
+                page.locator(".feeds-opml li", has_text="UTF-8").wait_for()
+            dtd = f'<!DOCTYPE opml><opml><body><outline xmlUrl="{alpha}"/></body></opml>'
+            file.set_input_files(
+                {**upload, "buffer": codecs.BOM_UTF16_BE + dtd.encode("utf-16-be")}
+            )
+            page.locator(".feeds-opml li", has_text="有效").wait_for()
+            if encoding == "utf-16-be":
+                file.set_input_files({**upload, "buffer": bytes(8 * 1024 * 1024 + 1)})
+                page.locator(".feeds-opml li", has_text="8 MiB").wait_for()
             assert len(listed(app)) == 2
+            with as_owner(other):
+                assert listed(app) == other_subscriptions
+                assert app.client.get("/api/folders").json() == []
         finally:
             browser.close()
