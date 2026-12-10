@@ -80,7 +80,7 @@ WEB_HOST_PREFIX = "www."
 GIVEN_UP = "the look at {source} was given up"
 BUSY = "infonium is looking at as many addresses as it does at once; look at {source} again soon"
 # An address that names one recording by its shape, though a list or a show stands in it too:
-# a video of YouTube (watch?v=…, youtu.be/…) and an episode on Apple Podcasts (…?i=…). It is
+# a video of YouTube (watch, live, embed or short link) and an episode on Apple Podcasts. It is
 # read as that recording, as the import reads it, and its list, show or channel is what
 # following it follows.
 YOUTUBE_WATCH_PATH = "/watch"
@@ -270,14 +270,16 @@ def names_one_recording(address: str) -> bool:
     host = (parts.hostname or "").casefold()
     query = parse_qs(parts.query)
     if host in YOUTUBE_HOSTS:
-        return parts.path == YOUTUBE_WATCH_PATH and YOUTUBE_VIDEO in query
+        if parts.path == YOUTUBE_WATCH_PATH:
+            return YOUTUBE_VIDEO in query
+        return media.is_youtube_path_video(address)
     if host == YOUTUBE_SHORT_HOST:
         return parts.path.strip("/") != ""
     return host == APPLE_PODCASTS_HOST and APPLE_EPISODE in query
 
 
 def article_of(address: str, served: str, content: bytes, whole: bool) -> ArticleLook:
-    text = intake.checked_text(address, content, served)
+    text = intake.checked_text(address, content, served, fast=True)
     return ArticleLook(
         address=address,
         host=shown_host(served),
@@ -522,7 +524,9 @@ class Looker:
                 address=address, reason=kept_reason(failure, owner), site_unknown=True
             )
         match looked:
-            case LedOn(served=served) if media.lists_recordings(served):
+            case LedOn(served=served) if not names_one_recording(served) and media.lists_recordings(
+                served
+            ):
                 return self.followable(owner, served, ends, given_up)
             case LedOn(served=served):
                 return self.recording_page(address, served, ends, given_up)

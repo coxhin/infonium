@@ -288,10 +288,12 @@ def media_page_readout(url: str, directory: Path, engines: Engines) -> SpokenRea
             return recognised_readout(announcement, audio, directory, engines)
 
 
-def checked_text(asked: str, content: bytes, served: str) -> webpage.PageText:
+def checked_text(
+    asked: str, content: bytes, served: str, *, fast: bool = False
+) -> webpage.PageText:
     # The text of a page read from an address, which is first asked whether it is the page
     # asked for or one that a guard answered with in its place.
-    text = webpage.page_text(content, served)
+    text = webpage.page_text(content, served, fast=fast)
     words = word_count(text.blocks)
     if guard.is_check_page(
         guard.ServedPage(asked=asked, served=served, content=content, words=words)

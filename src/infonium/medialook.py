@@ -59,7 +59,8 @@ LOOK_REPORT = TypeAdapter(LookReport)
 
 def looked_page(url: str, folder: Path) -> LookedRecording:
     with media.downloader_for(url, folder) as downloader, media.told_failures(downloader, url):
-        page = media.checked_page(downloader.extract_info(url, download=False), url)
+        found = downloader.extract_info(media.extractor_address(url), download=False)
+        page = media.checked_page(found, url)
     return LookedRecording(
         title=page.title,
         channel=page.channel or page.series or page.uploader,

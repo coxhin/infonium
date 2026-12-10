@@ -2,6 +2,7 @@ import re
 import time
 from collections.abc import Callable
 from contextlib import suppress
+from http import HTTPStatus
 from pathlib import Path
 from threading import Event, Lock
 
@@ -361,9 +362,14 @@ def reads_an_entry_then_follows_the_feed(
         feeds, HELD_NOTES, [page_posting(app, f"{HELD_NOTES}-0")], title="Held notes"
     )
     sites.feeds.add(left_feed)
+    remaining_feed = served_feed(
+        feeds, "remaining-notes", [page_posting(app, "remaining-notes-0")], title="Remaining notes"
+    )
+    sites.feeds.add(remaining_feed)
     folder = answered(app.client.post("/api/folders", json={"name": FOLDER}), "the folder")
 
     def walk(page: Page, base: str) -> None:
+        page.clock.install()
         # From the subscriptions space one of the feed's latest entries is read, and the feed
         # subscribed to afterwards into the folder and in the way chosen before.
         page.goto(f"{base}/#/subscriptions")
@@ -415,6 +421,29 @@ def reads_an_entry_then_follows_the_feed(
         page.wait_for_timeout(SETTLE_MILLISECONDS)
         assert where(page) == before, f"a subscription the panel left landed at {where(page)}"
 
+        opened(page)
+        entered(page, remaining_feed)
+        shown(page, ".look-entries")
+        choices = page.locator(f"{PANEL} .add-choices select")
+        choices.select_option(label=FOLDER)
+        response = app.client.delete(f"/api/folders/{folder['id']}")
+        assert response.status_code == HTTPStatus.NO_CONTENT
+        # The folder list refreshes while the panel is open.
+        page.clock.fast_forward(61_000)
+        choices.locator("option:disabled", has_text=FOLDER).wait_for(state="attached")
+        assert choices.input_value() == folder["id"]
+        before = where(page)
+        page.locator(PRIMARY).click()
+        page.locator(PANEL).get_by_role("alert").filter(
+            has_text=f"分类“{FOLDER}”已经不在了"
+        ).wait_for()
+        assert where(page) == before
+        choices.select_option(value="")
+        page.locator(PRIMARY).click()
+        made = subscription_to(app, remaining_feed)
+        landed(page, before, re.escape(SUBSCRIPTION_LINK.format(id=made["id"])))
+        assert made["folder"] is None
+
     return walk
 
 
@@ -443,11 +472,19 @@ def reads_anyway_what_tells_nothing(app: App, sites: Sites) -> Callable[..., Non
             "S-M4: an address that could not be looked at was not offered to read anyway"
         )
         page.unroute(LOOKS)
+        retry = page.locator(PANEL).get_by_role("button", name="重试")
+        retry.click()
+        reason = page.locator(f"{PANEL} .add-untold")
+        reason.filter(has_text="403").wait_for()
+        # The application also offers a fresh look after the server returns an untold result.
+        retry.click()
+        shown(page, ".look-card")
+        # A fresh untold result still offers to read the page normally.
         page.keyboard.press("Escape")
+        sites.refusing.add(page_address(REFUSING))
         opened(page)
         entered(page, page_address(REFUSING))
-        shown(page, ".add-untold")
-        assert "403" in page.locator(f"{PANEL} .add-untold").inner_text()
+        reason.filter(has_text="403").wait_for()
         before = where(page)
         page.locator(PRIMARY).click()
         link = landed(page, before, ITEM_LINK)

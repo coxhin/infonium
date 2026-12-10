@@ -325,10 +325,11 @@ class PageText(BaseModel):
     description: str | None = None
 
 
-def page_text(content: bytes, url: str) -> PageText:
+def page_text(content: bytes, url: str, *, fast: bool = False) -> PageText:
     extraction = trafilatura.bare_extraction(
         prepared_page(content, url),
         url=url,
+        fast=fast,
         include_comments=False,
         include_formatting=True,
         include_links=True,

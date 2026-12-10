@@ -80,17 +80,22 @@ LATEST = 5
 # list, the show and the channel themselves.
 PLAYLIST = "PLabcdefghijklmnopqrstuvwxyz012345"
 WATCH_IN_LIST = f"{VIDEO}&list={PLAYLIST}&index=3"
+MUSIC_IN_LIST = f"https://MUSIC.YOUTUBE.COM/watch?v=dQw4w9WgXcQ&list={PLAYLIST}"
+LIVE_IN_LIST = f"https://WWW.YOUTUBE.COM/live/dQw4w9WgXcQ?list={PLAYLIST}"
+EMBED_IN_LIST = f"https://www.youtube.com/embed/dQw4w9WgXcQ?list={PLAYLIST}"
 SHORT_IN_LIST = f"https://youtu.be/dQw4w9WgXcQ?list={PLAYLIST}"
 PLAYLIST_PAGE = f"https://www.youtube.com/playlist?list={PLAYLIST}"
+EMBED_PLAYLIST = f"https://www.youtube.com/embed/videoseries?list={PLAYLIST}"
 APPLE_SHOW = "https://podcasts.apple.com/us/podcast/some-show/id1234567890"
 APPLE_EPISODE = f"{APPLE_SHOW}?i=1000123456789"
 # Addresses whose host holds what a Chinese input method types for a colon or a slash, and one
-# whose brackets do not close: none can be split into its parts.
+# whose brackets do not close, or whose host has invalid Punycode.
 UNSPLIT = [
     "https://blog.test\N{FULLWIDTH COLON}8080/x",
     "https://blog.test\N{FULLWIDTH SOLIDUS}2026",
     "https\N{FULLWIDTH COLON}//blog.test/2026",
     "http://a]b/x",
+    "https://xn--a.example/2026",
 ]
 # A page whose server holds its answer longer than any look waits; how long a look given up or
 # out of time may take to end its fetch, the server holding still.
@@ -592,14 +597,15 @@ def test_an_address_that_names_one_recording_is_read_as_it_and_its_list_or_show_
             postings=[posting("e1", f"{FEEDS_SITE}/e1.mp3", 1)],
         ),
     )
-    for address in (WATCH_IN_LIST, SHORT_IN_LIST, PLAYLIST_PAGE):
+    videos = (WATCH_IN_LIST, SHORT_IN_LIST, MUSIC_IN_LIST, LIVE_IN_LIST, EMBED_IN_LIST)
+    for address in (*videos, PLAYLIST_PAGE, EMBED_PLAYLIST):
         feeds.lead(address, playlist)
     for address in (APPLE_SHOW, APPLE_EPISODE):
         feeds.lead(address, show)
-    for address in (WATCH_IN_LIST, SHORT_IN_LIST, APPLE_EPISODE):
+    for address in (*videos, APPLE_EPISODE):
         media.pages[address] = LookedRecording(title="The one", channel="C", duration=60.0)
 
-    for address in (WATCH_IN_LIST, SHORT_IN_LIST, APPLE_EPISODE):
+    for address in (*videos, APPLE_EPISODE):
         told = looked_at(looked_app.client, address)
         assert (told["kind"], told["address"], told["name"], told["site_unknown"]) == (
             "recording",
@@ -612,7 +618,11 @@ def test_an_address_that_names_one_recording_is_read_as_it_and_its_list_or_show_
         assert (beside["kind"], beside["following"]) == ("followable", following), (
             f"S-M1: the {following} of a recording was not offered beside it: {beside}"
         )
-    for address, following in ((PLAYLIST_PAGE, "playlist"), (APPLE_SHOW, "podcast")):
+    for address, following in (
+        (PLAYLIST_PAGE, "playlist"),
+        (EMBED_PLAYLIST, "playlist"),
+        (APPLE_SHOW, "podcast"),
+    ):
         told = looked_at(looked_app.client, address)
         assert (told["kind"], told["following"]) == ("followable", following), (
             f"S-M1: a {following} itself was not told as what can be followed: {told}"

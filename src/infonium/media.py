@@ -13,7 +13,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Thread
 from typing import Annotated, Any, Final, Literal
-from urllib.parse import urlsplit
+from urllib.parse import SplitResult, parse_qs, urlsplit
 
 import psutil
 from pydantic import BaseModel, Field, TypeAdapter
@@ -391,13 +391,47 @@ def unreached_host(source: str, refusal: Refusal) -> str:
     )
 
 
+YOUTUBE_PLAYLIST_PARAMETER = "list"
+
+
+def is_youtube_path_video(url: str) -> bool:
+    # yt-dlp's video extractor defers every URL with a list query to the tab extractor.
+    # A path can name the video by itself, as /live/ID and /embed/ID do.
+    parts = urlsplit(url)
+    return youtube_path_video(parts._replace(netloc=parts.hostname or "")) is not None
+
+
+def youtube_path_video(parts: SplitResult) -> str | None:
+    path_only = parts._replace(query="", fragment="").geturl()
+    return path_only if get_info_extractor("Youtube").suitable(path_only) else None
+
+
+def extractor_address(url: str) -> str:
+    # yt-dlp matches the host case-sensitively. Keep the original URL for import and look results.
+    try:
+        parts = urlsplit(url)
+    except ValueError:
+        return url
+    user, at, host_and_port = parts.netloc.rpartition("@")
+    normalized = host_and_port.lower()
+    if normalized != host_and_port:
+        parts = parts._replace(netloc=f"{user}{at}{normalized}")
+        url = parts.geturl()
+    if YOUTUBE_PLAYLIST_PARAMETER in parse_qs(parts.query):
+        # The tab extractor cannot dispatch /live/ID or /embed/ID with a list query.
+        return youtube_path_video(parts) or url
+    return url
+
+
 def is_media_page(url: str) -> bool:
-    return any(get_info_extractor(site).suitable(url) for site in MEDIA_SITES)
+    address = extractor_address(url)
+    return any(get_info_extractor(site).suitable(address) for site in MEDIA_SITES)
 
 
 def lists_recordings(url: str) -> bool:
     # Whether an address is of a media page that lists recordings, as a channel's does.
-    return any(get_info_extractor(site).suitable(url) for site in MEDIA_LISTS)
+    address = extractor_address(url)
+    return any(get_info_extractor(site).suitable(address) for site in MEDIA_LISTS)
 
 
 def tracks_in(tracks: dict[str, list[CaptionFile]], language: str) -> list[list[CaptionFile]]:
@@ -507,7 +541,7 @@ def checked_page(found: Mapping[str, Any], url: str) -> MediaPage:
 
 
 def fetched_page(downloader: YoutubeDL, url: str) -> CompletedFetch:
-    found = downloader.extract_info(url, download=False)
+    found = downloader.extract_info(extractor_address(url), download=False)
     page = checked_page(found, url)
     parts = [
         part for file in usable_captions(page)[:1] for part in fetched_parts(downloader, url, file)

@@ -5,6 +5,7 @@ from enum import StrEnum
 from typing import Annotated, Any, Literal
 from urllib.parse import urlsplit
 
+import idna
 import sqlalchemy
 from pydantic import AwareDatetime, BaseModel, Field, StrictBool, StringConstraints
 from sqlalchemy.dialects import sqlite
@@ -355,8 +356,13 @@ def subscribed_address(address: str) -> str:
         raise UnreadableFeed(NO_FEED_ADDRESS.format(address=address))
     # An address that cannot be split into its parts, as one whose host holds the fullwidth
     # colon or slash a Chinese input method types (U+FF1A, U+FF0F), is no address to look into.
+    # Reject malformed ASCII IDNA labels before a client or the resolver tries to interpret them.
     try:
-        urlsplit(named)
+        parts = urlsplit(named)
+        host = (parts.hostname or "") if is_web_address else ""
+        for label in host.split("."):
+            if label.startswith("xn--"):
+                idna.decode(label)
     except ValueError as failure:
         raise UnreadableFeed(NO_FEED_ADDRESS.format(address=address)) from failure
     return named

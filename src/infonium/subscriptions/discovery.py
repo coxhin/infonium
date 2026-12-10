@@ -147,7 +147,7 @@ COMMON_FEED_PATHS = ("/feed", "/rss", "/rss.xml", "/atom.xml", "/feed.xml", "/in
 # channel's id or the playlist's. A channel named by its handle or its old names is found
 # through its page, which names the feed or carries the channel's id in its canonical link.
 # The places where a site's feed commonly is are not tried on YouTube.
-YOUTUBE_HOSTS = frozenset({"youtube.com", "www.youtube.com", "m.youtube.com"})
+YOUTUBE_HOSTS = frozenset({"youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.com"})
 YOUTUBE_FEED = "https://www.youtube.com/feeds/videos.xml?{query}"
 CHANNEL_ID = "channel_id"
 PLAYLIST_ID = "playlist_id"
@@ -480,6 +480,7 @@ def named_channel(address: str) -> str:
         SILENCE_LIMIT_SECONDS,
         UNCOLOURED,
         HeldDownloader,
+        extractor_address,
         unreached_host,
     )
 
@@ -497,7 +498,7 @@ def named_channel(address: str) -> str:
         }
     ) as finder:
         try:
-            found = finder.extract_info(address, download=False)
+            found = finder.extract_info(extractor_address(address), download=False)
         except yt_dlp.utils.DownloadError as failure:
             refusal = finder.refused()
             if refusal is not None and refusal.kind == RefusalKind.NOT_PUBLIC:

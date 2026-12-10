@@ -24,6 +24,7 @@ import {
   requestReason,
   subscribe,
   type FollowableLook,
+  type Folder,
   type ItemEntry,
   type LatestEntry,
   type Look,
@@ -326,10 +327,10 @@ function FollowChoices({
   onWay,
 }: {
   folders: Browsing["placer"]["folders"];
-  folder: string | null;
+  folder: Folder | null;
   way: Way;
   busy: boolean;
-  onFolder: (folder: string | null) => void;
+  onFolder: (folder: Folder | null) => void;
   onWay: (way: Way) => void;
 }) {
   const say = useWords();
@@ -343,11 +344,18 @@ function FollowChoices({
         </label>
         <select
           id={folderId}
-          value={folder ?? ""}
+          value={folder?.id ?? ""}
           disabled={busy}
-          onChange={(event) => onFolder(event.target.value === "" ? null : event.target.value)}
+          onChange={(event) =>
+            onFolder(folders.find((each) => each.id === event.target.value) ?? null)
+          }
         >
           <option value="">{say(UNFILED)}</option>
+          {folder !== null && !folders.some((each) => each.id === folder.id) && (
+            <option value={folder.id} disabled>
+              {folder.name}
+            </option>
+          )}
           {folders.map((each) => (
             <option key={each.id} value={each.id}>
               {each.name}
@@ -414,7 +422,7 @@ export function AddPanel({
   const [file, setFile] = useState<GivenFile>();
   const [adding, setAdding] = useState<Adding>(IDLE);
   const [taken, setTaken] = useState(NOTHING_TAKEN);
-  const [folder, setFolder] = useState<string | null>(null);
+  const [folder, setFolder] = useState<Folder | null>(null);
   const [way, setWay] = useState<Way>(DEFAULT_WAY);
   const [dropping, setDropping] = useState(false);
   // What the panel says of a drop it did not take: several files, or anything while it adds.
@@ -527,11 +535,15 @@ export function AddPanel({
   }
 
   // Looks at the address entered, giving up the look before; the same address looked at already,
-  // or being looked at, is not asked again.
-  function lookAtText(entered: string) {
+  // or being looked at, is only asked again if the reader retries an untold result.
+  function lookAtText(entered: string, retry = false) {
     clearTimeout(typing.current);
     const address = entered.trim();
-    if (looked.state !== "none" && looked.state !== "unlooked" && looked.address === address) {
+    if (
+      (looked.state === "looking" ||
+        (looked.state === "looked" && !(retry && looked.look.kind === "untold"))) &&
+      looked.address === address
+    ) {
       return;
     }
     giveUp();
@@ -551,7 +563,9 @@ export function AddPanel({
         setLooked({ state: "looked", address, look });
         if (look.kind === "followable") {
           setWay(look.way);
-          setFolder(look.folder);
+          setFolder(
+            latest.current.browsing.placer.folders.find((each) => each.id === look.folder) ?? null,
+          );
         }
         // An article's site may keep a feed, and a recording of a media page may belong to a list,
         // a show or a channel that can be followed; so may the site of a page not fetched.
@@ -587,7 +601,7 @@ export function AddPanel({
   function submitted(event: FormEvent) {
     event.preventDefault();
     if (!busy) {
-      lookAtText(text);
+      lookAtText(text, true);
     }
   }
 
@@ -663,7 +677,9 @@ export function AddPanel({
     const mine = round.current;
     const chosen = { folder, way };
     const folderName =
-      browsing.placer.folders.find((each) => each.id === chosen.folder)?.name ?? "";
+      browsing.placer.folders.find((each) => each.id === chosen.folder?.id)?.name ??
+      chosen.folder?.name ??
+      "";
     setAdding({ state: "asking", offer: FOLLOW });
     setRefusedDrop(undefined);
     let made: Subscription;
@@ -672,7 +688,7 @@ export function AddPanel({
         followable.address,
         chosen.way === DEFAULT_WAY ? ADMITTED_AT_FIRST : NONE_ADMITTED,
         chosen.way,
-        chosen.folder,
+        chosen.folder?.id ?? null,
       );
     } catch (error) {
       if (mine === round.current) {
@@ -935,6 +951,13 @@ export function AddPanel({
               <button type="button" onClick={() => close(false)}>
                 {say(CANCEL)}
               </button>
+              <button
+                type="button"
+                aria-disabled={busy}
+                onClick={() => !busy && lookAtText(text, true)}
+              >
+                {say(RETRY)}
+              </button>
               {look.address !== null && pagePress(look.address, READ_ANYWAY)}
             </div>
             {siteFollowing()}
@@ -987,7 +1010,11 @@ export function AddPanel({
               {readable !== null && <p>{say(READ_ANYWAY_HINT)}</p>}
             </div>
             <div className="add-actions">
-              <button type="button" onClick={() => lookAtText(looked.address)}>
+              <button
+                type="button"
+                aria-disabled={busy}
+                onClick={() => !busy && lookAtText(looked.address)}
+              >
                 {say(RETRY)}
               </button>
               {readable !== null && pagePress(readable, READ_ANYWAY)}
