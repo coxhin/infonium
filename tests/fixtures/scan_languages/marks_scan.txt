@@ -1,0 +1,12 @@
+Fees and marks
+A berth costs $25 a night, or $150 for the week, and children under 12 pay 50% of that. The 2019 report by Hall & Marsh put the average fare at $38.40, about 7% below the fare of 2018. Write to desk_3@nordbahn.example with the reference #A-204, or ring *55 from a station telephone.
+The ticket reads "Wien Hbf > Venezia S.L." and the fine print says: valid for one journey [not transferable] {class B} ~ 14 hours. A backslash \ and a caret ^ appear in the booking code B\7^K, and the back-tick ` marks a seat by the window.
+Item Price Note
+Seat $19.00 50% refund
+Couchette $45.50 bed & breakfast
+Sleeper $1,300 cabin #2 only
+export FARE_HOME=$HOME/fares
+echo "Total: $total (tax 7%)"
+price = cost * 1.2  # in $
+grep -c '^A_[0-9]*$' "$FARE_HOME/log.txt"
+Ten dollars is written $10, and a price range is written $10-$12. An amount with no figure, as in "paid in $", keeps the sign too.
