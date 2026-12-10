@@ -700,6 +700,23 @@ export interface paths {
         patch: operations["change_preferences_api_preferences_patch"];
         trace?: never;
     };
+    "/api/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Search Library */
+        get: operations["search_library_api_search_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/session": {
         parameters: {
             query?: never;
@@ -1128,6 +1145,19 @@ export interface components {
             /** Text */
             text: string;
         };
+        /** FindingsView */
+        FindingsView: {
+            /** Building */
+            building: boolean;
+            /** Found */
+            found: (components["schemas"]["FoundItemView"] | components["schemas"]["FoundNote"])[];
+            /** Items */
+            items: number;
+            /** More */
+            more: boolean;
+            /** Notes */
+            notes: number;
+        };
         /** FirstUnderway */
         FirstUnderway: {
             arrival: components["schemas"]["KeptSource"] | null;
@@ -1193,6 +1223,55 @@ export interface components {
              */
             kind: "found";
             passage: components["schemas"]["Passage"];
+        };
+        /** FoundItemView */
+        FoundItemView: {
+            /**
+             * Added
+             * Format: date-time
+             */
+            added: string;
+            /** Id */
+            id: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "item";
+            media: components["schemas"]["Media"] | null;
+            /** Origin */
+            origin: components["schemas"]["Link"] | components["schemas"]["Upload"] | components["schemas"]["Subscribed"];
+            passage: components["schemas"]["FoundPassage"] | null;
+            title: components["schemas"]["MarkedText"];
+        };
+        /** FoundNote */
+        FoundNote: {
+            /**
+             * Changed
+             * Format: date-time
+             */
+            changed: string;
+            /** Cites */
+            cites: number;
+            /** Id */
+            id: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "note";
+            /** Opening */
+            opening: string;
+            sentence: components["schemas"]["MarkedText"] | null;
+            title: components["schemas"]["MarkedText"];
+            /** Words */
+            words: string[];
+        };
+        /** FoundPassage */
+        FoundPassage: {
+            anchor: components["schemas"]["Anchor"];
+            translation: components["schemas"]["TranslatedHit"] | null;
+            words: components["schemas"]["MarkedText"];
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -1448,6 +1527,13 @@ export interface components {
              * @enum {string}
              */
             kind: "lost";
+        };
+        /** MarkedText */
+        MarkedText: {
+            /** Found */
+            found: components["schemas"]["TextRange"][];
+            /** Text */
+            text: string;
         };
         /**
          * Media
@@ -1950,6 +2036,11 @@ export interface components {
              */
             kind: "single_user";
         };
+        /**
+         * Sought
+         * @enum {string}
+         */
+        Sought: "all" | "items" | "notes";
         /** SpeakerNaming */
         SpeakerNaming: {
             /** Name */
@@ -2100,6 +2191,19 @@ export interface components {
             /** Text */
             text: string;
         };
+        /** TextRange */
+        TextRange: {
+            /**
+             * End
+             * @description A position in a block's text, counted in Unicode code points.
+             */
+            end: number;
+            /**
+             * Start
+             * @description A position in a block's text, counted in Unicode code points.
+             */
+            start: number;
+        };
         /** TimePlace */
         TimePlace: {
             /**
@@ -2147,6 +2251,12 @@ export interface components {
             model: string;
             /** Segments */
             segments: components["schemas"]["Segment"][];
+        };
+        /** TranslatedHit */
+        TranslatedHit: {
+            sentence: components["schemas"]["TextRange"];
+            /** Text */
+            text: string;
         };
         /** Translating */
         Translating: {
@@ -5115,6 +5225,58 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    search_library_api_search_get: {
+        parameters: {
+            query: {
+                query: string;
+                kind?: components["schemas"]["Sought"];
+                offset?: number;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FindingsView"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountRefusal"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Failure"];
                 };
             };
         };

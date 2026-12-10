@@ -76,7 +76,8 @@ ENFORCE_FOREIGN_KEYS = "PRAGMA foreign_keys = ON"
 # for it this long before it fails.
 WRITE_AHEAD = "PRAGMA journal_mode = WAL"
 WRITER_PATIENCE_MILLISECONDS = 30_000
-AWAIT_WRITER = f"PRAGMA busy_timeout = {WRITER_PATIENCE_MILLISECONDS}"
+AWAIT_WRITER_FOR = "PRAGMA busy_timeout = {milliseconds}"
+AWAIT_WRITER = AWAIT_WRITER_FOR.format(milliseconds=WRITER_PATIENCE_MILLISECONDS)
 # The part of SQLite's code for a failure that says the file was busy; the rest of the code
 # says how.
 PRIMARY_CODE = 0xFF
@@ -1031,13 +1032,25 @@ class LibraryStore:
             yield OwnerTransaction(connection=connection, owner=owner)
 
     @contextmanager
-    def write_transaction(self, owner: str) -> Iterator[OwnerTransaction]:
+    def write_transaction(
+        self, owner: str, patience_milliseconds: int = WRITER_PATIENCE_MILLISECONDS
+    ) -> Iterator[OwnerTransaction]:
         # A transaction that holds the library's file for writing from its start, for an
         # operation that reads, decides and writes: what it reads stays as it read it until it
-        # ends, for any other writer waits for it, as it waits for one at work.
+        # ends, for any other writer waits for it, as it waits for one at work. One that would
+        # rather do without than wait long waits for the file as long as it is given.
+        hurried = patience_milliseconds != WRITER_PATIENCE_MILLISECONDS
         with self.engine.begin() as connection:
-            connection.exec_driver_sql(BEGIN_WRITING)
-            yield OwnerTransaction(connection=connection, owner=owner)
+            if hurried:
+                connection.exec_driver_sql(
+                    AWAIT_WRITER_FOR.format(milliseconds=patience_milliseconds)
+                )
+            try:
+                connection.exec_driver_sql(BEGIN_WRITING)
+                yield OwnerTransaction(connection=connection, owner=owner)
+            finally:
+                if hurried:
+                    connection.exec_driver_sql(AWAIT_WRITER)
 
     @contextmanager
     def library(self, owner: str) -> Iterator[Library]:
@@ -1046,11 +1059,12 @@ class LibraryStore:
 
     @contextmanager
     def every_owner(self) -> Iterator[AcrossOwners]:
-        # A reading of every owner's rows in one transaction, for the schedule of subscriptions,
-        # whose reads across owners are its only use: what is due, what waits to be admitted,
-        # whose poll is under way, and whether an item a subscription brought is being read.
+        # A reading of every owner's rows in one transaction, for the schedule of subscriptions
+        # and the worker that keeps the index of items and notes, whose reads across owners are
+        # its only uses: what is due, what waits to be admitted, whose poll is under way, whether
+        # an item a subscription brought is being read, and which changes wait to be indexed.
         # owners() would not do, for it names only those who hold an item, and a reader may
-        # subscribe before anything is read.
+        # subscribe, or write a note, before anything is read.
         with self.engine.begin() as connection:
             yield AcrossOwners(connection)
 
