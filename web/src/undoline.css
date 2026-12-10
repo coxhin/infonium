@@ -1,0 +1,89 @@
+/* The line at the window's foot that says what a change of marks or the trash did, with 撤销: a
+   small bar of the theme's opposite colours, as the actions on a selection are, which opens
+   upwards from its foot in the middle of the window, above whatever stands there. Its region is
+   always there, and takes no room and no press while it says nothing. */
+.undo-place {
+  position: fixed;
+  z-index: 20;
+  right: 0;
+  bottom: max(1rem, env(safe-area-inset-bottom));
+  left: 0;
+  display: flex;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.undo-line {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+  max-width: calc(100vw - 2rem);
+  padding: 0.25rem 0.25rem 0.25rem 0.875rem;
+  border-radius: var(--r-pop);
+  background: var(--tip-bg);
+  color: var(--tip-ink);
+  box-shadow: var(--shadow-float);
+  pointer-events: auto;
+  transform-origin: 50% 100%;
+  animation: var(--pop-up);
+}
+
+.undo-said {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 撤销 is the line's one press: words on the bar, washed under the pointer in their own colour,
+   with the ring of the keyboard drawn in them, which stand out on the bar in either theme as the
+   accent does not. */
+.undo-line button {
+  flex: none;
+  padding: 0 0.625rem;
+  border: 0;
+  border-radius: calc(var(--r-pop) - 2px);
+  background: none;
+  color: inherit;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+@media (hover: hover) {
+  .undo-line button:hover:not([aria-disabled="true"]) {
+    background: color-mix(in srgb, currentColor 16%, transparent);
+  }
+}
+
+.undo-line button:focus-visible {
+  outline-color: currentColor;
+  outline-offset: 0;
+}
+
+.undo-line button[aria-disabled="true"] {
+  cursor: progress;
+}
+
+/* What was done that is not offered back, as an item restored, and why a change was not made,
+   have no press after their words; the second is in the failure's colour for the bar. */
+.undo-line:not(:has(button)) {
+  padding-right: 0.875rem;
+}
+
+.undo-line[data-state="failed"] {
+  color: var(--tip-failure);
+}
+
+/* A finger needs room. */
+@media (pointer: coarse) {
+  .undo-line button {
+    min-width: 2.5rem;
+    min-height: 2.5rem;
+  }
+}
+
+@media print {
+  .undo-place {
+    display: none;
+  }
+}

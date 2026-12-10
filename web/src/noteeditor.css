@@ -337,19 +337,27 @@ div.keeping button {
   color: var(--ink-3);
 }
 
-.note-text .passage-link.chip[data-standing="lost"]::after {
+.note-text .passage-link.chip:is([data-standing="lost"], [data-standing="deleted"])::after {
   content: " · " attr(data-revision);
 }
 
+/* A passage whose item was deleted for good leads nowhere: drawn as a lost one is, and it gives
+   nothing to a press. */
+.note-text .passage-link.chip[data-standing="deleted"] {
+  border-style: dashed;
+  color: var(--ink-3);
+  cursor: default;
+}
+
 @media (hover: hover) {
-  .note-text .passage-link.chip:hover {
+  .note-text .passage-link.chip:not([data-standing="deleted"]):hover {
     border-color: var(--accent);
     background: var(--accent-tint);
     color: var(--accent-ink);
   }
 }
 
-.note-text .passage-link.chip:active {
+.note-text .passage-link.chip:not([data-standing="deleted"]):active {
   transform: scale(var(--press));
   transition-duration: var(--t1);
 }

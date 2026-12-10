@@ -1,7 +1,9 @@
 import logging
 import re
 from array import array
+from collections.abc import Iterator
 from concurrent.futures import Future, ThreadPoolExecutor
+from contextlib import contextmanager
 from enum import StrEnum
 from threading import Event, Lock
 from typing import Annotated
@@ -117,6 +119,7 @@ CREATE_WORDS = (
     f"CREATE VIRTUAL TABLE IF NOT EXISTS {{table}} USING fts5({WORDS_COLUMN}, content='', "
     f"contentless_delete=1, tokenize='{TOKENIZER}')"
 )
+MERGE_ALL = "INSERT INTO {table}({table}) VALUES('optimize')"
 DROP_SHARED_WORDS = f"DROP TABLE IF EXISTS {WORDS_TABLE}"
 DROP_LEFT_OWNERS = f"DROP TABLE IF EXISTS {WORDS_TABLE}_content"
 RANK_LABEL = "rank"
@@ -436,6 +439,15 @@ def take_out(transaction: OwnerTransaction, document: str) -> None:
     )
 
 
+def purge_words(transaction: OwnerTransaction) -> None:
+    # The words of the blocks taken out are kept in the owner's table, as words of rows that are
+    # gone, until the table merges its parts: merged now, nothing of them is left in it. It takes
+    # 0.3 seconds for 100,000 blocks of 40 words.
+    make_words(transaction)
+    table = words_table_name(transaction.owner)
+    transaction.connection.exec_driver_sql(MERGE_ALL.format(table=table))
+
+
 def take_in(transaction: OwnerTransaction, document_id: str) -> None:
     owner = transaction.owner
     connection = transaction.connection
@@ -443,7 +455,10 @@ def take_in(transaction: OwnerTransaction, document_id: str) -> None:
         sqlalchemy.select(document_table.c.body).where(
             document_table.c.owner == owner, document_table.c.id == document_id
         )
-    ).scalar_one()
+    ).scalar_one_or_none()
+    # A document deleted for good since it was found missing is not there to take in.
+    if body is None:
+        return
     document = Document.model_validate_json(body)
     worded = [
         (number, block) for number, block in enumerate(document.blocks) if has_word(block.text)
@@ -509,6 +524,13 @@ class BlockIndex:
         self.pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="indexer")
         # No worker runs until the index is resumed.
         self.worker: Future[None] = Future()
+
+    @contextmanager
+    def quiesced(self) -> Iterator[None]:
+        # While it is held, no document is taken into the index or out of it: the turn, taken by
+        # a thread that holds nothing of the index's.
+        with self.turn:
+            yield
 
     def resume(self) -> None:
         # An owner's part of the index that is not whole is built again from nothing.

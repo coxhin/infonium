@@ -51,10 +51,12 @@ const UNHELD_KINDS: Record<string, Words | undefined> = {
 const FOOTNOTES: Words = { zh: "脚注", en: "footnotes" };
 
 // How a passage link is drawn: as a chip of a passage the note holds, with what it is called
-// and where it stands now; a link that names no passage of the note is drawn as its words.
+// and where it stands now, or of one whose item was deleted for good, which leads nowhere, with
+// what it says after its words, the revision a lost passage opens in or that its source is
+// deleted; a link that names no passage of the note is drawn as its words.
 export type ChipLook = {
   title: string;
-  standing: "found" | "moved" | "lost";
+  standing: "found" | "moved" | "lost" | "deleted";
   revision: string | undefined;
   pressed: boolean;
 };

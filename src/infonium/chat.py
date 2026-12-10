@@ -188,6 +188,50 @@ class KeptTurns:
     def forget(self) -> None:
         self.connection.execute(sqlalchemy.delete(self.table).where(*self.where()))
 
+    def forget_sources(self, documents: set[str]) -> None:
+        # The citations of documents deleted for good go from the turns that rest on them: a
+        # statement keeps its text and counts those it lost, and an answer no longer names the
+        # documents among its sources.
+        rows = self.connection.execute(
+            sqlalchemy.select(self.table.c.position, self.table.c.body).where(*self.where())
+        ).all()
+        for position, body in rows:
+            turn = Turn.model_validate_json(body)
+            answer = turn.answer
+            if not any(source.document in documents for source in answer.sources) and not any(
+                anchor.document_id in documents
+                for statement in answer.statements
+                for anchor in statement.anchors
+            ):
+                continue
+            statements = [
+                statement.model_copy(
+                    update={
+                        "anchors": [
+                            anchor
+                            for anchor in statement.anchors
+                            if anchor.document_id not in documents
+                        ],
+                        "lost_citations": statement.lost_citations
+                        + sum(anchor.document_id in documents for anchor in statement.anchors),
+                    }
+                )
+                for statement in answer.statements
+            ]
+            sources = [source for source in answer.sources if source.document not in documents]
+            kept = turn.model_copy(
+                update={
+                    "answer": answer.model_copy(
+                        update={"statements": statements, "sources": sources}
+                    )
+                }
+            )
+            self.connection.execute(
+                sqlalchemy.update(self.table)
+                .where(*self.where(), self.table.c.position == position)
+                .values({self.table.c.body: kept.model_dump_json()})
+            )
+
 
 class ConversationBusy(Exception):
     pass
@@ -196,22 +240,24 @@ class ConversationBusy(Exception):
 class Answering:
     # The conversations that are answering a question now, each by a key of its own kind. A
     # conversation answers one question at a time and is not cleared meanwhile: a second
-    # question or a clearing is refused, not queued.
+    # question or a clearing is refused, not queued. Each claim says what holds it, as a deletion
+    # for good does, and a claim refused is told what holds the conversation.
     def __init__(self) -> None:
         self.turn = Lock()
-        self.answering: set[Hashable] = set()
+        self.answering: dict[Hashable, str] = {}
 
     @contextmanager
     def claimed(self, conversation: Hashable, busy: str) -> Iterator[None]:
+        # Busy is what a claim made meanwhile is told.
         with self.turn:
             if conversation in self.answering:
-                raise ConversationBusy(busy)
-            self.answering.add(conversation)
+                raise ConversationBusy(self.answering[conversation])
+            self.answering[conversation] = busy
         try:
             yield
         finally:
             with self.turn:
-                self.answering.remove(conversation)
+                del self.answering[conversation]
 
 
 def answer_rules(material: str, citing_rules: str) -> str:

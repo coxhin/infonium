@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { sourceLink, type PagePlace } from "./client";
 import { PageText } from "./pagelines";
 import { PageViewer, type PageMarks } from "./pages";
@@ -19,9 +19,17 @@ const RECOGNISING: Words = {
 const arrivalPositions = new Map<string, PagePosition>();
 
 // A PDF read for the first time, shown as it arrived while it is read: its pages alone, with
-// nothing to mark, translate or point at until its document is read. Shown again, the pages
-// open where the reader stood.
-export function ArrivedPages({ itemId }: { itemId: string }) {
+// nothing to mark, translate or point at until its document is read, under the reader's head as
+// the item has it. Shown again, the pages open where the reader stood.
+export function ArrivedPages({
+  itemId,
+  bar,
+  underBar,
+}: {
+  itemId: string;
+  bar?: ReactNode;
+  underBar?: ReactNode;
+}) {
   const say = useWords();
   const [opening] = useState(() => arrivalPositions.get(itemId));
   const marks = useMemo<PageMarks>(
@@ -33,7 +41,7 @@ export function ArrivedPages({ itemId }: { itemId: string }) {
     [itemId],
   );
   return (
-    <ReaderPane>
+    <ReaderPane bar={bar} underBar={underBar}>
       <p className="pages-note">{say(RECOGNISING)}</p>
       <PageViewer
         source={sourceLink(itemId)}

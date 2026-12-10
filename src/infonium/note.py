@@ -1,4 +1,5 @@
 import json
+import re
 from collections.abc import Sequence
 from datetime import datetime
 from typing import Annotated, Self
@@ -33,6 +34,9 @@ from infonium.standings import MarkedStanding, StandingReader
 # passages; the passage's id follows.
 PASSAGE_LINK = "passage:"
 PASSAGE_ID_PATTERN = r"^[0-9a-z]{1,32}$"
+# Where a note's Markdown names a passage of its own: the passage's id after the beginning of a
+# link's target that leads to one.
+LINKED_PASSAGE = re.compile(rf"{PASSAGE_LINK}([0-9a-z]{{1,32}})(?![0-9a-z])")
 TITLE_CHARACTERS = 200
 MARKDOWN_CHARACTERS = 500_000
 # How many characters of a note's Markdown a list of notes gives, from its start: enough for a list
@@ -47,6 +51,7 @@ NOTE_FORMAT = 2
 EARLIER_NOTE_FORMAT = 1
 NOTE_PASSAGE_FORMAT = 1
 NOTE_PIN_FORMAT = 1
+DELETED_CITATION_FORMAT = 1
 FIRST_EDITION = 1
 STALE_DRAFT = "note {note_id} holds a later writing (edition {kept}) than edition {edition}"
 
@@ -98,6 +103,21 @@ note_pin_table = sqlalchemy.Table(
     ),
     sqlalchemy.Column("owner", sqlalchemy.String, nullable=False),
     sqlalchemy.Column("pinned", sqlalchemy.String, nullable=False),
+    sqlalchemy.Column("format", sqlalchemy.Integer, nullable=False),
+)
+
+# The passages of a note whose items were deleted for good, by the ids the note's Markdown links
+# them by, in place of their rows, so that a note tells a link whose source was deleted from one
+# it never had a passage for. A row is written as the item is deleted; it goes with its note, and
+# once a writing of the note no longer links to it, or links its id to a passage again.
+deleted_citation_table = sqlalchemy.Table(
+    "deleted_citation",
+    metadata,
+    sqlalchemy.Column(
+        "note_id", sqlalchemy.String, sqlalchemy.ForeignKey(note_table.c.id), primary_key=True
+    ),
+    sqlalchemy.Column("passage_id", sqlalchemy.String, primary_key=True),
+    sqlalchemy.Column("owner", sqlalchemy.String, nullable=False, index=True),
     sqlalchemy.Column("format", sqlalchemy.Integer, nullable=False),
 )
 
@@ -219,6 +239,10 @@ kept_opening = sqlalchemy.case(
 )
 kept_made = sqlalchemy.func.json_extract(note_table.c.body, field_path((NoteText, "made")))
 kept_changed = sqlalchemy.func.json_extract(note_table.c.body, field_path((NoteText, "changed")))
+# The id a note's Markdown names a passage by, read from the passage's row in a statement.
+passage_id = sqlalchemy.func.json_extract(
+    note_passage_table.c.body, field_path((NotePassage, "id"))
+)
 # What a list of notes calls the places and items of a note's passages, gathered by note, and what
 # they are for a note with no passage.
 PLACED = "placed"
@@ -237,11 +261,12 @@ class KeptPassage(BaseModel):
 
 
 class KeptNote(BaseModel):
-    # A note as it is kept: its text, when it was pinned, and its passages in the order of the
-    # note.
+    # A note as it is kept: its text, when it was pinned, its passages in the order of the note,
+    # and the ids of its passages whose items were deleted for good.
     text: NoteText
     pinned: PinTime
     passages: list[KeptPassage]
+    deleted: list[str]
 
     def holds(self, draft: NoteDraft) -> bool:
         # Whether the note holds the draft's writing, whatever their editions.
@@ -266,6 +291,7 @@ class ShownNote(BaseModel):
     text: NoteText
     pinned: PinTime
     passages: list[ShownPassage]
+    deleted: list[str]
 
 
 class NoteListing(BaseModel):
@@ -357,9 +383,15 @@ class Notes:
         )
 
     def remove(self, note_id: str) -> None:
-        # Its passages and its pin first, which name it.
+        # Its passages, its pin and its citations of deleted sources first, which name it.
         self.remove_passages(note_id)
         self.remove_pin(note_id)
+        self.connection.execute(
+            sqlalchemy.delete(deleted_citation_table).where(
+                deleted_citation_table.c.owner == self.owner,
+                deleted_citation_table.c.note_id == note_id,
+            )
+        )
         removed = self.connection.execute(
             sqlalchemy.delete(note_table).where(
                 note_table.c.owner == self.owner, note_table.c.id == note_id
@@ -407,8 +439,10 @@ class Notes:
         # exactly one is taken. The time it was changed moves only when the draft's writing
         # differs from what was kept. The note's row is written in place, so that its pin, which
         # names it, stays.
-        if self.kept_note(note_id).text.edition >= draft.edition:
+        earlier = self.kept_note(note_id)
+        if earlier.text.edition >= draft.edition:
             raise self.stale(note_id, draft)
+        draft = self.without_deleted(draft, earlier.deleted)
         items = self.linked_items(draft)
         claimed = self.connection.execute(
             sqlalchemy.update(note_table)
@@ -436,7 +470,80 @@ class Notes:
                 .values(format=NOTE_FORMAT, body=text.model_dump_json())
             )
             self.keep_passages(note_id, draft, items)
+        self.keep_deleted_linked(note_id, draft)
         return self.shown(note_id)
+
+    def without_deleted(self, draft: NoteDraft, deleted: list[str]) -> NoteDraft:
+        # A draft written before an item it cites was deleted for good may still hold passages
+        # that lay in that item: they stay deleted, and the rest of the draft is taken.
+        kept = [
+            linked
+            for linked in draft.passages
+            if linked.id not in deleted or self.is_held(linked.passage.document_id)
+        ]
+        return draft.model_copy(update={"passages": kept})
+
+    def is_held(self, document_id: str) -> bool:
+        try:
+            self.library.owned_document(document_id)
+        except NotInLibrary:
+            return False
+        return True
+
+    def keep_deleted_linked(self, note_id: str, draft: NoteDraft) -> None:
+        # A citation of a deleted item is kept while the note's Markdown links to it and no
+        # passage of the note has its id again.
+        linked = set(LINKED_PASSAGE.findall(draft.markdown)) - {
+            passage.id for passage in draft.passages
+        }
+        self.connection.execute(
+            sqlalchemy.delete(deleted_citation_table).where(
+                deleted_citation_table.c.owner == self.owner,
+                deleted_citation_table.c.note_id == note_id,
+                deleted_citation_table.c.passage_id.not_in(linked),
+            )
+        )
+
+    def forget_item(self, item_id: str) -> None:
+        # The passages that lie in an item deleted for good go; each note that linked to one
+        # keeps its text, and knows the link as a citation of a deleted item.
+        cited = self.connection.execute(
+            sqlalchemy.select(note_passage_table.c.note_id, passage_id).where(
+                note_passage_table.c.owner == self.owner,
+                note_passage_table.c.item_id == item_id,
+            )
+        ).all()
+        if cited:
+            self.connection.execute(
+                sqlite.insert(deleted_citation_table).on_conflict_do_nothing(),
+                [
+                    {
+                        deleted_citation_table.c.note_id.name: note_id,
+                        deleted_citation_table.c.passage_id.name: linked,
+                        deleted_citation_table.c.owner.name: self.owner,
+                        deleted_citation_table.c.format.name: DELETED_CITATION_FORMAT,
+                    }
+                    for note_id, linked in cited
+                ],
+            )
+        self.connection.execute(
+            sqlalchemy.delete(note_passage_table).where(
+                note_passage_table.c.owner == self.owner,
+                note_passage_table.c.item_id == item_id,
+            )
+        )
+
+    def citing(self, item_id: str) -> list[NoteListing]:
+        # The notes whose passages lie in the item, the one changed last first.
+        noting = set(
+            self.connection.execute(
+                sqlalchemy.select(note_passage_table.c.note_id).where(
+                    note_passage_table.c.owner == self.owner,
+                    note_passage_table.c.item_id == item_id,
+                )
+            ).scalars()
+        )
+        return [listing for listing in self.listed() if listing.id in noting]
 
     def pin(self, note_id: str, at: datetime) -> NoteListing:
         # The note is pinned at the time given, unless it is pinned already, which keeps the time
@@ -465,11 +572,20 @@ class Notes:
         # The owner's note, with when it was pinned and its passages, read by one statement: a
         # row for each of its passages, in their order, or one where it has none.
         passage_body = note_passage_table.c.body.label(PASSAGE_BODY)
+        deleted = (
+            sqlalchemy.select(sqlalchemy.func.json_group_array(deleted_citation_table.c.passage_id))
+            .where(
+                deleted_citation_table.c.owner == self.owner,
+                deleted_citation_table.c.note_id == note_table.c.id,
+            )
+            .scalar_subquery()
+        )
         rows = self.connection.execute(
             sqlalchemy.select(
                 note_table.c.format,
                 note_table.c.body,
                 note_pin_table.c.pinned,
+                deleted,
                 note_passage_table.c.item_id,
                 passage_body,
             )
@@ -493,15 +609,16 @@ class Notes:
         ).all()
         if not rows:
             raise missing_note(note_id)
-        note_format, note_body, pinned, _, _ = rows[0]
+        note_format, note_body, pinned, deleted_ids, _, _ = rows[0]
         return KeptNote(
             text=note_text(note_format, note_body),
             pinned=kept_time(pinned),
             passages=[
                 KeptPassage(item_id=item_id, note_passage=NotePassage.model_validate_json(body))
-                for _, _, _, item_id, body in rows
+                for _, _, _, _, item_id, body in rows
                 if body is not None
             ],
+            deleted=sorted(json.loads(deleted_ids)),
         )
 
     def shown(self, note_id: str) -> ShownNote:
@@ -520,6 +637,7 @@ class Notes:
                 )
                 for linked in kept.passages
             ],
+            deleted=kept.deleted,
         )
 
     def listing_rows(

@@ -11,6 +11,7 @@ import {
 import { isBeingRead } from "./entry";
 import { LIST_INTERVAL_MS, useWatched, type Watched } from "./loading";
 import { isPollDue, untilNextPoll } from "./nextpoll";
+import { useMarksHeard } from "./readingmarks";
 
 // How many postings are read at a time: the newest when a subscription is opened, and as many
 // older ones each time the reader asks for more.
@@ -145,7 +146,9 @@ export type SubscriptionWatch = Watched<SubscriptionState> & {
 // the space again asks nothing of the service at once. A reading again keeps the place the
 // reader went down to: it reads every posting from the newest down to the oldest held, and puts
 // them above the older ones read meanwhile. The first reading, of a subscription opened at an
-// item, reads on until that item's posting is among those read.
+// item, reads on until that item's posting is among those read. It is read again as this page
+// changes an item's marks or the trash, which change what its entries say and its count of new
+// items; while it rests, once it wakes.
 export function useSubscriptionState(
   subscriptionId: string,
   sought: string | undefined,
@@ -185,6 +188,12 @@ export function useSubscriptionState(
     watched.loaded.state === "ready" && watched.loaded.value.kind === "present"
       ? watched.loaded.value.postings
       : undefined;
+
+  useMarksHeard((change) => {
+    if (change.kind !== "seen") {
+      watched.readNow();
+    }
+  });
 
   const [older, setOlder] = useState<OlderReading>(IDLE);
   const { replace, answer } = watched;

@@ -170,6 +170,7 @@ class AdmissionKind(StrEnum):
     UNADMITTED = "unadmitted"
     AWAITED = "awaited"
     ADMITTED = "admitted"
+    DELETED = "deleted"
 
 
 class Unadmitted(Tagged):
@@ -191,8 +192,15 @@ class Admitted(Tagged):
     item: str
 
 
+class Deleted(Tagged):
+    # The posting was admitted as an item that its reader has since deleted for good, or names
+    # the address of one: nothing of the item is in the library, and the posting is not admitted
+    # again unless its reader asks for it to be read.
+    kind: Literal[AdmissionKind.DELETED] = AdmissionKind.DELETED
+
+
 # What has come of admitting a posting to the library.
-Admission = Annotated[Unadmitted | Awaited | Admitted, Field(discriminator="kind")]
+Admission = Annotated[Unadmitted | Awaited | Admitted | Deleted, Field(discriminator="kind")]
 
 # The subscriptions of every owner. The column scheduled says when the schedule is to poll a
 # subscription next, and is empty while it is paused or a poll of it is under way.
@@ -296,7 +304,7 @@ class ShownPosting(BaseModel):
     # A posting as a reader is shown it: one that was admitted, with its item.
     number: PostingNumber
     posting: Posting
-    admission: Annotated[Unadmitted | Awaited | HeldItem, Field(discriminator="kind")]
+    admission: Annotated[Unadmitted | Awaited | HeldItem | Deleted, Field(discriminator="kind")]
 
 
 class OwnedSubscription(BaseModel):
@@ -482,11 +490,13 @@ def shown_posting(body: str, item: str | None, seen: str | None, noted: str | No
     listed = ListedPosting.model_validate_json(body)
     match listed.admission:
         case Admitted() if item is not None:
-            admission: Unadmitted | Awaited | HeldItem = HeldItem(item=seen_item(item, seen, noted))
+            admission: Unadmitted | Awaited | HeldItem | Deleted = HeldItem(
+                item=seen_item(item, seen, noted)
+            )
         case Admitted(item=item_id):
             raise NotInLibrary(f"item {item_id}, which a posting was admitted as, is missing")
-        case Unadmitted() | Awaited() as waiting:
-            admission = waiting
+        case Unadmitted() | Awaited() | Deleted() as unheld:
+            admission = unheld
     return ShownPosting(number=listed.number, posting=listed.posting, admission=admission)
 
 
@@ -754,6 +764,20 @@ class Subscriptions:
             .where(*self.of_subscription(subscription_id), posting_table.c.number == listed.number)
             .values({column: row[column.name] for column in changed})
         )
+
+    def forget_item(self, item_id: str, addresses: list[str]) -> None:
+        # The owner's postings that were admitted as an item deleted for good, or that name one
+        # of the addresses it was read from, are its no longer: they say it was deleted, and
+        # wait for nothing.
+        rows = self.connection.execute(
+            sqlalchemy.select(posting_table.c.subscription_id, posting_table.c.body).where(
+                posting_table.c.owner == self.owner,
+                sqlalchemy.or_(posting_table.c.item_id == item_id, posting_address.in_(addresses)),
+            )
+        ).all()
+        for subscription_id, body in rows:
+            listed = ListedPosting.model_validate_json(body)
+            self.keep_admission(subscription_id, listed.model_copy(update={"admission": Deleted()}))
 
     def shown_postings(
         self, subscription_id: str, limit: int, *where: sqlalchemy.ColumnElement[bool]

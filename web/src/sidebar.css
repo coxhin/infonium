@@ -260,6 +260,21 @@
   border-bottom: 1px solid var(--line);
 }
 
+/* 归档 and 回收站 stand under the folders and subscriptions, ruled off from them as the fixed
+   entries above are. */
+.sidebar-tree li.first-tail {
+  margin-top: 0.375rem;
+  padding-top: 0.375rem;
+  border-top: 1px solid var(--line);
+}
+
+/* With no folder and no subscription between them, one rule stands between the two. */
+.sidebar-tree li.last-fixed + li.first-tail {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: 0;
+}
+
 .sidebar-tree .name {
   flex: 1;
   min-width: 0;
@@ -327,6 +342,15 @@
 
 .sidebar-tree small.failed {
   color: var(--failure);
+}
+
+/* 稍后读's count, its figures in a column with the counts of new items. */
+.sidebar-tree small.marked-count {
+  min-width: 1.125rem;
+  padding: 0 0.3125rem;
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  text-align: center;
 }
 
 /* A folder that takes what is dragged over it, and the sidebar, outside the folders, that takes

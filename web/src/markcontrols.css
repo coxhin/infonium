@@ -1,0 +1,50 @@
+/* What acts on the item open in the reader (markcontrols.tsx), at the end of its head: 稍后读 and
+   归档, each pressed while the item has that mark, as the note's 置顶 is while the note is pinned,
+   and ⋯. */
+.mark-controls {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 0.125rem;
+}
+
+.reader-mark {
+  white-space: nowrap;
+}
+
+.reader-mark[aria-pressed="true"] {
+  background: var(--active);
+  color: var(--ink);
+  font-weight: 600;
+}
+
+/* The two presses come last in the bar's claim on its width: where the bar is narrower than all it
+   holds with them, they are left out and ⋯ has them, so that the choices of view keep the room they
+   need. The bar holds with them some 543 pixels in Chinese and 725 in English, where the presses
+   say Later and Archive, and with 被 N 篇笔记引用 670 and 857, the widest choices measured, of a web
+   page with a translation, in Noto Sans, a wide face; each width here leaves a few pixels to spare
+   for another face's letters, and the English presses fit the 736 pixels the head has at 1440 and
+   1600. */
+@container reading-head (max-width: 34.5rem) {
+  .reader-mark {
+    display: none;
+  }
+}
+
+@container reading-head (max-width: 42.5rem) {
+  .reading-bar:has(> .cited-by) .reader-mark {
+    display: none;
+  }
+}
+
+@container reading-head (max-width: 45.5rem) {
+  .reading-bar:lang(en) .reader-mark {
+    display: none;
+  }
+}
+
+@container reading-head (max-width: 54rem) {
+  .reading-bar:lang(en):has(> .cited-by) .reader-mark {
+    display: none;
+  }
+}

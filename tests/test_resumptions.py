@@ -18,6 +18,7 @@ from infonium.subscriptions.subscription import (
     resumption_table,
     subscription_table,
 )
+from tests.before_marks import entry_before_marks, posting_before_marks
 from tests.feed_standin import INTERVAL, FeedStandin
 from tests.library_before_digest_styles import DATA_FOLDER
 from tests.library_before_folders import OwnerAnswers, answered_owner
@@ -308,8 +309,14 @@ def view_before(view: dict[str, Any]) -> dict[str, Any]:
 def answered_as_before(now: OwnerAnswers) -> OwnerAnswers:
     return now.model_copy(
         update={
+            "items": [entry_before_marks(entry) for entry in now.items],
+            "entries": {item: entry_before_marks(entry) for item, entry in now.entries.items()},
             "subscriptions": [view_before(view) for view in now.subscriptions],
             "views": {subscription: view_before(view) for subscription, view in now.views.items()},
+            "postings": {
+                subscription: [posting_before_marks(posting) for posting in postings]
+                for subscription, postings in now.postings.items()
+            },
         }
     )
 
