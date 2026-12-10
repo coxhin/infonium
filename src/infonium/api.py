@@ -1935,8 +1935,6 @@ def release_source(item_id: str, capture: ArchiveCapture, owner: Owner) -> Respo
         return refusal(HTTPStatus.CONFLICT, "The current revision changed.")
     try:
         raw = archive_address(item.origin, document, capture.address)
-        if document.archive_url and document.archive_url != capture.address:
-            return refusal(HTTPStatus.CONFLICT, "The original already has a verified capture.")
         if document.archive_url is None:
             verify_capture(raw, document.snapshot, store.snapshot(document.snapshot).stat().st_size)
     except OSError:
@@ -1951,6 +1949,8 @@ def release_source(item_id: str, capture: ArchiveCapture, owner: Owner) -> Respo
                 return refusal(HTTPStatus.CONFLICT, "The current revision changed.")
             if current.archive_url is None:
                 library.record_release(current, capture.address)
+            elif current.archive_url != capture.address:
+                return refusal(HTTPStatus.CONFLICT, "The original already has a verified capture.")
         store.release_files({document.snapshot}, set())
     return Response(status_code=HTTPStatus.NO_CONTENT)
 

@@ -1,4 +1,6 @@
+from concurrent.futures import ThreadPoolExecutor
 from hashlib import sha256
+from threading import Event
 
 import httpx
 import pytest
@@ -70,3 +72,40 @@ def test_other_owners_and_earlier_revisions_keep_the_file(
             app.settled(other)
         assert app.client.post(f"/api/items/{item}/release", json=body).status_code == 204
         assert app.store.snapshot(sha256(READER).hexdigest()).read_bytes() == READER
+
+
+@pytest.mark.parametrize("same_capture, expected", [(True, 204), (False, 409)])
+def test_concurrent_release_keeps_the_first_verified_capture(
+    app: App, monkeypatch: pytest.MonkeyPatch, same_capture: bool, expected: int
+) -> None:
+    item = app.read("/reader")
+    path = f"/api/items/{item}"
+    document = app.client.get(f"{path}/document").json()["id"]
+    first = f"https://web.archive.org/web/20261211000000/{SITE}/reader"
+    later = first if same_capture else first.replace("20261211", "20261212")
+    checking, resume = Event(), Event()
+
+    def replay(request: httpx.Request) -> httpx.Response:
+        if not checking.is_set():
+            checking.set()
+            assert resume.wait(timeout=10)
+        return httpx.Response(200, content=READER)
+
+    def release(address: str) -> int:
+        return app.client.post(
+            f"{path}/release", json={"document": document, "address": address}
+        ).status_code
+
+    with (
+        httpx.Client(transport=httpx.MockTransport(replay)) as client,
+        ThreadPoolExecutor() as pool,
+    ):
+        monkeypatch.setattr(httpx, "stream", client.stream)
+        waiting = pool.submit(release, later)
+        try:
+            assert checking.wait(timeout=10)
+            assert release(first) == 204
+        finally:
+            resume.set()
+        assert waiting.result(timeout=10) == expected
+    assert app.client.get(f"{path}/document").json()["archive_url"] == first
