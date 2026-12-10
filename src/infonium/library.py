@@ -821,10 +821,10 @@ class Library:
         # In place of the digest of the same document and style, if one is kept.
         self.connection.execute(replacing_insert(digest_table, digest_row(digest, self.owner)))
 
-    def items(self) -> list[Item]:
+    def items(self, *where: sqlalchemy.ColumnElement[bool]) -> list[Item]:
         bodies = self.connection.execute(
             sqlalchemy.select(item_table.c.body)
-            .where(item_table.c.owner == self.owner)
+            .where(item_table.c.owner == self.owner, *where)
             .order_by(item_table.c.added.desc())
         ).scalars()
         return [Item.model_validate_json(body) for body in bodies]

@@ -922,7 +922,7 @@ Many routes write a part of theirs into the host of their site's address (`https
 
 ### Marks and the trash
 
-- Search and the chat over the whole library still find an item in the trash, until it is deleted for good.
+- Chat and the list of all highlights leave out items in the trash. The highlighted passages of an individual item can still be read with it until it is deleted for good.
 - An item is deleted at the first round of deletions after its thirty days, up to an hour later; one being read or asked about then waits for the round after, as does one whose deletion failed, which the log says with its cause.
 - The days are counted by the computer's clock: a clock set forward deletes at the next round every item whose thirty days are over by it.
 - Where the disk will not give up the files of an item deleted for good, the item is gone at once and its files go at the next round of deletions, up to an hour later.

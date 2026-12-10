@@ -25,6 +25,7 @@ from infonium.library import (
     kept_title,
     metadata,
 )
+from infonium.marks import outside_trash
 from infonium.reasons import failure_reason
 from infonium.terms import (
     TOKENIZER,
@@ -113,6 +114,7 @@ indexed_block_table = sqlalchemy.Table(
     sqlalchemy.Index("search_block_vectors", "owner", "vector_model"),
     sqlite_autoincrement=True,
 )
+BLOCK_OUTSIDE_TRASH = outside_trash(indexed_block_table.c.item_id, indexed_block_table.c.owner)
 # The words of each block of an owner's as the index takes them, under the block's id; only the
 # index's terms are kept, not the words.
 CREATE_WORDS = (
@@ -295,7 +297,9 @@ def found_by_words(
         transaction.connection.execute(
             sqlalchemy.select(matched.c[ROW_ID])
             .join(indexed_block_table, indexed_block_table.c.id == matched.c[ROW_ID])
-            .where(indexed_block_table.c.owner == transaction.owner, *conditions)
+            .where(
+                indexed_block_table.c.owner == transaction.owner, BLOCK_OUTSIDE_TRASH, *conditions
+            )
             .order_by(matched.c[RANK_LABEL])
             .limit(cap)
         ).scalars()
@@ -315,6 +319,7 @@ def uncommon_pieces(transaction: OwnerTransaction, pieces: list[str]) -> list[st
                 .where(
                     indexed_block_table.c.owner == transaction.owner,
                     indexed_block_table.c.meaningful,
+                    BLOCK_OUTSIDE_TRASH,
                 )
             ).scalar_one()
         ),
@@ -334,6 +339,7 @@ def found_by_meaning(transaction: OwnerTransaction, model: str, vector: Vector) 
             .where(
                 indexed_block_table.c.owner == transaction.owner,
                 indexed_block_table.c.vector_model == model,
+                BLOCK_OUTSIDE_TRASH,
             )
             .order_by(
                 sqlalchemy.func.vec_distance_cosine(
@@ -363,6 +369,7 @@ def found_blocks(transaction: OwnerTransaction, ranked: list[RankedBlock]) -> li
             indexed_block_table.c.owner == transaction.owner,
             item_table.c.owner == transaction.owner,
             kept_document_id == indexed_block_table.c.document_id,
+            BLOCK_OUTSIDE_TRASH,
         )
     ).all()
     kept = {row[0]: row[1:] for row in rows}
@@ -729,6 +736,7 @@ class BlockIndex:
                 sqlalchemy.select(indexed_block_table.c.id).where(
                     indexed_block_table.c.owner == owner,
                     indexed_block_table.c.vector_model == model,
+                    BLOCK_OUTSIDE_TRASH,
                 )
             ).first()
         query_vectors = self.query_vectors(query) if has_vectors else []

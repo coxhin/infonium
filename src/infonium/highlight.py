@@ -16,6 +16,7 @@ from infonium.library import (
     item_table,
     metadata,
 )
+from infonium.marks import outside_trash
 from infonium.passage import Found, Lost, Passage, held_passage
 from infonium.standings import MarkedStanding, StandingReader
 
@@ -186,7 +187,7 @@ class Highlights:
     def of_library(self) -> list[MarkedItem]:
         # The item marked last first.
         by_item: dict[str, list[Highlight]] = defaultdict(list)
-        for highlight in self.kept():
+        for highlight in self.kept(outside_trash(highlight_table.c.item_id, self.owner)):
             by_item[highlight.item_id].append(highlight)
         latest = sorted(
             by_item.items(),

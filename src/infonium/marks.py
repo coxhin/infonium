@@ -67,6 +67,14 @@ trash_table = sqlalchemy.Table(
 )
 
 
+def outside_trash(
+    item_id: sqlalchemy.ColumnElement[str], owner: str | sqlalchemy.ColumnElement[str]
+) -> sqlalchemy.ColumnElement[bool]:
+    return ~sqlalchemy.exists().where(
+        trash_table.c.item_id == item_id, trash_table.c.owner == owner
+    )
+
+
 class ItemInTrash(Exception):
     # An item in the trash takes no mark until it is restored.
     pass

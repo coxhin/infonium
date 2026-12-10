@@ -41,7 +41,8 @@ from infonium.library import (
     LibraryStore,
     OwnerTransaction,
 )
-from infonium.library_conversation import library_turns
+from infonium.library_conversation import library_shelf, library_turns
+from infonium.library_tools import ReadArguments, SearchAnswer, SearchArguments, ToolRefusal
 from infonium.marks import TRASH_KEPT
 from infonium.recipe import DigestStyle
 from infonium.search import words_table_name
@@ -55,7 +56,7 @@ from tests.foldering import entries, made_folder, placed
 from tests.library_before_digest_styles import DATA_FOLDER
 from tests.library_before_pins import KEPT_FILE, OTHER_OWNER
 from tests.notebook import document_of, marked_view, phrase_passage, refusal, reread
-from tests.service import FILLER, SITE, App, article, as_owner, new_owner
+from tests.service import FILLER, SITE, App, article, as_owner, keep_sources, new_owner
 from tests.subscribing import (
     admissions_ended,
     every_posting,
@@ -116,6 +117,27 @@ HELD_TABLES = (
 
 def marked_path(mark: str) -> str:
     return f"/api/marked/{mark}"
+
+
+def test_trash_hides_an_item_from_library_chat_and_all_highlights_until_restored(app: App) -> None:
+    (source,) = keep_sources(app.store, LOCAL_OWNER, [("Lantern", [LANTERN])])
+    marked_view(app, source.item, phrase_passage(app, source.item, [(LANTERN, UNIQUE_WORD)]))
+    shelf = library_shelf(app.store, api.block_index(), LOCAL_OWNER)
+    (handle,) = [entry.handle for entry in shelf.outline.sources]
+    search = SearchArguments(query=UNIQUE_WORD)
+    read = ReadArguments(document=handle, first_block=0, last_block=0)
+    assert SearchAnswer.model_validate_json(shelf.search_blocks(search)).results
+
+    trashed(app, source.item)
+    assert not library_shelf(app.store, api.block_index(), LOCAL_OWNER).outline.sources
+    assert not SearchAnswer.model_validate_json(shelf.search_blocks(search)).results
+    assert ToolRefusal.model_validate_json(shelf.read_blocks(read)).error
+    assert answered(app.client.get("/api/highlights"), "library highlights") == []
+    assert answered(app.client.get(f"{ITEMS}/{source.item}/highlights"), "item highlights")
+
+    restored(app, source.item)
+    assert SearchAnswer.model_validate_json(shelf.search_blocks(search)).results
+    assert answered(app.client.get("/api/highlights"), "library highlights")
 
 
 def answered(response: httpx2.Response, what: str) -> Any:
