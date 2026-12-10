@@ -3,7 +3,7 @@ from pathlib import Path
 from threading import Event
 
 import pytest
-from playwright.sync_api import Page, ViewportSize, sync_playwright
+from playwright.sync_api import FilePayload, Page, ViewportSize, sync_playwright
 
 from infonium.subscriptions.discovery import Discovered, RoutesAsked
 from tests.built_app import app_and_service, built_into, listening
@@ -160,3 +160,64 @@ def test_in_chrome_a_count_lists_new_items_alone_and_a_late_subscription_leaves_
                 browser.close()
     finally:
         held.released.set()
+
+
+@pytest.mark.chrome
+@pytest.mark.enable_socket
+def test_opml_imports_folders_and_exports_the_whole_account(
+    start_app: Callable[..., App], feeds: FeedStandin, built: Path, chrome: Path
+) -> None:
+    from xml.etree import ElementTree
+
+    app = start_app(poller=feeds.poller)
+    alpha = served_feed(feeds, "alpha", [page_posting(app, "old-posting")], title="A & B")
+    beta = served_feed(feeds, "beta", [])
+    existing = subscribed(app, beta, admit=0)
+    source = f"""<opml version="2.0"><body>
+       <outline text="Science &amp; Arts"><outline text="Nested">
+       <outline xmlUrl="{alpha}"/><outline xmlUrl="{alpha}"/>
+       <outline xmlUrl="{beta}"/><outline type="rss" text="Missing"/>
+       </outline></outline></body></opml>"""
+    with listening(app_and_service(built), APP_PORT) as base, sync_playwright() as playwright:
+        browser = playwright.chromium.launch(executable_path=chrome, chromium_sandbox=True)
+        try:
+            page = browser.new_page()
+            page.goto(f"{base}/#/subscriptions")
+            file = page.locator(".feeds-opml input[type=file]")
+            upload: FilePayload = {
+                "name": "feeds.opml",
+                "mimeType": "text/xml",
+                "buffer": source.encode(),
+            }
+            status_text = "document.querySelector('.feeds-opml [role=status]').textContent"
+            file.set_input_files(upload)
+            page.wait_for_function(f"() => /1.*2.*1/.test({status_text})")
+            page.locator(".feeds-opml li", has_text="Missing").wait_for()
+            folders = app.client.get("/api/folders").json()
+            assert [f["name"] for f in folders] == ["Science & Arts"]
+            views = {v["feed"]: v for v in listed(app)}
+            assert views[alpha]["folder"] == folders[0]["id"]
+            assert views[beta]["folder"] == existing["folder"]
+            assert app.client.get("/api/items").json() == []
+            page.locator(".feeds-filter").fill("no matching subscription")
+            with page.expect_download() as downloaded:
+                page.locator(".feeds-opml button").last.click()
+            path = downloaded.value.path()
+            assert path
+            exported = ElementTree.parse(path)
+            nested = exported.find("./body/outline/outline")
+            assert nested is not None
+            assert nested.attrib == {
+                "type": "rss",
+                "text": "A & B",
+                "xmlUrl": alpha,
+                "htmlUrl": views[alpha]["site"],
+            }
+            assert exported.find(f"./body/outline[@xmlUrl='{beta}']") is not None
+            file.set_input_files(path)
+            page.wait_for_function(f"() => /0.*2.*0/.test({status_text})")
+            file.set_input_files({**upload, "buffer": b"<opml>"})
+            page.locator(".feeds-opml li", has_text="OPML").wait_for()
+            assert len(listed(app)) == 2
+        finally:
+            browser.close()

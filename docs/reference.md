@@ -198,6 +198,9 @@ An item a subscription brought is an item like any other: it opens in the same r
 
 ### The subscriptions space
 
+In the subscriptions space, **Import OPML** adds feeds from an OPML file to the current account. The outermost named group becomes a sidebar folder. New subscriptions start with future postings and existing subscriptions keep their settings. The import reports added, existing and failed entries. **Export all feeds** downloads the complete list with its folders and feed addresses, including when the list on screen is filtered.
+
+
 The subscriptions space, 订阅 (Feeds), is where subscriptions are managed. Its sidebar lists its scopes, each with how many subscriptions it holds: 全部订阅; 检查失败, the subscriptions not paused whose last poll failed, in the colour of failures while it holds any; 已暂停; and under 按分类 each folder, in the order the reading space's sidebar gives them, and 未分类.
 
 Right of the sidebar stands the table of the scope's subscriptions, in the order the reading space's sidebar gives them, under the scope's name, how many it shows, ＋ 订阅 and a field that narrows it by name or address (筛选订阅…). A row gives a tick; the name, with the address under it; the folder; 更新方式; the last poll, its time and how it went (正常, 检查失败 or 已暂停, and 检查中… while one is under way); how many postings the subscription has listed; and how many of the items its postings stand for are new, as a link to `#/read/subscriptions/{subscription}/new`.

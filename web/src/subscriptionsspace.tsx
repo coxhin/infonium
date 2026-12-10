@@ -6,6 +6,7 @@ import { Interruption } from "./interruption";
 import { keyboardIsNowhere, useKeyboardHolder } from "./keyboarding";
 import { addressLink, type SubscriptionsScope } from "./links";
 import type { Watched } from "./loading";
+import { Opml } from "./opml";
 import { LayerBar, LayerInSight, PhoneHome, goUp, usePhoneLayers } from "./phone";
 import type { Order, Tally } from "./sidebarselection";
 import { Sign } from "./signs";
@@ -736,6 +737,16 @@ export function SubscriptionsSpace({
               </button>
             )}
           </div>
+          <Opml
+            held={listed}
+            folders={listedFolders}
+            ready={loaded.state === "ready" && foldersRead}
+            changed={() => {
+              subscriptions.readNow();
+              folders.readNow();
+              onChanged();
+            }}
+          />
           <div className="feeds-tools">
             {layers === undefined && ticked.length > 0 && batch}
             <input
