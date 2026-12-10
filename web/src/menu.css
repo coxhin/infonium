@@ -127,8 +127,9 @@
    own heading in its place, in small quiet words; 取消 stands in a block of its own below the
    group, clear of the home indicator. The group scrolls inside itself where it is taller than
    what the window leaves it, and scrolls the page no further at its ends; a finger dragged anywhere
-   else, on 取消, between the two or on the page dimmed, scrolls nothing. A sheet that takes the
-   place of another rises over the page dimmed already. */
+   else, on 取消, between the two or on the page dimmed, scrolls nothing. Two fingers can still
+   zoom the page over the controls. A sheet that takes the place of another rises over the page
+   dimmed already. */
 .popup.action-sheet {
   inset: 0;
   display: flex;
@@ -142,7 +143,7 @@
   border-radius: 0;
   background: none;
   box-shadow: none;
-  touch-action: none;
+  touch-action: pinch-zoom;
 }
 
 .action-scrim {
@@ -150,6 +151,7 @@
   inset: 0;
   background: var(--scrim);
   animation: var(--fade);
+  touch-action: none;
 }
 
 .action-sheet[data-follows] > .action-scrim {
@@ -181,7 +183,7 @@
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
-  touch-action: pan-y;
+  touch-action: pan-y pinch-zoom;
 }
 
 .action-end {
