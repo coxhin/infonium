@@ -70,6 +70,12 @@ LAYER = "() => document.querySelector('.app').dataset.layer"
 SHOWN = "() => document.querySelector('.app').dataset.space ?? 'settings'"
 # How far the page reaches below the window: nothing where all it shows fits in the window.
 BELOW = "() => document.documentElement.scrollHeight - innerHeight"
+BELOW_READ_HOME = """() => {
+    const home = document.querySelector('.space[data-space="read"] .phone-home');
+    const tabs = document.querySelector('.tab-bar');
+    const contentEnd = home.getBoundingClientRect().bottom + scrollY + tabs.offsetHeight;
+    return document.documentElement.scrollHeight - Math.ceil(Math.max(innerHeight, contentEnd));
+}"""
 NOTE_TITLE = "A Note Kept on a Phone"
 ADMIN = "admin"
 PASSWORD = "a ferry at nine"
@@ -403,7 +409,10 @@ def leaves_no_blank_under_a_short_list(page: Page, base: str, made: dict[str, st
     for link in (*tour, "#/settings", "#/read", short):
         page.evaluate("(link) => { location.hash = link; }", link)
         arrived(page, link)
-        assert page.evaluate(BELOW) <= 0, f"the page runs on below what {link} shows"
+        # The reading home now includes the reading-mark and trash scopes and can scroll.
+        # The short lists still fit, and hidden layers must not extend any page.
+        below = BELOW_READ_HOME if link == "#/read" else BELOW
+        assert page.evaluate(below) <= 0, f"the page runs on below what {link} shows"
 
 
 def pauses_two(page: Page, base: str, app: App, made: dict[str, str]) -> None:
