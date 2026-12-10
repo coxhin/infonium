@@ -640,6 +640,18 @@ export function readAgain(itemId: string): Promise<ItemEntry> {
   );
 }
 
+export async function downloadOfflineBook(itemId: string): Promise<void> {
+  const book = await settled(api.GET("/api/items/{item_id}/offline", {
+    params: { path: { item_id: itemId } }, parseAs: "blob",
+  }));
+  const address = URL.createObjectURL(book);
+  const link = document.createElement("a");
+  link.href = address;
+  link.download = `infonium-${itemId}.html`;
+  link.click();
+  window.setTimeout(() => URL.revokeObjectURL(address), 1000);
+}
+
 export function readRevisions(itemId: string): Promise<ItemRevisions> {
   return settled(
     api.GET("/api/items/{item_id}/revisions", { params: { path: { item_id: itemId } } }),
