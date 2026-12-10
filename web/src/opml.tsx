@@ -13,6 +13,53 @@ import { useWords, type Say } from "./words";
 type Entry = { address: string; folder: string | null; title: string };
 const LIMIT = 8 * 1024 * 1024;
 
+// DOMParser takes a string. Read the XML declaration while the bytes still carry
+// their encoding, including UTF-16 files whose first markup reveals the byte order.
+function xmlText(buffer: ArrayBuffer, say: Say): string {
+  const bytes = new Uint8Array(buffer);
+  let signature: string | undefined;
+  if (bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf) {
+    signature = "utf-8";
+  } else if ((bytes[0] === 0xfe && bytes[1] === 0xff) || (bytes[0] === 0 && bytes[1] === 0x3c)) {
+    signature = "utf-16be";
+  } else if ((bytes[0] === 0xff && bytes[1] === 0xfe) || (bytes[0] === 0x3c && bytes[1] === 0)) {
+    signature = "utf-16le";
+  }
+
+  function declaredIn(text: string): string | undefined {
+    if (!/^<\?xml\s/.test(text)) return undefined;
+    const end = text.indexOf("?>");
+    if (end < 0) return undefined;
+    return /\sencoding\s*=\s*(['"])([a-z][a-z0-9._-]*)\1/i.exec(text.slice(0, end))?.[2];
+  }
+  try {
+    if (signature !== undefined) {
+      const text = new TextDecoder(signature, { fatal: true }).decode(bytes);
+      const declared = declaredIn(text);
+      const eitherOrder = declared?.toLowerCase() === "utf-16" && signature.startsWith("utf-16");
+      if (declared && !eitherOrder && new TextDecoder(declared).encoding !== signature) {
+        throw new Error();
+      }
+      return text;
+    }
+    // Other common XML encodings share the ASCII bytes of the declaration. Decode
+    // only that prefix to learn the encoding before interpreting the rest of the file.
+    let declared: string | undefined;
+    if (bytes[0] === 0x3c && bytes[1] === 0x3f) {
+      const end = bytes.indexOf(0x3e);
+      if (end >= 0) {
+        declared = declaredIn(new TextDecoder("ascii").decode(bytes.subarray(0, end + 1)));
+      }
+    }
+    return new TextDecoder(declared ?? "utf-8", { fatal: true }).decode(bytes);
+  } catch {
+    throw new Error(say({
+      zh: "无法按文件的文字编码读取 OPML。请另存为 UTF-8 后再导入。",
+      en: "The OPML text encoding could not be read. Save the file as UTF-8 and import it again.",
+    }));
+  }
+}
+
 function entries(xml: string, say: Say): Entry[] {
   const invalid = say({ zh: "请选择有效的 OPML 订阅文件。", en: "Choose a valid OPML subscription file." });
   if (/<!DOCTYPE/i.test(xml)) throw new Error(invalid);
@@ -130,7 +177,7 @@ export function Opml({
       if (selected.size > LIMIT) {
         throw new Error(say({ zh: "OPML 文件最多为 8 MiB。", en: "An OPML file can be up to 8 MiB." }));
       }
-      const feeds = entries(await selected.text(), say);
+      const feeds = entries(xmlText(await selected.arrayBuffer(), say), say);
       if (!feeds.length) throw new Error(say({ zh: "文件里没有订阅源。", en: "The file contains no feeds." }));
       const names = new Map(folders.map((f) => [f.name, f.id]));
       const addresses = new Set(held.flatMap((f) => [f.address, f.feed]));
