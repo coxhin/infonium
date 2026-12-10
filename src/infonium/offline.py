@@ -5,11 +5,13 @@ from base64 import b64encode
 from html import escape
 
 from infonium.anchor import Anchor
-from infonium.document import Figure, Heading
+from infonium.digest import Section
+from infonium.document import PDF_MEDIA_TYPE, Figure, Heading
 from infonium.highlight import Highlights
 from infonium.library import Library, LibraryStore, OwnerTransaction
 from infonium.note import Notes
 from infonium.passage import Found
+from infonium.pdf_collection import collection_of, kept_work_digests
 from infonium.shelf import TranslationShelf
 
 
@@ -18,6 +20,16 @@ def citation(anchor: Anchor, document_id: str) -> str:
     if anchor.document_id == document_id:
         return f'<a href="#b{anchor.block_number}">{words}</a>'
     return words
+
+
+def digest_html(sections: list[Section], document_id: str) -> list[str]:
+    html = []
+    for section in sections:
+        html.append(f"<h2>{escape(section.title)}</h2>")
+        for statement in section.statements:
+            html.append(f"<p>{escape(statement.text)}</p>")
+            html.extend(f"<q>{citation(a, document_id)}</q> " for a in statement.anchors)
+    return html
 
 
 def offline_book(
@@ -47,6 +59,16 @@ def offline_book(
         ":target{outline:2px solid #888}</style>",
         f"<h1>{title}</h1>",
     ]
+    collection = (
+        collection_of(library, document.id) if document.media_type == PDF_MEDIA_TYPE else None
+    )
+    if collection and collection.works:
+        out.append("<nav><h2>Works</h2><ol>" if english else "<nav><h2>合集篇目</h2><ol>")
+        out.extend(
+            f'<li><a href="#b{work.first}">{escape(work.title)}</a></li>'
+            for work in collection.works
+        )
+        out.append("</ol></nav>")
     for number, block in enumerate(document.blocks):
         out.append(f'<section id="b{number}">')
         if isinstance(block, Figure) and block.picture:
@@ -70,11 +92,13 @@ def offline_book(
             out.append(f"<blockquote>{'<br>'.join(renditions)}</blockquote>")
         out.append("</section>")
     for digest in library.kept_digests(document.id):
-        for section in digest.sections:
-            out.append(f"<h2>{escape(section.title)}</h2>")
-            for statement in section.statements:
-                out.append(f"<p>{escape(statement.text)}</p>")
-                out.extend(f"<q>{citation(a, document.id)}</q> " for a in statement.anchors)
+        out.extend(digest_html(digest.sections, document.id))
+    if collection and collection.works:
+        saved = kept_work_digests(library, document.id)
+        for work in collection.works:
+            if work.first in saved:
+                out.append(f'<h2><a href="#b{work.first}">{escape(work.title)}</a></h2>')
+                out.extend(digest_html(saved[work.first].sections, document.id))
     if highlights:
         out.append("<h2>Highlights</h2>" if english else "<h2>高亮</h2>")
     for shown in highlights:

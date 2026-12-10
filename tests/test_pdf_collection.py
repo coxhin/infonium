@@ -4,7 +4,7 @@ from datetime import UTC, datetime
 import pytest
 
 from infonium.document import PDF_MEDIA_TYPE, PagePlace, Paragraph, document_of
-from infonium.library import LOCAL_OWNER
+from infonium.library import LOCAL_OWNER, Read
 from tests.model_standin import Reply
 from tests.service import App, as_owner, keep_sources, numbered_blocks_asked
 
@@ -34,6 +34,10 @@ def pdf_revision(app: App, texts: list[str]) -> str:
     document = document_of(source.item, "pdf-test", "0" * 64, PDF_MEDIA_TYPE, list(blocks))
     with app.store.library(LOCAL_OWNER) as library:
         library.keep_document(document, datetime.now(UTC))
+        item = library.item(source.item)
+        assert isinstance(item.reading, Read)
+        item.reading.document = document.id
+        library.keep_item(item)
     return document.id
 
 
@@ -113,6 +117,13 @@ def test_independent_works_retain_source_ranges_and_separate_digests(
     assert statement["lost_citations"] == 1
     assert app.client.get(digest).json() == response.json()
     assert app.client.get(digest.replace("works/3", "works/1")).json() is None
+    with app.store.library(LOCAL_OWNER) as library:
+        item_id = library.owned_document(document).item_id
+    offline = app.client.get(f"/api/items/{item_id}/offline")
+    assert offline.status_code == 200
+    assert f'<li><a href="#b3">{texts[3]}</a></li>' in offline.text
+    quote = statement["anchors"][0]["quote"]
+    assert f'<q><a href="#b4">{quote}</a></q>' in offline.text
     with as_owner("another-reader"):
         assert app.client.get(collection).status_code == 404
         assert app.client.get(digest).status_code == 404

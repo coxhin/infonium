@@ -163,6 +163,16 @@ At the head of the notebook, 记到：《title》 names the note the next excerp
 
 In the reader's bar, 被 N 篇笔记引用 says how many notes cite the item on show, where any do. With one, a press opens it in the notebook; with more, a menu names them, the one changed last first. Where the bar is narrow it says only N 篇笔记.
 
+### Download an offline copy
+
+Choose 下载离线阅读文件 (Download offline copy) in an item's ⋯ menu. Open the downloaded HTML file directly in a browser. It holds the current revision's text, the available translation into your reading language, saved pictures, digests with passage links, highlights and linked notes. An assessed PDF collection includes links to each work and its saved per-work digests. Annotations are read-only. Excerpts from other items remain readable in notes. PDF pages, original web layouts and recording playback are available in the online reader.
+
+
+
+### Release a saved original
+
+For a linked web page, PDF or direct audio file, choose 验证存档并释放原件… (Verify archive and release original…) in the item's menu. Paste an existing dated Wayback capture of the exact source address. The service requests the raw archived file and checks its size and SHA-256 against the saved original before releasing this revision. Source addresses with credentials or query strings are ineligible. The service never submits a URL for publication. A recording can be released only if the archived audio matches the saved playback file byte for byte. Media-site pages and recordings whose archived bytes differ after transcoding keep their local sound. The transcript remains available after release. Other owners and revisions keep their copies until they release them too. The reader retains the full text, pictures and annotations and links to the verified archive.
+
 ### Reading a source again
 
 Under Aa the reader offers to read a source again (重新读取): a link is fetched again, and an upload is read again from the file infonium keeps. A reading that gives other text than the readings before it is kept as a new revision, and every earlier revision stays. The status line lists the revisions, and an earlier one opens as its text.
@@ -1180,13 +1190,3 @@ The 58 tests of the fetcher's program poll and find feeds in the program, as inf
 ```bash
 uv run pytest -m apart     # polls and discoveries in the fetcher's program
 ```
-
-### Download an offline copy
-
-Choose 下载离线阅读文件 (Download offline copy) in an item's ⋯ menu. Open the downloaded HTML file directly in a browser. It holds the current revision's text, the available translation into your reading language, saved pictures, digests with passage links, highlights and linked notes. Annotations are read-only. Excerpts from other items remain readable in notes. PDF pages, original web layouts and recording playback are available in the online reader.
-
-
-
-### Release a saved original
-
-For a linked web page, PDF or direct audio file, choose 验证存档并释放原件… (Verify archive and release original…) in the item's menu. Paste an existing dated Wayback capture of the exact source address. The service requests the raw archived file and checks its size and SHA-256 against the saved original before releasing this revision. Source addresses with credentials or query strings are ineligible. The service never submits a URL for publication. A recording can be released only if the archived audio matches the saved playback file byte for byte. Media-site pages and recordings whose archived bytes differ after transcoding keep their local sound. The transcript remains available after release. Other owners and revisions keep their copies until they release them too. The reader retains the full text, pictures and annotations and links to the verified archive.

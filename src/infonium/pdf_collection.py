@@ -250,6 +250,15 @@ def digest_of(library: Library, document_id: str, start: int) -> WorkDigest | No
     return WorkDigest.model_validate_json(body) if body is not None else None
 
 
+def kept_work_digests(library: Library, document_id: str) -> dict[int, WorkDigest]:
+    rows = library.connection.execute(
+        sa.select(work_digest_table.c.start, work_digest_table.c.body).where(
+            work_digest_table.c.document == document_id
+        )
+    )
+    return {start: WorkDigest.model_validate_json(body) for start, body in rows}
+
+
 def write_work(
     document: Document, work: Work, model: LanguageModel, language: ReadingLanguage
 ) -> WorkDigest:
