@@ -18,7 +18,6 @@ import openai
 import sqlalchemy
 from pydantic import BaseModel, Field, TypeAdapter
 
-from infonium.citing import numbered_blocks
 from infonium.digest import (
     Digest,
     DraftDigest,
@@ -26,6 +25,7 @@ from infonium.digest import (
     digest_instructions,
     grounded_sections,
 )
+from infonium.digest_windows import digest_for_blocks
 from infonium.document import Document, Tagged
 from infonium.language_model import (
     MODEL_FAILURES,
@@ -732,12 +732,11 @@ class FlashQueue:
             model = self.models(job.model)
         except UNREACHABLE_MODEL as failure:
             raise UnmadeModel(failure) from failure
-        completion = self.replied(
-            model,
-            job,
+        completion = digest_for_blocks(
+            title,
+            document,
             digest_instructions(reading_language(job.language), FLASH_STYLE),
-            numbered_blocks(title, document),
-            ending,
+            lambda instructions, prompt: self.replied(model, job, instructions, prompt, ending),
         )
         return Digest(
             document_id=document.id,

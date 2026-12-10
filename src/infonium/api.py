@@ -67,7 +67,6 @@ from infonium.chat import (
     Turn,
     Unanswered,
 )
-from infonium.citing import numbered_blocks
 from infonium.deletion import SWEEP_INTERVAL, Deletion, ReadingUnderway, TrashSweeper
 from infonium.digest import (
     ChosenStyle,
@@ -77,6 +76,7 @@ from infonium.digest import (
     digest_instructions,
     grounded_sections,
 )
+from infonium.digest_windows import digest_for_blocks
 from infonium.document import (
     HTML_MEDIA_TYPE,
     PDF_MEDIA_TYPE,
@@ -1615,10 +1615,11 @@ def written_digest(
 ) -> Digest:
     # Written in the reading language given, which the digest keeps whatever the owner reads
     # in later.
-    completion = model.structured(
-        instructions=digest_instructions(language, chosen),
-        prompt=numbered_blocks(holding.title, holding.document),
-        output=DraftDigest,
+    completion = digest_for_blocks(
+        holding.title,
+        holding.document,
+        digest_instructions(language, chosen),
+        lambda instructions, prompt: model.structured(instructions, prompt, DraftDigest),
     )
     digest = Digest(
         document_id=holding.document.id,

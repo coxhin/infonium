@@ -124,6 +124,11 @@ def opened_as_given(file: Path) -> PdfDocument:
         raise UnreadableSource(f"{UNREAD_PDF}: {failure}", UNREAD_PDF) from failure
 
 
+def file_extent(file: Path) -> tuple[int, str]:
+    with PDFIUM_IN_USE, opened_as_given(file) as document:
+        return len(document), WORD_GAP.join(document.get_metadata_value(TITLE_ENTRY).split())
+
+
 def pages_as_given(document: PdfDocument) -> Iterator[PdfPage]:
     # The pages of a file as a reader gave it, in order: a page PDFium cannot load is the file's
     # fault, as a file it cannot open is.
