@@ -8,14 +8,13 @@ from typing import Protocol
 import sqlalchemy
 from pydantic import AwareDatetime, BaseModel, ConfigDict
 
-from infonium.folder import Folders
+from infonium.folder import Folders, Placing
 from infonium.intake import Intake
 from infonium.library import (
     Failed,
     Library,
     LibraryStore,
     Subscribed,
-    is_admin,
     is_busy,
     item_identity,
 )
@@ -43,6 +42,7 @@ from infonium.subscriptions.subscription import (
     is_subscribed_reading_underway,
     longest_awaited,
     poll_failed,
+    routes_asked_by,
     subscribed_address,
     underway_polls,
 )
@@ -67,12 +67,6 @@ class FindsFeeds(Protocol):
 class PollsFeeds(Protocol):
     # How the poller polls a feed from where it stopped, asking RSSHub only the routes given.
     def __call__(self, address: str, validators: Validators, *, routes: RoutesAsked) -> Fetched: ...
-
-
-def routes_asked_by(owner: str) -> RoutesAsked:
-    # The admin may subscribe to every route of RSSHub, and every other account to those that
-    # name no site's address.
-    return RoutesAsked.EVERY if is_admin(owner) else RoutesAsked.NAMING_NO_HOST
 
 
 class ScheduleStopped(Exception):
@@ -344,9 +338,14 @@ class Poller:
 
     def subscribe(self, owner: str, draft: SubscriptionDraft) -> CountedSubscription:
         # The feed the address leads to is found and read, and a subscription to it kept that
-        # lists every posting the feed holds, the newest of them, as many as the draft says,
-        # waiting to be admitted. A feed the owner is subscribed to already is that
-        # subscription, unchanged and not polled.
+        # follows it in the way the draft gives and lists every posting the feed holds, the
+        # newest of them, as many as the draft says, waiting to be admitted; it is placed in
+        # the draft's folder with it, or not kept at all. A feed the owner is subscribed to
+        # already is that subscription, unchanged and not polled. A folder that is not the
+        # owner's is refused before the feed is looked for.
+        if draft.folder is not None:
+            with self.store.read_transaction(owner) as transaction:
+                Folders(transaction).folder(draft.folder)
         discovered = self.discovered(
             subscribed_address(draft.address), self.rsshub, routes=routes_asked_by(owner)
         )
@@ -365,7 +364,7 @@ class Poller:
                         title=feed.title,
                         site=feed.site,
                         added=now,
-                        follows=Follows.READS,
+                        follows=Follows(draft.way),
                         poll=PollSettled(
                             at=now, found=len(first_of_each_key(feed)), due=now + self.interval
                         ),
@@ -373,6 +372,10 @@ class Poller:
                     )
                 )
                 subscriptions.list_feed(subscription_id, feed, draft.admit, now)
+                if draft.folder is not None:
+                    Folders(transaction).place(
+                        Placing(folder=draft.folder, subscriptions=[subscription_id])
+                    )
             return subscriptions.counted(subscription_id)
 
     def poll_now(self, owner: str, subscription_id: str) -> CountedSubscription:

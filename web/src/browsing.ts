@@ -20,6 +20,7 @@ import {
   type Placer,
 } from "./folders";
 import { landingOn, type Landing } from "./keyboarding";
+import { addressLink, readScopeAddress } from "./links";
 import type { Watched } from "./loading";
 import { byName } from "./nameorder";
 import {
@@ -74,10 +75,6 @@ export type Browsing = {
   chooseOrder: (order: Order) => void;
   folded: ReadonlySet<string>;
   fold: (folded: ReadonlySet<string>) => void;
-  // Whether the list column shows the form that subscribes, in place of the selection's list.
-  subscribing: boolean;
-  startSubscribing: () => void;
-  stopSubscribing: () => void;
   // The subscriptions there are, which items they brought follow.
   present: ReadonlySet<string>;
   tally: Tally;
@@ -87,9 +84,11 @@ export type Browsing = {
   placer: Placer;
   rename: (folderId: string, name: string) => Promise<void>;
   dissolve: (folderId: string) => Promise<void>;
-  // A subscription answered by subscribing: placed in the folder selected where it is new, and
-  // selected once it is. A placing the service refused is the reason the promise fails with.
-  subscribed: (subscription: Subscription) => Promise<void>;
+  // A subscription the add panel made, or found made already: listed at once and, where it is
+  // new, put in the folder given, if one is; then selected, and the window at the reading space
+  // there by a step of history of its own, whichever space it was at. A placing the service
+  // refused is the reason the promise fails with, once the subscription is selected all the same.
+  subscribed: (subscription: Subscription, folderId: string | null) => Promise<void>;
   // A subscription that left, removed here or in another window: its items are where it was,
   // and, selected, the selection goes there.
   left: (subscriptionId: string) => void;
@@ -119,7 +118,6 @@ export function useBrowsing(
   const [media, chooseMedia] = useRememberedMedia();
   const [order, chooseOrder] = useRememberedOrder();
   const [folded, fold] = useFoldedFolders();
-  const [subscribing, setSubscribing] = useState(false);
   const [pane, setPane] = useState<PaneOpening>();
   const [landing, setLanding] = useState<Landing>();
   const land = useCallback((key: string) => setLanding(landingOn(key)), []);
@@ -170,7 +168,6 @@ export function useBrowsing(
       }
       keepSelection(chosen);
       setOpened(true);
-      setSubscribing(false);
       setPane(
         chosen.kind === "subscription"
           ? { subscriptionId: chosen.subscriptionId, sought: undefined, again: false }
@@ -369,7 +366,7 @@ export function useBrowsing(
   );
 
   const subscribed = useCallback(
-    async (subscription: Subscription) => {
+    async (subscription: Subscription, folderId: string | null) => {
       // A feed subscribed to already is answered as its subscription, which keeps its place,
       // and is opened saying so.
       const again = present.has(subscription.id);
@@ -379,32 +376,32 @@ export function useBrowsing(
           : [subscription, ...before],
       );
       entries.readNow();
-      if (!again && selection.kind === "folder") {
-        const placing = {
-          folder: selection.folderId,
-          subscriptions: [subscription.id],
-          items: [],
-        };
-        await readOnRefusal(placeAmong(placing, listedFolders));
-        subscriptions.answer((before) => subscriptionsPlaced(before, placing));
+      let unplaced: { error: unknown } | undefined;
+      if (!again && folderId !== null) {
+        const placing = { folder: folderId, subscriptions: [subscription.id], items: [] };
+        try {
+          await readOnRefusal(placeAmong(placing, listedFolders));
+          subscriptions.answer((before) => subscriptionsPlaced(before, placing));
+        } catch (error) {
+          unplaced = { error };
+        }
       }
       const chosen = { kind: "subscription", subscriptionId: subscription.id } as const;
       keepSelection(chosen);
       setOpened(true);
-      setSubscribing(false);
       setPane({ subscriptionId: subscription.id, sought: undefined, again });
       land(keyOf(chosen));
+      // The address is written in the same turn as the selection, before the selection is drawn:
+      // the reading space then finds its address naming what it selects, and writes no other.
+      const link = addressLink(readScopeAddress(chosen));
+      if (location.hash !== link) {
+        location.hash = link;
+      }
+      if (unplaced !== undefined) {
+        throw unplaced.error;
+      }
     },
-    [
-      present,
-      selection,
-      listedFolders,
-      readOnRefusal,
-      subscriptions.answer,
-      entries.readNow,
-      keepSelection,
-      land,
-    ],
+    [present, listedFolders, readOnRefusal, subscriptions.answer, entries.readNow, keepSelection, land],
   );
 
   return {
@@ -426,9 +423,6 @@ export function useBrowsing(
     chooseOrder,
     folded,
     fold,
-    subscribing,
-    startSubscribing: () => setSubscribing(true),
-    stopSubscribing: () => setSubscribing(false),
     present,
     tally,
     occupied,

@@ -1,26 +1,35 @@
 from pathlib import Path
 
 import pytest
-from playwright.sync_api import Browser, Locator, Page, Route, ViewportSize, expect, sync_playwright
+from playwright.sync_api import (
+    Browser,
+    FilePayload,
+    Locator,
+    Page,
+    Route,
+    ViewportSize,
+    expect,
+    sync_playwright,
+)
 
 from infonium.library import LOCAL_OWNER
 from tests.built_app import app_and_service, built_into, listening
 from tests.notebook import passage
-from tests.service import SITE, App, keep_sources
+from tests.service import App, keep_sources
 from tests.test_notes import note_draft, written
 
 # What the window leaves as it goes from a space or a scope (docs/reference.md, "Spaces and
 # addresses"), in a browser, against the service with its stand-ins: a popup opened in a space
 # closes as Back shows another, and the keyboard lands on the heading of the space shown; a scope
 # of a folder that is no longer there opens as the space's every-note or every-subscription
-# scope, the address replaced and the scope kept so; an import that ends after the reader went to
-# another space leaves the window and the keyboard there, its item kept for the reading space;
-# and where the keyboard stays in the space it goes from, as a link pressed in Safari leaves it,
-# it lands on the heading of the space a switch shows, or of the form open in its panel, on the
-# settings page's title, and on the heading of the item a jump opens, or Back returns to; in one
-# column as well, where the brand's heading stands first in each space, an address followed and
-# Back land it on the space's own heading. Each heading is found by its role and its name, as it
-# is heard, not by how the page marks it.
+# scope, the address replaced and the scope kept so; a file the add panel sent, answered after the
+# panel was closed and the reader went to another space, leaves the window and the keyboard there,
+# its item in the library; and where the keyboard stays in the space it goes from, as a link
+# pressed in Safari leaves it, it lands on the heading of the space a switch shows, or of the form
+# open in its panel, on the settings page's title, and on the heading of the item a jump opens, or
+# Back returns to; in one column as well, where the brand's heading stands first in each space, an
+# address followed and Back land it on the space's own heading. Each heading is found by its role
+# and its name, as it is heard, not by how the page marks it.
 APP_PORT = 9055
 WINDOW = ViewportSize(width=1600, height=1000)
 ONE_COLUMN = ViewportSize(width=390, height=844)
@@ -50,6 +59,7 @@ IMPORTED_PAGE = (
     b"<h1>An Import Held Back</h1><p>Its answer comes after the reader went elsewhere.</p>"
     b"</article></body></html>"
 )
+IMPORTED_FILE = "held-import.html"
 # Presses on links leave the keyboard where it was, as Safari's do.
 PRESSES_AS_IN_SAFARI = (
     "document.addEventListener('mousedown', (event) => {"
@@ -138,7 +148,9 @@ def falls_back_from_a_folder_gone(page: Page, base: str, app: App) -> None:
 
 
 def leaves_the_window_where_an_import_ends(page: Page, base: str, app: App) -> None:
-    app.site.pages["held-import"] = IMPORTED_PAGE
+    # A file chosen in the add panel is sent, its answer held back while the panel is closed and
+    # the window goes to the notes space; then the item, in the library, is opened from the
+    # reading space's list.
     held: list[Route] = []
 
     def hold(route: Route) -> None:
@@ -147,17 +159,20 @@ def leaves_the_window_where_an_import_ends(page: Page, base: str, app: App) -> N
         else:
             route.continue_()
 
-    page.route("**/api/items", hold)
+    page.route("**/api/items/upload", hold)
     page.goto(f"{base}/#/read")
     page.wait_for_timeout(SETTLE_MILLISECONDS)
-    field = page.locator(".adding input[type='url']")
-    field.fill(f"{SITE}/page/held-import")
-    field.press("Enter")
+    page.locator(".sidebar-add").click()
+    page.locator("dialog.add-panel input[type=file]").set_input_files(
+        files=FilePayload(name=IMPORTED_FILE, mimeType="text/html", buffer=IMPORTED_PAGE)
+    )
     for _ in range(HOLD_POLLS):
         if held:
             break
         page.wait_for_timeout(POLL_MILLISECONDS)
     assert held, "the import was not asked for"
+    page.keyboard.press("Escape")
+    page.wait_for_function("() => !document.querySelector('dialog.add-panel').open")
     switched(page, NOTES, "#/notes")
     page.locator(".notes-list input[type='search']").focus()
     hash_before, steps = page.evaluate("[location.hash, history.length]")
@@ -169,8 +184,9 @@ def leaves_the_window_where_an_import_ends(page: Page, base: str, app: App) -> N
     assert page.evaluate("document.activeElement.matches('.notes-list input[type=search]')"), (
         "the import took the keyboard from the notes space"
     )
-    assert page.locator(".space-switch a").nth(READ).get_attribute("href") == f"#/items/{item}"
-    switched(page, READ, f"#/items/{item}")
+    switched(page, READ, "#/read")
+    page.locator(f'li[data-item="{item}"] a').click()
+    opened(page, f"#/items/{item}")
 
 
 def lands_on_the_heading_of_what_comes_on_show(page: Page, note: str, cited: str) -> None:

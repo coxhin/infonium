@@ -53,6 +53,17 @@ export type Admission = Posting["admission"];
 export type Media = Schemas["Media"];
 export type Folder = Schemas["FolderView"];
 export type Placing = Schemas["Placing"];
+export type ArticleLook = Schemas["ArticleLook"];
+export type PdfLook = Schemas["PdfLook"];
+export type RecordingLook = Schemas["RecordingLook"];
+export type FollowableLook = Schemas["FollowableLook"];
+export type UntoldLook = Schemas["UntoldLook"];
+export type Following = Schemas["Following"];
+export type LatestEntry = Schemas["LatestEntry"];
+// What a look tells an address is, and the feed it finds for one: the protocol lists these as
+// the answers of the two requests, which the generated types give whole.
+export type Look = ArticleLook | PdfLook | RecordingLook | FollowableLook | UntoldLook;
+export type FollowingLook = FollowableLook | UntoldLook;
 export type Account = Schemas["AccountView"];
 // Whom the service serves this browser: one person, where accounts are off; where they are on,
 // nobody signed in, or an account.
@@ -357,6 +368,18 @@ export function importUpload(file: File): Promise<ItemEntry> {
 
 export function readEntry(itemId: string): Promise<ItemEntry> {
   return settled(api.GET("/api/items/{item_id}", { params: { path: { item_id: itemId } } }));
+}
+
+// What an address is, told without keeping anything. A look the signal aborts is given up by the
+// service as well, which hears its asker leave.
+export function lookAt(address: string, signal: AbortSignal): Promise<Look> {
+  return settled(api.POST("/api/look", { body: { address }, signal }));
+}
+
+// The feed subscribing to an address would subscribe to: for a web page, its site's, where the
+// site keeps one; for a recording, its list, show or channel. Given up as a look is.
+export function lookForFollowing(address: string, signal: AbortSignal): Promise<FollowingLook> {
+  return settled(api.POST("/api/look/following", { body: { address }, signal }));
 }
 
 export function readDocument(itemId: string): Promise<ItemDocument> {
@@ -721,9 +744,16 @@ export function listSubscriptions(): Promise<Subscription[]> {
 }
 
 // Subscribes to the feed the address leads to and admits as many of its newest postings as
-// given. An address that leads to no feed that can be read is refused with the reason (400).
-export function subscribe(address: string, admit: number): Promise<Subscription> {
-  return settled(api.POST("/api/subscriptions", { body: { address, admit } }));
+// given; a new subscription follows its feed in the way given, in the folder given, both made in
+// the one request. An address that leads to no feed that can be read is refused with the reason
+// (400), and a folder that is no longer there as not in the library (404).
+export function subscribe(
+  address: string,
+  admit: number,
+  way: Way = "reads",
+  folder: string | null = null,
+): Promise<Subscription> {
+  return settled(api.POST("/api/subscriptions", { body: { address, admit, way, folder } }));
 }
 
 export function readSubscription(subscriptionId: string): Promise<Subscription> {

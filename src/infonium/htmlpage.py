@@ -1,4 +1,5 @@
 import re
+from collections.abc import Callable
 from itertools import chain
 from urllib.parse import urldefrag, urljoin
 
@@ -57,14 +58,8 @@ SCREEN_READER_CLASS = re.compile(
 )
 SHOWN_AGAIN = "not-sr-only"
 CLASSED_ELEMENTS = etree.XPath("//*[@class]")
-IS_HEADING = " or ".join(f"self::{tag}" for tag in HEADING_LEVELS)
-# The links a page sets in a heading or right beside it, among them the mark that links to
-# the heading's own place.
-HEADING_LINKS = etree.XPath(
-    f"//{LINK}[ancestor::*[{IS_HEADING}] or preceding-sibling::*[1][{IS_HEADING}]"
-    f" or following-sibling::*[1][{IS_HEADING}]]"
-)
 REFERENCE_ADDRESS = "href"
+ELEMENT_ID = "id"
 # The tags trafilatura turns into styles; its public interface does not name them, and the
 # rule below must cover the same tags as the fault it works around.
 LINK_AND_STYLE_ELEMENTS = (LINK, CODE_ELEMENT, *REND_TAG_MAPPING)
@@ -117,16 +112,69 @@ def drop_screen_reader_text(page: html.HtmlElement) -> None:
                 element.drop_tree()
 
 
+def is_heading(element: html.HtmlElement | None) -> bool:
+    return element is not None and element.tag in HEADING_LEVELS
+
+
+def element_beside(
+    element: html.HtmlElement, step: Callable[[html.HtmlElement], html.HtmlElement | None]
+) -> html.HtmlElement | None:
+    # The element next to one in the step's direction, past the comments and processing
+    # instructions between, which lxml sets among a parent's children but are no elements.
+    beside = step(element)
+    while beside is not None and not isinstance(beside.tag, str):
+        beside = step(beside)
+    return beside
+
+
+def heading_links(page: html.HtmlElement) -> list[html.HtmlElement]:
+    # The links a page sets in a heading or right beside it, among them the mark that links to
+    # the heading's own place, in the page's order. Each link is asked only of its ancestors and
+    # its two neighbours, so that a page of many links side by side takes time in proportion to
+    # them; XPath's preceding-sibling::*[1], asked of each link, read every sibling before it.
+    return [
+        link
+        for link in page.iter(LINK)
+        if any(is_heading(ancestor) for ancestor in link.iterancestors())
+        or is_heading(element_beside(link, html.HtmlElement.getprevious))
+        or is_heading(element_beside(link, html.HtmlElement.getnext))
+    ]
+
+
+def is_in(element: html.HtmlElement, page: html.HtmlElement) -> bool:
+    return element is page or any(ancestor is page for ancestor in element.iterancestors())
+
+
+class PlacesById:
+    # The first element of a page that carries each id, as lxml's own lookup finds it, which
+    # reads the whole page each time it is asked. They are found in one reading of the page;
+    # one dropped since is looked up again in the page as it is now.
+    def __init__(self, page: html.HtmlElement) -> None:
+        self.page = page
+        self.first: dict[str, html.HtmlElement] = {}
+        for element in page.iter(etree.Element):
+            name = element.get(ELEMENT_ID)
+            if name is not None:
+                self.first.setdefault(name, element)
+
+    def place(self, name: str) -> html.HtmlElement | None:
+        found = self.first.get(name)
+        if found is None or is_in(found, self.page):
+            return found
+        return self.page.get_element_by_id(name, None)
+
+
 def drop_heading_marks(page: html.HtmlElement, url: str) -> None:
     # The mark that links to a heading's own place, such as # or ¶, is not text; an empty one
     # beside a heading also makes the extractor take the heading for a block of links and drop
     # it. A mark leads to a place in this page that is the heading, holds it, or is named
     # nowhere in the page, and holds no letter, digit or picture; a footnote mark leads
     # elsewhere and is kept.
-    for link in HEADING_LINKS(page):
+    places = PlacesById(page)
+    for link in heading_links(page):
         address, place_name = urldefrag(urljoin(url, link.get(REFERENCE_ADDRESS, "")))
         within_page = bool(place_name) and address == urldefrag(url).url
-        place = page.get_element_by_id(place_name, None) if within_page else None
+        place = places.place(place_name) if within_page else None
         around = {link, *link.iterancestors(), link.getprevious(), link.getnext()}
         own_place = within_page and (place is None or place in around)
         bare = not has_words(link) and link.find(f".//{PICTURE}") is None

@@ -52,6 +52,8 @@ ABANDONED_STATUS = 1
 # two looks at what of it is still alive.
 ENDING_LIMIT_SECONDS = 10.0
 ENDING_WATCH_SECONDS = 0.02
+# How long passes between two looks at whether a program that is waited for has ended.
+WAITING_WATCH_SECONDS = 0.05
 # How long a killed process that shows as ended is given to finish: its other threads end
 # within milliseconds, and one that takes longer is stuck, its children left to it.
 REAPING_LIMIT_SECONDS = 1.0
@@ -144,6 +146,24 @@ def started_in_own_session(
         finally:
             if program.returncode is None:
                 os.killpg(program.pid, signal.SIGKILL)
+
+
+def ended_within(
+    program: subprocess.Popen[bytes], seconds: float, given_up: Event | None = None
+) -> int | None:
+    # How a program ended, where it ended within the time given and before whoever waits for it
+    # gave the wait up; None otherwise, the program still running.
+    ends = time.monotonic() + seconds
+    while (status := program.poll()) is None:
+        left = ends - time.monotonic()
+        if left <= 0:
+            return None
+        waited = min(left, WAITING_WATCH_SECONDS)
+        if given_up is None:
+            time.sleep(waited)
+        elif given_up.wait(waited):
+            return None
+    return status
 
 
 def signal_name(number: int) -> str:

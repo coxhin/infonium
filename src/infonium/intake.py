@@ -1,8 +1,9 @@
 import logging
 import mimetypes
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from concurrent.futures import Future, ThreadPoolExecutor
+from contextlib import contextmanager
 from datetime import UTC, datetime
 from functools import cached_property, partial
 from pathlib import Path, PurePosixPath
@@ -101,6 +102,8 @@ PAGE_OPENINGS = (b"<!doctype html", b"<html")
 # The kinds of source a reader can be shown as they arrived, before anything is read from them.
 SHOWN_AS_ARRIVED = frozenset({PDF_MEDIA_TYPE})
 OPENING_BYTES = 1024
+# How much of a file tells what it is: the bytes filetype reads of one.
+SORTED_BYTES = 8192
 # What a reader is told who asks to read again an upload that no reading has read.
 NOTHING_KEPT = (
     "infonium keeps nothing of {name} to read again, since no reading of it succeeded;"
@@ -159,29 +162,34 @@ class SpokenReadout(Readout):
 
 
 def media_type_of(file: Path, declared: str) -> str:
-    # Only the bytes themselves tell what a file is: a name or a server may call anything a
-    # recording, and a program that plays one would then follow whatever the file says. A
-    # web page is the one kind bytes cannot tell: a file is one when it is declared one, or
-    # when nothing is declared and it opens like one.
-    recognised = filetype.guess(file)
+    with file.open("rb") as content:
+        return media_type_of_opening(content.read(SORTED_BYTES), declared)
+
+
+def media_type_of_opening(opening: bytes, declared: str) -> str:
+    # What a file is, told by its first bytes, as many as SORTED_BYTES or all it holds. Only
+    # the bytes themselves tell it: a name or a server may call anything a recording, and a
+    # program that plays one would then follow whatever the file says. A web page is the one
+    # kind bytes cannot tell: a file is one when it is declared one, or when nothing is declared
+    # and it opens like one.
+    recognised = filetype.guess(opening)
     if recognised is not None:
         return str(recognised.mime)
     named = declared_media_type(declared)
-    with file.open("rb") as content:
-        opening = content.read(OPENING_BYTES).lstrip().lower()
+    begins = opening[:OPENING_BYTES].lstrip().lower()
     is_page = named in PAGE_MEDIA_TYPES or (
-        named == UNKNOWN_MEDIA_TYPE and opening.startswith(PAGE_OPENINGS)
+        named == UNKNOWN_MEDIA_TYPE and begins.startswith(PAGE_OPENINGS)
     )
     return HTML_MEDIA_TYPE if is_page else UNKNOWN_MEDIA_TYPE
 
 
-def fetched(url: str, directory: Path) -> Source:
-    # Every connection, that of each redirect among them, is made by egress's judgment; an
+@contextmanager
+def answered(url: str) -> Iterator[httpx.Response]:
+    # What an address answers, its body still to be read, where it answers with what was asked
+    # for. Every connection, that of each redirect among them, is made by egress's judgment; an
     # address that leads off the public internet is refused as the address the reader gave. A
     # reader other than the admin is told that and a connection that was not made alike, and of
-    # any other failure of the fetch, that it failed.
-    file = directory / FETCHED_FILE
-    began = time.monotonic()
+    # any other failure of the fetch, that it failed, while the body is read as well.
     try:
         with (
             httpx.Client(transport=egress.public_transport(), trust_env=False) as client,
@@ -197,17 +205,7 @@ def fetched(url: str, directory: Path) -> Source:
                 raise UnreadableSource(error_status(str(response.url), response.status_code))
             if guard.is_guarded(response.headers):
                 raise UnreadableSource(turned_away(url))
-            with file.open("wb") as kept:
-                # Bytes are taken as they arrive, so that a source that only trickles is still
-                # held to the time a fetch may take.
-                for chunk in response.iter_bytes():
-                    kept.write(chunk)
-                    if kept.tell() > FETCH_LIMIT_BYTES:
-                        raise UnreadableSource(OVERSIZE_SOURCE.format(source=url))
-                    if time.monotonic() - began > FETCH_LIMIT_SECONDS:
-                        raise UnreadableSource(OVERDUE_SOURCE.format(source=url))
-            declared = response.headers.get(CONTENT_TYPE, UNDECLARED)
-            reference = str(response.url.copy_with(fragment=None))
+            yield response
     except egress.NotPublicAddress as refused:
         said = NOT_PUBLIC_SOURCE.format(source=url)
         raise UnreadableSource(said, UNREACHABLE.format(source=url)) from refused
@@ -215,6 +213,28 @@ def fetched(url: str, directory: Path) -> Source:
         raise UnreadableSource(error_text(failure), UNREACHABLE.format(source=url)) from failure
     except (httpx.HTTPError, httpx.InvalidURL) as failure:
         raise UnreadableSource(error_text(failure), UNFETCHED.format(source=url)) from failure
+
+
+def served_address(response: httpx.Response) -> str:
+    # The address that served an answer, after the redirects that led there.
+    return str(response.url.copy_with(fragment=None))
+
+
+def fetched(url: str, directory: Path) -> Source:
+    file = directory / FETCHED_FILE
+    began = time.monotonic()
+    with answered(url) as response:
+        with file.open("wb") as kept:
+            # Bytes are taken as they arrive, so that a source that only trickles is still
+            # held to the time a fetch may take.
+            for chunk in response.iter_bytes():
+                kept.write(chunk)
+                if kept.tell() > FETCH_LIMIT_BYTES:
+                    raise UnreadableSource(OVERSIZE_SOURCE.format(source=url))
+                if time.monotonic() - began > FETCH_LIMIT_SECONDS:
+                    raise UnreadableSource(OVERDUE_SOURCE.format(source=url))
+        declared = response.headers.get(CONTENT_TYPE, UNDECLARED)
+        reference = served_address(response)
     return Source(file=file, media_type=media_type_of(file, declared), reference=reference)
 
 
@@ -268,16 +288,22 @@ def media_page_readout(url: str, directory: Path, engines: Engines) -> SpokenRea
             return recognised_readout(announcement, audio, directory, engines)
 
 
-def page_copy(asked: str, file: Path, served: str) -> PageCopy:
-    # A page read from an address is first asked whether it is the page asked for or one that
-    # a guard answered with in its place.
-    content = file.read_bytes()
-    copy = PageCopy(file=file, served=served, text=webpage.page_text(content, served))
+def checked_text(
+    asked: str, content: bytes, served: str, *, fast: bool = False
+) -> webpage.PageText:
+    # The text of a page read from an address, which is first asked whether it is the page
+    # asked for or one that a guard answered with in its place.
+    text = webpage.page_text(content, served, fast=fast)
+    words = word_count(text.blocks)
     if guard.is_check_page(
-        guard.ServedPage(asked=asked, served=served, content=content, words=copy.words)
+        guard.ServedPage(asked=asked, served=served, content=content, words=words)
     ):
         raise UnreadableSource(turned_away(asked))
-    return copy
+    return text
+
+
+def page_copy(asked: str, file: Path, served: str) -> PageCopy:
+    return PageCopy(file=file, served=served, text=checked_text(asked, file.read_bytes(), served))
 
 
 def with_pictures(extracted: Extracted, page: str, directory: Path) -> Extracted:

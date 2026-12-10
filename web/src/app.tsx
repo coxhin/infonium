@@ -24,6 +24,7 @@ import {
   type Revision,
   type Subscription,
 } from "./client";
+import { AddPanel } from "./addpanel";
 import { ArrivedPages } from "./arrival";
 import { EndedNotice } from "./endednotice";
 import { OPENING, OPEN_SIDEBAR } from "./commonwords";
@@ -133,8 +134,8 @@ const READING: Words = {
 };
 const UNREAD: Words = { zh: "读取失败：", en: "Reading failed: " };
 const NOTHING_OPEN: Words = {
-  zh: "粘贴一个网址或上传一个文件，或从左侧打开一篇。",
-  en: "Paste an address or upload a file, or open an item on the left.",
+  zh: "用「＋ 添加」加一篇，或从左侧打开一篇。",
+  en: "Add an item with “+ Add”, or open one on the left.",
 };
 
 // What the reader says where it has no item to show.
@@ -875,7 +876,6 @@ function Spaces({
             seen={seen}
             browsing={browsing}
             layout={layout}
-            onImported={onImported}
             onChanged={entries.readNow}
           />
           {reader}
@@ -913,6 +913,7 @@ function Spaces({
           </PaneBoundary>
         </SpaceRegion>
       )}
+      <AddPanel browsing={browsing} onImported={onImported} onChanged={entries.readNow} />
     </div>
   );
 }
@@ -949,16 +950,15 @@ function Shell() {
     location.hash = itemLink(itemId);
   }
 
-  // An import opens its item in the reading space: in the window, while that space is on show,
-  // and else where the space is kept, for when it is shown again, so that an import that ends
-  // after the reader went to another space leaves the window and the keyboard there.
+  // An item the add panel read in opens in the reading space, as a jump from whichever space the
+  // panel was opened in: by a step of history of its own, where the window is not at it already.
   function openImported(entry: ItemEntry) {
-    setImports(imports + 1);
+    setImports((before) => before + 1);
     entries.readNow();
-    moveSpace(
-      { page: "read", place: { kind: "item", itemId: entry.id, revision: undefined } },
-      "push",
-    );
+    const link = itemLink(entry.id);
+    if (location.hash !== link) {
+      location.hash = link;
+    }
   }
 
   const reader =
