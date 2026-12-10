@@ -1,3 +1,4 @@
+import json
 from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
@@ -8,9 +9,10 @@ from playwright.sync_api import Browser, Frame, Locator, Page, ViewportSize, syn
 from pydantic import BaseModel
 
 from tests.built_app import app_and_service, built_into, listening
+from tests.model_standin import Asked, Reply
 from tests.notebook import marked_view, passage
 from tests.pdf_engine_standin import PDF_DATA
-from tests.service import App, stand
+from tests.service import App, digest_reply, stand
 from tests.test_arrival import ARRIVAL, arrived_entry, held_until
 from tests.test_arrival import PDF as ARRIVING_PDF
 
@@ -436,3 +438,81 @@ def test_in_safaris_engine_each_line_of_the_original_stands_in_from_a_phones_edg
     items = items_said_of(app, standin_pdf_engine, gate)
     with listening(app_and_service(built), APP_PORT) as base:
         lines_stand_in_from_the_edges(webkit, base, items)
+
+
+@pytest.mark.chrome
+@pytest.mark.enable_socket
+def test_switching_pdf_works_points_to_the_original_page(
+    app: App, built: Path, chrome: Path, standin_pdf_engine: Callable[..., Path]
+) -> None:
+    item = read_pdf(app, standin_pdf_engine)
+    works = [
+        {
+            "first": 0,
+            "last": 19,
+            "title": "Survey",
+            "evidence_block": 0,
+            "evidence_quote": "Subscribers by region",
+        },
+        {
+            "first": 20,
+            "last": 42,
+            "title": "Night train",
+            "evidence_block": 20,
+            "evidence_quote": "The Night Train Comes Back",
+        },
+    ]
+    assessments = 0
+
+    def assess_or_digest(asked: Asked) -> Reply:
+        nonlocal assessments
+        if any("Identify independently readable" in text for _, text in asked.messages()):
+            assessments += 1
+            if assessments == 1:
+                return Reply(refused=True)
+            return Reply(pieces=[json.dumps({"works": works})])
+        return digest_reply(asked)
+
+    app.model.reset(assess_or_digest)
+    with listening(app_and_service(built), APP_PORT) as base, sync_playwright() as playwright:
+        browser = playwright.chromium.launch(executable_path=chrome, chromium_sandbox=True)
+        try:
+            page = browser.new_page(viewport=WINDOW)
+            page.goto(f"{base}/#/items/{item}")
+            works_view = page.locator(".pdf-works")
+            identify = works_view.get_by_role("button", name="识别 PDF 中的独立篇目")
+            identify.wait_for()
+            assert not app.model.asked()
+            page.get_by_role("button", name="概述与要点", exact=False).first.click()
+            works_view.locator(".failed").wait_for()
+            page.locator(".digest .citation").first.wait_for()
+            assert assessments == 1
+            identify.click()
+            works_view.get_by_role("combobox").select_option(label="Night train")
+            works_view.get_by_role("button", name="查看篇目原文").click()
+            page.locator("main .page:not([hidden])[data-page='2'] .page-box").first.wait_for()
+            draft = {
+                "sections": [
+                    {
+                        "title": "Rail",
+                        "form": "list",
+                        "statements": [
+                            {
+                                "text": "After the journey",
+                                "citations": [
+                                    {"block_number": 12, "quote": "The hours in between"}
+                                ],
+                            }
+                        ],
+                    }
+                ]
+            }
+            app.model.reset(lambda asked: Reply(pieces=[json.dumps(draft)]))
+            works_view.get_by_role("button", name="生成本篇摘要").click()
+            works_view.locator(".citation").click()
+            page.locator("main .page:not([hidden])[data-page='3'] .page-box").first.wait_for()
+            works_view.get_by_role("combobox").select_option(label="Survey")
+            works_view.get_by_role("button", name="查看篇目原文").click()
+            page.locator("main .page:not([hidden])[data-page='0'] .page-box").first.wait_for()
+        finally:
+            browser.close()

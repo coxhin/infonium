@@ -20,7 +20,7 @@ import { Extent } from "./statusline";
 import { TabRow } from "./tabrow";
 import { TranslationNote, translationCost } from "./translated";
 import { useTranslation } from "./translation";
-import { viewsOf, type Pointed, type ViewContext, type ViewName } from "./views";
+import { PDF_MEDIA_TYPE, viewsOf, type Pointed, type ViewContext, type ViewName } from "./views";
 import { useWords, type Words } from "./words";
 
 export type ReadEntry = ItemEntry & { reading: { kind: "read" } };
@@ -284,6 +284,7 @@ export function ReadItem({
         {!earlier && <SelectionActions itemId={entry.id} selected={selected} />}
       </ReaderPane>
       <SidePanel
+        pdf={itemDocument.media_type === PDF_MEDIA_TYPE}
         itemId={entry.id}
         documentId={itemDocument.id}
         holding={revision.kind === "earlier" ? revision.holding : itemDocument.id}

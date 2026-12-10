@@ -1,0 +1,31 @@
+[
+  {
+    "name": "Same author, independent works",
+    "works": [[1, 4], [5, 8]],
+    "blocks": [
+      "Two pieces by Mara Vale, selected for the Quarry Annual. First published separately and reproduced by permission.",
+      "The Ladder in the Rain",
+      "Mara Vale · First published in The Field Letter, April 2009",
+      "We set three wooden ladders in the reed beds. After the first rain the bottom rung of each disappeared under silt. By September the channel had moved east, leaving them dry.",
+      "The ladders never measured depth for long. What they recorded, in the end, was the movement of the river.",
+      "An Enamel Cup",
+      "Mara Vale · First published in The Kitchen Reader, January 2017",
+      "The cup survived three moves in my grandfather’s pocket. He drank cold tea from it at dawn and gave it to my sister when his hands began to shake.",
+      "Yesterday she put a sprig of mint in it. The chipped blue rim still turns towards his empty chair."
+    ]
+  },
+  {
+    "name": "Different authors, one sustained argument",
+    "works": [],
+    "blocks": [
+      "Measuring an Unseen Stream · Mara Vale and Leon Ash",
+      "We wrote this book together to establish one estimate from the measurements below. Each chapter supplies a necessary step; the derivation of the estimate is completed in the last.",
+      "I. The observation — Mara Vale",
+      "Let D denote the difference between the marks on the two gauges. Repeat the observation at dawn. This gives a sequence of differences rather than an estimate of the stream’s speed.",
+      "The unknown scale is why D cannot yet answer our question. We carry it forward into the calibration.",
+      "II. Recovering the scale — Leon Ash",
+      "Using D from the preceding chapter, divide the calibrated distance by the elapsed time. Apply the resulting factor to each of the earlier observations.",
+      "This completes the estimate we set out to derive. Without the sequence of differences from the first chapter the calibration would have nothing to act on."
+    ]
+  }
+]

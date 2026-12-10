@@ -91,6 +91,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/documents/{document_id}/collection": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Pdf Collection Kept */
+        get: operations["pdf_collection_kept_api_documents__document_id__collection_get"];
+        put?: never;
+        /** Assess Pdf Collection */
+        post: operations["assess_pdf_collection_api_documents__document_id__collection_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/documents/{document_id}/pictures/{name}": {
         parameters: {
             query?: never;
@@ -140,6 +158,24 @@ export interface paths {
         head?: never;
         /** Name Speaker */
         patch: operations["name_speaker_api_documents__document_id__speakers__speaker_id__patch"];
+        trace?: never;
+    };
+    "/api/documents/{document_id}/works/{start}/digest": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Kept Pdf Work Digest */
+        get: operations["kept_pdf_work_digest_api_documents__document_id__works__start__digest_get"];
+        put?: never;
+        /** Digest Pdf Work */
+        post: operations["digest_pdf_work_api_documents__document_id__works__start__digest_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/flashes": {
@@ -1223,6 +1259,11 @@ export interface components {
             places: (components["schemas"]["PagePlace"] | components["schemas"]["TimePlace"])[];
             /** Text */
             text: string;
+        };
+        /** Collection */
+        Collection: {
+            /** Works */
+            works: components["schemas"]["Work"][];
         };
         /** Comment */
         Comment: {
@@ -2825,6 +2866,32 @@ export interface components {
             /** Zh */
             zh: string;
         };
+        /** Work */
+        Work: {
+            evidence: components["schemas"]["Anchor"];
+            /** First */
+            first: number;
+            /** First Page */
+            first_page: number | null;
+            /** Last */
+            last: number;
+            /** Last Page */
+            last_page: number | null;
+            opening: components["schemas"]["Anchor"];
+            /** Title */
+            title: string;
+        };
+        /** WorkDigest */
+        WorkDigest: {
+            /** Input Tokens */
+            input_tokens: number;
+            /** Model */
+            model: string;
+            /** Output Tokens */
+            output_tokens: number;
+            /** Sections */
+            sections: components["schemas"]["Section"][];
+        };
     };
     responses: never;
     parameters: never;
@@ -3174,6 +3241,125 @@ export interface operations {
             };
         };
     };
+    pdf_collection_kept_api_documents__document_id__collection_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                document_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Collection"] | null;
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountRefusal"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Failure"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    assess_pdf_collection_api_documents__document_id__collection_post: {
+        parameters: {
+            query?: {
+                /** @description The model to ask, one of those GET /api/models offers; without one, the owner's preference for the operation */
+                model?: string | null;
+            };
+            header?: never;
+            path: {
+                document_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Collection"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountRefusal"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Failure"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Bad Gateway */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Failure"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Failure"];
+                };
+            };
+        };
+    };
     document_picture_api_documents__document_id__pictures__name__get: {
         parameters: {
             query?: never;
@@ -3321,6 +3507,127 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    kept_pdf_work_digest_api_documents__document_id__works__start__digest_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                document_id: string;
+                start: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkDigest"] | null;
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountRefusal"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Failure"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    digest_pdf_work_api_documents__document_id__works__start__digest_post: {
+        parameters: {
+            query?: {
+                /** @description The model to ask, one of those GET /api/models offers; without one, the owner's preference for the operation */
+                model?: string | null;
+            };
+            header?: never;
+            path: {
+                document_id: string;
+                start: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkDigest"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountRefusal"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Failure"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Bad Gateway */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Failure"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Failure"];
                 };
             };
         };
