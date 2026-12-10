@@ -304,7 +304,9 @@ class Deletion:
     def quiesced(self) -> Iterator[None]:
         # The workers that change what the library keeps of an item, each held still, in the
         # order the service takes them in elsewhere: a worker taken later never waits for one
-        # taken before it.
+        # taken before it. Flash writers keep no files and recheck the item in a library
+        # write transaction. That transaction orders their writes with deletion, and the
+        # pending row is removed by the item's foreign key cascade.
         with ExitStack() as held:
             for worker in (self.poller, self.intake, self.translator, self.index):
                 held.enter_context(worker.quiesced())

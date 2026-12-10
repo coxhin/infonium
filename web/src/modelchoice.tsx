@@ -32,8 +32,8 @@ export const MODEL_WORDS = {
   answering: {
     label: { zh: "摘要和对话的模型", en: "Model for digests and chat" },
     explanation: {
-      zh: "生成摘要、回答问题和单段重译（↻）时用这个模型；已有的摘要不会重写",
-      en: "Writes digests, answers questions and translates one paragraph again (↻); digests already written are not rewritten",
+      zh: "生成摘要和快讯、回答问题和单段重译（↻）时用这个模型；已有的摘要不会重写",
+      en: "Writes digests and flashes, answers questions and translates one paragraph again (↻); digests already written are not rewritten",
     },
   },
 } as const satisfies Record<Purpose, { label: Words; explanation: Words }>;

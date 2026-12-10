@@ -2,6 +2,11 @@
   padding: 0.75rem var(--pad) 2.5rem;
 }
 
+/* The press that reads again what could not be read, after why. */
+.digest .status button {
+  margin-left: 0.375rem;
+}
+
 /* The row of the styles that have something to show, the one on show chosen, with the press that
    opens the others after them; and at its end the sign that writes the digest on show again, beside
    the first of the rows the styles take. A style being written is marked with an ellipsis, in the

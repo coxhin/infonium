@@ -1,13 +1,15 @@
 import { useCallback, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ItemEntry, Posting, Subscription } from "./client";
 import { isNew, itemTitle, originLabel } from "./entry";
+import { FlashesUnread, FlashPageLine } from "./flashview";
 import type { Placer } from "./folders";
-import { followingSaid } from "./itemlist";
+import { followingSaid, useRowFlashes } from "./itemlist";
 import { ItemMenu } from "./itemmenu";
 import { ItemRow } from "./itemrow";
 import { keyboardIsNowhere, useKeyboardHolder } from "./keyboarding";
 import type { Opening } from "./menu";
 import { NO_POSTINGS, OlderPostings, POSTINGS, PostingRow } from "./postinglist";
+import type { ListView } from "./remembered";
 import { followed } from "./sidebarselection";
 import type { OlderReading } from "./subscriptionstate";
 import { toldDay, useNow } from "./when";
@@ -69,6 +71,9 @@ export function SubscriptionItems({
   older,
   onOlder,
   onPosting,
+  view,
+  resting,
+  onFlashLineLeft,
 }: {
   subscription: Subscription;
   postings: Posting[];
@@ -82,6 +87,11 @@ export function SubscriptionItems({
   older: OlderReading;
   onOlder: () => void;
   onPosting: (posting: Posting) => void;
+  // What the list shows of each item, and whether the reading space is out of sight.
+  view: ListView;
+  resting: boolean;
+  // The line over the list on the rows with no flash is gone while the keyboard was in it.
+  onFlashLineLeft: () => void;
 }) {
   const say = useWords();
   const now = useNow();
@@ -103,6 +113,11 @@ export function SubscriptionItems({
     (entry: ItemEntry, opening: Opening) => setMenu({ entry, opening }),
     [],
   );
+  const items = useMemo(
+    () => postings.filter((posting) => !isTrashed(posting)).flatMap((posting) => readItem(posting) ?? []),
+    [postings],
+  );
+  const rowFlashes = useRowFlashes(items, view, resting);
 
   // When each entry came out, as its row tells it: the same from one drawing to the next while what
   // it tells stays the same, so that a row is drawn again only where its own values change.
@@ -151,6 +166,17 @@ export function SubscriptionItems({
   return (
     <>
       {shown.length === 0 && <p className="status">{say(ALL_IN_TRASH)}</p>}
+      {rowFlashes.unread !== undefined && (
+        <FlashesUnread reason={rowFlashes.unread.reason} onRetry={rowFlashes.retry} />
+      )}
+      {rowFlashes.lineShown && (
+        <FlashPageLine
+          missing={rowFlashes.missing}
+          underway={rowFlashes.underway}
+          onAsk={rowFlashes.ask}
+          onLeft={onFlashLineLeft}
+        />
+      )}
       <ul ref={list} className="items postings subscription-items" aria-label={say(POSTINGS)}>
         {shown.map((posting) => {
           const item = readItem(posting);
@@ -178,6 +204,8 @@ export function SubscriptionItems({
               onMenu={openMenu}
               published={published.get(posting.number)}
               posting={posting.number}
+              flash={rowFlashes.flashes.get(item.id)}
+              onFlash={rowFlashes.askOne}
             />
           );
         })}

@@ -57,6 +57,7 @@ from infonium.document import (
     turned_away,
     word_count,
 )
+from infonium.flashes import FlashQueue
 from infonium.library import (
     FIRST_READING,
     FirstUnderway,
@@ -427,11 +428,20 @@ def told_of(transaction: OwnerTransaction, origin: Origin, told: Announcement) -
 
 class Intake:
     # Reads the sources of a library's items into documents, a few at a time and off the
-    # thread that asks.
-    def __init__(self, store: LibraryStore, readers: int, engines: Engines, namer: Namer) -> None:
+    # thread that asks. An item read in has its speakers named by the namer, and its flash
+    # written by the queue of flashes where its owner has that done for what subscriptions bring.
+    def __init__(
+        self,
+        store: LibraryStore,
+        readers: int,
+        engines: Engines,
+        namer: Namer,
+        flashes: FlashQueue,
+    ) -> None:
         self.store = store
         self.engines = engines
         self.namer = namer
+        self.flashes = flashes
         self.pool = ThreadPoolExecutor(max_workers=readers, thread_name_prefix="reader")
         # A change to an item's reading, to the waiting copy of its upload, and to the files kept
         # of sources as they arrived, is made by one thread at a time. So an item that is being
@@ -613,6 +623,7 @@ class Intake:
             # its file as they are, and keeps no other file beside it; of its pictures, it keeps
             # those it gives the document's figures that have none.
             awaited: list[AwaitedNaming] = []
+            flash_asked = False
             with self.turn:
                 with self.store.transaction(owner) as transaction:
                     library = Library(transaction)
@@ -637,10 +648,13 @@ class Intake:
                         GivenNames(transaction).carry(item.id, document.id)
                         awaited = self.namer.awaited(transaction, document.id, told)
                     library.keep_item(item_with(current, settled))
+                    flash_asked = self.flashes.read_in(transaction, item_with(current, settled))
                 self.drop_upload(current)
                 self.drop_arrival(current.reading, [snapshot.name] if new_document else [])
             for naming in awaited:
                 self.namer.begin(owner, naming)
+            if flash_asked:
+                self.flashes.wake()
         finally:
             for file in staged:
                 file.unlink(missing_ok=True)

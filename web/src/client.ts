@@ -56,6 +56,11 @@ export type Admission = Posting["admission"];
 export type Media = Schemas["Media"];
 export type Folder = Schemas["FolderView"];
 export type Placing = Schemas["Placing"];
+// An item read in, and how its flash stands: not written, waiting in the queue, being written,
+// written, or failed.
+export type ItemFlash = Schemas["ItemFlash"];
+export type Flash = ItemFlash["flash"];
+export type FlashCause = Schemas["FlashCause"];
 export type Account = Schemas["AccountView"];
 // Whom the service serves this browser: one person, where accounts are off; where they are on,
 // nobody signed in, or an account.
@@ -415,6 +420,40 @@ export function readDigests(itemId: string): Promise<Digest[]> {
   return settled(
     api.GET("/api/items/{item_id}/digests", { params: { path: { item_id: itemId } } }),
   );
+}
+
+// How many items one request about flashes names: so many ids keep a GET's first line short,
+// and the service takes no more than a hundred at once.
+export const FLASHES_TOLD_AT_ONCE = 50;
+const FLASHES_ASKED_AT_ONCE = 100;
+
+function inRuns<Each>(all: readonly Each[], size: number): Each[][] {
+  return Array.from({ length: Math.ceil(all.length / size) }, (_, run) =>
+    all.slice(run * size, (run + 1) * size),
+  );
+}
+
+// How the flash of each item named stands, in the order named, of those read in; an item not
+// read in, or not the owner's, is left out.
+export async function readFlashes(itemIds: readonly string[]): Promise<ItemFlash[]> {
+  const told = await Promise.all(
+    inRuns(itemIds, FLASHES_TOLD_AT_ONCE).map((items) =>
+      settled(api.GET("/api/flashes", { params: { query: { items } } })),
+    ),
+  );
+  return told.flat();
+}
+
+// Asks for the flashes of the items named, to be written in the background in the order named;
+// one that waits, is being written or is written is left as it is, and one that failed is asked
+// for again. Answers how each stands then. The items are asked for a hundred at a time, one
+// request after another, so that they wait in the order named.
+export async function askFlashes(itemIds: readonly string[]): Promise<ItemFlash[]> {
+  const answered: ItemFlash[] = [];
+  for (const items of inRuns(itemIds, FLASHES_ASKED_AT_ONCE)) {
+    answered.push(...(await settled(api.POST("/api/flashes", { body: { items } }))));
+  }
+  return answered;
 }
 
 // A writing of a digest that failed: the style it asked, with the instructions of a custom one,

@@ -1,6 +1,7 @@
 import { memo, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
-import type { ItemEntry } from "./client";
+import type { Flash, ItemEntry } from "./client";
 import { endDrag, startDrag } from "./dragging";
+import { FlashLine, FlashText } from "./flashview";
 import { ITEM_ACTIONS } from "./itemmenu";
 import { itemLink } from "./links";
 import { MediaIcon, MediaTag, NO_MEDIA_NAME } from "./mediaicon";
@@ -87,6 +88,8 @@ export const ItemRow = memo(function ItemRow({
   onMenu,
   published,
   posting,
+  flash,
+  onFlash,
 }: {
   entry: ItemEntry;
   title: string;
@@ -104,6 +107,9 @@ export const ItemRow = memo(function ItemRow({
   published?: { at: string; told: string } | undefined;
   // Its entry's number in the subscription's list it stands in.
   posting?: number | undefined;
+  // Its flash, in a list's flash view, and what asks for it.
+  flash?: Flash | undefined;
+  onFlash?: ((itemId: string) => Promise<void>) | undefined;
 }) {
   const say = useWords();
   const movable = unmovable === undefined;
@@ -163,6 +169,7 @@ export const ItemRow = memo(function ItemRow({
             </span>
             {entry.media !== null && <MediaTag media={entry.media} />}
           </small>
+          {flash?.kind === "written" && <FlashText statements={flash.statements} />}
         </span>
       </a>
       <RowMenu
@@ -176,6 +183,10 @@ export const ItemRow = memo(function ItemRow({
           {unmovable}
         </span>
       )}
+      {entry.trash === null &&
+        flash !== undefined &&
+        flash.kind !== "written" &&
+        onFlash !== undefined && <FlashLine itemId={entry.id} flash={flash} onAsk={onFlash} />}
     </li>
   );
 });

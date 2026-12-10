@@ -16,6 +16,7 @@ from pydantic import ValidationError
 
 from infonium import api, speech
 from infonium.document import Block, Document, Paragraph, document_of
+from infonium.language_model import UnreachableModel
 from tests.feed_standin import Hold, held_reached
 from tests.naming import (
     FAILURES,
@@ -48,7 +49,7 @@ from tests.service import App
 # What the client of a model may raise.
 ERRORS = (
     OpenAIError,
-    api.UnreachableModel,
+    UnreachableModel,
     ValueError,
     KeyError,
     RuntimeError,

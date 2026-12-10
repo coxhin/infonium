@@ -112,7 +112,9 @@ class Pace:
     # being asked too often, no request is sent before a pause has passed. The pause doubles,
     # up to the longest, while requests sent after it began are refused too, and is over with
     # the first of them that is not. An answer to a request sent before the last pause began
-    # tells nothing of the endpoint since.
+    # tells nothing of the endpoint since. A request sent in the background, as one of a flash
+    # that waits in its queue, takes no turn while a reader's own request waits for one: it
+    # takes the first turn that none of theirs is waiting for.
     def __init__(self, requests_per_minute: int) -> None:
         self.interval = SECONDS_PER_MINUTE / requests_per_minute
         # Held while the pace is read or changed, and let go while a request waits.
@@ -120,15 +122,37 @@ class Pace:
         self.next_turn = time.monotonic()
         self.pause = 0.0
         self.pauses = 0
+        # How many readers' requests wait for their turn now.
+        self.foremost = 0
 
     def wait_turn(self, request: httpx2.Request) -> None:
-        # A request whose reply ends while it waits is not sent.
+        # A request whose reply ends while it waits is not sent. Once it has its turn, a
+        # request waiting in the background is told to look again whether any other of a
+        # reader's still waits.
         ending = REPLY_ENDING.get()
         with self.turn:
-            while (now := time.monotonic()) < self.next_turn:
+            self.foremost += 1
+            try:
+                while (now := time.monotonic()) < self.next_turn:
+                    if ending.ended:
+                        raise ReplyEnded(REPLY_ENDED)
+                    self.turn.wait(min(self.next_turn - now, TURN_CHECK_SECONDS))
+                self.next_turn = now + self.interval
+            finally:
+                self.foremost -= 1
+                self.turn.notify_all()
+            request.extensions[PAUSES_BEGUN] = self.pauses
+
+    def wait_background_turn(self, request: httpx2.Request) -> None:
+        # A request sent in the background waits until its turn has come and no reader's
+        # request waits for one; one whose reply ends meanwhile is not sent.
+        ending = REPLY_ENDING.get()
+        with self.turn:
+            while (now := time.monotonic()) < self.next_turn or self.foremost:
                 if ending.ended:
                     raise ReplyEnded(REPLY_ENDED)
-                self.turn.wait(min(self.next_turn - now, TURN_CHECK_SECONDS))
+                due = self.next_turn - now if now < self.next_turn else TURN_CHECK_SECONDS
+                self.turn.wait(min(due, TURN_CHECK_SECONDS))
             self.next_turn = now + self.interval
             request.extensions[PAUSES_BEGUN] = self.pauses
 
@@ -164,4 +188,16 @@ def endable_paced_http_client(pace: Pace) -> httpx2.Client:
     return DefaultHttpxClient(
         limits=OWN_CONNECTIONS,
         event_hooks={REQUEST_HOOK: [pace.wait_turn, traced_request], RESPONSE_HOOK: [pace.heard]},
+    )
+
+
+def background_paced_http_client(pace: Pace) -> httpx2.Client:
+    # The same, for requests sent in the background, which give every turn a reader's request
+    # waits for to that request.
+    return DefaultHttpxClient(
+        limits=OWN_CONNECTIONS,
+        event_hooks={
+            REQUEST_HOOK: [pace.wait_background_turn, traced_request],
+            RESPONSE_HOOK: [pace.heard],
+        },
     )

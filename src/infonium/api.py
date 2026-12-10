@@ -87,12 +87,12 @@ from infonium.document import (
     SpeakerName,
     SpeakerNumber,
     Tagged,
-    ToldFailure,
     error_text,
     is_recording,
     speaker_numbers,
 )
 from infonium.embedding import EmbeddingEngine
+from infonium.flashes import FlashQueue, ItemFlash, flash_written
 from infonium.folder import (
     Folder,
     FolderDraft,
@@ -118,7 +118,9 @@ from infonium.language_model import (
     GlmEndpoint,
     LanguageModel,
     UnmeteredCompletion,
+    UnreachableModel,
     UnstructuredCompletion,
+    background_glm_model,
     endable_glm_model,
     endable_openai_model,
     glm_model,
@@ -290,6 +292,11 @@ NO_GLM_KEY = (
 )
 MODEL_AWAY = "{model} cannot be reached now; infonium's log holds why"
 NOT_OFFERED = "no model is offered by the name {model}; the models are {models}"
+# The most items whose flashes one request names. A list names the items of the rows it shows,
+# in a few requests where they are many; so many ids keep a GET's first line well within the
+# 16 KiB that a server reads of it.
+MOST_FLASHES_ASKED = 100
+ITEMS_NAMED = "The items whose flashes are asked about, by their ids; one id to each of them"
 # What the refusals of a model are called among the reasons a value is refused.
 UNOFFERED_MODEL = "unoffered_model"
 UNREACHABLE_MODEL = "unreachable_model"
@@ -370,7 +377,13 @@ def intake() -> Intake:
         browser=settings.browser,
         speakers=settings.speaker_engine,
     )
-    return Intake(store=library_store(), readers=READERS, engines=engines, namer=namer())
+    return Intake(
+        store=library_store(),
+        readers=READERS,
+        engines=engines,
+        namer=namer(),
+        flashes=flash_queue(),
+    )
 
 
 @cache
@@ -378,6 +391,13 @@ def namer() -> Namer:
     # Speakers are named by the model that translates, over connections that the service's
     # stopping cuts.
     return Namer(store=library_store(), model=partial(answering_model, settings.translation_model))
+
+
+@cache
+def flash_queue() -> FlashQueue:
+    # Flashes are written by the model that writes an owner's digests, over connections that the
+    # service's stopping cuts.
+    return FlashQueue(store=library_store(), models=flash_model, defaults=preference_defaults)
 
 
 @cache
@@ -416,11 +436,6 @@ def account_store() -> AccountStore:
 @cache
 def throttle() -> Throttle:
     return Throttle(clock=partial(datetime.now, UTC))
-
-
-class UnreachableModel(ToldFailure):
-    # infonium lacks what it needs to reach the model's endpoint.
-    pass
 
 
 def offered_models() -> list[str]:
@@ -463,6 +478,15 @@ def answering_model(name: str) -> LanguageModel:
     # The same model, over connections that are cut where a reader leaves, or the service stops.
     if name in settings.glm_models:
         return endable_glm_model(name=name, endpoint=glm_endpoint(name))
+    return endable_openai_model(name=name, wire_api=settings.wire_api)
+
+
+@cache
+def flash_model(name: str) -> LanguageModel:
+    # The same model, for the flashes that wait in their queue: one of GLM's takes the turns of
+    # the endpoint's pace that no reader's request waits for.
+    if name in settings.glm_models:
+        return background_glm_model(name=name, endpoint=glm_endpoint(name))
     return endable_openai_model(name=name, wire_api=settings.wire_api)
 
 
@@ -516,6 +540,7 @@ async def running(service: FastAPI) -> AsyncIterator[None]:
         account_store()
     namer().resume()
     intake().resume()
+    flash_queue().resume()
     translator().resume()
     block_index().resume()
     poller().start()
@@ -527,6 +552,7 @@ async def running(service: FastAPI) -> AsyncIterator[None]:
     poller().close()
     block_index().close()
     intake().close()
+    flash_queue().close()
     namer().close()
     translator().close()
     if settings.accounts:
@@ -751,7 +777,7 @@ class PreferencesChange(BaseModel):
     # The preferences a change names, each to the value it gives, the others as they were; one
     # given as null is unchosen, and follows its default again. A preference it does not know
     # is refused, as a value not offered is, and so is anything but true or false for whether
-    # opening translates.
+    # opening translates and whether the flashes of what subscriptions bring are written.
     model_config = ConfigDict(extra="forbid")
 
     interface_language: InterfaceLanguage | None = None
@@ -759,6 +785,7 @@ class PreferencesChange(BaseModel):
     translation_model: Annotated[str, AfterValidator(reachable_model)] | None = None
     answering_model: Annotated[str, AfterValidator(reachable_model)] | None = None
     translate_on_opening: StrictBool | None = None
+    auto_flash: StrictBool | None = None
 
 
 def preference_defaults() -> Defaults:
@@ -1517,8 +1544,14 @@ def written_digest(
         output_tokens=completion.output_tokens,
         sections=grounded_sections(holding.document, completion.output),
     )
-    with library_store().library(owner) as library:
-        library.keep_digest(digest)
+    if chosen.style is DigestStyle.FLASH:
+        with library_store().write_transaction(owner) as transaction:
+            Marks(transaction).untrashed(holding.document.item_id)
+            Library(transaction).keep_digest(digest)
+            flash_written(transaction, holding.document)
+    else:
+        with library_store().library(owner) as library:
+            library.keep_digest(digest)
     return digest
 
 
@@ -1535,7 +1568,11 @@ def list_items(owner: Owner) -> list[ItemEntry]:
 def restored(owner: str, item: Item) -> Item:
     # An item its reader adds again comes out of the trash, as it was when it was moved there.
     with library_store().write_transaction(owner) as transaction:
-        Marks(transaction).restore(item.id)
+        marks = Marks(transaction)
+        was_trashed = marks.is_trashed(item.id)
+        marks.restore(item.id)
+    if was_trashed:
+        flash_queue().wake()
     return item
 
 
@@ -1611,7 +1648,9 @@ def restore_item(item_id: str, owner: Owner) -> ItemEntry:
     # folders, and unseen again if it was unseen then. An item not in the trash stays as it is.
     with library_store().write_transaction(owner) as transaction:
         Marks(transaction).restore(item_id)
-        return entry_now(transaction, item_id)
+        entry = entry_now(transaction, item_id)
+    flash_queue().wake()
+    return entry
 
 
 @app.delete(
@@ -1828,7 +1867,10 @@ def item_digests(item_id: str, owner: Owner) -> list[DigestView]:
     return [digest_view(digest) for digest in kept]
 
 
-@app.post("/api/items/{item_id}/digest", responses=NOT_IN_LIBRARY | UPSTREAM_FAILED | UNREACHABLE)
+@app.post(
+    "/api/items/{item_id}/digest",
+    responses=NOT_IN_LIBRARY | IN_TRASH | UPSTREAM_FAILED | UNREACHABLE,
+)
 def write_digest(
     item_id: str,
     chosen: ChosenStyle,
@@ -1838,15 +1880,45 @@ def write_digest(
 ) -> DigestView:
     # Writes the digest of the item's document in the style chosen with the model chosen, in
     # the owner's reading language, and keeps it in place of the one of that style kept
-    # before. A digest that cannot be written leaves that one as it was.
-    with library_store().library(owner) as library:
-        holding = library.holding(item_id)
+    # before. A digest that cannot be written leaves that one as it was. While the item's 快讯
+    # is written, the lists say so, and the queue of flashes leaves it to this writing.
+    with library_store().read_transaction(owner) as transaction:
+        if chosen.style is DigestStyle.FLASH:
+            Marks(transaction).untrashed(item_id)
+        holding = Library(transaction).holding(item_id)
     model_asked = language_model(answering_with(model, preferences))
-    return digest_view(
-        written_digest(
-            holding, owner, chosen, model_asked, reading_language(preferences.reading_language)
-        )
-    )
+    language = reading_language(preferences.reading_language)
+    if chosen.style is not DigestStyle.FLASH:
+        return digest_view(written_digest(holding, owner, chosen, model_asked, language))
+    with flash_queue().written_for_reader(owner, item_id):
+        return digest_view(written_digest(holding, owner, chosen, model_asked, language))
+
+
+class FlashesAsked(BaseModel):
+    # The items whose flashes a reader asks for, by their ids.
+    model_config = ConfigDict(extra="forbid")
+
+    items: Annotated[list[str], Field(max_length=MOST_FLASHES_ASKED)]
+
+
+@app.get("/api/flashes")
+def item_flashes(
+    owner: Owner,
+    items: Annotated[list[str], Query(max_length=MOST_FLASHES_ASKED, description=ITEMS_NAMED)],
+) -> list[ItemFlash]:
+    # How the flash of each item named stands, in the order named, of those of the owner's
+    # items that are read in; in the trash only previously written flashes are shown.
+    with library_store().read_transaction(owner) as transaction:
+        return flash_queue().states(transaction, items)
+
+
+@app.post("/api/flashes")
+def ask_flashes(asked: FlashesAsked, owner: Owner) -> list[ItemFlash]:
+    # The flash of each item named that holds a document without one, and that neither waits
+    # nor is being written, waits in the queue to be written in the background by the model
+    # that writes the owner's digests, in the owner's reading language; one that failed is
+    # asked for again. Answers how each stands then, as GET does.
+    return flash_queue().ask_for(owner, asked.items)
 
 
 @app.get("/api/items/{item_id}/translation", responses=NOT_IN_LIBRARY)

@@ -77,6 +77,7 @@ PREFERENCE_NAMES = frozenset(
         "translation_model",
         "answering_model",
         "translate_on_opening",
+        "auto_flash",
     }
 )
 
@@ -103,6 +104,7 @@ def defaults() -> dict[str, Any]:
         "translation_model": TRANSLATION_MODEL,
         "answering_model": STANDIN_MODEL,
         "translate_on_opening": False,
+        "auto_flash": False,
     }
 
 
@@ -145,6 +147,8 @@ def test_a_change_changes_what_it_names_the_others_stay_and_the_answer_is_as_get
         {"translation_model": STANDIN_MODEL},
         {"answering_model": glm_model()},
         {"interface_language": "zh", "translate_on_opening": False},
+        {"auto_flash": True},
+        {"auto_flash": False, "reading_language": "Deutsch"},
     ):
         expected = {**expected, **change}
         answered = changed(app, change)
@@ -171,6 +175,7 @@ REFUSED_CHANGES: dict[str, dict[str, object]] = {
         "reading_language": "English",
     },
     "a switch given as a number": {"translate_on_opening": 1, "reading_language": "English"},
+    "auto flash given as a word": {"auto_flash": "on", "reading_language": "English"},
     "a preference not known": {"reading_languag": "English", "translate_on_opening": True},
 }
 
@@ -232,6 +237,7 @@ def test_a_preference_given_as_null_follows_its_default_again(app: App) -> None:
             "translation_model": STANDIN_MODEL,
             "answering_model": TRANSLATION_MODEL,
             "translate_on_opening": True,
+            "auto_flash": True,
         },
     )
     answered = changed(app, dict.fromkeys(PREFERENCE_NAMES))
