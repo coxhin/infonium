@@ -3,7 +3,7 @@ from pathlib import Path
 import pytest
 
 from infonium import digest_windows, pdf
-from infonium.anchor import Citation
+from infonium.anchor import Citation, anchors_of
 from infonium.citing import DraftStatement, GivenDocument, numbered_blocks
 from infonium.digest import DraftDigest, DraftSection, SectionForm, grounded_sections
 from infonium.digest_windows import digest_for_blocks
@@ -16,6 +16,7 @@ from infonium.mineru import (
     ParsedPages,
     PicturePages,
     RegionType,
+    UnparsedFile,
 )
 from infonium.pdfium import stored_file
 from tests.test_pdf import (
@@ -33,8 +34,9 @@ from tests.test_pdf import (
 )
 
 
+@pytest.mark.parametrize("missing_middle_page", [False, True], ids=["first-read", "retry"])
 def test_windowed_pdf_keeps_original_pages_text_and_figures(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, missing_middle_page: bool
 ) -> None:
     text_box = (30.0, 20.0, 210.0, 50.0)
     box = (40.0, 100.0, 180.0, 250.0)
@@ -68,11 +70,22 @@ def test_windowed_pdf_keeps_original_pages_text_and_figures(
             )
             for n, p in enumerate(stored.pages)
         ]
+        if len(handed) == 2 and missing_middle_page:
+            (request.folder / "partial-engine-output").write_bytes(b"incomplete")
+            return LayerPages(pages=pages[:-1])
         if len(handed) == 2:
             return PicturePages(pages=pages, line_boxes={n: [text_box] for n in range(count)})
         return LayerPages(pages=pages)
 
     monkeypatch.setattr(pdf, "parsed_pages", parsed)
+    if missing_middle_page:
+        with pytest.raises(UnparsedFile, match="missing or out-of-order"):
+            pdf.extract_pdf(file, "book.pdf", tmp_path / "engine", tmp_path)
+        assert len(handed) == 2
+        assert all(not path.parent.exists() for path in handed)
+        assert list(tmp_path.iterdir()) == [file]
+        handed.clear()
+        missing_middle_page = False
     result = pdf.extract_pdf(file, "book.pdf", tmp_path / "engine", tmp_path)
     assert len(handed) == 3 and all(not path.exists() for path in handed)
     for n in range(5):
@@ -81,6 +94,20 @@ def test_windowed_pdf_keeps_original_pages_text_and_figures(
         assert {place.page for place in words.places if isinstance(place, PagePlace)} == {n}
         assert isinstance(figure, Figure)
         assert holds(picture_of(result, 2 * n + 1), "red" if n % 2 else "blue")
+    # A citation in the last window still lands on the original fifth page after a retry.
+    doc = Document(
+        id="book",
+        item_id="item",
+        extractor="pdf/1",
+        snapshot="hash",
+        media_type="application/pdf",
+        blocks=result.blocks,
+    )
+    [anchor] = anchors_of(doc, [Citation(block_number=8, quote="Page 4")])
+    assert anchor.block_number == 8
+    assert {p.page for p in doc.blocks[anchor.block_number].places if isinstance(p, PagePlace)} == {
+        4
+    }
 
 
 def document_with(texts: list[str]) -> Document:
@@ -141,3 +168,48 @@ def test_short_pdf_keeps_its_single_prompt() -> None:
 
     digest_for_blocks("Short", doc, "Summarise", ask)
     assert prompts == [("Summarise", numbered_blocks("Short", doc))]
+
+
+def test_one_long_block_contracts_through_multiple_digest_rounds() -> None:
+    # Every character of the table body occupies six bytes in JSON. All excerpts must keep
+    # block zero, even the evidence at its very end after multiple rounds of reduction.
+    ending = "Final audited total"
+    text = "\x01" * 800_000 + ending
+    doc = document_with([text])
+    first_round = later_rounds = finals = 0
+
+    def ask(instructions: str, prompt: str) -> StructuredCompletion[DraftDigest]:
+        nonlocal first_round, later_rounds, finals
+        assert len(prompt.encode()) <= digest_windows.SOURCE_BYTES
+        part = GivenDocument.model_validate_json(prompt)
+        assert all(b.block == 0 for b in part.blocks)
+        if instructions.endswith(digest_windows.MAP_INSTRUCTIONS):
+            if any(len(block.text) > digest_windows.EXCERPT_CHARACTERS for block in part.blocks):
+                first_round += 1
+            else:
+                later_rounds += 1
+            assert first_round + later_rounds < 200, "evidence reduction did not converge"
+        else:
+            finals += 1
+            assert any(ending in block.text for block in part.blocks)
+        statements = [
+            DraftStatement(
+                text="Total",
+                citations=[
+                    Citation(block_number=0, quote=ending if ending in b.text else b.text[-320:])
+                ],
+            )
+            for b in part.blocks
+        ]
+        return StructuredCompletion(
+            output=DraftDigest(
+                sections=[DraftSection(title="Table", form=SectionForm.LIST, statements=statements)]
+            ),
+            input_tokens=1,
+            output_tokens=1,
+        )
+
+    result = digest_for_blocks("Table", doc, "Summarise", ask)
+    assert first_round > later_rounds > 1
+    assert finals == 1
+    assert result.input_tokens == first_round + later_rounds + finals
