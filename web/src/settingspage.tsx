@@ -5,7 +5,10 @@ import { SETTINGS_PAGE } from "./commonwords";
 import { InviteGroup } from "./invitegroup";
 import { nothingPressedYet } from "./keyboarding";
 import { SETTINGS_LINK, settingsLink, type SettingsGroup } from "./links";
+import { LayerBar } from "./phone";
 import { PreferenceGroups } from "./preferencegroups";
+import { Sign } from "./signs";
+import { replaceAddress } from "./stepping";
 import { useWords, type Words } from "./words";
 import "./settingspage.css";
 
@@ -56,8 +59,27 @@ export function goToGroup(group: SettingsGroup | undefined): void {
   if (location.hash === link) {
     bringIntoView(group);
   } else {
-    location.replace(link);
+    replaceAddress(link);
   }
+}
+
+// The settings tab's first layer on the phone: a link to each group the page shows, which opens
+// the group alone, a layer further in.
+export function SettingsHome() {
+  const say = useWords();
+  const groups = useSettingsGroups();
+  return (
+    <ul className="settings-home">
+      {groups.map((group) => (
+        <li key={group}>
+          <a href={settingsLink(group)}>
+            <span className="settings-home-name">{say(SETTINGS_GROUP_NAMES[group])}</span>
+            <Sign of="onward" />
+          </a>
+        </li>
+      ))}
+    </ul>
+  );
 }
 
 // What the reader does that ends the hold of a group in view: a move of the page of their own, or
@@ -81,14 +103,24 @@ function SettingsPart({ group, children }: { group: SettingsGroup; children: Rea
 // none named, the page stands at its top. It takes the keyboard to its title as it opens, as a
 // press that opened it from the sidebar over the page leaves with the sidebar; opened as the app
 // loads, before anything is pressed, with no ring round it, which the browser would draw then.
-// Why a choice was refused is not said again once the page is left.
-export function SettingsPage({ group }: { group: SettingsGroup | undefined }) {
+// Why a choice was refused is not said again once the page is left. On the phone the page is the
+// settings tab's second layer, which shows the group alone, under the bar with ‹ to the tab's
+// first layer and the group's name as its title; the window keeps where it was scrolled there as
+// at any layer (phone.tsx).
+export function SettingsPage({
+  group,
+  alone,
+}: {
+  group: SettingsGroup | undefined;
+  alone: boolean;
+}) {
   const say = useWords();
   const visitor = useVisitor();
   const titleId = useId();
   const title = useRef<HTMLHeadingElement>(null);
   const groups = useRef<HTMLDivElement>(null);
   const [quiet, setQuiet] = useState(nothingPressedYet);
+  const shows = (shown: SettingsGroup) => !alone || shown === group;
 
   useEffect(() => {
     title.current?.focus({ preventScroll: true });
@@ -99,7 +131,7 @@ export function SettingsPage({ group }: { group: SettingsGroup | undefined }) {
   // before the window is scrolled for what is shown next.
   useLayoutEffect(() => {
     const drawn = groups.current;
-    if (drawn === null) {
+    if (drawn === null || alone) {
       return;
     }
     let held = true;
@@ -122,10 +154,11 @@ export function SettingsPage({ group }: { group: SettingsGroup | undefined }) {
         removeEventListener(move, letGo, { capture: true });
       }
     };
-  }, [group]);
+  }, [group, alone]);
 
   return (
     <div className="settings-pane" role="main" aria-labelledby={titleId}>
+      <LayerBar to="home" />
       <div className="settings-bar">
         <h2
           ref={title}
@@ -135,28 +168,34 @@ export function SettingsPage({ group }: { group: SettingsGroup | undefined }) {
           data-quiet={quiet || undefined}
           onBlur={() => setQuiet(false)}
         >
-          {say(SETTINGS_PAGE)}
+          {alone && group !== undefined
+            ? say(SETTINGS_GROUP_NAMES[group])
+            : say(SETTINGS_PAGE)}
         </h2>
       </div>
       <div ref={groups} className="settings-page setting-groups">
         <PreferenceGroups
           arranged={(parts) => (
             <>
-              <SettingsPart group="interface">{parts.interfaceLanguage}</SettingsPart>
-              <SettingsPart group="reading">
-                {parts.readingLanguage}
-                {parts.onOpening}
-              </SettingsPart>
-              <SettingsPart group="models">{parts.models}</SettingsPart>
+              {shows("interface") && (
+                <SettingsPart group="interface">{parts.interfaceLanguage}</SettingsPart>
+              )}
+              {shows("reading") && (
+                <SettingsPart group="reading">
+                  {parts.readingLanguage}
+                  {parts.onOpening}
+                </SettingsPart>
+              )}
+              {shows("models") && <SettingsPart group="models">{parts.models}</SettingsPart>}
             </>
           )}
         />
-        {visitor.kind === "signed_in" && (
+        {visitor.kind === "signed_in" && shows("account") && (
           <SettingsPart group="account">
             <AccountGroup account={visitor.account} />
           </SettingsPart>
         )}
-        {visitor.kind === "signed_in" && visitor.account.admin && (
+        {visitor.kind === "signed_in" && visitor.account.admin && shows("invites") && (
           <SettingsPart group="invites">
             <InviteGroup />
           </SettingsPart>

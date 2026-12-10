@@ -57,8 +57,14 @@ def scope(page: str, scope: dict[str, Any]) -> Address:
     return {"page": page, "place": {"kind": "scope", "scope": scope}}
 
 
+def own(page: str) -> Address:
+    # A space at its own address, which names no scope: on a phone the tab's first layer.
+    return {"page": page, "place": {"kind": "none"}}
+
+
 # Every address the reference's table under "Spaces and addresses" lists, and the place it
-# opens.
+# opens. The notes and the subscriptions space have an address of their own, as the reading space
+# has, and their scope of every note or subscription one beside it, as the reading space's 全部.
 PLAN = {
     f"#/items/{ITEM}": read_place({"kind": "item", "itemId": ITEM, "revision": None}),
     f"#/items/{ITEM}/revisions/3": read_place({"kind": "item", "itemId": ITEM, "revision": 3}),
@@ -73,14 +79,16 @@ PLAN = {
     f"#/read/subscriptions/{SUBSCRIPTION}/new": read_place(
         {"kind": "fresh", "subscriptionId": SUBSCRIPTION}
     ),
-    "#/notes": scope("notes", {"kind": "all"}),
+    "#/notes": own("notes"),
+    "#/notes/all": scope("notes", {"kind": "all"}),
     f"#/notes/{NOTE}": {"page": "notes", "place": {"kind": "note", "noteId": NOTE}},
     "#/notes/pinned": scope("notes", {"kind": "pinned"}),
     "#/notes/recent": scope("notes", {"kind": "recent"}),
     "#/notes/unfiled": scope("notes", {"kind": "unfiled"}),
     "#/notes/uncited": scope("notes", {"kind": "uncited"}),
     f"#/notes/folders/{FOLDER}": scope("notes", {"kind": "folder", "folderId": FOLDER}),
-    "#/subscriptions": scope("subscriptions", {"kind": "all"}),
+    "#/subscriptions": own("subscriptions"),
+    "#/subscriptions/all": scope("subscriptions", {"kind": "all"}),
     f"#/subscriptions/{SUBSCRIPTION}": {
         "page": "subscriptions",
         "place": {"kind": "subscription", "subscriptionId": SUBSCRIPTION},
@@ -120,12 +128,12 @@ UNKNOWN = [
     f"#/read/subscriptions/{SUBSCRIPTION}/old",
     f"#/read/{ITEM}",
     "#/notes/",
-    "#/notes/all",
+    "#/notes/all/more",
     "#/notes/failed",
     "#/notes/folders",
     f"#/notes/{NOTE}/more",
     f"#/notes/folders/{FOLDER}/{NOTE}",
-    "#/subscriptions/all",
+    "#/subscriptions/all/more",
     "#/subscriptions/pinned",
     f"#/subscriptions/{SUBSCRIPTION}/new",
     "#/settings/",
@@ -184,8 +192,10 @@ def space_places(words: list[str], opened: str, key: str) -> st.SearchStrategy[d
     scopes = st.sampled_from([{"kind": word} for word in ["all", *words]]) | ids.map(
         lambda id: {"kind": "folder", "folderId": id}
     )
-    return scopes.map(lambda chosen: {"kind": "scope", "scope": chosen}) | ids.map(
-        lambda id: {"kind": opened, key: id}
+    return (
+        st.just({"kind": "none"})
+        | scopes.map(lambda chosen: {"kind": "scope", "scope": chosen})
+        | ids.map(lambda id: {"kind": opened, key: id})
     )
 
 

@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ImportInto } from "./adding";
 import type { Browsing } from "./browsing";
-import { Brand } from "./brand";
 import {
   isUnanswered,
   requestReason,
@@ -9,14 +8,13 @@ import {
   type ItemEntry,
   type Subscription,
 } from "./client";
-import { CANCEL, OPENING, OPEN_SIDEBAR, RETRY } from "./commonwords";
+import { CANCEL, OPENING, RETRY } from "./commonwords";
 import { isNew } from "./entry";
 import { Interruption } from "./interruption";
 import { ItemList } from "./itemlist";
-import { isOverruled, keyboardIsNowhere, useOnLanding } from "./keyboarding";
 import { addressLink, addressNow, readScopeAddress, useAddress } from "./links";
 import { useWatched, type Loaded, type Watched } from "./loading";
-import type { SidebarLayout } from "./sidebarlayout";
+import { LayerBar } from "./phone";
 import {
   MEDIA_CHOICE_NAMES,
   keyOf,
@@ -25,7 +23,6 @@ import {
   type MediaChoice,
   type Selection,
 } from "./sidebarselection";
-import { Sign } from "./signs";
 import { moveSpace, readingPlace, spaceShown, useKeptPlaces } from "./spaces";
 import { withSubscription } from "./subscriptionlist";
 import { SubscribeForm, SubscribingHint } from "./subscriptions";
@@ -199,8 +196,8 @@ function useUnseen(
 // takes it; or the subscription selected, under a head of its own, with what it brought whatever
 // the media, or with its new items alone where the address asks for them; or the form that
 // subscribes. A list that rests on a list that cannot be read says so, and why, in place of
-// a wrong list. In one column, where no sidebar stands beside it, it has a bar at its head with
-// the app's mark and name and the press that opens the sidebar over the page.
+// a wrong list. On the phone it is the reading tab's second layer, under the bar with ‹ that leads
+// to the first.
 export function ListColumn({
   entries,
   interrupted,
@@ -208,7 +205,6 @@ export function ListColumn({
   selected,
   seen,
   browsing,
-  layout,
   onImported,
   onChanged,
 }: {
@@ -220,7 +216,6 @@ export function ListColumn({
   // The items told as seen from this page.
   seen: ReadonlySet<string>;
   browsing: Browsing;
-  layout: SidebarLayout;
   onImported: (entry: ItemEntry) => void;
   // What the library holds has changed by a press in the column.
   onChanged: () => void;
@@ -267,19 +262,6 @@ export function ListColumn({
   const listKey = `${keyOf(selection)}|${media}`;
   const view = useRef<HTMLDivElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
-  const opener = useRef<HTMLButtonElement>(null);
-  // In one column the sidebar is drawn only when opened: a row of it the keyboard is sent to, as
-  // that of a subscription just made, lands the keyboard on the press that opens it.
-  useOnLanding(browsing.landing, (asked) => {
-    if (
-      !isOverruled(asked) &&
-      layout.width === "narrow" &&
-      !layout.overlaid &&
-      keyboardIsNowhere()
-    ) {
-      opener.current?.focus();
-    }
-  });
   // Another selection or media is listed from its top, not where the one before was scrolled.
   useLayoutEffect(() => {
     view.current?.scrollTo({ top: 0 });
@@ -354,23 +336,7 @@ export function ListColumn({
 
   return (
     <nav className="library" aria-label={say(LIST)}>
-      {layout.width === "narrow" && (
-        <div className="list-brand">
-          <button
-            ref={opener}
-            className="sidebar-opener icon"
-            aria-label={say(OPEN_SIDEBAR)}
-            aria-expanded={layout.overlaid}
-            title={say(OPEN_SIDEBAR)}
-            onClick={(event) => layout.open(event.currentTarget)}
-          >
-            <Sign of="list" />
-          </button>
-          <h1>
-            <Brand />
-          </h1>
-        </div>
-      )}
+      <LayerBar to="home" />
       {pane === undefined && (
         <div className="list-head">
           <h2 ref={heading} tabIndex={-1} dir="auto" title={name}>

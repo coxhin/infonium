@@ -517,8 +517,7 @@
   }
 }
 
-/* Over the list column, or, in one column, over the page beside a veil that a press closes it
-   on. It slides in from the left edge as the veil fades in. */
+/* Over the list column, beside the rail. It slides in from the left edge. */
 .sidebar[data-overlaid="true"] {
   position: fixed;
   top: 0;
@@ -528,14 +527,6 @@
   width: var(--w-side);
   box-shadow: var(--shadow-drawer);
   animation: var(--slide-in);
-}
-
-.scrim {
-  position: fixed;
-  inset: 0;
-  z-index: 9;
-  background: var(--scrim);
-  animation: var(--fade);
 }
 
 /* The rail: the app's mark in its bar, where every pane's first rule stands under it; the press
@@ -637,15 +628,29 @@ a.rail-space {
   margin: auto 0 0.5rem;
 }
 
-@media (width <= 64rem) {
-  /* In one column the sidebar takes no room of the flow, and over the page it is wider, for
-     names and for fingers. */
-  .app > .sidebar-place {
-    display: contents;
-  }
+/* The phone's first layer of the reading tab (phone.tsx) holds the media and the tree as the
+   sidebar does, and the presses that make a folder and choose the order under them. The page
+   scrolls the tree there, and its rows reach as near the window's edges as the sidebar's under a
+   finger. The media spread across the width, each part as wide as a finger needs. */
+.reading-home .media-choice {
+  display: grid;
+  margin: 0.25rem var(--pad) 0.5rem;
+}
 
-  .sidebar[data-overlaid="true"] {
-    left: 0;
-    width: min(20rem, 86vw);
-  }
+.reading-home .sidebar-scroll {
+  overflow: visible;
+  padding-inline: 0.5rem;
+}
+
+.reading-home :focus-visible {
+  outline-offset: -2px;
+}
+
+.home-foot {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  margin: 0.5rem var(--pad) 0;
+  padding-top: 0.5rem;
+  border-top: 1px solid var(--line);
 }

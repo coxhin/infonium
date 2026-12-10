@@ -1,0 +1,34 @@
+/* The reading tab's layer of its own on the phone (importlayer.tsx): under its bar and title, the
+   field that imports, at the width the page leaves, and under it the way to the form that
+   subscribes; or that form, on the reader's ground. */
+.import-layer {
+  --row-overhang: 0px;
+  background: var(--surface);
+}
+
+.import-body {
+  padding: 0 var(--pad) 1.5rem;
+}
+
+.import-hint {
+  margin: 0 0 0.75rem;
+  color: var(--ink-2);
+}
+
+.import-body > .status {
+  margin: 0.75rem 0 0;
+}
+
+.import-subscribe {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  margin-top: 1.25rem;
+  color: var(--accent-ink);
+}
+
+@media (hover: hover) {
+  .import-subscribe:hover:where(:not(:disabled, [aria-disabled="true"])) {
+    color: var(--accent-ink);
+  }
+}

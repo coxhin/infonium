@@ -17,16 +17,14 @@ function isShortcut(event: KeyboardEvent): boolean {
 // back, or to the one that opened it.
 const UNFOLD_CONTROL = ".rail-unfold";
 const FOLD_CONTROL = ".sidebar-fold";
-// The press that opens the sidebar of what is on show: the rail's lit sign, or in one column ☰ at
-// the head of the space on show.
-const OPENER_NOW =
-  '.rail [aria-current="page"][aria-expanded], .space[data-shown="true"] .sidebar-opener';
+// The press that opens the sidebar of what is on show: the rail's lit sign.
+const OPENER_NOW = '.rail [aria-current="page"][aria-expanded]';
 
 export type SidebarLayout = {
   width: Width;
   // Shown as a column of its own.
   pinned: boolean;
-  // Shown over the list column, or in one column over the page.
+  // Shown over the list column.
   overlaid: boolean;
   open: (opener: HTMLElement) => void;
   // Puts the sidebar over the page away; the keyboard goes back where it was when it opened.
@@ -51,9 +49,9 @@ function focusSoonFrom(going: string, selector: string) {
 
 // The sidebar is a column at 100rem and wider and a rail below that, unless the reader folded or
 // unfolded it, which the browser remembers and which holds at every width wider than 64rem. Over
-// that, the rail or a button opens it over the page, until Escape, a press outside it or a
-// selection closes it. In one column it is only ever over the page. Ctrl+\ (⌘\) folds and
-// unfolds it, or, in one column, opens and closes it.
+// that, the rail opens it over the page, until Escape, a press outside it or a selection closes
+// it. In one column there is none: the phone's tabs stand in its place (phone.tsx). Ctrl+\ (⌘\)
+// folds and unfolds it.
 export function useSidebarLayout(): SidebarLayout {
   const oneColumn = useOneColumn();
   const roomForFour = useRoomForFour();
@@ -87,8 +85,6 @@ export function useSidebarLayout(): SidebarLayout {
   const fold = useCallback(() => {
     setOverlaid(false);
     if (width === "narrow") {
-      opener.current?.focus({ preventScroll: true });
-      opener.current = undefined;
       return;
     }
     focusSoonFrom(".sidebar", UNFOLD_CONTROL);
@@ -110,17 +106,11 @@ export function useSidebarLayout(): SidebarLayout {
 
   useEffect(() => {
     const keyed = (event: KeyboardEvent) => {
-      if (!isShortcut(event) || event.isComposing) {
+      if (!isShortcut(event) || event.isComposing || width === "narrow") {
         return;
       }
       event.preventDefault();
-      if (width === "narrow") {
-        if (overlaid) {
-          close();
-        } else if (document.activeElement instanceof HTMLElement) {
-          open(document.activeElement);
-        }
-      } else if (pinned) {
+      if (pinned) {
         fold();
       } else {
         unfold();
@@ -128,7 +118,7 @@ export function useSidebarLayout(): SidebarLayout {
     };
     addEventListener("keydown", keyed);
     return () => removeEventListener("keydown", keyed);
-  }, [width, pinned, overlaid, open, close, fold, unfold]);
+  }, [width, pinned, fold, unfold]);
 
   return { width, pinned, overlaid, open, close, fold, unfold };
 }

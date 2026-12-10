@@ -14,10 +14,10 @@
 /* What a browser scrolls to by itself, as what takes the keyboard, words it finds, the end of a
    selection made longer by keys and the next page, it puts clear of what covers the head and the
    foot of what scrolls: of the reader, or in one column of the window, where the reader's head and
-   the column beside the reader cover it. What stands in the head or at the foot lies in that room
-   itself, and the text would be scrolled each time it took the keyboard, so no room is set aside
-   there while it holds it, but for a key that goes on by a page (readerpane.tsx). Nor is it for the
-   list column, which in one column stands before the reader, and is not covered at its head. */
+   the column beside the reader cover it, and on the phone the bars of the layers (phone.css). What
+   stands in the head or at the foot lies in that room itself, and the text would be scrolled each
+   time it took the keyboard, so no room is set aside there while it holds it, but for a key that
+   goes on by a page (readerpane.tsx). */
 @media (width > 64rem) {
   main {
     scroll-padding-block: var(--head-covers, 0px) var(--foot-covers, 0px);
@@ -37,7 +37,7 @@
     scroll-padding-block: var(--head-covers, 0px) var(--foot-covers, 0px);
   }
 
-  html:has(:is(.reading-head, .space > .library):focus-within) {
+  html:has(.reading-head:focus-within) {
     scroll-padding-top: 0;
   }
 

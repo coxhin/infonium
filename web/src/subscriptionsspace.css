@@ -1,8 +1,8 @@
 /* The subscriptions space: its scopes in the sidebar, one row each, drawn as the rows of the
    sidebar's tree are, with how many subscriptions each holds at the row's end; and right of the
    sidebar the table, with the panel beside it while one is open. Beside a sidebar the table and
-   the panel each scroll by themselves; in one column the window scrolls, and the panel lies over
-   the table (subscriptionpanel.css). */
+   the panel each scroll by themselves; on the phone the window scrolls each layer of the tab
+   (phone.css). */
 .subscriptions-nav {
   padding: 0.125rem 0.5rem 0.625rem;
 }
@@ -182,7 +182,12 @@
   margin-left: 0.5rem;
 }
 
-/* In one column the window scrolls the space, which flows as a page does. */
+/* On the phone the window scrolls the space, which flows as a page does: the scopes on the first
+   layer, the list of one on the second, under the bar with ‹ and 选择, and the panel on the third.
+   The list stands alone on its layer, as tall as the window leaves it above the tab bar (phone.css)
+   and its foot clear of the bar that acts on the subscriptions chosen; its scope's name is the layer's title, as large as
+   a title under a layer's bar is, with how many it holds after it, and the filter takes the width
+   of the window. Its rows reach the window's edges. */
 @media (width <= 64rem) {
   .space > .subscriptions-space {
     display: block;
@@ -191,6 +196,107 @@
 
   .feeds-main {
     overflow: visible;
-    padding: 1rem var(--pad) 2rem;
+    padding: 0 0 2rem;
+  }
+
+  .subscriptions-space[data-selecting] > .feeds-main {
+    padding-bottom: calc(var(--select-bar-height, 0px) + 1rem);
+  }
+
+  .feeds-head {
+    margin: 0;
+    padding: 0.25rem var(--pad) 0.5rem;
+  }
+
+  .feeds-head h2 {
+    line-height: 1.3;
+    overflow-wrap: anywhere;
+  }
+
+  .feeds-tools {
+    min-height: 0;
+    margin: 0;
+    padding: 0 var(--pad);
+  }
+
+  .feeds-filter {
+    width: 100%;
+  }
+
+  .feeds-main > :is(.feeds-said, .status) {
+    margin-inline: var(--pad);
+  }
+
+  .feeds-main > .feeds-said:not(:empty) {
+    margin-top: 0.5rem;
+  }
+
+  /* While rows are chosen, the bar at the head says how many, between 取消 and 全选. */
+  .select-head {
+    justify-content: space-between;
+    padding-inline: 0.5rem;
+  }
+
+  .select-count {
+    font-weight: 600;
+  }
+
+  .select-head .quiet {
+    color: var(--accent-ink);
+    font-size: var(--fs-h3);
+  }
+
+  .feeds-main > .layer-bar > .layer-presses > .quiet {
+    color: var(--accent-ink);
+    font-size: var(--fs-h3);
+  }
+
+  /* On the first layer each scope is a row as wide as the window, ruled under it, its count and
+     the sign that it leads further in at its right; a row gives when pressed. */
+  .phone-home .subscriptions-nav {
+    padding: 0;
+  }
+
+  .phone-home .subscriptions-nav h2 {
+    margin: 1rem var(--pad) 0.25rem;
+  }
+
+  .phone-home .subscriptions-scope {
+    gap: 0.5rem;
+    min-height: 3rem; /* 48px */
+    padding: 0 var(--pad);
+    border-bottom: 1px solid var(--line);
+    border-radius: 0;
+    color: var(--ink);
+    font-size: var(--fs-h3);
+    text-decoration: none;
+    -webkit-tap-highlight-color: transparent;
+    transition:
+      background-color var(--t1),
+      transform var(--t2) var(--spring);
+  }
+
+  .phone-home .subscriptions-scope:active {
+    background: var(--hover);
+    transform: scale(var(--press-row));
+    transition-duration: var(--t1);
+  }
+
+  .phone-home .subscriptions-scope:focus-visible {
+    outline-offset: -2px;
+  }
+
+  .phone-home .subscriptions-scope .scope-held {
+    color: var(--ink-2);
+    font-size: var(--fs-ui);
+  }
+
+  .phone-home .subscriptions-scope[data-failing="true"],
+  .phone-home .subscriptions-scope[data-failing="true"] .scope-held {
+    color: var(--failure);
+  }
+
+  .phone-home .subscriptions-scope .sign {
+    color: var(--ink-3);
   }
 }

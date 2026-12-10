@@ -21,15 +21,18 @@ export function Drawing({ heardAs, children }: { heardAs?: string; children: Rea
 // The signs of the app, but for the media's (mediaicon.tsx): those of the presses, by what they act
 // on or do, and those of the sidebar's rows, by what they are.
 const DRAWINGS = {
+  // What adds: a new note, an import, a subscription.
+  add: <path d="M8 2.75v10.5M2.75 8h10.5" />,
   again: <path d="M12.6 8a4.6 4.6 0 1 1-1.36-3.25M12.6 3v2.8H9.8" />,
   all: <path d="M4.5 2.5h6.75a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4.5zM7 5.75h2.75M7 8.25h2.75" />,
+  // The way back to the layer above, on the phone.
+  back: <path d="M10 3 5 8l5 5" />,
   folder: (
     <path d="M2.5 5a1.25 1.25 0 0 1 1.25-1.25H6l1.25 1.5h5A1.25 1.25 0 0 1 13.5 6.5v5a1.25 1.25 0 0 1-1.25 1.25h-8.5A1.25 1.25 0 0 1 2.5 11.5z" />
   ),
   link: (
     <path d="M6.9 9.1a2.4 2.4 0 0 0 3.4 0l1.9-1.9a2.4 2.4 0 0 0-3.4-3.4l-.7.7M9.1 6.9a2.4 2.4 0 0 0-3.4 0L3.8 8.8a2.4 2.4 0 0 0 3.4 3.4l.7-.7" />
   ),
-  list: <path d="M2.5 4h11M2.5 8h11M2.5 12h11" />,
   new: (
     <path d="M2.5 9l1.75-5.25h7.5L13.5 9v2.75A1.25 1.25 0 0 1 12.25 13h-8.5a1.25 1.25 0 0 1-1.25-1.25zM2.5 9h3.25l.75 1.5h3l.75-1.5h3.25" />
   ),
@@ -37,6 +40,8 @@ const DRAWINGS = {
   notes: (
     <path d="M9.5 2.75h-5a1.25 1.25 0 0 0-1.25 1.25v8a1.25 1.25 0 0 0 1.25 1.25h7a1.25 1.25 0 0 0 1.25-1.25v-4.5M11.9 2.6a1.1 1.1 0 0 1 1.5 1.5L8.5 9 6.75 9.25 7 7.5z" />
   ),
+  // The way into what a row of the phone's first layer leads to.
+  onward: <path d="M6.25 3.75 10.5 8l-4.25 4.25" />,
   panel: (
     <>
       <rect x="2.5" y="3.5" width="11" height="9" rx="1.5" />

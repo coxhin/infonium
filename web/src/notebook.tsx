@@ -29,12 +29,13 @@ function useChanged<Value>(value: Value, changed: (value: Value) => void): void 
 }
 
 // What the column asks of the app when the notebook is asked for from elsewhere: a highlight
-// opened from the source, a note asked to be shown. The column comes on show with the notebook.
-export function useNotebookAsked(onAsked: () => void): void {
+// opened from the source, a note asked to be shown, which it is told. The column comes on show with
+// the notebook.
+export function useNotebookAsked(onAsked: (noteId: string | undefined) => void): void {
   const opened = useOpenedHighlight();
   const shownNote = useShownNote();
-  useChanged(opened, (next) => next !== undefined && onAsked());
-  useChanged(shownNote, (next) => next !== undefined && onAsked());
+  useChanged(opened, (next) => next !== undefined && onAsked(undefined));
+  useChanged(shownNote, (next) => next !== undefined && onAsked(next.noteId));
 }
 
 // The notebook beside the reader: which note the next excerpt goes into, the reader's highlights,

@@ -368,6 +368,11 @@ export function startNote(): string {
   return noteId;
 }
 
+// Whether the note was started here and the library does not keep it yet.
+export function unbornNote(noteId: string): boolean {
+  return readyOf(noteId)?.unborn === true;
+}
+
 // Whether the note was started here and nothing is written in it yet.
 export function blankAndUnborn(noteId: string): boolean {
   const ready = readyOf(noteId);

@@ -17,12 +17,13 @@ from tests.test_notes import note_draft, written
 # another space leaves the window and the keyboard there, its item kept for the reading space;
 # and where the keyboard stays in the space it goes from, as a link pressed in Safari leaves it,
 # it lands on the heading of the space a switch shows, or of the form open in its panel, on the
-# settings page's title, and on the heading of the item a jump opens, or Back returns to; in one
-# column as well, where the brand's heading stands first in each space, an address followed and
-# Back land it on the space's own heading. Each heading is found by its role and its name, as it
-# is heard, not by how the page marks it.
+# settings page's title, and on the heading of the item a jump opens, or Back returns to; on the
+# phone's layout as well, an address followed and Back land it on the heading of the layer shown:
+# the title of a tab's first layer, or a list's heading. Each heading is found by its role and its
+# name, as it is heard, not by how the page marks it.
 APP_PORT = 9055
 WINDOW = ViewportSize(width=1600, height=1000)
+# A phone's window, where the app is laid out as tabs.
 ONE_COLUMN = ViewportSize(width=390, height=844)
 # How long a space takes to ask what it shows the first time and to draw it.
 SETTLE_MILLISECONDS = 1000
@@ -39,6 +40,10 @@ EVERY_ITEM = "全部"
 EVERY_NOTE = "全部笔记"
 FEEDS = "订阅"
 SETTINGS = "设置"
+# The titles of the reading and the notes tab's first layers on the phone, the tabs' names; the
+# subscriptions tab's is the subscriptions space's heading.
+READING_TAB = "阅读"
+NOTES_TAB = "笔记"
 # The press that opens the form, its plus the full-width one.
 ADD_FEED = "\uff0b 订阅"
 BACK_TO_READING = "回到阅读"
@@ -218,24 +223,25 @@ def lands_on_the_heading_of_what_comes_on_show(page: Page, note: str, cited: str
 
 
 def lands_on_the_heading_in_one_column(page: Page) -> None:
-    # From the item open in the reading space, by addresses followed, and Back.
+    # From the item open in the reading tab, by addresses followed, and Back.
     page.set_viewport_size(ONE_COLUMN)
     for link, heading in (
-        ("#/notes", EVERY_NOTE),
-        ("#/read", EVERY_ITEM),
+        ("#/notes", NOTES_TAB),
+        ("#/notes/all", EVERY_NOTE),
+        ("#/read", READING_TAB),
         ("#/subscriptions", FEEDS),
     ):
         page.evaluate("(link) => { location.hash = link; }", link)
-        arrived(page, link)
+        opened(page, link)
         landed_on(
             page.get_by_role("heading", name=heading, exact=True),
-            f"the heading of {link} in one column",
+            f"the heading of {link} on the phone",
         )
     page.go_back()
-    arrived(page, "#/read")
+    opened(page, "#/read")
     landed_on(
-        page.get_by_role("heading", name=EVERY_ITEM, exact=True),
-        "the reading list's heading after Back in one column",
+        page.get_by_role("heading", name=READING_TAB, exact=True),
+        "the reading tab's title after Back on the phone",
     )
 
 

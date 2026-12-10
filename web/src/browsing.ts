@@ -87,9 +87,10 @@ export type Browsing = {
   placer: Placer;
   rename: (folderId: string, name: string) => Promise<void>;
   dissolve: (folderId: string) => Promise<void>;
-  // A subscription answered by subscribing: placed in the folder selected where it is new, and
-  // selected once it is. A placing the service refused is the reason the promise fails with.
-  subscribed: (subscription: Subscription) => Promise<void>;
+  // A subscription answered by subscribing: placed in the folder selected where it is new, but
+  // where it is made from no list, as on the phone's own layer for it, and selected once it is. A
+  // placing the service refused is the reason the promise fails with.
+  subscribed: (subscription: Subscription, placed?: boolean) => Promise<void>;
   // A subscription that left, removed here or in another window: its items are where it was,
   // and, selected, the selection goes there.
   left: (subscriptionId: string) => void;
@@ -369,7 +370,7 @@ export function useBrowsing(
   );
 
   const subscribed = useCallback(
-    async (subscription: Subscription) => {
+    async (subscription: Subscription, placed = true) => {
       // A feed subscribed to already is answered as its subscription, which keeps its place,
       // and is opened saying so.
       const again = present.has(subscription.id);
@@ -379,7 +380,7 @@ export function useBrowsing(
           : [subscription, ...before],
       );
       entries.readNow();
-      if (!again && selection.kind === "folder") {
+      if (placed && !again && selection.kind === "folder") {
         const placing = {
           folder: selection.folderId,
           subscriptions: [subscription.id],

@@ -11,6 +11,7 @@ import type { Placer } from "./folders";
 import { Interruption } from "./interruption";
 import { addressLink, readScopeAddress } from "./links";
 import { openingAt, type Opening } from "./menu";
+import { LayerBar, usePhoneLayers } from "./phone";
 import { PlaceMenu } from "./placemenu";
 import { PostingList } from "./postinglist";
 import { usePress } from "./pressing";
@@ -99,9 +100,13 @@ const ALREADY_SUBSCRIBED: Words = {
 };
 const SUBSCRIBE: Words = { zh: "订阅", en: "Subscribe" };
 
-// The panel's close press, which Escape presses too.
+// The panel's close press, which Escape presses too; on the phone, where the panel is a layer of
+// the subscriptions tab, the bar with ‹ at its head takes its place.
 function Close({ onClose }: { onClose: () => void }) {
   const say = useWords();
+  if (usePhoneLayers() !== undefined) {
+    return null;
+  }
   return (
     <button className="icon panel-close" aria-label={say(CLOSE)} title={say(CLOSE)} onClick={onClose}>
       <Drawing>
@@ -271,6 +276,7 @@ export function SubscriptionPanel({
   if (subscription === undefined) {
     return (
       <section className="subscription-panel" aria-label={say(LOADING)}>
+        <LayerBar to="list" />
         <div className="panel-head">
           <Close onClose={onClose} />
         </div>
@@ -310,6 +316,7 @@ export function SubscriptionPanel({
 
   return (
     <section className="subscription-panel" aria-labelledby={titleId}>
+      <LayerBar to="list" />
       <div className="panel-head">
         <h2 ref={heading} id={titleId} tabIndex={-1} dir="auto">
           {subscription.site === null ? (
@@ -457,6 +464,7 @@ export function AddingPanel({
   const titleId = useId();
   return (
     <section className="subscription-panel" aria-labelledby={titleId}>
+      <LayerBar to="home" />
       <div className="panel-head">
         <h2 ref={heading} id={titleId} tabIndex={-1}>
           {say(SUBSCRIBE)}

@@ -1,8 +1,7 @@
 /* The subscription panel, beside the table: its head, with what the subscription is, how its
    checks stand and its presses; its settings; and its newest entries, in the rows the list column
    draws them in (subscriptions.css), here with their titles whole. Beside a sidebar it is a column
-   of its own, which scrolls by itself; in one column it lies over the table at the window's right
-   edge, as wide as a phone. */
+   of its own, which scrolls by itself; on the phone a layer of its own. */
 .subscription-panel {
   --row-overhang: 0.5rem;
   min-width: 0;
@@ -279,17 +278,21 @@
   }
 }
 
-/* In one column the panel lies over the table at the window's right edge, the whole width of a
-   phone, and scrolls by itself without scrolling the page under it. */
+/* On the phone the panel is the subscriptions tab's third layer, alone, as wide as the window,
+   which scrolls it, and as tall as the window leaves it above the tab bar; the bar with ‹ stands in
+   the place of its close press (phone.css), and its head under it starts closer. */
 @media (width <= 64rem) {
   .subscription-panel {
-    position: fixed;
-    top: 0;
-    right: 0;
-    bottom: 0;
-    z-index: 5;
-    width: min(100%, 26rem);
-    box-shadow: var(--shadow-drawer);
-    overscroll-behavior: contain;
+    overflow: visible;
+    border-left: 0;
+  }
+
+  .panel-head {
+    padding-top: 0.25rem;
+  }
+
+  .panel-head h2 {
+    margin-right: 0;
+    font-size: var(--fs-h2);
   }
 }
