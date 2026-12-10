@@ -1,5 +1,7 @@
 import re
 import unicodedata
+from collections.abc import Iterator
+from functools import cache
 from typing import Final
 
 from pydantic import BaseModel
@@ -106,19 +108,20 @@ def block_forms(text: str) -> list[Comparable]:
     return [comparable(text, ignored=set()), comparable(text, ignored=footnote_offsets(text))]
 
 
-def quote_holders(
-    forms: list[list[Comparable]], needle: str, cited_number: int
-) -> list[tuple[int, Comparable]]:
-    # The block a quote is anchored in: the cited one when it holds the quote, otherwise the
-    # nearest block that does. A short quote is not moved, since it could turn up anywhere.
-    movable = len(needle) >= RELOCATED_QUOTE_FLOOR
-    holders = [
-        (number, form)
-        for number, candidates in enumerate(forms)
-        if movable or number == cited_number
-        for form in [candidate for candidate in candidates if needle in candidate.text][:1]
-    ]
-    return sorted(holders, key=lambda holder: abs(holder[0] - cited_number))[:1]
+def nearby_numbers(count: int, cited: int, movable: bool) -> Iterator[int]:
+    # Prefer the cited block and then its neighbours, earlier first for an equal distance.
+    # A mistaken number far outside the document still starts at its nearest edge.
+    if not movable:
+        if 0 <= cited < count:
+            yield cited
+        return
+    closest = max(0, min(cited, count - 1))
+    yield closest
+    for distance in range(1, max(closest + 1, count - closest)):
+        if closest - distance >= 0:
+            yield closest - distance
+        if closest + distance < count:
+            yield closest + distance
 
 
 def anchor_in(document: Document, block_number: int, held: Comparable, needle: str) -> Anchor:
@@ -146,13 +149,24 @@ def json_unescaped(quote: str) -> str:
 def anchors_of(document: Document, citations: list[Citation]) -> list[Anchor]:
     # A quote that is not found as written is looked for once more as it reads with the
     # escapes of JSON decoded.
-    forms = [block_forms(block.text) for block in document.blocks]
+    @cache
+    def forms(number: int) -> list[Comparable]:
+        return block_forms(document.blocks[number].text)
+
+    def matches(cited: int, needle: str) -> Iterator[Anchor]:
+        for number in nearby_numbers(
+            len(document.blocks), cited, len(needle) >= RELOCATED_QUOTE_FLOOR
+        ):
+            for form in forms(number):
+                if needle in form.text:
+                    yield anchor_in(document, number, form, needle)
+                    return
+
     anchors: list[Anchor] = []
     for citation in citations:
         for quote in dict.fromkeys([citation.quote, json_unescaped(citation.quote)]):
             needle = comparable(quote, ignored=set()).text.strip(QUOTE_EDGE)
-            holders = quote_holders(forms, needle, citation.block_number) if needle else []
-            anchors.extend(anchor_in(document, number, held, needle) for number, held in holders)
-            if holders:
+            if needle and (found := next(matches(citation.block_number, needle), None)):
+                anchors.append(found)
                 break
     return anchors

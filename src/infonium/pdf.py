@@ -6,7 +6,9 @@ import unicodedata
 from itertools import accumulate, pairwise
 from pathlib import Path
 from statistics import median
+from tempfile import TemporaryDirectory
 
+import pikepdf
 from lxml import html
 from PIL import Image
 from pydantic import BaseModel
@@ -59,6 +61,7 @@ from infonium.mineru import (
     Text,
     TextSpan,
     Title,
+    UnparsedFile,
     parsed_pages,
     word_lines,
 )
@@ -68,6 +71,7 @@ from infonium.pdfium import (
     PageEdges,
     Quarters,
     StoredFile,
+    file_extent,
     open_page,
     stored_file,
     upright_file,
@@ -75,6 +79,8 @@ from infonium.pdfium import (
 from infonium.plain_letters import PLAIN_FORM, plain_letters_file
 
 EXTRACTOR = "pdf/1"
+# Each invocation releases its engine process and intermediate files before the next.
+PAGES_PER_WINDOW = 64
 # The file in the folder that the engine is given when the PDF turns a page.
 UPRIGHT_COPY = "upright.pdf"
 # The file in the folder that the engine is given when a font of the PDF says its letters
@@ -906,6 +912,43 @@ def without_unpictured_figures(
     return blocks, kept
 
 
+def read_window(file: Path, engine: Path, folder: Path) -> PdfReading:
+    upright = upright_file(file, folder / UPRIGHT_COPY)
+    measured = measured_file(upright.file, folder / MEASURED_COPY)
+    handed = plain_letters_file(measured, folder / PLAIN_COPY)
+    stored = stored_file(handed)
+    to_parse = FileToParse(file=handed, engine=engine, folder=folder)
+    parsed = parsed_pages(to_parse, len(stored.pages))
+    if [page.page_idx for page in parsed.pages] != list(range(len(stored.pages))):
+        raise UnparsedFile("the PDF engine returned missing or out-of-order pages")
+    return pdf_blocks(parsed, stored, upright.turned)
+
+
+def read_windows(file: Path, count: int, engine: Path, folder: Path) -> PdfReading:
+    if count <= PAGES_PER_WINDOW:
+        return read_window(file, engine, folder)
+    blocks: list[Block] = []
+    figures: dict[BlockNumber, Area] = {}
+    with pikepdf.open(file) as original:
+        for first in range(0, count, PAGES_PER_WINDOW):
+            with TemporaryDirectory(dir=folder) as workspace:
+                part = Path(workspace)
+                source = part / "pages.pdf"
+                with pikepdf.Pdf.new() as window:
+                    window.pages.extend(original.pages[first : first + PAGES_PER_WINDOW])
+                    window.save(source)
+                reading = read_window(source, engine, part)
+                for number, area_found in reading.figures.items():
+                    area_found.page += first
+                    figures[len(blocks) + number] = area_found
+                for block in reading.blocks:
+                    for place in block.places:
+                        if isinstance(place, PagePlace):
+                            place.page += first
+                blocks.extend(reading.blocks)
+    return PdfReading(blocks=blocks, figures=figures)
+
+
 def extract_pdf(file: Path, name: str, engine: Path, folder: Path) -> Extracted:
     # The name is what the file goes by where it has no title of its own; the folder is
     # where the engine may write, and is the caller's to clear. The engine is given the file
@@ -914,15 +957,10 @@ def extract_pdf(file: Path, name: str, engine: Path, folder: Path) -> Extracted:
     # so that its words are the engine's. What the engine finds is placed on the pages as the
     # file shows them, and the pictures of its figures are drawn from the file itself. A file
     # in which nothing but figures is found holds no text to read.
-    upright = upright_file(file, folder / UPRIGHT_COPY)
-    measured = measured_file(upright.file, folder / MEASURED_COPY)
-    handed = plain_letters_file(measured, folder / PLAIN_COPY)
-    stored = stored_file(handed)
-    to_parse = FileToParse(file=handed, engine=engine, folder=folder)
-    parsed = parsed_pages(to_parse, len(stored.pages))
-    read = pdf_blocks(parsed, stored, upright.turned)
+    count, title = file_extent(file)
+    read = read_windows(file, count, engine, folder)
     if not any(block.text for block in read.blocks):
         raise UnreadableSource(f"no readable text in {name}")
     pictures = drawn_pictures(file, read.figures, folder / PICTURES_FOLDER)
     blocks, kept = without_unpictured_figures(read, pictures)
-    return Extracted(title=document_title(stored.title, blocks, name), blocks=blocks, pictures=kept)
+    return Extracted(title=document_title(title, blocks, name), blocks=blocks, pictures=kept)
