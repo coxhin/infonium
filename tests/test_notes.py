@@ -1,4 +1,6 @@
 import re
+import shutil
+import subprocess
 import time
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
@@ -14,7 +16,7 @@ from hypothesis import strategies as st
 
 from infonium import api
 from infonium.library import LOCAL_OWNER
-from infonium.note import Notes
+from infonium.note import NOTE_LINK, Notes
 from tests.notebook import (
     LOST,
     NOWHERE_DOCUMENT,
@@ -57,6 +59,29 @@ COMBINING_MARKS = (
 # The interface's script that makes a note's entry itself, as it keeps the note.
 NOTE_LIST_SCRIPT = Path(__file__).parent.parent / "web" / "src" / "notelist.ts"
 SCRIPT_OPENING = re.compile(r"^const OPENING_CHARACTERS = (\d+);$", re.MULTILINE)
+WEB = Path(__file__).parent.parent / "web"
+NOTE_MARKDOWN_SCRIPT = WEB / "src" / "notemarkdown.ts"
+SCRIPT_LINK = re.compile(r"^const LINK = /(.+)/g;$", re.MULTILINE)
+# The interface's reading of a note's Markdown, compiled by the compiler the app is built with and
+# run by node: how many seconds it takes to name a note, and to give its first sentence, by a
+# line of the given piece written the given number of times.
+NAMER = """
+const { readFileSync } = require("fs");
+const { transpileModule } = require("typescript");
+const compilerOptions = { module: "commonjs", target: "es2022" };
+const compiled = transpileModule(readFileSync("src/notemarkdown.ts", "utf8"), { compilerOptions });
+const markdown = {};
+const imported = { "./client": { PASSAGE_LINK: "passage:" } };
+new Function("exports", "require", compiled.outputText)(markdown, (name) => imported[name]);
+const line = process.argv[1].repeat(Number(process.argv[2]));
+const started = performance.now();
+markdown.firstWords(line);
+markdown.firstSentence(line);
+console.log((performance.now() - started) / 1000);
+"""
+# How long the interface may take to name a note by its first line, whatever the line holds: what
+# costs the square of its length takes several times as long at the lengths the test gives.
+LONGEST_NAMING_SECONDS = 1.0
 PASSAGE_ID_CHARACTERS = 32
 PASSAGE_ID = r"[0-9a-z]{1,32}"
 NOWHERE_NOTE = "nowhere"
@@ -317,6 +342,33 @@ def test_the_interface_cuts_an_entrys_opening_where_the_service_bounds_it() -> N
     assert int(cut) == bounded["maxLength"] == OPENING_CHARACTERS, (
         "the interface cuts the opening of a note it keeps elsewhere than the service bounds it"
     )
+
+
+def test_the_interface_reads_a_link_of_a_notes_line_as_the_service_does() -> None:
+    # The interface names a note by the words of its first lines, which the service finds it by;
+    # both read a link with words and an address of as many characters at most.
+    [link] = SCRIPT_LINK.findall(NOTE_MARKDOWN_SCRIPT.read_text())
+    assert link == NOTE_LINK.pattern, (
+        "the interface reads a link of a note's line otherwise than the service does"
+    )
+
+
+def test_the_interface_names_a_note_of_brackets_that_close_nothing_in_the_time_they_take() -> None:
+    node = shutil.which("node")
+    if node is None or not (WEB / "node_modules" / "typescript").exists():
+        pytest.skip("node or the app's own packages not found: run make install")
+    for piece, times in (("[", 128_000), ("[.](", 64_000)):
+        named = subprocess.run(
+            [node, "-e", NAMER, piece, str(times)],
+            cwd=WEB,
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        taken = float(named.stdout)
+        assert taken < LONGEST_NAMING_SECONDS, (
+            f"the interface named a note of {piece} {times} times over in {taken:.1f} s"
+        )
 
 
 @pytest.mark.parametrize(

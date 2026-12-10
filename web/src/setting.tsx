@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from "react";
 import { kept } from "./browserkeeping";
+import { linkedItem } from "./links";
 import { useWords, type Words } from "./words";
 
 // Which words the reader shows a source in: those it was written in, their translation, or
@@ -19,6 +20,38 @@ const KEPT_SETTING = kept("setting");
 const SWITCH_NAME: Words = { zh: "显示的语言", en: "Language shown" };
 
 const listeners = new Set<() => void>();
+
+function tell(): void {
+  listeners.forEach((notify) => notify());
+}
+
+// An item a search opens at a passage shows the words the passage was found in, for that opening
+// alone: the reader's setting is not written. A press on the switch ends it, as the window going
+// elsewhere than the item does.
+type FoundIn = { itemId: string; setting: Setting };
+let foundIn: FoundIn | undefined;
+
+export function showFoundIn(itemId: string, setting: Setting): void {
+  if (foundIn === undefined) {
+    addEventListener("hashchange", leftFoundIn);
+  }
+  foundIn = { itemId, setting };
+  tell();
+}
+
+function dropFoundIn(): void {
+  if (foundIn !== undefined) {
+    foundIn = undefined;
+    removeEventListener("hashchange", leftFoundIn);
+    tell();
+  }
+}
+
+function leftFoundIn(): void {
+  if (linkedItem(location.hash)?.itemId !== foundIn?.itemId) {
+    dropFoundIn();
+  }
+}
 
 function isSetting(value: string | null): value is Setting {
   return SETTINGS.some((setting) => setting === value);
@@ -41,11 +74,15 @@ function onSettingChange(notify: () => void): () => void {
 
 function chooseSetting(setting: Setting): void {
   KEPT_SETTING.keep(setting);
-  listeners.forEach((notify) => notify());
+  tell();
 }
 
-export function useSetting(): Setting {
-  return useSyncExternalStore(onSettingChange, storedSetting);
+// The setting an item is shown in: the reader's, or the words a search found the item in, where
+// it opened the item and the reader's shows not both.
+export function useSetting(itemId: string): Setting {
+  const stored = useSyncExternalStore(onSettingChange, storedSetting);
+  const found = useSyncExternalStore(onSettingChange, () => foundIn);
+  return found?.itemId === itemId && stored !== "both" ? found.setting : stored;
 }
 
 // The switch in an item's reader. A press on a setting that shows the translation, the one on
@@ -65,6 +102,7 @@ export function SettingSwitch({
           key={choice}
           aria-pressed={setting === choice}
           onClick={() => {
+            dropFoundIn();
             chooseSetting(choice);
             if (choice !== "source") {
               onTranslationAsked();

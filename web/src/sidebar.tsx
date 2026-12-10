@@ -2,6 +2,7 @@ import {
   useDeferredValue,
   useEffect,
   useId,
+  useMemo,
   useRef,
   useState,
   type KeyboardEvent,
@@ -9,6 +10,7 @@ import {
   type ReactNode,
   type RefObject,
 } from "react";
+import { createPortal } from "react-dom";
 import { Brand } from "./brand";
 import type { Browsing } from "./browsing";
 import type { Folder, Subscription } from "./client";
@@ -22,6 +24,8 @@ import type { Watched } from "./loading";
 import { MediaIcon } from "./mediaicon";
 import { InSight } from "./menu";
 import { OrderMenu } from "./ordermenu";
+import { SearchBox } from "./searchbox";
+import { askSearch, asksSearch, SEARCH_KEY } from "./searchkeys";
 import { useSidebarDrop } from "./sidebardrop";
 import { SHORTCUT_NAME, type SidebarLayout } from "./sidebarlayout";
 import { MEDIA_CHOICES, MEDIA_CHOICE_NAMES, keyOf, type Selection } from "./sidebarselection";
@@ -48,9 +52,13 @@ const SIDEBAR: Words = { zh: "侧栏", en: "Sidebar" };
 const UNFOLD: Words = { zh: "展开侧栏", en: "Expand sidebar" };
 const FOLD: Words = { zh: "收起侧栏", en: "Collapse sidebar" };
 // A press as its title names it, with the keys that press it too.
+const WITH_SHORTCUT_KEY: Words<(name: string, key: string) => string> = {
+  zh: (name, key) => `${name}（${key}）`,
+  en: (name, key) => `${name} (${key})`,
+};
 const WITH_SHORTCUT: Words<(name: string) => string> = {
-  zh: (name) => `${name}（${SHORTCUT_NAME}）`,
-  en: (name) => `${name} (${SHORTCUT_NAME})`,
+  zh: (name) => WITH_SHORTCUT_KEY.zh(name, SHORTCUT_NAME),
+  en: (name) => WITH_SHORTCUT_KEY.en(name, SHORTCUT_NAME),
 };
 const MEDIA: Words = { zh: "类型", en: "Type" };
 const DROP_OUT: Words = { zh: "放在这里，移出分类", en: "Drop here to move it out of its folder" };
@@ -63,6 +71,9 @@ const OPEN: Words<(shown: string) => string> = {
   en: (shown) => `Open sidebar: ${shown}`,
 };
 const SPACES_NAME: Words = { zh: "空间", en: "Spaces" };
+// The rail's press that brings the search's box over it, and / does too.
+const SEARCH: Words = { zh: "搜索", en: "Search" };
+// In one column, the press at the head of the space on show that opens the sidebar over the page.
 // The link from the settings page back to the space it was opened from, as it is heard; the arrow
 // before it is drawn alone.
 const BACK_TO: Record<Space, Words> = {
@@ -108,6 +119,21 @@ function useFolderNaming(browsing: Browsing, part: RefObject<HTMLElement | null>
   }
 
   return { naming, makeButton, named, startNaming };
+}
+
+// What each subscription is called, by its id, for the rows of the search, as far as the list of
+// subscriptions is read.
+function useSubscriptionTitles(browsing: Browsing): ReadonlyMap<string, string> {
+  const loaded = browsing.subscriptions.loaded;
+  return useMemo(
+    () =>
+      new Map(
+        loaded.state === "ready"
+          ? loaded.value.map((subscription) => [subscription.id, subscription.title])
+          : [],
+      ),
+    [loaded],
+  );
 }
 
 // The sidebar's own failures: a list it could not read, with why and a way to try again, and a
@@ -258,17 +284,18 @@ function SettingsGroups({ onChosen }: { onChosen: () => void }) {
   );
 }
 
-// The whole sidebar: the app's name and the press that folds it in the bar at its head, the switch
-// between the spaces, what the space on show selects, and at its foot the settings. The reading
-// space's part is the media and the tree, and its foot also holds the presses that subscribe and
-// make a folder, and the order. On the settings page the link back to the space it was opened from
-// stands in the switch's place, and the page's groups under it. The part of a space drawn before
-// stays drawn while another space or the settings page is on show, out of sight and reach, so that
-// it keeps where it was scrolled, and the popups opened in it close. Shown as a column, or over the
-// page, where a selection, Escape, a press outside it or the keyboard leaving it closes it, and so
-// do a subscription and the settings begun from it, a group of the settings chosen and the way back
-// from them; over the page it draws the part of what is on show alone. Dragged onto it outside the
-// folders, a subscription or an item leaves its folder.
+// The whole sidebar: the app's name and the press that folds it in the bar at its head, under it
+// the row of its tools, the search's box first, the switch between the spaces, what the space on
+// show selects, and at its foot the settings. The reading space's part is the media and the tree,
+// and its foot also holds the presses that subscribe and make a folder, and the order. On the
+// settings page the link back to the space it was opened from stands in the switch's place, and the
+// page's groups under it. The part of a space drawn before stays drawn while another space or the
+// settings page is on show, out of sight and reach, so that it keeps where it was scrolled, and the
+// popups opened in it close. Shown as a column, or over the page, where a selection, Escape, a
+// press outside it or the keyboard leaving it closes it, and so do a subscription and the settings
+// begun from it, a group of the settings chosen and the way back from them; over the page it draws
+// the part of what is on show alone. Dragged onto it outside the folders, a subscription or an item
+// leaves its folder.
 function SidebarBody({
   overlaid,
   browsing,
@@ -285,12 +312,14 @@ function SidebarBody({
   const foot = useRef<HTMLDivElement>(null);
   const mediaName = useId();
   const { naming, makeButton, named, startNaming } = useFolderNaming(browsing, foot);
+  const subscriptionTitles = useSubscriptionTitles(browsing);
   const drop = useSidebarDrop(browsing.placer);
 
   // Opened over the page, the sidebar takes the keyboard to what its space has selected: the row of
-  // the tree that holds it, or the scope marked as the current one.
+  // the tree that holds it, or the scope marked as the current one; but where its search box took
+  // the keyboard as it opened, as / asks in one column, it stays there.
   useEffect(() => {
-    if (overlaid) {
+    if (overlaid && !own.current?.contains(document.activeElement)) {
       const selected = ':is(.sidebar-tree [tabindex="0"], [aria-current="true"])';
       own.current
         ?.querySelector<HTMLElement>(`.sidebar-space[data-shown="true"] ${selected}`)
@@ -384,6 +413,12 @@ function SidebarBody({
         >
           <Sign of="sidebar" />
         </button>
+      </div>
+      <div className="sidebar-tools">
+        <SearchBox
+          subscriptionTitles={subscriptionTitles}
+          onOpened={() => overlaid && layout.close()}
+        />
       </div>
       {spaces.shown === undefined ? (
         <SettingsBack
@@ -563,27 +598,33 @@ export function ReadingHome({
 // space, with what the space tells: the reading space its count of new items, the subscriptions
 // space a red dot while a check failed. The sign of the space on show is lit, and a press on it
 // opens the whole sidebar over what is right of it; a press on another goes to that space, where it
-// was left. At its foot stands the sign of the settings, which opens them and closes the sidebar
-// opened over the page; it is lit on the settings page, where a press on it opens the sidebar. A
-// drag that comes over the rail opens the sidebar to be dropped on. A row of the sidebar the
-// keyboard is sent to is not drawn while it is folded: the keyboard lands on the lit press, whose
-// sidebar takes it to the row selected.
+// was left. Under the signs stands the press of the search, which brings the search's box over the
+// rail, for one search, as / does. At its foot stands the sign of the settings, which opens them
+// and closes the sidebar opened over the page; it is lit on the settings page, where a press on it
+// opens the sidebar. A drag that comes over the rail opens the sidebar to be dropped on. A row of
+// the sidebar the keyboard is sent to is not drawn while it is folded: the keyboard lands on the
+// lit press, whose sidebar takes it to the row selected.
 function Rail({
   shown,
   links,
   status,
   landing,
   layout,
+  searching,
+  subscriptionTitles,
 }: {
   shown: Space | undefined;
   links: Readonly<Record<Space, string>>;
   status: SpaceStatus;
   landing: Landing | undefined;
   layout: SidebarLayout;
+  searching: Searching;
+  subscriptionTitles: ReadonlyMap<string, string>;
 }) {
   const say = useWords();
   const openedByDrag = useRef(false);
   const opener = useRef<HTMLButtonElement>(null);
+  const searchPress = useRef<HTMLButtonElement>(null);
   useOnLanding(landing, (asked) => {
     if (!isOverruled(asked) && !layout.overlaid && keyboardIsNowhere()) {
       opener.current?.focus();
@@ -669,6 +710,23 @@ function Rail({
           );
         })}
       </ul>
+      <button
+        ref={searchPress}
+        className="rail-search icon"
+        aria-label={say(SEARCH)}
+        aria-expanded={searching.open}
+        title={say(WITH_SHORTCUT_KEY)(say(SEARCH), SEARCH_KEY)}
+        onClick={() => (searching.open ? searching.close() : searching.start())}
+      >
+        <Sign of="search" />
+      </button>
+      {searching.open && (
+        <SearchFloat
+          press={searchPress}
+          subscriptionTitles={subscriptionTitles}
+          onDone={searching.close}
+        />
+      )}
       {shown === undefined ? (
         <button className="rail-settings icon" {...opening(say(SETTINGS_PAGE))}>
           <Sign of="settings" />
@@ -678,6 +736,58 @@ function Rail({
       )}
     </div>
   );
+}
+
+// Whether the search's box stands over the rail, and the ways to bring it there and take it away.
+type Searching = { open: boolean; start: () => void; close: () => void };
+
+// The search's box over the rail, for one search: it takes the keyboard as it comes, and goes as
+// the search is left or what it found is opened. A press on the rail's press of the search, which
+// takes it away, is not one outside it.
+function SearchFloat({
+  press,
+  subscriptionTitles,
+  onDone,
+}: {
+  press: RefObject<HTMLButtonElement | null>;
+  subscriptionTitles: ReadonlyMap<string, string>;
+  onDone: () => void;
+}) {
+  return createPortal(
+    <div className="search-float">
+      <SearchBox
+        subscriptionTitles={subscriptionTitles}
+        floating
+        opener={press}
+        onOpened={onDone}
+        onLeft={onDone}
+      />
+    </div>,
+    document.body,
+  );
+}
+
+// / brings the keyboard to the search from wherever nothing takes typed words: to the box in the
+// sidebar where it is drawn, or to the box over the rail.
+function useSearchKey(layout: SidebarLayout, searching: Searching): void {
+  const latest = useRef({ layout, searching });
+  latest.current = { layout, searching };
+  useEffect(() => {
+    const keyed = (event: globalThis.KeyboardEvent) => {
+      if (!asksSearch(event)) {
+        return;
+      }
+      event.preventDefault();
+      const now = latest.current;
+      if (now.layout.pinned || now.layout.overlaid) {
+        askSearch();
+      } else {
+        now.searching.start();
+      }
+    };
+    addEventListener("keydown", keyed);
+    return () => removeEventListener("keydown", keyed);
+  }, []);
 }
 
 // The sidebar where the layout puts it: a column; or a rail, and over what is right of it when it
@@ -691,6 +801,19 @@ export function Sidebar({
   layout: SidebarLayout;
   spaces: SidebarSpaces;
 }) {
+  const [floating, setFloating] = useState(false);
+  const searching: Searching = {
+    open: floating,
+    start: () => {
+      setFloating(true);
+      askSearch();
+    },
+    close: () => setFloating(false),
+  };
+  useSearchKey(layout, searching);
+  // The box over the rail goes when the window takes another layout, and with it the rail.
+  useEffect(() => setFloating(false), [layout.width, layout.pinned]);
+  const subscriptionTitles = useSubscriptionTitles(browsing);
   if (layout.pinned) {
     return <SidebarBody overlaid={false} browsing={browsing} layout={layout} spaces={spaces} />;
   }
@@ -702,6 +825,8 @@ export function Sidebar({
         status={spaces.status}
         landing={browsing.landing}
         layout={layout}
+        searching={searching}
+        subscriptionTitles={subscriptionTitles}
       />
       {layout.overlaid && (
         <SidebarBody overlaid browsing={browsing} layout={layout} spaces={spaces} />

@@ -62,6 +62,12 @@ const DRAWINGS = {
   read: (
     <path d="M2.5 3.75h3.5a2 2 0 0 1 2 2v7a1.5 1.5 0 0 0-1.5-1.5h-4zM13.5 3.75H10a2 2 0 0 0-2 2v7a1.5 1.5 0 0 1 1.5-1.5h4z" />
   ),
+  search: (
+    <>
+      <circle cx="7" cy="7" r="4.25" />
+      <path d="M10.25 10.25 13.5 13.5" />
+    </>
+  ),
   sidebar: (
     <>
       <rect x="2.5" y="3.5" width="11" height="9" rx="1.5" />

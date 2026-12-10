@@ -119,16 +119,23 @@ def marked_path(mark: str) -> str:
     return f"/api/marked/{mark}"
 
 
-def test_trash_hides_an_item_from_library_chat_and_all_highlights_until_restored(app: App) -> None:
+def test_trash_hides_an_item_from_search_chat_and_all_highlights_until_restored(app: App) -> None:
     (source,) = keep_sources(app.store, LOCAL_OWNER, [("Lantern", [LANTERN])])
     marked_view(app, source.item, phrase_passage(app, source.item, [(LANTERN, UNIQUE_WORD)]))
     shelf = library_shelf(app.store, api.block_index(), LOCAL_OWNER)
     (handle,) = [entry.handle for entry in shelf.outline.sources]
     search = SearchArguments(query=UNIQUE_WORD)
     read = ReadArguments(document=handle, first_block=0, last_block=0)
+
+    def find_items() -> list[str]:
+        response = app.client.get("/api/search", params={"query": UNIQUE_WORD, "kind": "items"})
+        return [entry["id"] for entry in answered(response, "library search")["found"]]
+
+    assert find_items() == [source.item]
     assert SearchAnswer.model_validate_json(shelf.search_blocks(search)).results
 
     trashed(app, source.item)
+    assert find_items() == []
     assert not library_shelf(app.store, api.block_index(), LOCAL_OWNER).outline.sources
     assert not SearchAnswer.model_validate_json(shelf.search_blocks(search)).results
     assert ToolRefusal.model_validate_json(shelf.read_blocks(read)).error
@@ -136,6 +143,7 @@ def test_trash_hides_an_item_from_library_chat_and_all_highlights_until_restored
     assert answered(app.client.get(f"{ITEMS}/{source.item}/highlights"), "item highlights")
 
     restored(app, source.item)
+    assert find_items() == [source.item]
     assert SearchAnswer.model_validate_json(shelf.search_blocks(search)).results
     assert answered(app.client.get("/api/highlights"), "library highlights")
 

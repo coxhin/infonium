@@ -1,0 +1,14 @@
+/* The words a search found in a note, as foundwords.ts lays them in the registry: on the colour
+   of what was found, the words in their own colour, so that they read in light and in dark
+   alike. They are drawn in the notes space's editor alone, as the reader's highlights are drawn
+   in the reader alone (textmarks.css). */
+.note-editor[data-place="space"] ::highlight(found-words) {
+  background-color: var(--found);
+  color: inherit;
+}
+
+@media print {
+  .note-editor[data-place="space"] ::highlight(found-words) {
+    background-color: transparent;
+  }
+}
