@@ -4,7 +4,6 @@ import { Brand } from "./brand";
 import {
   isUnanswered,
   listTrash,
-  requestReason,
   unseenItems,
   type ItemEntry,
   type Subscription,
@@ -499,7 +498,6 @@ export function ListColumn({
                       placer={placer}
                       onEmptied={() => heading.current?.focus()}
                       onRetry={unseen.loaded.state === "failed" ? unseen.readNow : onChanged}
-                      onOpenFolder={(folderId) => browsing.select({ kind: "folder", folderId })}
                       view={listView}
                       resting={resting}
                     />
@@ -535,7 +533,6 @@ export function ListColumn({
               placer={placer}
               onEmptied={() => heading.current?.focus()}
               onRetry={inTrash ? trash.readNow : onChanged}
-              onOpenFolder={(folderId) => browsing.select({ kind: "folder", folderId })}
               now={inTrash ? now : undefined}
               view={listView}
               resting={resting}

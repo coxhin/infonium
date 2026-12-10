@@ -142,7 +142,6 @@ export function ItemList({
   placer,
   onEmptied,
   onRetry,
-  onOpenFolder,
   now,
   view,
   resting,
@@ -168,7 +167,6 @@ export function ItemList({
   onEmptied: () => void;
   // Reads the list of items again, after a first reading that the service refused.
   onRetry: () => void;
-  onOpenFolder: (folderId: string) => void;
   // The present, by which the trash's list tells the days each item has left.
   now?: Date;
   // What the list shows of each item, and whether the reading space is out of sight.
