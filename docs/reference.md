@@ -125,6 +125,8 @@ Under Aa, − 100% + makes what the reader shows smaller or larger, apart from t
 
 In 原件, pinch over the content on a touchscreen or a touchpad to zoom a web page or a PDF within the reader. A kept web page reflows at its new size and keeps its zoom while it stays open. Ctrl and the wheel zoom it too.
 
+When Tesseract and its language data are installed, each horizontal label it recognises in a saved PDF figure has a passage of its own beneath the picture in 文本 (Text). A citation leads back to its box on the page. The ordinary translation command translates these labels and sets each over its own box in 原件 (Original). Small lettering, curved or rotated words, photographs and patterned backgrounds can give poor results. Tesseract runs locally on new readings, for up to 15 seconds per figure and 120 seconds per document. If it is unavailable, the reader keeps the picture.
+
 ### Links in a PDF
 
 The links of a PDF's pages work as in a PDF reader. One to a place of the paper, as a citation, a figure, a table or a section, turns the pages there, and ↩ at the foot of the pages returns to where you were. One to an address on the web opens it in a new tab. A link shows when the pointer is on it. Over a translation set on the page, the translation's words carry the links: a citation, a year or an address where the translation keeps them, and a label such as "Figure 3" where it gives it as 图 3.
@@ -469,6 +471,7 @@ Settings are environment variables, read from `.env` by `make dev`.
 | `INFONIUM_DATA_DIR` | `data` | Where the library, the snapshots of its sources and the pictures of its documents are stored |
 | `INFONIUM_ACCOUNTS` | `false` | Whether infonium serves several people, each signed in to an account of their own (`true`), or one person, who does not sign in; see [Accounts](#accounts) |
 | `INFONIUM_PAGE_ORIGIN` | none | Origin of a host of its own that serves the kept pages (原件) and nothing else, as `https://orig.example.com`; none, the app's own host serves them. Its host name must differ from the app's, since a browser keeps cookies by a host's name and not its port. The browser must reach that host as it reaches the app, at the same service. The interface's build reads it as well, from the environment or `.env`, to let the app's frames show pages from there, so a changed value takes effect in the interface only once it is built again, or the dev server started again. infonium does not start with a value that is not the origin of a web site |
+| `INFONIUM_FIGURE_LANGUAGES` | `eng` | Tesseract language packs for labels inside PDF figures, such as `eng+fra`. Install the matching trained data and put `tesseract` on PATH. An empty value skips figure OCR. |
 | `INFONIUM_PDF_ENGINE` | `mineru` | MinerU command that parses PDFs |
 | `INFONIUM_BROWSER` | `google-chrome` | Chrome command, or its path, that renders web pages |
 | `INFONIUM_SPEECH_BASE_URL` | `http://127.0.0.1:8750/v1` | Endpoint of the speech recogniser; the default is the one that `engines/speech` starts |
@@ -552,7 +555,7 @@ Another account keeps what is its own: its own address, the status a site answer
 
 ## How it works
 
-A source is read into a document: an ordered list of blocks such as headings, paragraphs and tables. Every block of a recording, and every block of a PDF but a figure, also knows its places in the source. In a PDF, a place is a box on a page that holds part of the block, usually one line. In a recording, a place is the stretch of time in which part of the block is spoken.
+A source is read into a document: an ordered list of blocks such as headings, paragraphs and tables. Every block of a recording, and every block of a PDF that holds words, also knows its places in the source. In a PDF, a place is a box on a page that holds part of the block, usually one line. In a recording, a place is the stretch of time in which part of the block is spoken.
 
 The model reads the numbered blocks and must back every statement with a quote from one of them. infonium then looks each quote up in the document and keeps only the citations it finds there, as anchors: a block plus a character range.
 

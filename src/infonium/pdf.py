@@ -2,6 +2,8 @@ import io
 import logging
 import math
 import re
+import shutil
+import time
 import unicodedata
 from itertools import accumulate, pairwise
 from pathlib import Path
@@ -11,6 +13,7 @@ from lxml import html
 from PIL import Image
 from pydantic import BaseModel
 
+from infonium import figure_text
 from infonium.document import (
     LINE_BREAK,
     SOFT_HYPHEN,
@@ -890,30 +893,45 @@ def drawn_pictures(
 
 
 def without_unpictured_figures(
-    read: PdfReading, pictures: dict[BlockNumber, ExtractedPicture]
+    read: PdfReading, pictures: dict[BlockNumber, ExtractedPicture], languages: str | None = None
 ) -> tuple[list[Block], list[ExtractedPicture]]:
     # The blocks read without the figures that got no picture, and the pictures numbered by
     # the blocks kept. A figure without a picture would hold nothing at all, no words, no place
     # and no picture: its region was small, an icon or a mark, or its drawing failed.
     blocks: list[Block] = []
     kept: list[ExtractedPicture] = []
+    program = shutil.which("tesseract") if languages else None
+    deadline = time.monotonic() + figure_text.DOCUMENT_SECONDS
     for number, block in enumerate(read.blocks):
         if number in read.figures:
             if number not in pictures:
                 continue
             kept.append(pictures[number].model_copy(update={"block": len(blocks)}))
         blocks.append(block)
+        remaining = deadline - time.monotonic()
+        if number in pictures and program and languages and remaining > 0:
+            blocks.extend(
+                figure_text.read_labels(
+                    Path(program),
+                    languages,
+                    pictures[number],
+                    read.figures[number],
+                    remaining,
+                )
+            )
     return blocks, kept
 
 
-def extract_pdf(file: Path, name: str, engine: Path, folder: Path) -> Extracted:
+def extract_pdf(
+    file: Path, name: str, engine: Path, folder: Path, figure_languages: str | None = None
+) -> Extracted:
     # The name is what the file goes by where it has no title of its own; the folder is
     # where the engine may write, and is the caller's to clear. The engine is given the file
     # with no page turned, with fonts that say how far their letters reach, and with plain
     # letters for those of the mathematical alphabets; the text layer is read from that file,
     # so that its words are the engine's. What the engine finds is placed on the pages as the
-    # file shows them, and the pictures of its figures are drawn from the file itself. A file
-    # in which nothing but figures is found holds no text to read.
+    # file shows them, and the pictures of its figures are drawn from the file itself. Labels
+    # read from figures count as readable text even on a page made entirely of pictures.
     upright = upright_file(file, folder / UPRIGHT_COPY)
     measured = measured_file(upright.file, folder / MEASURED_COPY)
     handed = plain_letters_file(measured, folder / PLAIN_COPY)
@@ -921,8 +939,8 @@ def extract_pdf(file: Path, name: str, engine: Path, folder: Path) -> Extracted:
     to_parse = FileToParse(file=handed, engine=engine, folder=folder)
     parsed = parsed_pages(to_parse, len(stored.pages))
     read = pdf_blocks(parsed, stored, upright.turned)
-    if not any(block.text for block in read.blocks):
-        raise UnreadableSource(f"no readable text in {name}")
     pictures = drawn_pictures(file, read.figures, folder / PICTURES_FOLDER)
-    blocks, kept = without_unpictured_figures(read, pictures)
+    blocks, kept = without_unpictured_figures(read, pictures, figure_languages)
+    if not any(block.text for block in blocks):
+        raise UnreadableSource(f"no readable text in {name}")
     return Extracted(title=document_title(stored.title, blocks, name), blocks=blocks, pictures=kept)

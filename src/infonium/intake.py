@@ -130,6 +130,7 @@ class Source(BaseModel):
 class Engines(BaseModel):
     # Where the programs and services that read sources are found: the browser renders a web
     # page that scripts build, and the speaker engine tells a recording's voices apart.
+    figure_languages: str | None = None
     pdf: Path
     recogniser: speech.Recogniser
     browser: Path
@@ -403,7 +404,11 @@ def readout_of(source: Source, directory: Path, engines: Engines) -> Readout:
         return Readout(
             extractor=pdf.EXTRACTOR,
             extracted=pdf.extract_pdf(
-                source.file, title_of(source.reference), engines.pdf, directory
+                source.file,
+                title_of(source.reference),
+                engines.pdf,
+                directory,
+                engines.figure_languages,
             ),
             file=source.file,
             media_type=source.media_type,

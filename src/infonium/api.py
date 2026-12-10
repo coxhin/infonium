@@ -383,6 +383,7 @@ def library_store() -> LibraryStore:
 def intake() -> Intake:
     engines = Engines(
         pdf=settings.pdf_engine,
+        figure_languages=settings.figure_languages,
         recogniser=Recogniser(
             base_url=settings.speech_base_url,
             api_key=settings.speech_api_key,
