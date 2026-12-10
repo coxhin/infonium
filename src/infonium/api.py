@@ -234,6 +234,7 @@ from infonium.subscriptions.subscription import (
 )
 from infonium.translation import Progress, TranslatedBlock
 from infonium.translator import TranslationNotAsked, TranslationStanding, Translator
+from infonium.wayback import ArchiveRefused, archive_address, verify_capture
 from infonium.words import InterfaceLanguage, Words
 
 JSON = "application/json"
@@ -712,6 +713,7 @@ class SpeakersView(BaseModel):
 class DocumentView(BaseModel):
     # The media type is that of the source kept beside the document, which says what a
     # reader can show of it: a page, the pages of a file, or a recording.
+    archive_url: str | None = None
     id: str
     media_type: MediaType
     blocks: list[Block]
@@ -1839,6 +1841,7 @@ def speakers_view(transaction: OwnerTransaction, document: Document) -> Speakers
 
 def document_view(transaction: OwnerTransaction, document: Document) -> DocumentView:
     return DocumentView(
+        archive_url=document.archive_url,
         id=document.id,
         media_type=document.media_type,
         blocks=document.blocks,
@@ -1935,6 +1938,42 @@ def download_book(item_id: str, owner: Owner, preferences: OwnerPreferences) -> 
             "Cache-Control": "private, no-store",
         },
     )
+
+
+class ArchiveCapture(BaseModel):
+    document: str
+    address: str = Field(max_length=8192)
+
+
+@app.post("/api/items/{item_id}/release", status_code=204, responses=NOT_IN_LIBRARY | NOT_HELD)
+def release_source(item_id: str, capture: ArchiveCapture, owner: Owner) -> Response:
+    store = library_store()
+    with store.read_transaction(owner) as transaction:
+        library = Library(transaction)
+        item = library.item(item_id)
+        document = library.holding(item_id).document
+    if document.id != capture.document:
+        return refusal(HTTPStatus.CONFLICT, "The current revision changed.")
+    try:
+        raw = archive_address(item.origin, document, capture.address)
+        if document.archive_url and document.archive_url != capture.address:
+            return refusal(HTTPStatus.CONFLICT, "The original already has a verified capture.")
+        if document.archive_url is None:
+            verify_capture(raw, document.snapshot, store.snapshot(document.snapshot).stat().st_size)
+    except OSError:
+        return refusal(HTTPStatus.CONFLICT, "The local file could not be checked.")
+    except ArchiveRefused as error:
+        return refusal(HTTPStatus.CONFLICT, str(error))
+    with intake().quiesced():
+        with store.write_transaction(owner) as transaction:
+            library = Library(transaction)
+            current = library.holding(item_id).document
+            if current.id != document.id or library.item(item_id).origin != item.origin:
+                return refusal(HTTPStatus.CONFLICT, "The current revision changed.")
+            if current.archive_url is None:
+                library.record_release(current, capture.address)
+        store.release_files({document.snapshot}, set())
+    return Response(status_code=HTTPStatus.NO_CONTENT)
 
 
 @app.get("/api/items/{item_id}/source", responses=NOT_IN_LIBRARY, response_class=FileResponse)
@@ -2143,7 +2182,7 @@ def framed_item_page(item_id: str, owner: str) -> FramedPage:
     with store.library(owner) as library:
         origin = library.item(item_id).origin
         document = library.holding(item_id).document
-    if document.media_type != HTML_MEDIA_TYPE:
+    if document.archive_url is not None or document.media_type != HTML_MEDIA_TYPE:
         raise NotInLibrary(f"item {item_id} was not read from a web page")
     return kept_pages().page(owner, document, origin, store.snapshot(document.snapshot))
 

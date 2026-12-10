@@ -447,6 +447,7 @@ BLOCKS_PATH = field_path((Document, "blocks"))
 SPEAKER_PATH = field_path((Paragraph, "speaker"))
 PICTURE_NAME_PATH = field_path((Figure, "picture"), (KeptPicture, "name"))
 document_snapshot = sqlalchemy.func.json_extract(document_table.c.body, SNAPSHOT_PATH)
+document_archive = sqlalchemy.func.json_extract(document_table.c.body, "$.archive_url")
 document_media_type = sqlalchemy.func.json_extract(document_table.c.body, MEDIA_TYPE_PATH)
 document_speakers = sqlalchemy.func.json_extract(document_table.c.body, SPEAKERS_PATH)
 arrival_snapshot = sqlalchemy.func.json_extract(
@@ -982,17 +983,28 @@ class Library:
             raise NotInLibrary(f"document {document_id} holds no picture {name}")
         return named[0]
 
+    def record_release(self, document: Document, archive_url: str | None) -> None:
+        self.connection.execute(
+            sqlalchemy.update(document_table)
+            .where(document_table.c.owner == self.owner, document_table.c.id == document.id)
+            .values(body=document.model_copy(update={"archive_url": archive_url}).model_dump_json())
+        )
+
     def kept_source(self, item_id: str) -> KeptSource:
         # The file of the item's source beside the document it holds, or, while it holds none,
         # the one its reading keeps as it arrived.
         reading = self.item(item_id).reading
         match reading:
             case Read(document=document_id):
-                snapshot, media_type = self.connection.execute(
-                    sqlalchemy.select(document_snapshot, document_media_type).where(
+                snapshot, media_type, archive = self.connection.execute(
+                    sqlalchemy.select(
+                        document_snapshot, document_media_type, document_archive
+                    ).where(
                         document_table.c.owner == self.owner, document_table.c.id == document_id
                     )
                 ).one()
+                if archive:
+                    raise NotInLibrary(f"item {item_id} released its source")
                 return KeptSource(snapshot=snapshot, media_type=media_type)
             case _:
                 arrival = arrival_of(reading)
@@ -1168,7 +1180,9 @@ class LibraryStore:
         # Its caller keeps every other change to the files and to what names them waiting
         # meanwhile.
         held = sqlalchemy.select(
-            sqlalchemy.exists().where(document_snapshot == arrival.snapshot)
+            sqlalchemy.exists().where(
+                document_snapshot == arrival.snapshot, document_archive.is_(None)
+            )
             | sqlalchemy.exists().where(arrival_snapshot == arrival.snapshot)
         )
         with self.engine.begin() as connection:
@@ -1190,7 +1204,7 @@ class LibraryStore:
                 connection.execute(
                     sqlalchemy.union(
                         sqlalchemy.select(document_snapshot).where(
-                            document_snapshot.in_(snapshots)
+                            document_snapshot.in_(snapshots), document_archive.is_(None)
                         ),
                         sqlalchemy.select(arrival_snapshot).where(arrival_snapshot.in_(snapshots)),
                     )

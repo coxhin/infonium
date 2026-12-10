@@ -1,5 +1,5 @@
 import { useId, useState, type ReactNode } from "react";
-import type { ItemEntry, MarkKind } from "./client";
+import { releaseSource, type ItemEntry, type MarkKind } from "./client";
 import { MOVE_TO_FOLDER } from "./commonwords";
 import type { Placer } from "./folders";
 import { MenuItem, Popup, type Opening } from "./menu";
@@ -99,6 +99,18 @@ export function ItemMenu({
     };
   }
 
+  function releaseOriginal(): void {
+    if (entry.reading.kind !== "read") return;
+    const address = window.prompt(say({
+      zh: "输入已保存此来源的 Wayback 存档地址。验证内容完全一致后，将释放本地原件并保留全文和笔记。",
+      en: "Enter a dated Wayback capture of this source. Once its bytes are verified, the local original will be released. Your text and notes will stay.",
+    }));
+    if (!address?.trim()) return;
+    releaseSource(entry.id, entry.reading.document, address.trim())
+      .then(() => window.location.reload())
+      .catch((error: unknown) => sayNotDone(notDone(error)));
+  }
+
   if (turned === "placing" && moving !== undefined) {
     return (
       <PlaceMenu
@@ -136,6 +148,12 @@ export function ItemMenu({
   const unmovable = moving?.unmovable;
   return (
     <Popup opening={opening} role="menu" label={say(ITEM_ACTIONS)(title)} onLeave={onLeave}>
+      {entry.reading.kind === "read" && entry.origin.kind !== "upload" &&
+        (entry.media === "web" || entry.media === "pdf") && (
+          <MenuItem onChoose={chosen(releaseOriginal)}>
+            {say({ zh: "验证存档并释放原件…", en: "Verify archive and release original…" })}
+          </MenuItem>
+        )}
       <div role="group" aria-label={say(MARKS)}>
         {(["later", "archive"] as const).map((mark) => (
           <MenuCheck

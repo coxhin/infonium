@@ -252,6 +252,11 @@ export function ReadItem({
         underBar={
           <>
             {head.trashBar}
+            {itemDocument.archive_url && (
+              <a href={itemDocument.archive_url} target="_blank" rel="noreferrer">
+                {say({ zh: "在 Wayback 查看已释放的原件", en: "Open the released original in Wayback" })}
+              </a>
+            )}
             <RevisionLines revising={revising} />
             {surface === "time" && (
               <Player
