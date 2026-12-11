@@ -14,7 +14,7 @@ class ArchiveRefused(Exception):
     pass
 
 
-def archive_address(origin: Origin, document: Document, archive: str) -> str:
+def releasable_source(origin: Origin, document: Document) -> str:
     if not isinstance(origin, (Link, Subscribed)):
         raise ArchiveRefused("A linked source is required.")
     audio = document.media_type.startswith("audio/") and not is_media_page(origin.url)
@@ -40,10 +40,15 @@ def archive_address(origin: Origin, document: Document, archive: str) -> str:
     else:
         if not address.is_global:
             raise ArchiveRefused("The source needs a public address.")
+    return origin.url
+
+
+def archive_address(origin: Origin, document: Document, archive: str) -> str:
+    source = releasable_source(origin, document)
     prefix = re.fullmatch(r"https://web\.archive\.org/web/([0-9]{14})/(.+)", archive)
-    if prefix is None or prefix[2] != origin.url:
+    if prefix is None or prefix[2] != source:
         raise ArchiveRefused("Use a dated Wayback capture of the exact source address.")
-    return f"https://web.archive.org/web/{prefix[1]}id_/{origin.url}"
+    return f"https://web.archive.org/web/{prefix[1]}id_/{source}"
 
 
 def verify_capture(raw: str, digest: str, size: int) -> None:

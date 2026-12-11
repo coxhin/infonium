@@ -143,7 +143,7 @@ export function ReadItem({
   const [length, setLength] = useState<number>();
   const [pages, setPages] = useState<number>();
   const lose = useLosing();
-  const head = useItemHead(entry);
+  const head = useItemHead(entry, itemDocument.id);
   const playFrom = useCallback((place: TimePlace) => setPlayed([place]), []);
 
   // The reader's highlights that stand in this document, for every view to draw, and the

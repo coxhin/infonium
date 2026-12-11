@@ -233,7 +233,7 @@ from infonium.subscriptions.subscription import (
 )
 from infonium.translation import Progress, TranslatedBlock
 from infonium.translator import TranslationNotAsked, TranslationStanding, Translator
-from infonium.wayback import ArchiveRefused, archive_address, verify_capture
+from infonium.wayback import ArchiveRefused, archive_address, releasable_source, verify_capture
 from infonium.words import InterfaceLanguage, Words
 
 JSON = "application/json"
@@ -1924,6 +1924,20 @@ class ArchiveCapture(BaseModel):
     address: str = Field(max_length=8192)
 
 
+@app.get("/api/items/{item_id}/release", responses=NOT_IN_LIBRARY)
+def can_release_source(item_id: str, document: str, owner: Owner) -> bool:
+    with library_store().read_transaction(owner) as transaction:
+        library = Library(transaction)
+        current = library.holding(item_id).document
+        if current.id != document or current.archive_url is not None:
+            return False
+        try:
+            releasable_source(library.item(item_id).origin, current)
+        except ArchiveRefused:
+            return False
+        return True
+
+
 @app.post("/api/items/{item_id}/release", status_code=204, responses=NOT_IN_LIBRARY | NOT_HELD)
 def release_source(item_id: str, capture: ArchiveCapture, owner: Owner) -> Response:
     store = library_store()
@@ -1935,8 +1949,11 @@ def release_source(item_id: str, capture: ArchiveCapture, owner: Owner) -> Respo
         return refusal(HTTPStatus.CONFLICT, "The current revision changed.")
     try:
         raw = archive_address(item.origin, document, capture.address)
-        if document.archive_url is None:
-            verify_capture(raw, document.snapshot, store.snapshot(document.snapshot).stat().st_size)
+        if document.archive_url is not None:
+            if document.archive_url == capture.address:
+                return Response(status_code=HTTPStatus.NO_CONTENT)
+            return refusal(HTTPStatus.CONFLICT, "The original already has a verified capture.")
+        verify_capture(raw, document.snapshot, store.snapshot(document.snapshot).stat().st_size)
     except OSError:
         return refusal(HTTPStatus.CONFLICT, "The local file could not be checked.")
     except ArchiveRefused as error:
