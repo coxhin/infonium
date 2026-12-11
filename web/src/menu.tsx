@@ -413,11 +413,13 @@ export function MenuItem({
   onChoose,
   checked,
   disabled,
+  focusOnOpen,
   children,
 }: {
   onChoose: () => void;
   checked?: boolean;
   disabled?: boolean;
+  focusOnOpen?: boolean;
   children: ReactNode;
 }) {
   return (
@@ -427,6 +429,7 @@ export function MenuItem({
       aria-checked={checked}
       aria-disabled={disabled}
       tabIndex={-1}
+      data-autofocus={focusOnOpen && !disabled ? "" : undefined}
       onClick={() => !disabled && onChoose()}
     >
       {children}

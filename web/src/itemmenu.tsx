@@ -95,7 +95,7 @@ export function ItemMenu({
   onLeave: (refocus: boolean) => void;
 }) {
   const say = useWords();
-  const [turned, setTurned] = useState<"placing" | "deleting" | "rereading">();
+  const [turned, setTurned] = useState<"placing" | "deleting" | "rereading" | "reread-cancelled">();
   const noteId = useId();
 
   function chosen(act: () => void): () => void {
@@ -152,17 +152,22 @@ export function ItemMenu({
     );
   }
   if (turned === "rereading" && reread?.underway === false) {
+    const backToReadAgain = () => setTurned("reread-cancelled");
     return (
       <ReadAgainQuestion
         opening={opening}
-        onLeave={(byKey) => (byKey ? setTurned(undefined) : onLeave(false))}
-        onCancel={() => setTurned(undefined)}
+        onLeave={(refocus) => (refocus ? backToReadAgain() : onLeave(false))}
+        onCancel={backToReadAgain}
         onConfirm={chosen(reread.start)}
       />
     );
   }
   const readAgain = reread !== undefined && (
-    <MenuItem disabled={reread.underway} onChoose={() => setTurned("rereading")}>
+    <MenuItem
+      disabled={reread.underway}
+      focusOnOpen={turned === "reread-cancelled"}
+      onChoose={() => setTurned("rereading")}
+    >
       {say(reread.underway ? READING_AGAIN : READ_AGAIN)}
     </MenuItem>
   );

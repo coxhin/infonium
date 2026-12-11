@@ -231,6 +231,22 @@ def the_reader_header_holds_the_display_choices(page: Page, base: str, item: str
     page.keyboard.press("Escape")
     expect(modes).to_have_text("原文")
 
+    # Leaving the confirmation returns to the menu item that asked it.
+    more.focus()
+    page.keyboard.press("Enter")
+    read_again = page.get_by_role("menuitem", name="重新读取", exact=True)
+    question = page.get_by_role("dialog", name="确认重新读取")
+    read_again.focus()
+    page.keyboard.press("Enter")
+    expect(question).to_be_visible()
+    page.keyboard.press("Escape")
+    expect(read_again).to_be_focused()
+    read_again.tap()
+    question.get_by_role("button", name="取消", exact=True).tap()
+    expect(read_again).to_be_focused()
+    page.keyboard.press("Escape")
+    expect(more).to_be_focused()
+
 
 def rises_over_the_tabs(page: Page) -> Locator:
     # The action sheet on show: over the strip at the window's foot where the bar of tabs stands,

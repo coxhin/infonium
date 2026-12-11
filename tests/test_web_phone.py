@@ -473,7 +473,7 @@ def chooses_until_none_is_left(page: Page, base: str, app: App) -> None:
     )
     expect(bar).to_be_hidden()
     expect(page.locator(".tab-bar")).to_be_visible()
-    expect(page.locator(".feeds-said")).to_have_text("已继续 2 个订阅。")
+    expect(page.locator(".feeds-main > .feeds-said")).to_have_text("已继续 2 个订阅。")
 
 
 @pytest.mark.webkit
