@@ -669,8 +669,12 @@ export function forgetLibraryConversation(): Promise<void> {
   return done(api.DELETE("/api/conversation"));
 }
 
-// Starts a new reading of the item's source; the document it holds stays until that has given
-// another.
+export function canReleaseSource(itemId: string, document: string): Promise<boolean> {
+  return settled(api.GET("/api/items/{item_id}/release", {
+    params: { path: { item_id: itemId }, query: { document } },
+  }));
+}
+
 export function releaseSource(itemId: string, document: string, address: string): Promise<void> {
   return done(api.POST("/api/items/{item_id}/release", {
     params: { path: { item_id: itemId } }, body: { document, address },

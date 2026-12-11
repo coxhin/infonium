@@ -36,6 +36,8 @@ def test_only_verified_archives_release_shared_files(
                 content = READER
             assert app.client.post(f"{path}/release", json=body).status_code == 204
             assert app.client.get(f"{path}/document").json()["archive_url"] == capture
+            eligibility = app.client.get(f"{path}/release", params={"document": document["id"]})
+            assert eligibility.json() is False
             assert app.client.get(f"{path}/source").status_code == 404
             if item == original:
                 assert app.client.get(f"/api/items/{other}/source").content == READER
@@ -109,3 +111,44 @@ def test_concurrent_release_keeps_the_first_verified_capture(
             resume.set()
         assert waiting.result(timeout=10) == expected
     assert app.client.get(f"{path}/document").json()["archive_url"] == first
+
+
+def test_menu_eligibility_and_rereading_during_verification(
+    app: App, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    item = app.read_page("editions", READER)
+    path = f"/api/items/{item}"
+    old = app.client.get(f"{path}/document").json()["id"]
+    capture = f"https://web.archive.org/web/20261211000000/{SITE}/page/editions"
+    release = f"{path}/release"
+    checked, resume = Event(), Event()
+    second = READER.replace(b"Reader", b"Changed")
+
+    def replay(request: httpx.Request) -> httpx.Response:
+        checked.set()
+        assert resume.wait(timeout=10)
+        return httpx.Response(200, content=READER)
+
+    assert app.client.get(release, params={"document": old}).json() is True
+    with (
+        httpx.Client(transport=httpx.MockTransport(replay)) as client,
+        ThreadPoolExecutor() as pool,
+    ):
+        monkeypatch.setattr(httpx, "stream", client.stream)
+        waiting = pool.submit(app.client.post, release, json={"document": old, "address": capture})
+        try:
+            assert checked.wait(timeout=10)
+            app.site.pages["editions"] = second
+            assert app.client.post(f"{path}/reading").status_code == 200
+            app.settled(item)
+        finally:
+            resume.set()
+        assert waiting.result(timeout=10).status_code == 409
+    assert app.client.get(release, params={"document": old}).json() is False
+    assert app.client.get(f"{path}/source").content == second
+    query = app.read("/reader?edition=2")
+    query_doc = app.client.get(f"/api/items/{query}/document").json()["id"]
+    assert (
+        app.client.get(f"/api/items/{query}/release", params={"document": query_doc}).json()
+        is False
+    )

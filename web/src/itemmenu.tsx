@@ -1,7 +1,8 @@
 import { useId, useState, type ReactNode } from "react";
-import { downloadOfflineBook, releaseSource, type ItemEntry, type MarkKind } from "./client";
+import { canReleaseSource, downloadOfflineBook, releaseSource, type ItemEntry, type MarkKind } from "./client";
 import { MOVE_TO_FOLDER } from "./commonwords";
 import type { Placer } from "./folders";
+import { useLoaded } from "./loading";
 import { MenuItem, Popup, type Opening } from "./menu";
 import { PlaceMenu } from "./placemenu";
 import {
@@ -80,12 +81,14 @@ export function ItemMenu({
   entry,
   title,
   moving,
+  shownDocument,
   onLeave,
 }: {
   opening: Opening;
   entry: ItemEntry;
   title: string;
   moving: Moving | undefined;
+  shownDocument?: string;
   onLeave: (refocus: boolean) => void;
 }) {
   const say = useWords();
@@ -99,14 +102,23 @@ export function ItemMenu({
     };
   }
 
+  const current = entry.reading.kind === "read" ? entry.reading.document : undefined;
+  const document = shownDocument ?? current;
+  const candidate = document === current && entry.trash === null && entry.origin.kind !== "upload"
+    ? document : undefined;
+  const release = useLoaded(
+    () => candidate ? canReleaseSource(entry.id, candidate) : Promise.resolve(false),
+    candidate ?? "",
+  );
+
   function releaseOriginal(): void {
-    if (entry.reading.kind !== "read") return;
+    if (!candidate || release.state !== "ready" || !release.value) return;
     const address = window.prompt(say({
       zh: "输入已保存此来源的 Wayback 存档地址。验证内容完全一致后，将释放本地原件并保留全文和笔记。",
       en: "Enter a dated Wayback capture of this source. Once its bytes are verified, the local original will be released. Your text and notes will stay.",
     }));
     if (!address?.trim()) return;
-    releaseSource(entry.id, entry.reading.document, address.trim())
+    releaseSource(entry.id, candidate, address.trim())
       .then(() => window.location.reload())
       .catch((error: unknown) => sayNotDone(notDone(error)));
   }
@@ -148,8 +160,7 @@ export function ItemMenu({
   const unmovable = moving?.unmovable;
   return (
     <Popup opening={opening} role="menu" label={say(ITEM_ACTIONS)(title)} onLeave={onLeave}>
-      {entry.reading.kind === "read" && entry.origin.kind !== "upload" &&
-        (entry.media === "web" || entry.media === "pdf" || entry.media === "recording") && (
+      {release.state === "ready" && release.value && (
           <MenuItem onChoose={chosen(releaseOriginal)}>
             {say({ zh: "验证存档并释放原件…", en: "Verify archive and release original…" })}
           </MenuItem>

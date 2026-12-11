@@ -25,9 +25,11 @@ const MORE_SIGN = "⋯";
 // says what was done, with 撤销, or why it was not.
 function MarkControls({
   entry,
+  shownDocument,
   more,
 }: {
   entry: ItemEntry;
+  shownDocument?: string;
   more: RefObject<HTMLButtonElement | null>;
 }) {
   const say = useWords();
@@ -77,6 +79,7 @@ function MarkControls({
         <ItemMenu
           opening={toggled.opening}
           entry={entry}
+          shownDocument={shownDocument}
           title={title}
           moving={undefined}
           onLeave={toggled.leave}
@@ -89,10 +92,10 @@ function MarkControls({
 // What the reader's head shows of the item open: the marks and ⋯ for its bar, and, of an item in
 // the trash, the bar that says so, to stand under it. An item restored there hands the keyboard
 // to ⋯.
-export function useItemHead(entry: ItemEntry): { controls: ReactNode; trashBar: ReactNode } {
+export function useItemHead(entry: ItemEntry, shownDocument?: string): { controls: ReactNode; trashBar: ReactNode } {
   const more = useRef<HTMLButtonElement>(null);
   return {
-    controls: <MarkControls entry={entry} more={more} />,
+    controls: <MarkControls entry={entry} shownDocument={shownDocument} more={more} />,
     trashBar:
       entry.trash === null ? undefined : (
         <TrashBar
