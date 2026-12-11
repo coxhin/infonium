@@ -1,0 +1,41 @@
+services:
+  recogniser:
+    restart: "no"
+    runtime: nvidia
+    command:
+      - /bin/bash
+      - /opt/infonium/run-on-demand
+      - /run/infonium-speech.lock
+      - uvicorn
+      - --factory
+      - speaches.main:create_app
+    environment:
+      NVIDIA_VISIBLE_DEVICES: "${SPEECH_GPU:-0}"
+      # Prefer the runtime's host driver to the image's CUDA compatibility driver.
+      LD_LIBRARY_PATH: /usr/lib/x86_64-linux-gnu:/usr/local/cuda/lib64
+      WHISPER__INFERENCE_DEVICE: cuda
+      # The supervisor owns the model's lifetime by stopping the whole container.
+      WHISPER__TTL: "-1"
+      HF_HUB_DISABLE_XET: "${HF_HUB_DISABLE_XET:-0}"
+    deploy:
+      resources:
+        reservations:
+          devices: !reset []
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8000/health"]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+    volumes:
+      - ./run-on-demand:/opt/infonium/run-on-demand:ro
+      - type: bind
+        source: "${INFONIUM_SPEECH_LOCK_FILE:?infonium-speech sets the lock file}"
+        target: /run/infonium-speech.lock
+        read_only: true
+        bind:
+          create_host_path: false
+
+volumes:
+  models:
+    name: infonium-speech_models
+    external: true

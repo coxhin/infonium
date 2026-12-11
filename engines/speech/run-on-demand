@@ -1,0 +1,18 @@
+#!/bin/bash
+# The supervisor owns the exclusive lock. Acquiring a shared lock means it has exited.
+set -eu
+lock_file=$1
+shift
+flock --shared "$lock_file" true &
+watcher=$!
+"$@" &
+recogniser=$!
+
+stop_children() {
+    # Leaving PID 1 also ends any worker that cannot handle TERM.
+    kill "$watcher" "$recogniser" 2>/dev/null || true
+}
+trap stop_children EXIT
+trap 'exit 143' TERM
+trap 'exit 130' INT
+wait -n "$watcher" "$recogniser"

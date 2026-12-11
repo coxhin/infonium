@@ -6,6 +6,7 @@ from collections.abc import Generator, Iterable, Iterator, Sequence
 from contextlib import closing
 from io import BytesIO
 from math import exp, inf, sumprod
+from pathlib import Path
 from typing import Annotated, Final, Self
 
 from openai import OpenAI
@@ -13,6 +14,7 @@ from pydantic import BaseModel, Field, SecretStr, model_validator
 
 from infonium.document import Seconds, UnreadableSource, has_words
 from infonium.recording import COMPLAINER, FFMPEG, AudioTrack, output_of
+from infonium.speech_service import held_speech
 from infonium.transcript import Transcript, Utterance
 
 EXTRACTOR = "speech/1"
@@ -58,6 +60,7 @@ class Recogniser(BaseModel):
     base_url: str
     api_key: SecretStr
     model: str
+    socket: Path | None = None
 
 
 class Piece(BaseModel):
@@ -232,6 +235,7 @@ def transcribe(audio: AudioTrack, recogniser: Recogniser, changes: Sequence[Seco
     # The connection to the recogniser and the decoder are ended with the reading, however
     # the reading ends.
     with (
+        held_speech(recogniser.socket),
         OpenAI(
             base_url=recogniser.base_url,
             api_key=recogniser.api_key.get_secret_value(),
