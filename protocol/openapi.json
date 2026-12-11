@@ -390,6 +390,46 @@
         "title": "Comment",
         "type": "object"
       },
+      "ConnectorItem": {
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "reader_url": {
+            "title": "Reader Url",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "pending",
+              "ready",
+              "failed"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          }
+        },
+        "required": [
+          "id",
+          "status",
+          "title",
+          "reader_url"
+        ],
+        "title": "ConnectorItem",
+        "type": "object"
+      },
       "Conversation": {
         "properties": {
           "turns": {
@@ -4712,6 +4752,12 @@
         ],
         "title": "WorkDigest",
         "type": "object"
+      }
+    },
+    "securitySchemes": {
+      "PluginBearer": {
+        "scheme": "bearer",
+        "type": "http"
       }
     }
   },
@@ -9435,6 +9481,243 @@
           }
         },
         "summary": "Place"
+      }
+    },
+    "/api/plugins/v1/items": {
+      "post": {
+        "description": "Submit a link using items:submit. Repeated submissions reuse its current reading.",
+        "operationId": "submit_plugin_item_api_plugins_v1_items_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LinkImport"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConnectorItem"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "A valid connector bearer token is required."
+          },
+          "403": {
+            "description": "The grant lacks the required scope or accounts are disabled."
+          },
+          "404": {
+            "description": "The requested item or overview is unavailable to this grant."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "description": "Eight connector imports are pending for this owner. Retry-After gives the delay in seconds."
+          }
+        },
+        "security": [
+          {
+            "PluginBearer": []
+          }
+        ],
+        "summary": "Submit Plugin Item",
+        "tags": [
+          "connector items"
+        ]
+      }
+    },
+    "/api/plugins/v1/items/{item_id}": {
+      "get": {
+        "description": "Read the status and browser link for a submission using items:read.",
+        "operationId": "read_plugin_item_api_plugins_v1_items__item_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "item_id",
+            "required": true,
+            "schema": {
+              "title": "Item Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConnectorItem"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "A valid connector bearer token is required."
+          },
+          "403": {
+            "description": "The grant lacks the required scope or accounts are disabled."
+          },
+          "404": {
+            "description": "The requested item or overview is unavailable to this grant."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "PluginBearer": []
+          }
+        ],
+        "summary": "Read Plugin Item",
+        "tags": [
+          "connector items"
+        ]
+      }
+    },
+    "/api/plugins/v1/items/{item_id}/digest": {
+      "get": {
+        "description": "Read the saved overview of the current revision using items:read.",
+        "operationId": "read_plugin_digest_api_plugins_v1_items__item_id__digest_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "item_id",
+            "required": true,
+            "schema": {
+              "title": "Item Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DigestView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "A valid connector bearer token is required."
+          },
+          "403": {
+            "description": "The grant lacks the required scope or accounts are disabled."
+          },
+          "404": {
+            "description": "The requested item or overview is unavailable to this grant."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "PluginBearer": []
+          }
+        ],
+        "summary": "Read Plugin Digest",
+        "tags": [
+          "connector items"
+        ]
+      },
+      "post": {
+        "description": "Ensure a cited overview using digests:write and the owner's reading preferences.",
+        "operationId": "write_plugin_digest_api_plugins_v1_items__item_id__digest_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "item_id",
+            "required": true,
+            "schema": {
+              "title": "Item Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DigestView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "A valid connector bearer token is required."
+          },
+          "403": {
+            "description": "The grant lacks the required scope or accounts are disabled."
+          },
+          "404": {
+            "description": "The requested item or overview is unavailable to this grant."
+          },
+          "409": {
+            "description": "The item has no readable revision or its revision changed."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "description": "The daily allowance or a concurrent writer limit was reached. Retry-After gives the delay in seconds."
+          },
+          "502": {
+            "description": "The model could not write an overview."
+          }
+        },
+        "security": [
+          {
+            "PluginBearer": []
+          }
+        ],
+        "summary": "Write Plugin Digest",
+        "tags": [
+          "connector items"
+        ]
       }
     },
     "/api/preferences": {

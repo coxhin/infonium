@@ -2,7 +2,7 @@ import shutil
 import sqlite3
 from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
-from datetime import datetime
+from datetime import UTC, datetime
 from enum import StrEnum
 from hashlib import file_digest, sha256
 from pathlib import Path
@@ -718,6 +718,17 @@ class Library:
         self.connection = transaction.connection
         self.owner = transaction.owner
 
+    def start_item(self, item_id: str, origin: Origin) -> Item:
+        earlier = self.sought(item_id)
+        item = Item(
+            id=item_id,
+            origin=origin,
+            added=earlier[0].added if earlier else datetime.now(UTC),
+            reading=reading_started(earlier[0].reading) if earlier else FIRST_READING,
+        )
+        self.keep_item(item)
+        return item
+
     def keep_item(self, item: Item) -> None:
         self.connection.execute(
             replacing_insert(
@@ -1017,6 +1028,16 @@ class Library:
                 if not arrival:
                     raise NotInLibrary(f"item {item_id} keeps no file of its source")
                 return arrival[0]
+
+    def kept_digest(self, document_id: str, style: DigestStyle) -> Digest | None:
+        body = self.connection.execute(
+            sqlalchemy.select(digest_table.c.body).where(
+                digest_table.c.owner == self.owner,
+                digest_table.c.document_id == document_id,
+                digest_table.c.style == style,
+            )
+        ).scalar_one_or_none()
+        return None if body is None else Digest.model_validate_json(body)
 
     def kept_digests(self, document_id: str) -> list[Digest]:
         # One of each style kept, in the order the styles are offered.
