@@ -18,6 +18,7 @@ from tests.pdf_engine_standin import PDF_DATA
 from tests.service import App, digest_reply, stand
 from tests.test_arrival import ARRIVAL, arrived_entry, held_until
 from tests.test_arrival import PDF as ARRIVING_PDF
+from tests.translation_standin import kept, long_paragraphs, translated_whole, translating
 
 # The views of an item in a browser (docs/reference.md, "What it reads"): the app, built as it is
 # served, against the service with its stand-ins. 文本 and 原件 share what scrolls the reader, the
@@ -120,11 +121,21 @@ def scrolled_to_the_middle(page: Page) -> float:
     return reader_top(page)
 
 
+def open_phone_display(page: Page, press: Callable[[float, float], None]) -> Locator:
+    # Press the sticky control where it stands. A locator click can scroll the reader to
+    # bring the control below its own scroll padding before pressing it.
+    opener = page.locator(".reading-head .display-control")
+    opener.wait_for()
+    box = opener.bounding_box()
+    assert box is not None, "the display control is not on show"
+    press(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+    return page.get_by_role("dialog", name="显示与翻译")
+
+
 def show(page: Page, view: str) -> None:
     size = page.viewport_size
     if size is not None and size["width"] <= 1024:
-        page.locator(".reading-head .display-control").click()
-        dialog = page.get_by_role("dialog", name="显示与翻译")
+        dialog = open_phone_display(page, page.mouse.click)
         tab = dialog.get_by_role("tab", name=view, exact=True)
         tab.click()
         expect(tab).to_have_attribute("aria-selected", "true")
@@ -320,6 +331,63 @@ def test_in_safaris_engine_each_view_comes_back_where_it_was_left(
     essay, pdf = essay_with_a_highlight(app), read_pdf(app, standin_pdf_engine)
     with listening(app_and_service(built), APP_PORT) as base:
         keeps_every_place(webkit, base, essay, pdf)
+
+
+def back_and_forth_through_a_shorter_translation(page: Page, base: str, item: str) -> None:
+    page.goto(f"{base}/#/items/{item}")
+    source = page.locator('[data-block="32"]')
+    translated = page.locator('[data-translation="32"]')
+    source.wait_for()
+    offset = """(block) => block.getBoundingClientRect().top
+      - document.querySelector('.reading-head').getBoundingClientRect().bottom"""
+    page.evaluate(SCROLL_READER, reader_top(page) + source.evaluate(offset) - 10)
+    left = source.evaluate(offset)
+    assert same(left, 10), "the reader did not start at the chosen paragraph"
+    opener = page.locator(".reading-head .display-control")
+    for mode, block in (("译文", translated), ("原文", source)):
+        dialog = open_phone_display(page, page.touchscreen.tap)
+        dialog.get_by_role("button", name=mode, exact=True).tap()
+        block.wait_for()
+        expect(opener).to_have_text(mode)
+        page.keyboard.press("Escape")
+        expect(dialog).to_be_hidden()
+        expect(opener).to_be_focused()
+        assert abs(block.evaluate(offset) - left) <= 2, f"{mode} moved the chosen paragraph"
+
+
+@pytest.fixture
+def essay_with_a_shorter_translation(app: App) -> str:
+    item = kept(app, long_paragraphs(64)).item_id
+    app.model.reset(translating(lambda passage: "短一些的译文。"))
+    translated_whole(app, item)
+    return item
+
+
+@pytest.mark.chrome
+@pytest.mark.enable_socket
+def test_in_chrome_a_phone_keeps_its_place_through_a_shorter_translation(
+    built: Path, chrome: Path, essay_with_a_shorter_translation: str
+) -> None:
+    with listening(app_and_service(built), APP_PORT) as base, sync_playwright() as playwright:
+        browser = playwright.chromium.launch(executable_path=chrome, chromium_sandbox=True)
+        try:
+            page = browser.new_page(viewport=PHONE, is_mobile=True, has_touch=True)
+            back_and_forth_through_a_shorter_translation(
+                page, base, essay_with_a_shorter_translation
+            )
+        finally:
+            browser.close()
+
+
+@pytest.mark.webkit
+@pytest.mark.enable_socket
+def test_in_safaris_engine_a_phone_keeps_its_place_through_a_shorter_translation(
+    built: Path, webkit: Browser, essay_with_a_shorter_translation: str
+) -> None:
+    with listening(app_and_service(built), APP_PORT) as base:
+        page = webkit.new_page(viewport=PHONE, is_mobile=True, has_touch=True)
+        back_and_forth_through_a_shorter_translation(page, base, essay_with_a_shorter_translation)
+        page.close()
 
 
 def at(path: str) -> Callable[[str], bool]:

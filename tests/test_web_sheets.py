@@ -16,13 +16,15 @@ from tests.built_app import app_and_service, built_into, listening
 from tests.notebook import passage
 from tests.service import OVERVIEW, App
 from tests.test_notes import note_draft, notes, written
+from tests.translation_standin import translated_whole, translating
 
 # The sheets of one column in a browser (docs/reference.md, "The phone's sheets"): the app, built
 # as it is served, against the service with its stand-ins, in WebKit as an iPhone 15 Pro. The column
 # beside the reader is a sheet at the window's foot: dragging its handle opens it at half height,
 # another drag takes it to full height and another collapses it to its handle, and a
 # citation pressed in the digest at full height brings it down to half, the passage glowing in view
-# above it. A row's ⋯ rises as an action sheet over where the phone's bar of tabs stands, which
+# above it. Changing the language after scrolling away keeps the reader where they moved. A row's
+# ⋯ rises as an action sheet over where the phone's bar of tabs stands, which
 # 取消 and Escape close, the keyboard back on the ⋯; deleting a note is asked in an action sheet
 # too, with the keyboard on 取消: 取消 and the dimmed page send nothing, a second press made where
 # the first asked the question answers nothing while it rises, and 删除 pressed once it has risen
@@ -187,6 +189,10 @@ def a_citation_brings_the_passage_above_the_sheet(page: Page) -> None:
     side = page.locator("aside.side")
     side.get_by_role("button", name="阅读工具", exact=True).tap()
     settled(page, "half")
+    points_at_the_far_paragraph(page, side)
+
+
+def points_at_the_far_paragraph(page: Page, side: Locator) -> None:
     side.locator(".sheet-handle").focus()
     page.keyboard.press("ArrowUp")
     settled(page, "full")
@@ -201,6 +207,28 @@ def a_citation_brings_the_passage_above_the_sheet(page: Page) -> None:
         f"the passage glows at {glowing}, not between the reader's head and the sheet at "
         f"{sheet['y']}"
     )
+
+
+def changing_language_keeps_the_readers_place(page: Page) -> None:
+    # With the sheet still at half height after a citation, scroll elsewhere and keep reading.
+    side = page.locator("aside.side")
+    paragraph = page.locator("main p[data-block]", has_text="Paragraph 5 of")
+    paragraph.evaluate("(block) => scrollTo(0, scrollY + block.getBoundingClientRect().top - 150)")
+    before = box(paragraph)["y"]
+    assert abs(before - 150) <= 1
+
+    opener = page.locator(".reading-head .display-control")
+    control = box(opener)
+    page.touchscreen.tap(control["x"] + control["width"] / 2, control["y"] + control["height"] / 2)
+    dialog = page.get_by_role("dialog", name="显示与翻译")
+    dialog.get_by_role("button", name="对照", exact=True).tap()
+    expect(page.locator("main .status-line")).to_contain_text("已译完")
+    page.keyboard.press("Escape")
+    expect(dialog).to_be_hidden()
+    expect(opener).to_be_focused()
+    settled(page, "half")
+    assert abs(box(paragraph)["y"] - before) <= 1, "changing language returned to the old citation"
+    points_at_the_far_paragraph(page, side)
 
 
 def the_reader_header_holds_the_display_choices(page: Page, base: str, item: str) -> None:
@@ -368,6 +396,8 @@ def test_in_safaris_engine_on_a_phone_the_sheet_moves_and_menus_and_questions_ri
     app: App, built: Path
 ) -> None:
     item, note = read_essay(app)
+    app.model.reset(translating())
+    translated_whole(app, item)
     with listening(app_and_service(built), APP_PORT) as base, sync_playwright() as playwright:
         engine = playwright.webkit
         if not Path(engine.executable_path).exists():
@@ -377,6 +407,9 @@ def test_in_safaris_engine_on_a_phone_the_sheet_moves_and_menus_and_questions_ri
             page = browser.new_context(**playwright.devices[DEVICE]).new_page()
             opens_and_moves_the_sheet(page, base, item)
             a_citation_brings_the_passage_above_the_sheet(page)
+            changing_language_keeps_the_readers_place(page)
+            page.locator(".reading-head .display-control").press("Enter")
+            page.get_by_role("dialog", name="显示与翻译").get_by_role("button", name="原文").tap()
             the_reader_header_holds_the_display_choices(page, base, item)
             a_rows_menu_rises(page, base)
             deleting_a_note_rises(page, base, app, note)

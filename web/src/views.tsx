@@ -9,6 +9,7 @@ import { Reader, showPassage, usePassageKept, type Playing } from "./reader";
 import type { Setting } from "./setting";
 import type { TranslationState } from "./translation";
 import { WebpageView } from "./webpage";
+import { isOneColumn } from "./windowwidth";
 import type { Words } from "./words";
 import type { ZoomKind } from "./zoom";
 
@@ -61,7 +62,8 @@ export type View = {
 // there while the translation arrives around it; where only the translation is asked for, it is
 // shown again once its blocks' translation stands in place of their source, which it was shown in
 // while the translation was on its way: it glows there, but is not brought into view again, for
-// the reader may have scrolled away from it meanwhile.
+// the reader may have scrolled away from it meanwhile. In one column the display choices keep
+// the paragraph the reader was at when changing language, while the passage glows in its new words.
 type ShownFor = { pointed: Pointed | undefined; onShow: boolean; setting: Setting };
 
 function TextView({
@@ -85,15 +87,15 @@ function TextView({
   const shownBefore = useRef<ShownFor>(undefined);
   useEffect(() => {
     const before = shownBefore.current;
-    const arrived =
-      before !== undefined &&
-      before.pointed === pointed &&
-      before.onShow === onShow &&
-      before.setting === setting;
+    const bring =
+      before === undefined ||
+      before.pointed !== pointed ||
+      before.onShow !== onShow ||
+      (!isOneColumn() && before.setting !== setting);
     shownBefore.current = { pointed, onShow, setting };
     if (onShow && pointed !== undefined) {
       try {
-        showPassage(pointed.anchors, !arrived);
+        showPassage(pointed.anchors, bring);
         remember();
       } catch (error) {
         onLost(reasonOf(error));
