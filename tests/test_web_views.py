@@ -1,11 +1,12 @@
 import json
+import threading
 from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
 
 import pytest
-from playwright.sync_api import Browser, Frame, Locator, Page, ViewportSize, sync_playwright
+from playwright.sync_api import Browser, Frame, Locator, Page, ViewportSize, expect, sync_playwright
 from pydantic import BaseModel
 
 from tests.built_app import app_and_service, built_into, listening
@@ -488,8 +489,13 @@ def test_switching_pdf_works_points_to_the_original_page(
             page.locator(".digest .citation").first.wait_for()
             assert assessments == 1
             identify.click()
-            works_view.get_by_role("combobox").select_option(label="Night train")
+            choose = works_view.get_by_role("combobox")
+            choose.select_option(label="Night train")
+            show(page, TEXT)
             works_view.get_by_role("button", name="查看篇目原文").click()
+            expect(page.get_by_role("tab", name=ORIGINAL, exact=True)).to_have_attribute(
+                "aria-selected", "true"
+            )
             page.locator("main .page:not([hidden])[data-page='2'] .page-box").first.wait_for()
             draft = {
                 "sections": [
@@ -507,9 +513,18 @@ def test_switching_pdf_works_points_to_the_original_page(
                     }
                 ]
             }
-            app.model.reset(lambda asked: Reply(pieces=[json.dumps(draft)]))
-            works_view.get_by_role("button", name="生成本篇摘要").click()
+            gate = threading.Event()
+            app.model.reset(lambda asked: Reply(pieces=[json.dumps(draft)], gate=gate))
+            try:
+                works_view.get_by_role("button", name="生成本篇摘要").click()
+                choose.select_option(label="Survey")
+                expect(works_view.get_by_role("button", name="生成本篇摘要")).to_be_enabled()
+                choose.select_option(label="Night train")
+                expect(works_view.get_by_role("button", name="处理中…")).to_be_disabled()
+            finally:
+                gate.set()
             works_view.locator(".citation").click()
+            assert len(app.model.asked()) == 1
             page.locator("main .page:not([hidden])[data-page='3'] .page-box").first.wait_for()
             works_view.get_by_role("combobox").select_option(label="Survey")
             works_view.get_by_role("button", name="查看篇目原文").click()

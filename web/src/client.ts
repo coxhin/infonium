@@ -484,10 +484,21 @@ export function readWorkDigest(documentId: string, start: number): Promise<WorkD
   }));
 }
 
+const pendingWorkDigests = new Map<string, Promise<WorkDigest>>();
+
+export function pendingWorkDigest(documentId: string, start: number): Promise<WorkDigest> | undefined {
+  return pendingWorkDigests.get(`${documentId}/${start}`);
+}
+
 export function writeWorkDigest(documentId: string, start: number, model?: string): Promise<WorkDigest> {
-  return settled(api.POST("/api/documents/{document_id}/works/{start}/digest", {
+  const pending = pendingWorkDigest(documentId, start);
+  if (pending) return pending;
+  const key = `${documentId}/${start}`;
+  const writing = settled(api.POST("/api/documents/{document_id}/works/{start}/digest", {
     params: { path: { document_id: documentId, start }, query: chosen(model) },
-  }));
+  })).finally(() => pendingWorkDigests.delete(key));
+  pendingWorkDigests.set(key, writing);
+  return writing;
 }
 
 // How many items one request about flashes names: so many ids keep a GET's first line short,

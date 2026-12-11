@@ -19,7 +19,7 @@ import "./citing.css";
 
 // How citations reach the source: showing a passage there, by its anchors, which fails at once
 // when the source does not hold it, and taking the passage off show again.
-export type Pointer = { show: (anchors: Anchors) => void; hide: () => void };
+export type Pointer = { show: (anchors: Anchors, view?: "pages") => void; hide: () => void };
 
 // Said while the service is asked where a passage of another revision stands now.
 const ASKING: Words = {
@@ -133,7 +133,7 @@ const NOWHERE: Pointing = { state: "nowhere" };
 // passage of the document on show is shown in it; a passage of another revision of the item is
 // shown where it stands in the document the item holds now, once the service has said where.
 export type Citing = {
-  point: (anchors: Anchors) => void;
+  point: (anchors: Anchors, view?: "pages") => void;
   // The passage is shown by opening its item at it; it is pressed once the item's reader is
   // on show and shows it.
   awaitOpening: (anchors: Anchors, itemId: string) => void;
@@ -253,9 +253,9 @@ export function useCiting(
     setPointing(next);
   }
 
-  function show(anchors: Anchors, at: Anchors, said: Words | undefined) {
+  function show(anchors: Anchors, at: Anchors, said: Words | undefined, view?: "pages") {
     try {
-      pointer.show(at);
+      pointer.show(at, view);
       settle({ state: "shown", anchors, said, item: selected, life });
     } catch (error) {
       pointer.hide();
@@ -347,10 +347,10 @@ export function useCiting(
     });
   }
 
-  function point(anchors: Anchors) {
+  function point(anchors: Anchors, view?: "pages") {
     const documentId = anchors[0].document_id;
     if (seat === undefined || documentId === seat.documentId) {
-      show(anchors, anchors, undefined);
+      show(anchors, anchors, undefined, view);
     } else if (documentId === seat.holding) {
       returnTo(seat, anchors, { at: anchors, said: undefined });
     } else {

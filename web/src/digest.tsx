@@ -5,6 +5,7 @@ import {
   digestWritings,
   readCollection,
   readWorkDigest,
+  pendingWorkDigest,
   writeWorkDigest,
   type Collection,
   type WorkDigest,
@@ -664,25 +665,27 @@ function OneWork({ itemId, documentId, model, citing, work }: WorkPanelProps & {
   const appearing = useComingIn(NUMBERS_APPEARING);
   const loaded = useLoaded(() => readWorkDigest(documentId, work.first), documentId);
   const [written, setWritten] = useState<WorkDigest>();
-  const [busy, setBusy] = useState(false);
+  const [writing, setWriting] = useState(() => pendingWorkDigest(documentId, work.first));
   const [failure, setFailure] = useState<string>();
   const digest = written ?? (loaded.state === "ready" ? loaded.value : null);
+  useEffect(() => {
+    if (!writing) return;
+    writing.then(setWritten, (error: unknown) => setFailure(reasonOf(error)))
+      .finally(() => setWriting(undefined));
+  }, [writing]);
   function write() {
-    setBusy(true);
     setFailure(undefined);
-    writeWorkDigest(documentId, work.first, model)
-      .then(setWritten, (error: unknown) => setFailure(reasonOf(error)))
-      .finally(() => setBusy(false));
+    setWriting(writeWorkDigest(documentId, work.first, model));
   }
   return (
     <section>
-      <button onClick={() => citing.point([work.opening])}>{say(OPEN_WORK)}</button>
+      <button onClick={() => citing.point([work.opening], "pages")}>{say(OPEN_WORK)}</button>
       {work.first_page != null && work.last_page != null && (
         <span> {say(PAGES)(work.first_page + 1, work.last_page + 1)}</span>
       )}
       <button onClick={() => citing.point([work.evidence])}>{say(EVIDENCE)}</button>
-      <button disabled={busy || loaded.state === "loading"} onClick={write}>
-        {say(busy ? WORKING : digest ? WRITE_AGAIN : DIGEST_WORK)}
+      <button disabled={!!writing || loaded.state === "loading"} onClick={write}>
+        {say(writing ? WORKING : digest ? WRITE_AGAIN : DIGEST_WORK)}
       </button>
       {(failure || loaded.state === "failed") && <p className="status failed">
         {failure ?? (loaded.state === "failed" ? loaded.reason : "")}

@@ -166,11 +166,14 @@ export function ReadItem({
   );
 
   const pointer: Pointer = {
-    show(anchors) {
+    show(anchors, view) {
       // Refuses at once a passage that the document does not hold. Each view works out where
       // the passage lies in what it shows, and brings it into view there; the recording,
       // which is not a view, plays from it.
       anchors.forEach((anchor) => checkAnchor(itemDocument, anchor));
+      if (view && views.some((offered) => offered.name === view)) {
+        showView(view);
+      }
       setPointed({ anchors });
       setPlayed(timePlaces(anchors.flatMap((anchor) => placesOf(itemDocument.blocks, anchor))));
     },

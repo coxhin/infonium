@@ -1,11 +1,13 @@
 import json
 from datetime import UTC, datetime
+from itertools import pairwise
 
 import pytest
 
 from infonium.document import PDF_MEDIA_TYPE, PagePlace, Paragraph, document_of
 from infonium.library import LOCAL_OWNER, Read
-from tests.model_standin import Reply
+from infonium.pdf_collection import OUTLINE_BYTES
+from tests.model_standin import Asked, Reply
 from tests.service import App, as_owner, keep_sources, numbered_blocks_asked
 
 
@@ -174,3 +176,87 @@ def test_invalid_ranges_can_be_assessed_again(app: App) -> None:
     assert app.client.get(path).json() is None
     app.model.reset(lambda asked: Reply(pieces=['{"works": []}']))
     assert app.client.post(path).json() == {"works": []}
+
+
+@pytest.mark.parametrize(
+    "endings",
+    [
+        ("Reprinted from the May bulletin by Mo.", "Signed independently by Jo."),
+        ("上章推得下章所需结论。", "本章完成前章的论证。"),
+    ],
+)
+def test_short_sources_show_complete_openings_and_closings(
+    app: App, endings: tuple[str, str]
+) -> None:
+    texts = ["Observation", *(("水位 readings. " * 150) + end for end in endings)]
+    document = pdf_revision(app, texts)
+    app.model.reset(lambda _: Reply(pieces=['{"works": []}']))
+    assert app.client.post(f"/api/documents/{document}/collection").status_code == 200
+    [request] = app.model.asked()
+    prompt = next(text for role, text in request.messages() if role == "user")
+    assert [json.loads(row)[4] for row in prompt.splitlines()] == texts
+
+
+def test_long_source_carries_full_passages_and_adjacent_evidence_to_global_assessment(
+    app: App,
+) -> None:
+    # One unbroken passage outgrows a request even without whitespace or a page break.
+    # The identifying lines belong to different original blocks from the titles.
+    signatures = ["署名・雨", "تحرير نور"]
+    texts = [
+        "編者序",
+        "雨の日",
+        "潮" * 66000 + signatures[0],
+        "夜の記録",
+        ('水位\n"💧"' * 8000) + signatures[1],
+    ]
+    document = pdf_revision(app, texts)
+    chunks: list[list[tuple[int, int, str]]] = []
+    global_evidence: list[str] = []
+    note_merges = 0
+
+    def answer(request: Asked) -> Reply:
+        nonlocal note_merges
+        messages = request.messages()
+        prompt = next(text for role, text in messages if role == "user")
+        assert len(prompt.encode()) <= OUTLINE_BYTES
+        if any("Identify independently readable" in text for _, text in messages):
+            global_evidence.extend(prompt.splitlines())
+            works = [
+                dict(first=n, last=n + 1, title=texts[n], evidence_block=n + 1, evidence_quote=sig)
+                for n, sig in zip((1, 3), signatures, strict=True)
+            ]
+            return Reply(pieces=[json.dumps({"works": works})])
+        if not prompt.startswith("["):
+            note_merges += 1
+            notes = [line for line in prompt.splitlines() if ": " in line]
+            return Reply(pieces=[json.dumps({"notes": "\n".join(notes) or "Continuation"})])
+        rows = [json.loads(row) for row in prompt.splitlines()]
+        chunks.append([(number, start, text) for number, _, _, _, text, start in rows])
+        # The stand-in can carry forward only evidence seen in this excerpt.
+        notes = [
+            f"{number}: {phrase}"
+            for number, _, _, _, text, _ in rows
+            for phrase in [texts[1], texts[3], *signatures]
+            if phrase in text
+        ]
+        return Reply(pieces=[json.dumps({"notes": "\n".join([*notes, "續" * 2850])})])
+
+    app.model.reset(answer)
+    response = app.client.post(f"/api/documents/{document}/collection")
+    assert response.status_code == 200, response.text
+    assert [work["evidence"]["block_number"] for work in response.json()["works"]] == [2, 4]
+    assert set(global_evidence) >= {
+        f"1: {texts[1]}",
+        f"2: {signatures[0]}",
+        f"3: {texts[3]}",
+        f"4: {signatures[1]}",
+    }
+    assert note_merges > 0
+    assert len(chunks) > 2
+    for earlier, later in pairwise(chunks):
+        assert earlier[-1] in later
+    for n, original in enumerate(texts):
+        fragments = {offset: text for batch in chunks for num, offset, text in batch if num == n}
+        assert "".join(fragments[k] for k in sorted(fragments)) == original
+        assert all(original[k : k + len(text)] == text for k, text in fragments.items())

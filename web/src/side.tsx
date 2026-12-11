@@ -82,11 +82,11 @@ export function useSeating(): {
   );
   const pointer = useMemo<Pointer>(
     () => ({
-      show(anchors) {
+      show(anchors, view) {
         if (current.current === undefined) {
           throw new Error(wordsNow(NOT_ON_SHOW));
         }
-        current.current.show(anchors);
+        current.current.show(anchors, view);
       },
       hide() {
         current.current?.hide();
@@ -183,9 +183,9 @@ const ITEM_HEADING = "main .reader :is(h1, h2, h3, h4, h5, h6)";
 function citingAbove(citing: Citing, sheet: Sheet): Citing {
   return {
     ...citing,
-    point(anchors) {
+    point(anchors, view) {
       sheet.lower();
-      citing.point(anchors);
+      citing.point(anchors, view);
     },
     awaitOpening(anchors, itemId) {
       sheet.lower();
