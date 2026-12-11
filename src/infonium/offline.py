@@ -1,8 +1,15 @@
 """A script-free reading copy of the current revision and its saved annotations."""
 
-import re
 from base64 import b64encode
+from collections.abc import Sequence
 from html import escape
+from ipaddress import IPv6Address, ip_address
+
+from ada_url import URL, HostType
+from markdown_it import MarkdownIt
+from markdown_it.renderer import RendererHTML
+from markdown_it.token import Token
+from markdown_it.utils import EnvType, OptionsDict
 
 from infonium.anchor import Anchor
 from infonium.document import Figure, Heading
@@ -11,6 +18,48 @@ from infonium.library import Library, LibraryStore, OwnerTransaction
 from infonium.note import Notes
 from infonium.passage import Found
 from infonium.shelf import TranslationShelf
+
+
+def web_link(address: str) -> bool:
+    # Match the editor's web links. A local file gives relative addresses a different meaning,
+    # and a link to this machine may open another service with the reader's cookies.
+    try:
+        url = URL(address)
+    except ValueError:
+        return False
+    if url.protocol not in {"http:", "https:"}:
+        return False
+    host = url.hostname.removesuffix(".")
+    if url.host_type == HostType.DEFAULT:
+        return "." in host and not host.endswith((".localhost", ".local"))
+    number = ip_address(host.strip("[]"))
+    if isinstance(number, IPv6Address) and number.ipv4_mapped:
+        number = number.ipv4_mapped
+    return not (number.is_loopback or number.is_unspecified)
+
+
+class NoteRenderer(RendererHTML):
+    def link_open(
+        self, tokens: Sequence[Token], idx: int, options: OptionsDict, env: EnvType
+    ) -> str:
+        token = tokens[idx]
+        address = str(token.attrs["href"])
+        if address in env["passages"]:
+            token.attrSet("href", env["passages"][address])
+        elif web_link(address):
+            token.attrSet("rel", "noreferrer noopener")
+            token.attrSet("target", "_blank")
+        else:
+            # Keep the label of a passage missing from this note, or of a non-web destination.
+            del token.attrs["href"]
+        return self.renderToken(tokens, idx, options, env)
+
+    def image(self, tokens: Sequence[Token], idx: int, options: OptionsDict, env: EnvType) -> str:
+        # A note can name a remote image. Read its description without fetching it.
+        return escape(self.renderInlineAsText(tokens[idx].children, options, env))
+
+
+NOTE_MARKDOWN = MarkdownIt("default", {"html": False, "tasklists": True}, renderer_cls=NoteRenderer)
 
 
 def citation(anchor: Anchor, document_id: str) -> str:
@@ -44,6 +93,7 @@ def offline_book(
         f"<title>{title}</title><style>body{{max-width:72ch;margin:2rem auto;padding:0 1rem;"
         "font:1.1rem/1.6 system-ui;overflow-wrap:anywhere}p,blockquote{white-space:pre-wrap}"
         "img{max-width:100%}blockquote{border-inline-start:.2em solid #aaa;padding:0 1em}"
+        "article p,article blockquote{white-space:normal}pre{white-space:pre-wrap}"
         ":target{outline:2px solid #888}</style>",
         f"<h1>{title}</h1>",
     ]
@@ -87,18 +137,12 @@ def offline_book(
     for listing in notes.citing(item_id):
         note = notes.shown(listing.id)
         out.append(f"<h2>{escape(note.text.title)}</h2>")
-        links = {link.note_passage.id for link in note.passages}
-        markdown = note.text.markdown
-        body = []
-        position = 0
-        for match in re.finditer(r"\[([^\]\n]*)\]\(passage:([a-z0-9]{1,32})\)", markdown):
-            if match[2] in links:
-                body.append(escape(markdown[position : match.start()]))
-                fragment = f"n{escape(note.text.id)}-{match[2]}"
-                body.append(f'<a href="#{fragment}">{escape(match[1])}</a>')
-                position = match.end()
-        body.append(escape(markdown[position:]))
-        out.append(f"<p>{''.join(body)}</p>")
+        passages = {
+            f"passage:{link.note_passage.id}": f"#n{note.text.id}-{link.note_passage.id}"
+            for link in note.passages
+        }
+        body = NOTE_MARKDOWN.render(note.text.markdown, {"passages": passages})
+        out.append(f"<article>{body}</article>")
         for link in note.passages:
             out.append(f'<blockquote id="n{escape(note.text.id)}-{link.note_passage.id}">')
             standing = link.marked.standing
