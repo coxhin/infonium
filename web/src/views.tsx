@@ -1,5 +1,5 @@
 import { useEffect, useRef, type ReactNode } from "react";
-import type { Anchors, ItemDocument, ItemEntry } from "./client";
+import type { Anchors, ItemDocument, ItemEntry, PagePlace } from "./client";
 import { ORIGINAL } from "./commonwords";
 import { itemTitle } from "./entry";
 import { reasonOf } from "./loading";
@@ -36,6 +36,8 @@ export type ViewContext = {
   pointed: Pointed | undefined;
   marking: Marking;
   playing: Playing | undefined;
+  figurePlace?: PagePlace;
+  onShowFigure: (place: PagePlace) => void;
   onShow: boolean;
   onLost: (reason: string) => void;
   // How many pages there are, once the view that shows them knows.
@@ -73,6 +75,7 @@ function TextView({
   playing,
   onShow,
   onLost,
+  onShowFigure,
 }: ViewContext) {
   const remember = usePassageKept(pointed?.anchors[0], onShow, setting);
   const inTranslation =
@@ -108,6 +111,7 @@ function TextView({
       pointed={pointed?.anchors}
       marking={marking}
       playing={playing}
+      onShowFigure={onShowFigure}
       onShow={onShow}
     />
   );

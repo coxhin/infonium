@@ -927,6 +927,11 @@ def without_unpictured_figures(
                     remaining,
                 )
             )
+    if kept and not any(block.text for block in blocks):
+        # A picture can lead back to the original even when no words were recognised.
+        # Mark its box with an empty text range so there is nothing to quote or translate.
+        for number, picture in zip(sorted(pictures), kept, strict=True):
+            blocks[picture.block].places = [placed(read.figures[number], 0, 0)]
     return blocks, kept
 
 
@@ -999,6 +1004,6 @@ def extract_pdf(
     read = read_windows(file, count, engine, folder)
     pictures = drawn_pictures(file, read.figures, folder / PICTURES_FOLDER)
     blocks, kept = without_unpictured_figures(read, pictures, figure_languages)
-    if not any(block.text for block in blocks):
-        raise UnreadableSource(f"no readable text in {name}")
+    if not kept and not any(block.text for block in blocks):
+        raise UnreadableSource(f"no readable text or pictures in {name}")
     return Extracted(title=document_title(title, blocks, name), blocks=blocks, pictures=kept)

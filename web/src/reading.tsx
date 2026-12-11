@@ -1,5 +1,5 @@
 import { useCallback, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { sourceLink, type ItemDocument, type ItemEntry, type TimePlace } from "./client";
+import { sourceLink, type ItemDocument, type ItemEntry, type PagePlace, type TimePlace } from "./client";
 import { CitedBy } from "./citedby";
 import type { Pointer } from "./citing";
 import { DisplayControl } from "./display";
@@ -112,7 +112,9 @@ export function ReadItem({
   // scrolled it, read before it is hidden.
   const shownPanel = useRef<HTMLDivElement>(null);
   const leftAt = useRef(new Map<ViewName, number>());
+  const [figurePlace, setFigurePlace] = useState<PagePlace>();
   function showView(name: ViewName) {
+    setFigurePlace(undefined);
     if (shown !== undefined && name !== shown.name && shownPanel.current !== null) {
       leftAt.current.set(shown.name, scrollerAround(shownPanel.current).scrollTop);
     }
@@ -174,6 +176,7 @@ export function ReadItem({
       if (view && views.some((offered) => offered.name === view)) {
         showView(view);
       }
+      setFigurePlace(undefined);
       setPointed({ anchors });
       setPlayed(timePlaces(anchors.flatMap((anchor) => placesOf(itemDocument.blocks, anchor))));
     },
@@ -191,6 +194,12 @@ export function ReadItem({
     translation,
     pointed,
     marking,
+    figurePlace,
+    onShowFigure(place) {
+      setPointed(undefined);
+      showView("pages");
+      setFigurePlace(place);
+    },
     playing: surface === "time" ? { clock, played, onPlay: playFrom } : undefined,
     onLost: lose,
     onCounted: setPages,

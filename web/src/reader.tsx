@@ -1,5 +1,5 @@
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef } from "react";
-import type { Anchor, Anchors, ItemDocument, ItemEntry, TimePlace } from "./client";
+import type { Anchor, Anchors, ItemDocument, ItemEntry, PagePlace, TimePlace } from "./client";
 import { BLOCK_ATTRIBUTE, SourceBlock } from "./blocks";
 import { unitOffset, unitOffsets } from "./blocktext";
 import { useWatching } from "./comingin";
@@ -31,6 +31,10 @@ import { useWords, wordsNow, type Words } from "./words";
 import { useReaderZoomInput, useZoom } from "./zoom";
 
 const DOCUMENT_ATTRIBUTE = "data-document";
+const SHOW_FIGURE: Words<(page: number) => string> = {
+  zh: (page) => `在原件第 ${page} 页查看此图`,
+  en: (page) => `Show this picture on page ${page} of the original`,
+};
 const NONE_LEFT_OUT: ReadonlySet<number> = new Set();
 const NONE_POINTED: ReadonlyMap<number, Anchor> = new Map();
 // Why a citation cannot be shown, said as it is refused.
@@ -65,6 +69,7 @@ export function Reader({
   marking,
   playing,
   onShow,
+  onShowFigure,
 }: {
   entry: ItemEntry;
   title: string;
@@ -77,6 +82,7 @@ export function Reader({
   marking: Marking;
   playing: Playing | undefined;
   onShow: boolean;
+  onShowFigure: (place: PagePlace) => void;
 }) {
   const say = useWords();
   const blocks = itemDocument.blocks;
@@ -203,6 +209,19 @@ export function Reader({
                   onAgain={translation.translateAgain}
                   missing={leftOut.has(number)}
                 />
+                {!earlier && block.kind === "figure" && block.text === "" &&
+                  block.places.map((place) =>
+                    place.kind === "page" ? (
+                      <button
+                        key={place.page}
+                        type="button"
+                        className="quiet"
+                        onClick={() => onShowFigure(place)}
+                      >
+                        {say(SHOW_FIGURE)(place.page + 1)}
+                      </button>
+                    ) : null,
+                  )}
               </Fragment>
             ))}
           </Watched>
