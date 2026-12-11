@@ -20,7 +20,7 @@ uv run python scripts/scan_languages.py --engine /path/to/mineru
 
 The first command scores the stored infonium readings from the archived MinerU run last checked on 2026-11-21. The scores above were reproduced from that archive on 2026-12-11. The second command runs the specified executable through infonium's PDF extractor, in a fresh temporary directory for each PDF. A bare command name is looked up on `PATH`. A path such as `./mineru` runs the named file. A fresh MinerU measurement requires its installation, model weights and a working GPU.
 
-Each sample produces one JSON line. `source` is `archive` for a stored reading or `live` when the evaluator invoked the supplied command, including a stand-in. Scored rows include the version, backend and OCR flag reported in that sample's MinerU results. The evaluator continues through all samples.
+Each sample produces one JSON line. `source` is `archive` for a stored reading or `live` when the evaluator invoked the supplied command, including a stand-in. Scored rows include the version, backend and OCR flag reported in that sample's MinerU results. For a live sample read in several windows, `engine.windows` lists those settings for each window alongside its first and last page, counted from 1. The evaluator continues through all samples.
 
 | Sample status | Score | Exit code if this is the most severe outcome |
 | --- | --- | ---: |

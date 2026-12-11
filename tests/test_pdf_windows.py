@@ -18,6 +18,7 @@ from infonium.mineru import (
     ParsedPages,
     PicturePages,
     RegionType,
+    ReportWindow,
     UnparsedFile,
 )
 from infonium.pdfium import open_page, stored_file
@@ -52,7 +53,7 @@ def test_windowed_pdf_keeps_original_pages_text_and_figures(
     monkeypatch.setattr(pdf, "PAGES_PER_WINDOW", 2)
     handed: list[Path] = []
 
-    def parsed(request: FileToParse, count: int) -> ParsedPages:
+    def parsed(request: FileToParse, count: int, report_window: ReportWindow | None) -> ParsedPages:
         assert count == (1 if len(handed) == 2 else 2)
         assert all(not chunk.exists() for chunk in handed)
         handed.append(request.file)
@@ -139,7 +140,7 @@ def test_layered_pdf_hands_only_visible_words_and_drawing_to_engine(
             )
         original.save(file)
 
-    def parsed(request: FileToParse, size: int) -> ParsedPages:
+    def parsed(request: FileToParse, size: int, report_window: ReportWindow | None) -> ParsedPages:
         pages = []
         for number, saved in enumerate(stored_file(request.file).pages):
             assert saved.text.strip() == "- Published"

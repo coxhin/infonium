@@ -6,10 +6,14 @@ import sys
 from collections.abc import Callable
 from pathlib import Path
 
+import pikepdf
 import pytest
+from scripts import scan_languages
 from scripts.scan_languages import characters, edit_distance, main
 
+from infonium import mineru
 from tests.pdf_engine_standin import PDF_DATA
+from tests.test_pdf import text_region
 
 
 def test_character_error_counts_insertions_deletions_and_substitutions() -> None:
@@ -93,3 +97,70 @@ def test_batch_scores_every_sample_after_an_empty_or_failed_reading(
     assert main() == 2
     rows = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
     assert [row["error"] for row in rows] == ["engine from PATH", "engine from PATH"]
+
+
+@pytest.mark.parametrize(("count", "layered"), [(65, False), (1, True)])
+def test_evaluator_reports_engine_settings_before_window_cleanup(
+    count: int, layered: bool, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    samples = tmp_path / "pdf" / "samples"
+    samples.mkdir(parents=True)
+    with pikepdf.new() as doc:
+        if layered:
+            layer = doc.make_indirect(pikepdf.Dictionary(Type=pikepdf.Name.OCG, Name="Revision"))
+            doc.Root.OCProperties = pikepdf.Dictionary(
+                OCGs=[layer], D=pikepdf.Dictionary(ON=[layer])
+            )
+        for _ in range(count):
+            doc.add_blank_page(page_size=(300, 400))
+        doc.save(samples / "scan.pdf")
+
+    folders: list[Path] = []
+    pages_read = 0
+
+    def results(request: mineru.FileToParse, page_count: int) -> Path:
+        nonlocal pages_read
+        assert all(not folder.exists() for folder in folders)
+        folders.append(request.folder)
+        pages = [
+            {
+                "page_idx": n,
+                "page_size": [300, 400],
+                "preproc_blocks": [text_region(0, (10, 20, 100, 50), f"Leaf {pages_read + n + 1}")],
+                "para_blocks": [],
+                "discarded_blocks": [],
+            }
+            for n in range(page_count)
+        ]
+        pages_read += page_count
+        ocr = len(folders) == 1
+        file = request.folder / "scan_middle.json"
+        file.write_text(
+            json.dumps(
+                {
+                    "_version_name": "3.4.2",
+                    "_backend": "hybrid",
+                    "_ocr_enable": ocr,
+                    "pdf_info": pages,
+                }
+            )
+        )
+        if ocr:
+            (request.folder / "scan_model.json").write_text(json.dumps([[] for _ in pages]))
+        return file
+
+    monkeypatch.setattr(mineru, "engine_results", results)
+    monkeypatch.setattr(scan_languages, "FIXTURES", tmp_path)
+    words, engine = scan_languages.reading("scan", tmp_path / "engine")
+    assert words.splitlines() == [f"Leaf {n}" for n in range(1, count + 1)]
+    assert all(not folder.exists() for folder in folders)
+    first = {"version": "3.4.2", "backend": "hybrid", "ocr_enabled": True}
+    if count == 1:
+        assert engine == first
+    else:
+        assert engine == {
+            "windows": [
+                {**first, "first_page": 1, "last_page": 64},
+                {**first, "first_page": 65, "last_page": 65, "ocr_enabled": False},
+            ]
+        }

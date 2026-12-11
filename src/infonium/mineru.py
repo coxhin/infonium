@@ -1,6 +1,7 @@
 import re
 import subprocess
 import unicodedata
+from collections.abc import Callable
 from enum import StrEnum
 from pathlib import Path
 from typing import Annotated, Literal
@@ -278,6 +279,9 @@ class ParsedFile(BaseModel):
     pdf_info: list[ParsedPage]
 
 
+type ReportWindow = Callable[[ParsedFile], None]
+
+
 class Detection(BaseModel):
     # One thing the engine detected on a page before it made regions of it: what it took it
     # for, and its box, whose edges are parts of the page's width and height.
@@ -386,11 +390,15 @@ def line_boxes(page: ParsedPage, detections: list[Detection]) -> list[Box]:
     ]
 
 
-def parsed_pages(to_parse: FileToParse, page_count: int) -> ParsedPages:
+def parsed_pages(
+    to_parse: FileToParse, page_count: int, report_window: ReportWindow | None = None
+) -> ParsedPages:
     # A file of so many pages as the engine reads it: from its text layer when it has one
     # that the engine judges fit, and otherwise as pictures, every page of it.
     results = engine_results(to_parse, page_count)
     parsed = ParsedFile.model_validate_json(results.read_bytes())
+    if report_window is not None:
+        report_window(parsed)
     if not parsed.read_as_pictures:
         return LayerPages(pages=parsed.pdf_info)
     [written] = results.parent.glob(ENGINE_DETECTIONS)

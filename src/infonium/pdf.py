@@ -61,6 +61,7 @@ from infonium.mineru import (
     PictureBody,
     PicturePages,
     RegionType,
+    ReportWindow,
     TableBody,
     Text,
     TextSpan,
@@ -939,13 +940,15 @@ class NoReadablePdfText(UnreadableSource):
     """The engine completed a reading with no usable text or pictures."""
 
 
-def read_window(file: Path, engine: Path, folder: Path) -> PdfReading:
+def read_window(
+    file: Path, engine: Path, folder: Path, report_window: ReportWindow | None
+) -> PdfReading:
     upright = upright_file(file, folder / UPRIGHT_COPY)
     measured = measured_file(upright.file, folder / MEASURED_COPY)
     handed = plain_letters_file(measured, folder / PLAIN_COPY)
     stored = stored_file(handed)
     to_parse = FileToParse(file=handed, engine=engine, folder=folder)
-    parsed = parsed_pages(to_parse, len(stored.pages))
+    parsed = parsed_pages(to_parse, len(stored.pages), report_window)
     if [page.page_idx for page in parsed.pages] != list(range(len(stored.pages))):
         raise UnparsedFile("the PDF engine returned missing or out-of-order pages")
     return pdf_blocks(parsed, stored, upright.turned)
@@ -962,13 +965,15 @@ def visible_pages(file: Path, first: int, stop: int, copy: Path) -> None:
         copy.write_bytes(document.convert_to_pdf())
 
 
-def read_windows(file: Path, count: int, engine: Path, folder: Path) -> PdfReading:
+def read_windows(
+    file: Path, count: int, engine: Path, folder: Path, report_window: ReportWindow | None
+) -> PdfReading:
     blocks: list[Block] = []
     figures: dict[BlockNumber, Area] = {}
     with pikepdf.open(file) as original:
         layered = "/OCProperties" in original.Root
         if not layered and count <= PAGES_PER_WINDOW:
-            return read_window(file, engine, folder)
+            return read_window(file, engine, folder, report_window)
         for first in range(0, count, PAGES_PER_WINDOW):
             with TemporaryDirectory(dir=folder) as workspace:
                 part = Path(workspace)
@@ -980,7 +985,7 @@ def read_windows(file: Path, count: int, engine: Path, folder: Path) -> PdfReadi
                     with pikepdf.Pdf.new() as window:
                         window.pages.extend(original.pages[first:stop])
                         window.save(source)
-                reading = read_window(source, engine, part)
+                reading = read_window(source, engine, part, report_window)
                 for number, area_found in reading.figures.items():
                     area_found.page += first
                     figures[len(blocks) + number] = area_found
@@ -995,7 +1000,13 @@ def read_windows(file: Path, count: int, engine: Path, folder: Path) -> PdfReadi
 
 
 def extract_pdf(
-    file: Path, name: str, engine: Path, folder: Path, figure_languages: str | None = None
+    file: Path,
+    name: str,
+    engine: Path,
+    folder: Path,
+    figure_languages: str | None = None,
+    *,
+    report_window: ReportWindow | None = None,
 ) -> Extracted:
     # The name is what the file goes by where it has no title of its own; the folder is
     # where the engine may write, and is the caller's to clear. The engine is given the file
@@ -1005,7 +1016,7 @@ def extract_pdf(
     # file shows them, and the pictures of its figures are drawn from the file itself. Labels
     # read from figures count as readable text even on a page made entirely of pictures.
     count, title = file_extent(file)
-    read = read_windows(file, count, engine, folder)
+    read = read_windows(file, count, engine, folder, report_window)
     pictures = drawn_pictures(file, read.figures, folder / PICTURES_FOLDER)
     blocks, kept = without_unpictured_figures(read, pictures, figure_languages)
     if not kept and not any(block.text for block in blocks):

@@ -11,10 +11,9 @@ from tempfile import TemporaryDirectory
 
 from infonium.mineru import (
     BACKEND_KEY,
-    ENGINE_RESULTS,
     READ_AS_PICTURES_KEY,
-    RESULTS_FOLDER,
     VERSION_KEY,
+    ParsedFile,
 )
 from infonium.pdf import NoReadablePdfText, extract_pdf
 
@@ -54,23 +53,43 @@ def reading(sample: str, engine: Path | None) -> tuple[str, dict[str, object]]:
         words = "\n".join(block["text"] for block in saved["blocks"])
         with gzip.open(pdf / "engine" / f"{sample}.json.gz", "rb") as archived:
             middle = json.load(archived)["middle"]
-    else:
-        path = pdf / "samples" / f"{sample}.pdf"
-        with TemporaryDirectory() as temporary:
-            folder = Path(temporary)
-            try:
-                result = extract_pdf(path, path.name, engine, folder)
-            except NoReadablePdfText:
-                words = ""
-            else:
-                words = "\n".join(block.text for block in result.blocks)
-            [written] = (folder / RESULTS_FOLDER).rglob(ENGINE_RESULTS)
-            middle = json.loads(written.read_bytes())
-    return words, {
-        "version": middle[VERSION_KEY],
-        "backend": middle[BACKEND_KEY],
-        "ocr_enabled": middle[READ_AS_PICTURES_KEY],
-    }
+        return words, {
+            "version": middle[VERSION_KEY],
+            "backend": middle[BACKEND_KEY],
+            "ocr_enabled": middle[READ_AS_PICTURES_KEY],
+        }
+
+    windows: list[tuple[int, dict[str, object]]] = []
+
+    def report(parsed: ParsedFile) -> None:
+        windows.append(
+            (
+                len(parsed.pdf_info),
+                {
+                    "version": parsed.version,
+                    "backend": parsed.backend,
+                    "ocr_enabled": parsed.read_as_pictures,
+                },
+            )
+        )
+
+    path = pdf / "samples" / f"{sample}.pdf"
+    with TemporaryDirectory() as temporary:
+        try:
+            result = extract_pdf(path, path.name, engine, Path(temporary), report_window=report)
+        except NoReadablePdfText:
+            words = ""
+        else:
+            words = "\n".join(block.text for block in result.blocks)
+
+    if len(windows) == 1:
+        return words, windows[0][1]
+    reports = []
+    first = 1
+    for count, settings in windows:
+        reports.append({"first_page": first, "last_page": first + count - 1, **settings})
+        first += count
+    return words, {"windows": reports}
 
 
 def main() -> int:
