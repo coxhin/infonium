@@ -14,8 +14,9 @@ from typing import Annotated, Any, Final, Literal
 from urllib.parse import urldefrag, urlencode, urlsplit
 
 import openai
-from fastapi import APIRouter, Depends, FastAPI, Query, Request, Response, UploadFile
+from fastapi import APIRouter, Depends, FastAPI, HTTPException, Query, Request, Response, UploadFile
 from fastapi.encoders import jsonable_encoder
+from fastapi.exception_handlers import http_exception_handler
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, HTMLResponse
 from pydantic import (
@@ -34,7 +35,7 @@ from starlette.concurrency import run_in_threadpool
 from starlette.middleware.gzip import DEFAULT_EXCLUDED_CONTENT_TYPES, GZipMiddleware
 from starlette.routing import compile_path
 
-from infonium import pdf_collection
+from infonium import pdf_collection, plugin_auth
 from infonium.accesslog import ACCESS_LOGGER, ValueHidden
 from infonium.accounts.account import (
     Account,
@@ -344,7 +345,10 @@ DISCONNECT = "http.disconnect"
 API_PREFIX = "/api/"
 SESSION_PATH = "/api/session"
 ACCOUNTS_PATH = "/api/accounts"
-OPEN_REQUESTS = frozenset(
+DEVICE_REQUESTS = frozenset(
+    {(HTTPMethod.POST, plugin_auth.PAIRINGS), (HTTPMethod.POST, plugin_auth.TOKEN)}
+)
+OPEN_REQUESTS = DEVICE_REQUESTS | frozenset(
     {
         (HTTPMethod.GET, SESSION_PATH),
         (HTTPMethod.POST, SESSION_PATH),
@@ -1313,6 +1317,28 @@ async def session_gate(
     # whose session its cookie carries; one that needs a session and carries none that lasts is
     # refused, and the cookie of an ended one cleared. The cookie of a session whose use is
     # written down now is given again, unless the answer gives or clears it itself.
+    path = get_route_path(request.scope)
+    device_request = (request.method, path) in DEVICE_REQUESTS
+    connector_scope = plugin_auth.resource_scope(request.method, path)
+    if device_request or connector_scope is not None:
+        request.state.owner = None
+        if not settings.accounts:
+            return account_refusal(RefusalKind.ACCOUNTS_OFF, ACCOUNTS_ARE_OFF)
+        # A connector never reads or refreshes a reader session, even if a cookie accompanies
+        # its request. Each resource route requires plugin_access for its registered scope.
+        if connector_scope is not None:
+            try:
+                await run_in_threadpool(plugin_auth.authenticated_grant, request, connector_scope)
+            except HTTPException as invalid_grant:
+                response = await http_exception_handler(request, invalid_grant)
+                response.headers["Cache-Control"] = "no-store"
+                return response
+        response = await answered(request)
+        response.headers["Cache-Control"] = "no-store"
+        return response
+    authorization = request.headers.get("Authorization", "")
+    if path.startswith(API_PREFIX) and authorization.partition(" ")[0].casefold() == "bearer":
+        return refusal(HTTPStatus.UNAUTHORIZED, "reader_session_required")
     if not settings.accounts:
         request.state.owner = LOCAL_OWNER
         return await answered(request)
@@ -1350,6 +1376,14 @@ async def refuse_other_sites(
     # the gate, so that it renews no session.
     site = request.headers.get(FETCH_SITE)
     origin = request.headers.get(ORIGIN)
+    path = get_route_path(request.scope)
+    # The credential exchange and the reader's consent must also agree on the scheme.
+    if (
+        path.startswith(("/api/account/plugins/", "/api/plugins/v1/"))
+        and origin is not None
+        and origin != f"{request.url.scheme}://{request.headers.get(HOST)}"
+    ):
+        return refusal(HTTPStatus.FORBIDDEN, OTHER_SITE)
     if site is not None:
         foreign = site not in OWN_SITES
     else:
@@ -2997,5 +3031,12 @@ def revoke_invite(invite_id: str) -> None:
     account_store().revoke_invite(invite_id, datetime.now(UTC))
 
 
+def plugin_service() -> plugin_auth.Plugins:
+    accounts_on()
+    return plugin_auth.Plugins(account_store(), settings.plugin_clients, throttle())
+
+
+app.state.plugin_service = plugin_service
+app.include_router(plugin_auth.router)
 app.include_router(accounts)
 app.include_router(invites)
