@@ -198,7 +198,7 @@ def points_at_the_far_paragraph(page: Page, side: Locator) -> None:
     settled(page, "full")
     page.locator("#side-panel-digest .citation").first.tap()
     settled(page, "half")
-    far = page.locator("main p", has_text="The far paragraph")
+    far = page.locator("main p[data-block]", has_text="The far paragraph")
     glowing = far.evaluate(GLOWING_IN)
     assert glowing is not None, "the passage the citation points at does not glow"
     head = box(page.locator(".reading-head"))
@@ -213,9 +213,14 @@ def changing_language_keeps_the_readers_place(page: Page) -> None:
     # With the sheet still at half height after a citation, scroll elsewhere and keep reading.
     side = page.locator("aside.side")
     paragraph = page.locator("main p[data-block]", has_text="Paragraph 5 of")
-    paragraph.evaluate("(block) => scrollTo(0, scrollY + block.getBoundingClientRect().top - 150)")
+    top = page.locator(".reading-head").evaluate("(head) => head.getBoundingClientRect().bottom")
+    target = top + 10
+    paragraph.evaluate(
+        "(block, target) => scrollTo(0, scrollY + block.getBoundingClientRect().top - target)",
+        target,
+    )
     before = box(paragraph)["y"]
-    assert abs(before - 150) <= 1
+    assert abs(before - target) <= 1
 
     opener = page.locator(".reading-head .display-control")
     control = box(opener)
