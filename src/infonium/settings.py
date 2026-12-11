@@ -1,8 +1,8 @@
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Literal
 
 import httpx
-from pydantic import AfterValidator, PositiveInt, SecretStr
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, PositiveInt, SecretStr
 from pydantic_core import PydanticCustomError
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -30,6 +30,18 @@ def instance_address(given: str) -> str:
     return given
 
 
+PluginScope = Literal["items:submit", "items:read", "digests:write"]
+ClientId = Annotated[str, Field(pattern=r"^[a-z0-9][a-z0-9._-]{0,63}$")]
+
+
+class PluginClient(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: Annotated[str, Field(min_length=1, max_length=120)]
+    scopes: Annotated[frozenset[PluginScope], Field(min_length=1)]
+    secret_sha256: Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
+
+
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="INFONIUM_")
 
@@ -42,6 +54,7 @@ class Settings(BaseSettings):
     # Whether infonium serves several people, each signed in to an account of their own: off,
     # it serves one person without signing in, and every request is the owner local's.
     accounts: bool = False
+    plugin_clients: dict[ClientId, PluginClient] = {}
     model: str = "gpt-6.1-terra"
     wire_api: WireApi = WireApi.CHAT_COMPLETIONS
     # The reading language of an owner who has not chosen one, by its name or its tag; the
