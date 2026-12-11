@@ -1,13 +1,15 @@
 from pathlib import Path
 
+import pikepdf
 import pytest
+from pikepdf import Dictionary, Name
 
 from infonium import digest_windows, pdf
 from infonium.anchor import Citation, anchors_of
 from infonium.citing import DraftStatement, GivenDocument, numbered_blocks
 from infonium.digest import DraftDigest, DraftSection, SectionForm, grounded_sections
 from infonium.digest_windows import digest_for_blocks
-from infonium.document import Block, Document, Figure, PagePlace, Paragraph
+from infonium.document import Block, Document, Figure, ListItem, PagePlace, Paragraph
 from infonium.language_model import StructuredCompletion
 from infonium.mineru import (
     FileToParse,
@@ -18,7 +20,7 @@ from infonium.mineru import (
     RegionType,
     UnparsedFile,
 )
-from infonium.pdfium import stored_file
+from infonium.pdfium import open_page, stored_file
 from tests.test_pdf import (
     BLUE,
     LETTER,
@@ -108,6 +110,66 @@ def test_windowed_pdf_keeps_original_pages_text_and_figures(
     assert {p.page for p in doc.blocks[anchor.block_number].places if isinstance(p, PagePlace)} == {
         4
     }
+
+
+@pytest.mark.parametrize("count", [64, 65])
+def test_layered_pdf_hands_only_visible_words_and_drawing_to_engine(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, count: int
+) -> None:
+    file = tmp_path / "revision.pdf"
+    with pikepdf.new() as original:
+        font = original.make_indirect(
+            Dictionary(Type=Name.Font, Subtype=Name.Type1, BaseFont=Name.Helvetica)
+        )
+        hidden = original.make_indirect(Dictionary(Type=Name.OCG, Name="Earlier revision"))
+        original.Root.OCProperties = Dictionary(
+            OCGs=[hidden], D=Dictionary(BaseState=Name.ON, OFF=[hidden], Order=[hidden])
+        )
+        form = original.make_stream(
+            b"1 0 0 rg 5 5 30 30 re f BT /F1 10 Tf 5 40 Td (Withdrawn) Tj ET"
+        )
+        form.Type, form.Subtype, form.BBox = Name.XObject, Name.Form, [0, 0, 100, 100]
+        form.Resources = Dictionary(Font=Dictionary(F1=font))
+        form.OC = hidden
+        for _ in range(count):
+            page = original.add_blank_page(page_size=(100, 100))
+            page.Resources = Dictionary(Font=Dictionary(F1=font), XObject=Dictionary(Edit=form))
+            page.Contents = original.make_stream(
+                b"0 0 1 rg 5 5 30 30 re f BT /F1 10 Tf 8 65 Td (- Published) Tj ET /Edit Do"
+            )
+        original.save(file)
+
+    def parsed(request: FileToParse, size: int) -> ParsedPages:
+        pages = []
+        for number, saved in enumerate(stored_file(request.file).pages):
+            assert saved.text.strip() == "- Published"
+            with open_page(request.file, number) as shown:
+                assert shown.drawn((0, 0, 1, 1), 1).getpixel((20, 80)) == (0, 0, 255)
+            pages.append(
+                ParsedPage.model_validate(
+                    {
+                        "page_idx": number,
+                        "page_size": [100, 100],
+                        "preproc_blocks": [text_region(0, (8, 25, 75, 35), saved.text.strip())],
+                        "para_blocks": [],
+                        "discarded_blocks": [],
+                    }
+                )
+            )
+        assert len(pages) == size
+        return LayerPages(pages=pages)
+
+    monkeypatch.setattr(pdf, "parsed_pages", parsed)
+    original_bytes = file.read_bytes()
+    result = pdf.extract_pdf(file, file.name, tmp_path / "engine", tmp_path)
+    assert file.read_bytes() == original_bytes
+    assert len(result.blocks) == count
+    for number, block in enumerate(result.blocks):
+        assert isinstance(block, ListItem) and block.text == "Published"
+        assert not block.ordered and block.position == number + 1
+        [place] = block.places
+        assert isinstance(place, PagePlace) and place.page == number
+        assert (place.left, place.top) == (0.08, 0.25)
 
 
 def document_with(texts: list[str]) -> Document:

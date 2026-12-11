@@ -2,6 +2,7 @@ import io
 import logging
 import math
 import re
+import threading
 import unicodedata
 from itertools import accumulate, pairwise
 from pathlib import Path
@@ -81,6 +82,7 @@ from infonium.plain_letters import PLAIN_FORM, plain_letters_file
 EXTRACTOR = "pdf/1"
 # Each invocation releases its engine process and intermediate files before the next.
 PAGES_PER_WINDOW = 64
+MUPDF_IN_USE = threading.Lock()
 # The file in the folder that the engine is given when the PDF turns a page.
 UPRIGHT_COPY = "upright.pdf"
 # The file in the folder that the engine is given when a font of the PDF says its letters
@@ -924,19 +926,35 @@ def read_window(file: Path, engine: Path, folder: Path) -> PdfReading:
     return pdf_blocks(parsed, stored, upright.turned)
 
 
+def visible_pages(file: Path, first: int, stop: int, copy: Path) -> None:
+    # Repaint through MuPDF's PDF device. This resolves the default view, including
+    # layers inside forms, and keeps visible text and paths as PDF objects. Copying
+    # the layer settings alone would let a text extractor read hidden words.
+    import pymupdf
+
+    with MUPDF_IN_USE, pymupdf.open(file) as document:  # type: ignore[no-untyped-call]
+        document.select(range(first, stop))
+        copy.write_bytes(document.convert_to_pdf())
+
+
 def read_windows(file: Path, count: int, engine: Path, folder: Path) -> PdfReading:
-    if count <= PAGES_PER_WINDOW:
-        return read_window(file, engine, folder)
     blocks: list[Block] = []
     figures: dict[BlockNumber, Area] = {}
     with pikepdf.open(file) as original:
+        layered = "/OCProperties" in original.Root
+        if not layered and count <= PAGES_PER_WINDOW:
+            return read_window(file, engine, folder)
         for first in range(0, count, PAGES_PER_WINDOW):
             with TemporaryDirectory(dir=folder) as workspace:
                 part = Path(workspace)
                 source = part / "pages.pdf"
-                with pikepdf.Pdf.new() as window:
-                    window.pages.extend(original.pages[first : first + PAGES_PER_WINDOW])
-                    window.save(source)
+                stop = min(count, first + PAGES_PER_WINDOW)
+                if layered:
+                    visible_pages(file, first, stop, source)
+                else:
+                    with pikepdf.Pdf.new() as window:
+                        window.pages.extend(original.pages[first:stop])
+                        window.save(source)
                 reading = read_window(source, engine, part)
                 for number, area_found in reading.figures.items():
                     area_found.page += first
@@ -945,7 +963,9 @@ def read_windows(file: Path, count: int, engine: Path, folder: Path) -> PdfReadi
                     for place in block.places:
                         if isinstance(place, PagePlace):
                             place.page += first
-                blocks.extend(reading.blocks)
+                    if isinstance(block, ListItem) and not block.ordered:
+                        block.position = bullet_position(blocks)
+                    blocks.append(block)
     return PdfReading(blocks=blocks, figures=figures)
 
 
