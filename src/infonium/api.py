@@ -2102,14 +2102,14 @@ def digest_styles() -> list[DigestStyleView]:
 
 
 @app.get("/api/items/{item_id}/digests", responses=NOT_IN_LIBRARY)
-def item_digests(item_id: str, owner: Owner) -> list[DigestView]:
-    # The digests kept of the document the item holds now, one of each style written, in the
-    # order the styles are offered. Nothing is written: an item without a document, or whose
-    # document has no digest yet, has none.
+def item_digests(item_id: str, owner: Owner, document: str | None = None) -> list[DigestView]:
+    # One digest per style for the requested revision, or the current reading if omitted.
     with library_store().library(owner) as library:
         match library.item(item_id).reading:
-            case Read(document=document_id):
-                kept = library.kept_digests(document_id)
+            case Read(document=current):
+                if document is not None and document != current:
+                    library.item_document(item_id, document)
+                kept = library.kept_digests(document if document is not None else current)
             case _:
                 kept = []
     return [digest_view(digest) for digest in kept]
@@ -2125,6 +2125,7 @@ def write_digest(
     owner: Owner,
     preferences: OwnerPreferences,
     model: ChosenModel = None,
+    document: str | None = None,
 ) -> DigestView:
     # Writes the digest of the item's document in the style chosen with the model chosen, in
     # the owner's reading language, and keeps it in place of the one of that style kept
@@ -2133,10 +2134,20 @@ def write_digest(
     with library_store().read_transaction(owner) as transaction:
         if chosen.style is DigestStyle.FLASH:
             Marks(transaction).untrashed(item_id)
-        holding = Library(transaction).holding(item_id)
+        library = Library(transaction)
+        reading = library.item(item_id).reading
+        if not isinstance(reading, Read):
+            raise NotInLibrary(f"item {item_id} has no document in the library")
+        target = document if document is not None else reading.document
+        current = target == reading.document
+        # Only the current title is kept on the item. A historical prompt takes its
+        # contents, including its headings, entirely from the requested revision.
+        holding = Holding(
+            title=reading.title if current else "", document=library.item_document(item_id, target)
+        )
     model_asked = language_model(answering_with(model, preferences))
     language = reading_language(preferences.reading_language)
-    if chosen.style is not DigestStyle.FLASH:
+    if not current or chosen.style is not DigestStyle.FLASH:
         return digest_view(written_digest(holding, owner, chosen, model_asked, language))
     with flash_queue().written_for_reader(owner, item_id):
         return digest_view(written_digest(holding, owner, chosen, model_asked, language))

@@ -4591,6 +4591,7 @@ export interface operations {
             query?: {
                 /** @description The model to ask, one of those GET /api/models offers; without one, the owner's preference for the operation */
                 model?: string | null;
+                document?: string | null;
             };
             header?: never;
             path: {
@@ -4671,7 +4672,9 @@ export interface operations {
     };
     item_digests_api_items__item_id__digests_get: {
         parameters: {
-            query?: never;
+            query?: {
+                document?: string | null;
+            };
             header?: never;
             path: {
                 item_id: string;

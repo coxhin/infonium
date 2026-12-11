@@ -6752,6 +6752,22 @@
               "description": "The model to ask, one of those GET /api/models offers; without one, the owner's preference for the operation",
               "title": "Model"
             }
+          },
+          {
+            "in": "query",
+            "name": "document",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Document"
+            }
           }
         ],
         "requestBody": {
@@ -6871,6 +6887,22 @@
             "schema": {
               "title": "Item Id",
               "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "document",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Document"
             }
           }
         ],

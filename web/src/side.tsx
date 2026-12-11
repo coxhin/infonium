@@ -411,9 +411,10 @@ export function SideColumn({
         >
           {seat !== undefined ? (
             <DigestPanel
-              holding={seat.holding}
-              pdfDocument={seat.pdf ? seat.documentId : undefined}
-              key={seat.holding}
+              documentId={seat.documentId}
+              current={seat.documentId === seat.holding}
+              pdf={seat.pdf}
+              key={seat.documentId}
               itemId={seat.itemId}
               model={answeringChoice.chosen}
               citing={citing}

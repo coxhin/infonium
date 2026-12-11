@@ -430,6 +430,8 @@ function MoreStyles({
 // last, or else one being written or failed, under a row of those styles and the one on show.
 function Digests({
   onWrite,
+  documentId,
+  current,
   itemId,
   model,
   citing,
@@ -438,6 +440,8 @@ function Digests({
   writingsAtFirst,
 }: {
   itemId: string;
+  documentId: string;
+  current: boolean;
   model: string | undefined;
   citing: Citing;
   styles: StyleOffer[];
@@ -487,7 +491,7 @@ function Digests({
   const [flashUnread, setFlashUnread] = useState<string>();
   function readFlash() {
     setFlashUnread(undefined);
-    readDigests(itemId).then(
+    readDigests(itemId, documentId).then(
       (digests) => {
         const flash = digests.find((digest) => digest.style === FLASH);
         if (flash !== undefined) {
@@ -504,11 +508,11 @@ function Digests({
   useEffect(
     () =>
       onFlashWritten((written) => {
-        if (written === itemId) {
+        if (current && written === itemId) {
           readFlash();
         }
       }),
-    [itemId],
+    [current, itemId, documentId],
   );
   const flashUnreadLine = flashUnread !== undefined && (
     <p className="status failed">
@@ -532,10 +536,10 @@ function Digests({
     }
     citing.hide();
     choose(asked.style);
-    const writing = writeDigest(itemId, asked, model);
+    const writing = writeDigest(itemId, documentId, asked, model);
     setWritings((before) => new Map(before).set(asked.style, writing));
     follow(asked.style, writing.end);
-    if (asked.style === FLASH) {
+    if (current && asked.style === FLASH) {
       tellFlashBegun(itemId);
       writing.end.then(tellFlashesChanged);
     }
@@ -748,14 +752,16 @@ function PdfWorks({ children, current, ...props }: WorkPanelProps & {
 // the model chosen when the reader asks for it; one that is kept stays when another model is
 // chosen.
 export function DigestPanel({
-  pdfDocument,
-  holding,
+  pdf,
+  documentId,
+  current,
   itemId,
   model,
   citing,
 }: {
-  pdfDocument: string | undefined;
-  holding: string;
+  pdf: boolean;
+  documentId: string;
+  current: boolean;
   itemId: string;
   model: string | undefined;
   citing: Citing;
@@ -765,13 +771,13 @@ export function DigestPanel({
   // that ends while they are read is then still followed, though the digests read may not hold
   // its digest.
   const loaded = useLoaded(() => {
-    const writings = digestWritings(itemId);
-    return Promise.all([offeredStyles(), readDigests(itemId)]).then(([styles, kept]) => ({
+    const writings = digestWritings(documentId);
+    return Promise.all([offeredStyles(), readDigests(itemId, documentId)]).then(([styles, kept]) => ({
       styles,
       kept,
       writings,
     }));
-  }, itemId);
+  }, documentId);
   const content = (onWrite?: () => void) => (
     <>
       {loaded.state === "loading" && <p className="status">{say(READING_DIGESTS)}</p>}
@@ -784,6 +790,8 @@ export function DigestPanel({
       {loaded.state === "ready" && (
         <Digests
           onWrite={onWrite}
+          documentId={documentId}
+          current={current}
           itemId={itemId}
           model={model}
           citing={citing}
@@ -796,12 +804,11 @@ export function DigestPanel({
   );
   return (
     <div className="digest">
-      {pdfDocument ? (
+      {pdf ? (
         <PdfWorks
-          key={pdfDocument}
           itemId={itemId}
-          documentId={pdfDocument}
-          current={pdfDocument === holding}
+          documentId={documentId}
+          current={current}
           model={model}
           citing={citing}
         >

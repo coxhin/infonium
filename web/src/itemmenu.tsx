@@ -204,7 +204,9 @@ export function ItemMenu({
         <MenuItem onChoose={chosen(() =>
           downloadOfflineBook(entry.id).catch((error: unknown) => sayNotDone(notDone(error))),
         )}>
-          {say({ zh: "下载离线阅读文件", en: "Download offline copy" })}
+          {say(shownDocument !== undefined && shownDocument !== current
+            ? { zh: "下载当前版本的离线阅读文件", en: "Download offline copy of the current revision" }
+            : { zh: "下载离线阅读文件", en: "Download offline copy" })}
         </MenuItem>
       )}
       <DangerItem onChoose={chosen(() => trashing(entry))}>{say(MOVE_TO_TRASH)}</DangerItem>

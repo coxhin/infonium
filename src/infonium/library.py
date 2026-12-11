@@ -931,6 +931,12 @@ class Library:
             raise NotInLibrary(f"document {document_id} is not in the library")
         return Document.model_validate_json(body)
 
+    def item_document(self, item_id: str, document_id: str) -> Document:
+        document = self.owned_document(document_id)
+        if document.item_id != item_id:
+            raise NotInLibrary(f"document {document_id} is no revision of item {item_id}")
+        return document
+
     def keep_speakers(self, document_id: str, speakers: dict[SpeakerId, Speaker]) -> None:
         # In place of the speakers of the document, which are the same by other names.
         kept = sqlalchemy.func.json(SPEAKERS.dump_json(speakers).decode())

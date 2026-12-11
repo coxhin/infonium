@@ -181,7 +181,7 @@ Your highlights, the passages your notes link to and the citations of earlier an
 
 The names you gave the speakers of a recording go to the same speakers of its new reading.
 
-A digest belongs to the reading it was written from. A source read again into other text has no digest until you choose a style for it again; one read again into the text it held before has the digests of that text.
+The digest panel shows and writes the digests of the revision on view, including each work’s digest in a PDF collection. In an earlier revision the download menu names the current revision, which supplies the offline copy. A source read again into other text has no digest until you choose a style for it again; one read again into the text it held before has the digests of that text.
 
 ### Subscriptions
 

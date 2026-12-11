@@ -444,11 +444,12 @@ export function readDigestStyles(): Promise<StyleOffer[]> {
   return settled(api.GET("/api/digest-styles"));
 }
 
-// The digests kept of the document the item holds now, one of each style written; nothing is
-// written.
-export function readDigests(itemId: string): Promise<Digest[]> {
+// Each style kept for the revision on show.
+export function readDigests(itemId: string, document: string): Promise<Digest[]> {
   return settled(
-    api.GET("/api/items/{item_id}/digests", { params: { path: { item_id: itemId } } }),
+    api.GET("/api/items/{item_id}/digests", {
+      params: { path: { item_id: itemId }, query: { document } },
+    }),
   );
 }
 
@@ -533,34 +534,35 @@ type DigestUnderWay = { state: "writing"; end: Promise<WritingEnd> };
 // which failed.
 export type DigestWriting = DigestUnderWay | FailedWriting;
 
-// Writing a digest takes a model call, so views that ask for the same item's digest of the same
+// Writing a digest takes a model call, so views that ask for the same revision's digest of the same
 // style while one request is under way share that request. A writing that fails stays, with
 // why, until the item's digest of that style is asked for again, so that a view that opens
-// later shows it. The writings are kept by item, then by style.
-const writingsByItem = new Map<string, Map<DigestStyle, DigestWriting>>();
+// later shows it. The writings are kept by document, then by style.
+const writingsByDocument = new Map<string, Map<DigestStyle, DigestWriting>>();
 
 // The item's digests asked for and not kept, by style: each one's writing under way, or the last
 // one, which failed.
-export function digestWritings(itemId: string): ReadonlyMap<DigestStyle, DigestWriting> {
-  return new Map(writingsByItem.get(itemId));
+export function digestWritings(document: string): ReadonlyMap<DigestStyle, DigestWriting> {
+  return new Map(writingsByDocument.get(document));
 }
 
 // Writes the item's digest of the style chosen with the model, in place of the one of that
 // style kept before.
 export function writeDigest(
   itemId: string,
+  document: string,
   style: ChosenStyle,
   model: string | undefined,
 ): DigestUnderWay {
-  const writings = writingsByItem.get(itemId) ?? new Map<DigestStyle, DigestWriting>();
-  writingsByItem.set(itemId, writings);
+  const writings = writingsByDocument.get(document) ?? new Map<DigestStyle, DigestWriting>();
+  writingsByDocument.set(document, writings);
   const before = writings.get(style.style);
   if (before?.state === "writing") {
     return before;
   }
   const end = settled(
     api.POST("/api/items/{item_id}/digest", {
-      params: { path: { item_id: itemId }, query: chosen(model) },
+      params: { path: { item_id: itemId }, query: { ...chosen(model), document } },
       body: style,
     }),
   ).then(

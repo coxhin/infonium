@@ -46,6 +46,7 @@ from tests.service import (
     article,
     as_owner,
     new_owner,
+    numbered_blocks_asked,
     stand,
 )
 from tests.test_api import PNG
@@ -259,6 +260,35 @@ def test_every_revision_keeps_its_document_whatever_the_item_holds_now(app: App)
         "R2: the source served after a reading back into an earlier document is not what that "
         "reading read"
     )
+
+
+def test_digests_follow_the_requested_revision_and_cannot_cross_items(app: App) -> None:
+    name = uuid4().hex
+    item = app.read_page(name, FORMS[0])
+    old = served_document(app, item)
+    app.site.pages[name] = FORMS[1]
+    started_again(app, item)
+    settled_read(app, item)
+    path = f"/api/items/{item}"
+    current = app.client.post(f"{path}/digest", json=OVERVIEW).json()
+    params = {"document": old["id"]}
+    assert app.client.get(f"{path}/digests", params=params).json() == []
+    reply = app.client.post(f"{path}/digest", params=params, json=OVERVIEW)
+    assert reply.status_code == 200
+    asked = numbered_blocks_asked(app.model.asked()[-1])
+    assert asked == [(n, block["text"]) for n, block in enumerate(old["blocks"])]
+    assert app.client.get(f"{path}/digests", params=params).json() == [reply.json()]
+    assert app.client.get(f"{path}/digests").json() == [current]
+
+    other = app.read_page(uuid4().hex, FORMS[0])
+    with as_owner(new_owner()):
+        foreign = app.read_page(uuid4().hex, FORMS[0])
+        foreign_document = served_document(app, foreign)["id"]
+    for document in (served_document(app, other)["id"], foreign_document):
+        assert app.client.get(f"{path}/digests", params={"document": document}).status_code == 404
+        refused = app.client.post(f"{path}/digest", params={"document": document}, json=OVERVIEW)
+        assert refused.status_code == 404
+    assert len(app.model.asked()) == 2
 
 
 def test_an_item_without_a_document_or_a_revision_it_lacks_is_not_found(app: App) -> None:
