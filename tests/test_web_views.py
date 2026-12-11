@@ -9,6 +9,8 @@ import pytest
 from playwright.sync_api import Browser, Frame, Locator, Page, ViewportSize, expect, sync_playwright
 from pydantic import BaseModel
 
+from infonium.library import LOCAL_OWNER
+from infonium.pdf_collection import assessment_table
 from tests.built_app import app_and_service, built_into, listening
 from tests.model_standin import Asked, Reply
 from tests.notebook import marked_view, passage
@@ -447,6 +449,12 @@ def test_switching_pdf_works_points_to_the_original_page(
     app: App, built: Path, chrome: Path, standin_pdf_engine: Callable[..., Path]
 ) -> None:
     item = read_pdf(app, standin_pdf_engine)
+    # This reader previously received a single-work decision from the prefix-only classifier.
+    document = app.client.get(f"/api/items/{item}/document").json()["id"]
+    with app.store.library(LOCAL_OWNER) as library:
+        library.connection.execute(
+            assessment_table.insert().values(document=document, body='{"works":[]}')
+        )
     works = [
         {
             "first": 0,
