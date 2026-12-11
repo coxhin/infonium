@@ -7,7 +7,14 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
-ClientId = Annotated[str, Field(pattern=r"^[a-z0-9][a-z0-9._-]{0,63}$")]
+# Some schema validators let the $ anchor match just before a final line break.
+ClientId = Annotated[
+    str,
+    Field(
+        pattern=r"^[a-z0-9][a-z0-9._-]{0,63}$",
+        json_schema_extra={"not": {"pattern": "[^a-z0-9._-]"}},
+    ),
+]
 ClientName = Annotated[str, Field(min_length=1, max_length=120, pattern=r"\S")]
 PluginScope = Literal["items:submit", "items:read", "digests:write"]
 MANIFEST_LIMIT = 65536
@@ -20,7 +27,13 @@ class ConnectorManifest(BaseModel):
     kind: Literal["connector"]
     id: ClientId
     name: ClientName
-    version: Annotated[str, Field(pattern=r"^[0-9]+\.[0-9]+\.[0-9]+$")]
+    version: Annotated[
+        str,
+        Field(
+            pattern=r"^[0-9]+\.[0-9]+\.[0-9]+$",
+            json_schema_extra={"not": {"pattern": "[^0-9.]"}},
+        ),
+    ]
     client_id: ClientId
     scopes: Annotated[
         list[PluginScope], Field(min_length=1, json_schema_extra={"uniqueItems": True})
@@ -29,6 +42,8 @@ class ConnectorManifest(BaseModel):
     @field_validator("protocol_version", mode="before")
     @classmethod
     def integer_version(cls, value: object) -> object:
+        if type(value) is float and value == 1:
+            return 1
         if type(value) is not int:
             raise ValueError("protocol_version must be an integer")
         return value
