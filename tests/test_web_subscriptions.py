@@ -1,4 +1,5 @@
 import codecs
+import re
 from collections.abc import Callable
 from pathlib import Path
 from threading import Event
@@ -210,6 +211,15 @@ def test_opml_imports_folders_and_exports_the_whole_account(
                 "buffer": signature + source.encode(encoding),
             }
             status_text = "document.querySelector('.feeds-opml [role=status]').textContent"
+            # Keep the visible list at its pre-import contents through the first download.
+            page.route(
+                "**/api/subscriptions",
+                lambda route: (
+                    route.fulfill(json=[existing])
+                    if route.request.method == "GET"
+                    else route.continue_()
+                ),
+            )
             file.set_input_files(upload)
             page.wait_for_function(f"() => /1.*2.*1/.test({status_text})")
             page.locator(".feeds-opml li", has_text="Missing").wait_for()
@@ -224,6 +234,7 @@ def test_opml_imports_folders_and_exports_the_whole_account(
                 page.locator(".feeds-opml button").last.click()
             path = downloaded.value.path()
             assert path
+            assert re.match(rb"""<\?xml [^?]*encoding=["']UTF-8["']""", path.read_bytes())
             exported = ElementTree.parse(path)
             group = exported.find("./body/outline[@text='Café & Arts']")
             assert group is not None
@@ -239,6 +250,11 @@ def test_opml_imports_folders_and_exports_the_whole_account(
             assert exported.find(f"./body/outline[@xmlUrl='{beta}']") is not None
             file.set_input_files(path)
             page.wait_for_function(f"() => /0.*2.*0/.test({status_text})")
+            # The management tab still lists beta after a different client unsubscribes.
+            assert app.client.delete(subscription_path(existing["id"])).status_code == 204
+            file.set_input_files(path)
+            page.wait_for_function(f"() => /1.*1.*0/.test({status_text})")
+            assert {v["feed"] for v in listed(app)} == {alpha, beta}
             file.set_input_files({**upload, "buffer": b"<opml>"})
             page.locator(".feeds-opml li", has_text="OPML").wait_for()
             # A rejected byte sequence or DTD must fail before any feed or folder is added.

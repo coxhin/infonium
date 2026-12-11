@@ -189,16 +189,15 @@ class Folders:
             raise missing_folder(folder_id)
         return Folder.model_validate_json(body)
 
-    def refuse_taken(self, name: str) -> None:
-        # A name that another folder of the owner's has is refused.
-        taken = self.connection.execute(
-            sqlalchemy.select(
-                sqlalchemy.exists().where(
-                    folder_table.c.owner == self.owner, folder_table.c.name == name
-                )
+    def id_named(self, name: str) -> str | None:
+        return self.connection.execute(
+            sqlalchemy.select(folder_table.c.id).where(
+                folder_table.c.owner == self.owner, folder_table.c.name == name
             )
-        ).scalar_one()
-        if taken:
+        ).scalar_one_or_none()
+
+    def refuse_taken(self, name: str) -> None:
+        if self.id_named(name) is not None:
             raise FolderNameTaken(TAKEN_NAME.format(name=name))
 
     def make(self, draft: FolderDraft, added: datetime) -> Folder:

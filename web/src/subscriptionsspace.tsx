@@ -738,9 +738,6 @@ export function SubscriptionsSpace({
             )}
           </div>
           <Opml
-            held={listed}
-            folders={listedFolders}
-            ready={loaded.state === "ready" && foldersRead}
             changed={() => {
               subscriptions.readNow();
               folders.readNow();

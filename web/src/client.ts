@@ -927,6 +927,14 @@ export function subscribe(
   return settled(api.POST("/api/subscriptions", { body: { address, admit, way, folder } }));
 }
 
+export function exportOpml(): Promise<Blob> {
+  return settled(api.GET("/api/subscriptions/opml", { parseAs: "blob" }));
+}
+
+export function importOpmlFeed(address: string, group: string | null): Promise<boolean> {
+  return settled(api.POST("/api/subscriptions/opml", { body: { address, group } }));
+}
+
 export function readSubscription(subscriptionId: string): Promise<Subscription> {
   return settled(
     api.GET("/api/subscriptions/{subscription_id}", {

@@ -9,7 +9,7 @@ from typing import Protocol
 import sqlalchemy
 from pydantic import AwareDatetime, BaseModel, ConfigDict
 
-from infonium.folder import Folders, Placing
+from infonium.folder import FolderDraft, Folders, Placing
 from infonium.intake import Intake
 from infonium.library import (
     Failed,
@@ -356,15 +356,30 @@ class Poller:
         if draft.folder is not None:
             with self.store.read_transaction(owner) as transaction:
                 Folders(transaction).folder(draft.folder)
+        counted, _ = self.keep_feed(owner, draft)
+        return counted
+
+    def import_feed(self, owner: str, address: str, group: str | None) -> bool:
+        # Existing subscriptions keep their settings, including when discovery is offline.
+        with self.store.read_transaction(owner) as transaction:
+            if Subscriptions(transaction).holds_address(address):
+                return False
+        _, added = self.keep_feed(owner, SubscriptionDraft(address=address, admit=0), group)
+        return added
+
+    def keep_feed(
+        self, owner: str, draft: SubscriptionDraft, group: str | None = None
+    ) -> tuple[CountedSubscription, bool]:
         discovered = self.discovered(
             subscribed_address(draft.address), self.rsshub, routes=routes_asked_by(owner)
         )
         feed = discovered.fetched.feed
         # The id follows from the owner and the feed's address, as an item's does from its own.
         subscription_id = item_identity(owner, discovered.address)
-        with self.turn, self.store.transaction(owner) as transaction:
+        with self.turn, self.store.write_transaction(owner) as transaction:
             subscriptions = Subscriptions(transaction)
-            if not subscriptions.sought(subscription_id):
+            added = not subscriptions.sought(subscription_id)
+            if added:
                 now = self.clock()
                 subscriptions.keep(
                     Subscription(
@@ -382,11 +397,15 @@ class Poller:
                     )
                 )
                 subscriptions.list_feed(subscription_id, feed, draft.admit, now)
-                if draft.folder is not None:
-                    Folders(transaction).place(
-                        Placing(folder=draft.folder, subscriptions=[subscription_id])
-                    )
-            return subscriptions.counted(subscription_id)
+                folders = Folders(transaction)
+                folder = draft.folder
+                if group is not None:
+                    folder = folders.id_named(group)
+                    if folder is None:
+                        folder = folders.make(FolderDraft(name=group), now).id
+                if folder is not None:
+                    folders.place(Placing(folder=folder, subscriptions=[subscription_id]))
+            return subscriptions.counted(subscription_id), added
 
     def poll_now(self, owner: str, subscription_id: str) -> CountedSubscription:
         # A poll begins now, whenever the next was due and though the subscription be paused,

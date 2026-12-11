@@ -218,7 +218,7 @@ An item a subscription brought is an item like any other: it opens in the same r
 
 ### The subscriptions space
 
-In the subscriptions space, **Import OPML** adds feeds from an OPML file to the current account. Files up to 8 MiB can use UTF-8, UTF-16, or an encoding named in the XML declaration that the browser supports. The outermost named group becomes a sidebar folder. New subscriptions start with future postings and existing subscriptions keep their settings. The import reports added, existing and failed entries. **Export all feeds** downloads the complete list with its folders and feed addresses, including when the list on screen is filtered.
+In the subscriptions space, **Import OPML** adds feeds from an OPML file to the current account. Files up to 8 MiB can use UTF-8, UTF-16, or an encoding named in the XML declaration that the browser supports. The outermost named group becomes a sidebar folder. New subscriptions start with future postings and existing subscriptions keep their settings. The import reports added, existing and failed entries. **Export all feeds** downloads a UTF-8 OPML file with the folders and feed addresses the account holds when you export, including subscriptions added in another tab or hidden by a filter.
 
 
 The subscriptions space, 订阅 (Feeds), is where subscriptions are managed. Its sidebar lists its scopes, each with how many subscriptions it holds: 全部订阅; 检查失败, the subscriptions not paused whose last poll failed, in the colour of failures while it holds any; 已暂停; and under 按分类 each folder, in the order the reading space's sidebar gives them, and 未分类.
