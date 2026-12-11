@@ -1,13 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import {
-  listFolders,
-  makeFolder,
-  Refused,
-  requestReason,
-  subscribe,
-  type Folder,
-  type Subscription,
-} from "./client";
+import { exportOpml, importOpmlFeed, Refused, requestReason } from "./client";
 import { useWords, type Say } from "./words";
 
 type Entry = { address: string; folder: string | null; title: string };
@@ -94,29 +86,7 @@ function entries(xml: string, say: Say): Entry[] {
   return found;
 }
 
-function download(held: Subscription[], folders: Folder[]) {
-  const doc = document.implementation.createDocument(null, "opml");
-  const root = doc.documentElement;
-  root.setAttribute("version", "2.0");
-  const head = root.appendChild(doc.createElement("head"));
-  head.appendChild(doc.createElement("title")).textContent = "infonium";
-  const body = root.appendChild(doc.createElement("body"));
-  const groups = new Map<string, Element>();
-  for (const folder of folders) {
-    const outline = doc.createElement("outline");
-    outline.setAttribute("text", folder.name);
-    groups.set(folder.id, outline);
-  }
-  for (const feed of held) {
-    const group = (feed.folder && groups.get(feed.folder)) || body;
-    if (group !== body && !group.parentNode) body.appendChild(group);
-    const outline = group.appendChild(doc.createElement("outline"));
-    outline.setAttribute("type", "rss");
-    outline.setAttribute("text", feed.title || feed.feed);
-    outline.setAttribute("xmlUrl", feed.feed);
-    if (feed.site) outline.setAttribute("htmlUrl", feed.site);
-  }
-  const blob = new Blob([new XMLSerializer().serializeToString(doc)], { type: "text/x-opml;charset=utf-8" });
+function download(blob: Blob) {
   const link = document.createElement("a");
   link.download = "infonium.opml";
   link.href = URL.createObjectURL(blob);
@@ -124,39 +94,14 @@ function download(held: Subscription[], folders: Folder[]) {
   window.setTimeout(() => URL.revokeObjectURL(link.href), 1000);
 }
 
-async function folderFor(name: string, known: Map<string, string>): Promise<string> {
-  const existing = known.get(name);
-  if (existing !== undefined) return existing;
-  let folder: Folder;
-  try {
-    folder = await makeFolder(name);
-  } catch (error) {
-    if (!(error instanceof Refused) || error.status !== 409) throw error;
-    const concurrent = (await listFolders()).find((other) => other.name === name);
-    if (!concurrent) throw error;
-    folder = concurrent;
-  }
-  known.set(name, folder.id);
-  return folder.id;
-}
-
-export function Opml({
-  held,
-  folders,
-  ready,
-  changed,
-}: {
-  held: Subscription[];
-  folders: Folder[];
-  ready: boolean;
-  changed: () => void;
-}) {
+export function Opml({ changed }: { changed: () => void }) {
   const say = useWords();
   const file = useRef<HTMLInputElement>(null);
   const active = useRef(false);
   const mounted = useRef(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
+  const [exportError, setExportError] = useState("");
   const [errors, setErrors] = useState<string[]>([]);
   useEffect(() => {
     mounted.current = true;
@@ -165,10 +110,27 @@ export function Opml({
     };
   }, []);
 
+  async function exportFile() {
+    if (active.current) return;
+    active.current = true;
+    setBusy(true);
+    setExportError("");
+    try {
+      const blob = await exportOpml();
+      if (mounted.current) download(blob);
+    } catch (error) {
+      if (mounted.current) setExportError(requestReason(error));
+    } finally {
+      active.current = false;
+      if (mounted.current) setBusy(false);
+    }
+  }
+
   async function importFile(selected: File) {
     if (active.current) return;
     active.current = true;
     setBusy(true);
+    setExportError("");
     setErrors([]);
     setMessage("");
     const problems: string[] = [];
@@ -179,28 +141,16 @@ export function Opml({
       }
       const feeds = entries(xmlText(await selected.arrayBuffer(), say), say);
       if (!feeds.length) throw new Error(say({ zh: "文件里没有订阅源。", en: "The file contains no feeds." }));
-      const names = new Map(folders.map((f) => [f.name, f.id]));
-      const addresses = new Set(held.flatMap((f) => [f.address, f.feed]));
-      const ids = new Set(held.map((f) => f.id));
       let added = 0;
       let existing = 0;
       for (const [index, feed] of feeds.entries()) {
         if (!mounted.current) return;
         setMessage(say({ zh: `正在导入 ${index + 1}/${feeds.length}`, en: `Importing ${index + 1} of ${feeds.length}` }));
-        if (addresses.has(feed.address)) {
-          existing++;
-          continue;
-        }
         try {
           if (!feed.address) throw new Error(say({ zh: "缺少订阅地址", en: "Missing feed address" }));
           attempted = true;
-          const folder = feed.folder === null ? null : await folderFor(feed.folder, names);
-          if (!mounted.current) return;
-          const result = await subscribe(feed.address, 0, "reads", folder);
-          if (ids.has(result.id)) existing++;
-          else added++;
-          ids.add(result.id);
-          for (const address of [result.address, result.feed, feed.address]) addresses.add(address);
+          if (await importOpmlFeed(feed.address, feed.folder)) added++;
+          else existing++;
         } catch (error) {
           if (error instanceof Refused && error.status === 401) throw error;
           problems.push(`${feed.title || feed.address || "#"} · ${requestReason(error)}`);
@@ -226,7 +176,7 @@ export function Opml({
   return (
     <div className="feeds-opml">
       <div className="feeds-tools">
-        <button type="button" disabled={!ready || busy} onClick={() => file.current?.click()}>
+        <button type="button" disabled={busy} onClick={() => file.current?.click()}>
           {say({ zh: "导入 OPML", en: "Import OPML" })}
         </button>
         <input
@@ -240,11 +190,12 @@ export function Opml({
             if (selected) void importFile(selected);
           }}
         />
-        <button type="button" disabled={!ready || busy} onClick={() => download(held, folders)}>
+        <button type="button" disabled={busy} onClick={() => void exportFile()}>
           {say({ zh: "导出全部订阅", en: "Export all feeds" })}
         </button>
       </div>
       <p className="feeds-said status" role="status">{message}</p>
+      {exportError && <p className="status failed" role="alert">{exportError}</p>}
       {errors.length > 0 && <ul className="status failed" aria-live="polite">
         {errors.map((error, index) => <li key={index}>{error}</li>)}
       </ul>}

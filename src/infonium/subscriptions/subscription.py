@@ -110,15 +110,18 @@ class Way(StrEnum):
     LISTS = Follows.LISTS.value
 
 
+FeedAddress = Annotated[
+    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=ADDRESS_CHARACTERS)
+]
+
+
 class SubscriptionDraft(BaseModel):
     # What a reader subscribes to: an address, of a feed, of a page, a show or a channel that
     # leads to one, or of a route of RSSHub (rsshub://), and how many of the newest postings
     # the feed lists now are admitted to the library at once. The others are listed. A new
     # subscription follows its feed in the way given, and is placed in the folder given, none
     # being its reader's own; one the reader has already stays as it is.
-    address: Annotated[
-        str, StringConstraints(strip_whitespace=True, min_length=1, max_length=ADDRESS_CHARACTERS)
-    ]
+    address: FeedAddress
     admit: Annotated[int, Field(ge=0, le=MOST_ADMITTED_A_POLL)] = ADMITTED_AT_FIRST
     way: Way = Way.READS
     folder: str | None = None
@@ -548,6 +551,22 @@ class Subscriptions:
             )
         ).scalars()
         return [Subscription.model_validate_json(body) for body in bodies]
+
+    def holds_address(self, address: str) -> bool:
+        # An OPML file may name the original address or the resolved feed, even while its
+        # publisher is unavailable. The latter determines the subscription's id.
+        original = sqlalchemy.func.json_extract(
+            subscription_table.c.body, field_path((Subscription, "address"))
+        )
+        return self.connection.execute(
+            sqlalchemy.select(
+                sqlalchemy.exists().where(
+                    subscription_table.c.owner == self.owner,
+                    (subscription_table.c.id == item_identity(self.owner, address))
+                    | (original == address),
+                )
+            )
+        ).scalar_one()
 
     def subscription(self, subscription_id: str) -> Subscription:
         found = self.sought(subscription_id)

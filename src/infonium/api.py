@@ -211,6 +211,7 @@ from infonium.speakers.given import GivenNames
 from infonium.speakers.namer import AwaitedNames, Namer
 from infonium.speech import Recogniser
 from infonium.subscriptions.feed import ADDRESS_CHARACTERS, UnreadableFeed
+from infonium.subscriptions.opml import OpmlFeed, export_opml
 from infonium.subscriptions.poller import Poller, ScheduleStopped
 from infonium.subscriptions.program import discovered_apart, polled_apart
 from infonium.subscriptions.subscription import (
@@ -2549,6 +2550,28 @@ def subscribe(draft: SubscriptionDraft, owner: Owner) -> SubscriptionView:
     # with the reason, and a folder that is not the owner's as not in the library; either way
     # nothing is kept.
     return subscription_view(poller().subscribe(owner, draft), placed_now(owner))
+
+
+class OpmlResponse(Response):
+    media_type = "text/x-opml"
+
+
+@subscriptions.get("/api/subscriptions/opml", response_class=OpmlResponse)
+def download_subscriptions(owner: Owner) -> OpmlResponse:
+    with library_store().read_transaction(owner) as transaction:
+        return OpmlResponse(
+            export_opml(transaction),
+            headers={
+                "Content-Disposition": 'attachment; filename="infonium.opml"',
+                "Cache-Control": "private, no-store",
+            },
+        )
+
+
+@subscriptions.post("/api/subscriptions/opml", responses=NO_FEED)
+def import_subscription(entry: OpmlFeed, owner: Owner) -> bool:
+    # True only for the request that added this feed.
+    return poller().import_feed(owner, entry.address, entry.group)
 
 
 @subscriptions.get("/api/subscriptions/{subscription_id}", responses=NOT_IN_LIBRARY)
