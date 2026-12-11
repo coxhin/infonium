@@ -208,9 +208,11 @@ def goes_in_and_out(page: Page, base: str) -> None:
     item_link, _ = where(page)
     assert layer(page) == "3"
     expect(back_press(page)).to_have_accessible_name(f"返回“{PAPERS}”")
+    expect(page.locator(".tab-bar")).to_be_hidden()
     back_press(page).click()
     arrived(page, list_link)
     assert layer(page) == "2"
+    expect(tab(page, READ)).to_be_visible()
     assert where(page) == (list_link, steps + 1), "the back press did not go back to the list"
     page.go_back()
     arrived(page, "#/read")
@@ -278,8 +280,8 @@ def steps_from_the_bare_address(page: Page, base: str) -> None:
 
 
 def keeps_each_tabs_place(page: Page, base: str, made: dict[str, str]) -> None:
-    # The essay scrolled in the reading tab, the notes tab's list opened, the subscriptions tab
-    # shown; then the reading tab again, and the notes tab: each as it was left, asking nothing.
+    # The essay scrolled in the reader, then a jump to the notes tab and a switch to subscriptions.
+    # The notes list and the essay each come back where they were left, asking nothing.
     item_link = f"#/items/{made['essay']}"
     page.goto(f"{base}/{item_link}")
     page.locator("main p", has_text=f"Paragraph {PARAGRAPHS} of").wait_for()
@@ -290,20 +292,17 @@ def keeps_each_tabs_place(page: Page, base: str, made: dict[str, str]) -> None:
     top = page.evaluate("scrollY")
     assert top > 0, "the essay did not scroll"
     asked = Asked(page)
-    tab(page, NOTES).click()
+    page.evaluate("location.hash = '#/notes'")
     arrived(page, "#/notes")
     page.locator(".phone-home a.notes-scope").first.click()
     arrived(page, "#/notes/all")
     tab(page, SUBSCRIPTIONS).click()
     arrived(page, "#/subscriptions")
-    for which, link, at in ((READ, item_link, "3"), (NOTES, "#/notes/all", "2")):
-        held = len(asked.paths)
-        tab(page, which).click()
-        arrived(page, link)
-        assert asked.since(held) == [], f"the tab {TABS[which]} shown again asked for more"
-        assert layer(page) == at, f"the tab {TABS[which]} came back at another layer"
-        if which == READ:
-            assert abs(page.evaluate("scrollY") - top) <= 1, "the essay came back elsewhere"
+    held = len(asked.paths)
+    tab(page, NOTES).click()
+    arrived(page, "#/notes/all")
+    assert asked.since(held) == [], "coming back to the notes list asked for more"
+    assert layer(page) == "2", "the notes tab came back at another layer"
 
     # The tab on show pressed: its first layer, a step of its own; pressed there, nothing more.
     _, steps = where(page)
@@ -313,6 +312,13 @@ def keeps_each_tabs_place(page: Page, base: str, made: dict[str, str]) -> None:
     tab(page, NOTES).click()
     page.wait_for_timeout(SETTLE_MILLISECONDS)
     assert where(page) == ("#/notes", steps + 1), "the tab pressed at its first layer moved"
+
+    held = len(asked.paths)
+    tab(page, READ).click()
+    arrived(page, item_link)
+    assert asked.since(held) == [], "coming back to the essay asked for more"
+    assert layer(page) == "3", "the reading tab came back at another layer"
+    assert abs(page.evaluate("scrollY") - top) <= 1, "the essay came back elsewhere"
 
 
 def opens_cold(context: BrowserContext, base: str, made: dict[str, str]) -> None:
@@ -326,6 +332,7 @@ def opens_cold(context: BrowserContext, base: str, made: dict[str, str]) -> None
         assert layer(page) == "3"
         expect(page.locator("main").get_by_role("heading", name=ESSAY_TITLE)).to_be_visible()
         expect(back_press(page)).to_have_accessible_name("返回“全部”")
+        expect(page.locator(".tab-bar")).to_be_hidden()
 
     def models(page: Page) -> None:
         assert page.evaluate(SHOWN) == "settings" and layer(page) == "2"
@@ -361,7 +368,7 @@ def jumps_from_an_entry(page: Page, base: str, made: dict[str, str]) -> None:
     page.wait_for_timeout(SETTLE_MILLISECONDS)
     item_link, _ = where(page)
     assert page.evaluate(SHOWN) == "read" and layer(page) == "3", "the jump did not open the item"
-    expect(tab(page, READ)).to_have_attribute("aria-current", "page")
+    expect(page.locator(".tab-bar")).to_be_hidden()
     expect(back_press(page)).to_have_accessible_name(f"返回“{PAPERS}”")
     back_press(page).click()
     arrived(page, f"#/read/subscriptions/{made['alpha']}")
@@ -514,8 +521,6 @@ def signs_in(page: Page, base: str, first: bool) -> None:
 def writes_as_the_session_ends(page: Page, context: BrowserContext) -> None:
     # A new note begun in the notes tab, and words typed in it, as the session ends: the editor
     # tries to keep them, is refused, and the notice that the session ended comes.
-    tab(page, NOTES).click()
-    arrived(page, "#/notes")
     page.get_by_role("button", name="新建笔记").locator("visible=true").click()
     editor = page.locator(".notes-middle [contenteditable=true]")
     editor.click()
@@ -560,6 +565,10 @@ def test_in_safaris_engine_a_phone_shows_again_the_note_being_written_as_the_ses
                     if by_a_tab:
                         page.evaluate("(link) => { location.hash = link; }", f"#/items/{essay}")
                         page.locator("main").get_by_role("heading", name=ESSAY_TITLE).wait_for()
+                        page.evaluate("location.hash = '#/notes'")
+                    else:
+                        tab(page, NOTES).click()
+                    arrived(page, "#/notes")
                     writes_as_the_session_ends(page, context)
                     if by_a_tab:
                         tab(page, READ).click()

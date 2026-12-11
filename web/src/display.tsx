@@ -1,26 +1,18 @@
 import { useState, type ReactNode } from "react";
-import { CANCEL } from "./commonwords";
 import { Popup, useToggled, type Opening } from "./menu";
 import { MODEL_WORDS, ModelRows, offersModels, type ModelChoice } from "./modelchoice";
+import { READ_AGAIN, READING_AGAIN, ReadAgainQuestion, type ReadAgain } from "./revisions";
+import { SETTING_NAMES, type Setting } from "./setting";
 import { Chevron, Sign } from "./signs";
 import { useWords, type Words } from "./words";
 import { ZoomControl, type ZoomKind } from "./zoom";
 import "./display.css";
 
 const NAME: Words = { zh: "显示与翻译", en: "Display and translation" };
-const WHAT_HAPPENS: Words = {
-  zh:
-    "重新读取会再次抓取这一篇的网页，或从保存的文件再读一遍；PDF 和录音可能需要几分钟。" +
-    "读取期间这里仍显示现在的内容。读完后若内容有变，会成为新的版本，已做的高亮会在新的内容里重新查找。",
-  en:
-    "Reading again fetches this item's web page again, or reads the kept file again; a PDF or a " +
-    "recording may take a few minutes. Meanwhile the current content stays here. If the reading " +
-    "brings changes, it becomes a new revision, and your highlights are looked for again in it.",
+const WITH_LANGUAGE: Words<(language: string) => string> = {
+  zh: (language) => `显示与翻译：${language}`,
+  en: (language) => `Display and translation: ${language}`,
 };
-const ASKING: Words = { zh: "确认重新读取", en: "Confirm reading again" };
-const START: Words = { zh: "开始重新读取", en: "Start reading again" };
-const READ_AGAIN: Words = { zh: "重新读取", en: "Read again" };
-const READING_AGAIN: Words = { zh: "正在重新读取…", en: "Reading again…" };
 const COST: Words = { zh: "这一篇的译文：", en: "This item's translation: " };
 
 // How the reader shows a source, behind one press in its bar: the size of the view on show, where
@@ -30,17 +22,20 @@ export function DisplayControl({
   size,
   models,
   cost,
-  rereading,
-  onReadAgain,
+  reread,
+  setting,
+  children,
 }: {
   size: ZoomKind | undefined;
   // None for an earlier revision, which is not translated.
   models: ModelChoice | undefined;
   // What the translation on show cost, if it is finished, which a narrow status line leaves out.
   cost: ReactNode;
-  // A reading of the source is under way.
-  rereading: boolean;
-  onReadAgain: () => void;
+  // On a phone, reading again is offered by the item's own menu.
+  reread?: ReadAgain;
+  // The language on show, named by the phone's control.
+  setting?: Setting;
+  children?: ReactNode;
 }) {
   const say = useWords();
   const { control, opening, leave } = useToggled("right");
@@ -50,85 +45,72 @@ export function DisplayControl({
   const to = turned?.in === opening ? turned?.to : undefined;
   const turn = (next: "question" | "settings") =>
     opening !== undefined && setTurned({ in: opening, to: next });
-  const asking = to === "question" && !rereading;
-
   const choice = models !== undefined && offersModels(models) ? models : undefined;
+  const language = setting === undefined ? undefined : say(SETTING_NAMES[setting]);
   return (
     <>
       <button
         className="display-control quiet"
-        aria-label={`Aa ${say(NAME)}`}
+        aria-label={language === undefined ? `Aa ${say(NAME)}` : say(WITH_LANGUAGE)(language)}
         aria-haspopup="dialog"
         title={say(NAME)}
         {...control}
       >
-        <span className="aa">Aa</span>
+        {language ?? <span className="aa">Aa</span>}
         <Chevron />
       </button>
-      {opening !== undefined && (
-        <Popup
-          key={String(asking)}
-          opening={opening}
-          role="dialog"
-          label={say(asking ? ASKING : NAME)}
-          asks={asking}
-          onLeave={(byKey) => (asking && byKey ? turn("settings") : leave(byKey))}
-        >
-          {asking ? (
-            <>
-              <p>{say(WHAT_HAPPENS)}</p>
-              <div className="choices">
-                <button
-                  className="primary"
-                  data-autofocus
-                  onClick={() => {
-                    leave(true);
-                    onReadAgain();
-                  }}
-                >
-                  {say(START)}
-                </button>
-                <button className="quiet" onClick={() => turn("settings")}>
-                  {say(CANCEL)}
-                </button>
-              </div>
-            </>
-          ) : (
-            <>
-              {size !== undefined && (
-                <>
-                  <ZoomControl kind={size} />
+      {opening !== undefined &&
+        (to === "question" && reread?.underway === false ? (
+          <ReadAgainQuestion
+            opening={opening}
+            onLeave={(byKey) => (byKey ? turn("settings") : leave(false))}
+            onCancel={() => turn("settings")}
+            onConfirm={() => {
+              leave(true);
+              reread.start();
+            }}
+          />
+        ) : (
+          <Popup opening={opening} role="dialog" label={say(NAME)} asks={false} onLeave={leave}>
+            {children}
+            {size !== undefined && (
+              <>
+                <ZoomControl kind={size} />
+                {(choice !== undefined || cost !== undefined || reread !== undefined) && (
                   <div role="separator" />
-                </>
-              )}
-              {choice !== undefined && (
-                <ModelRows
-                  choice={choice}
-                  label={say(MODEL_WORDS.translation.label)}
-                  explanation={say(MODEL_WORDS.translation.explanation)}
-                />
-              )}
-              {cost !== undefined && (
-                <p className="menu-explanation">
-                  {say(COST)}
-                  {cost}
-                </p>
-              )}
-              {(choice !== undefined || cost !== undefined) && <div role="separator" />}
-              <button
-                type="button"
-                className="entry"
-                aria-disabled={rereading}
-                data-autofocus={to === "settings" ? "" : undefined}
-                onClick={() => !rereading && turn("question")}
-              >
-                <Sign of="again" />
-                {say(rereading ? READING_AGAIN : READ_AGAIN)}
-              </button>
-            </>
-          )}
-        </Popup>
-      )}
+                )}
+              </>
+            )}
+            {choice !== undefined && (
+              <ModelRows
+                choice={choice}
+                label={say(MODEL_WORDS.translation.label)}
+                explanation={say(MODEL_WORDS.translation.explanation)}
+              />
+            )}
+            {cost !== undefined && (
+              <p className="menu-explanation">
+                {say(COST)}
+                {cost}
+              </p>
+            )}
+            {reread !== undefined && (
+              <>
+                {(choice !== undefined || cost !== undefined) && <div role="separator" />}
+                <button
+                  type="button"
+                  className="entry"
+                  aria-disabled={reread.underway}
+                  data-autofocus={to === "settings" ? "" : undefined}
+                  onClick={() => !reread.underway && turn("question")}
+                >
+                  <Sign of="again" />
+                  {say(reread.underway ? READING_AGAIN : READ_AGAIN)}
+                </button>
+              </>
+            )}
+          </Popup>
+        ))}
     </>
   );
 }

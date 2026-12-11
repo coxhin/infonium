@@ -159,7 +159,17 @@ def chrome_browser(chrome: Path) -> Iterator[Browser]:
 
 def opened_original(page: Page, base: str, item: str) -> None:
     page.goto(f"{base}/#/items/{item}")
-    page.get_by_role("tab", name=ORIGINAL).click()
+    size = page.viewport_size
+    if size is not None and size["width"] <= 1024:
+        page.locator(".reading-head .display-control").click()
+        dialog = page.get_by_role(
+            "dialog", name=re.compile("^(显示与翻译|Display and translation)$")
+        )
+        dialog.get_by_role("tab", name=ORIGINAL).click()
+        page.keyboard.press("Escape")
+        dialog.wait_for(state="hidden")
+    else:
+        page.get_by_role("tab", name=ORIGINAL).click()
     page.wait_for_function(SHOWN, timeout=SHOWN_MILLISECONDS)
 
 

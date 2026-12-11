@@ -60,8 +60,8 @@ main[data-pressed] > :is(.reading-head, .status-line) {
   }
 }
 
-/* The head of the reader: its bar; in one column the status line; what is told once of the item's
-   revisions; and the player of a recording. It stays on show while the text scrolls. */
+/* The reader's head stays on show while the text scrolls. On a phone it holds the bar and,
+   for a recording, its player. */
 .reading-head {
   container: reading-head / inline-size;
   position: sticky;
@@ -104,6 +104,38 @@ main[data-pressed] > :is(.reading-head, .status-line) {
 
 .reading-bar > .side-fold {
   flex: none;
+}
+
+.reading-bar-phone {
+  gap: 0.25rem;
+  padding-inline: 0.25rem 0.5rem;
+}
+
+.reading-bar-phone > .mark-controls {
+  margin-inline-start: auto;
+}
+
+.reading-bar-phone > .display-control + .mark-controls {
+  margin-inline-start: 0;
+}
+
+.reading-bar-phone .reader-mark {
+  display: none;
+}
+
+.reading-bar-phone > .display-control,
+.reading-bar-phone .reader-more {
+  min-width: 2.75rem;
+  min-height: 2.75rem;
+}
+
+.reading-bar-phone .layer-back .sign {
+  flex: none;
+}
+
+.reading-notices > .cited-by,
+.reading-notices > a {
+  margin-inline: var(--pad);
 }
 
 /* Under a finger the parts of the choices leave more room at the sides of their words, wider
@@ -153,33 +185,6 @@ main[data-pressed] > :is(.reading-head, .status-line) {
     }
 
     .reading-bar:lang(en) .seg > :is(button, label) {
-      padding-inline: 0.5rem;
-    }
-  }
-}
-
-/* In one column the bar holds less, and is as wide as the window. No pane stands beside it there
-   whose rule its own must meet, so choices wider than the window, as a phone's in English, go on
-   in a second row rather than scroll out of sight; the bar grows to hold it, its rows as far from
-   its edges as one row is, and only a choice wider than the window alone still scrolls. */
-@media (max-width: 64rem) {
-  .reading-bar {
-    height: auto;
-    min-height: var(--bar-h);
-    padding-block: calc((var(--bar-h) - var(--seg-h) - 1px) / 2);
-    padding-right: var(--pad);
-  }
-
-  .reading-choices {
-    flex-wrap: wrap;
-  }
-
-  @container reading-head (max-width: 23.5rem) {
-    .reading-bar {
-      padding-inline: 0.5rem;
-    }
-
-    .reading-bar .seg > :is(button, label) {
       padding-inline: 0.5rem;
     }
   }

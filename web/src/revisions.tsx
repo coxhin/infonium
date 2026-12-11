@@ -1,9 +1,9 @@
 import type { ReactNode } from "react";
 import type { ItemRevisions, Revision } from "./client";
-import { SERVICE_RETRYING } from "./commonwords";
+import { CANCEL, SERVICE_RETRYING } from "./commonwords";
 import { itemLink, revisionLink } from "./links";
 import type { Loaded } from "./loading";
-import { Popup, useToggled } from "./menu";
+import { Popup, useToggled, type Opening } from "./menu";
 import { revisionName, revisionTold, whenRead } from "./revisionwords";
 import { Chevron } from "./signs";
 import { useWords, type Say, type Words } from "./words";
@@ -47,6 +47,19 @@ const REVISIONS_UNREAD: Words<(reason: string) => string> = {
     `The revisions of this item could not be read, so whether there are others is not known: ${reason}`,
 };
 const UNDERSTOOD: Words = { zh: "知道了", en: "OK" };
+export const READ_AGAIN: Words = { zh: "重新读取", en: "Read again" };
+export const READING_AGAIN: Words = { zh: "正在重新读取…", en: "Reading again…" };
+const CONFIRM_READING_AGAIN: Words = { zh: "确认重新读取", en: "Confirm reading again" };
+const START_READING_AGAIN: Words = { zh: "开始重新读取", en: "Start reading again" };
+const WHAT_HAPPENS: Words = {
+  zh:
+    "重新读取会再次抓取这一篇的网页，或从保存的文件再读一遍；PDF 和录音可能需要几分钟。" +
+    "读取期间这里仍显示现在的内容。读完后若内容有变，会成为新的版本，已做的高亮会在新的内容里重新查找。",
+  en:
+    "Reading again fetches this item's web page again, or reads the kept file again; a PDF or a " +
+    "recording may take a few minutes. Meanwhile the current content stays here. If the reading " +
+    "brings changes, it becomes a new revision, and your highlights are looked for again in it.",
+};
 const EARLIER_LINE: Words<(told: string) => ReactNode> = {
   zh: (told) => (
     <>
@@ -93,6 +106,35 @@ export type Revising = {
 // Whether a reading of the item is under way, or being asked for, so that none can be started.
 export function isRereading({ underway, rereading }: Revising): boolean {
   return underway || rereading.state === "asking" || rereading.state === "reading";
+}
+
+export type ReadAgain = { underway: boolean; start: () => void };
+
+export function ReadAgainQuestion({
+  opening,
+  onLeave,
+  onCancel,
+  onConfirm,
+}: {
+  opening: Opening;
+  onLeave: (refocus: boolean) => void;
+  onCancel: () => void;
+  onConfirm: () => void;
+}) {
+  const say = useWords();
+  return (
+    <Popup opening={opening} role="dialog" label={say(CONFIRM_READING_AGAIN)} onLeave={onLeave}>
+      <p>{say(WHAT_HAPPENS)}</p>
+      <div className="choices">
+        <button className="primary" data-autofocus onClick={onConfirm}>
+          {say(START_READING_AGAIN)}
+        </button>
+        <button className="quiet" onClick={onCancel}>
+          {say(CANCEL)}
+        </button>
+      </div>
+    </Popup>
+  );
 }
 
 // What a settled reading gave, once the revisions read since it settled are in: a new

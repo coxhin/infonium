@@ -13,7 +13,7 @@ import "./sheet.css";
 
 // In one column a column that stands beside the text in a wide window, the column beside the
 // reader or what stands beside a note in the notes space, is a sheet held at the window's foot over
-// the text, at one of three heights: collapsed to a bar of its tabs, at half the window's height,
+// the text, at one of three heights: collapsed to its handle or tabs, at half the window's height,
 // or full, up to just under the head of what it stands over (sheet.css). The column says when it
 // stands so and opens it, as a tab pressed in the bar does at half height. Its handle, or its bar,
 // dragged, moves it with the finger; let go, it settles at the height nearest, or, flicked, at the
@@ -129,7 +129,7 @@ type Drag = {
 // A column's sheet, while it stands: the text is what takes the keyboard back on Escape, where
 // nothing outside the sheet held it before. It starts collapsed, and is collapsed again each time
 // it stops standing.
-export function useSheet(stands: boolean, text: string): Sheet {
+export function useSheet(stands: boolean, text: string, focusHandle = false): Sheet {
   const own = useRef<HTMLElement>(null);
   const [height, setHeight] = useState<SheetHeight>("collapsed");
   const [moved, setMoved] = useState<SheetHeight>();
@@ -141,6 +141,12 @@ export function useSheet(stands: boolean, text: string): Sheet {
   // What is measured against the sheet is measured again where it settles, before the page is laid
   // out with it there (scrolling.ts).
   function to(next: SheetHeight) {
+    // The reader's tabs disappear as it collapses. Hand focus back before their contents are hidden.
+    const element = own.current;
+    const held = document.activeElement;
+    if (focusHandle && next === "collapsed" && held !== null && element?.contains(held)) {
+      element.querySelector<HTMLElement>(".sheet-handle")?.focus({ preventScroll: true });
+    }
     going.current = next;
     footSettles();
     setHeight(next);
@@ -319,6 +325,12 @@ export function useSheet(stands: boolean, text: string): Sheet {
       if (done.heights === undefined) {
         return;
       }
+      // A pinch can take over from a drag. Return to the height the reader had chosen.
+      if (event.type === "pointercancel") {
+        element.removeAttribute(DRAGGING);
+        element.style.height = "";
+        return;
+      }
       swallowing = true;
       clearTimeout(swallowed);
       swallowed = setTimeout(() => {
@@ -344,7 +356,7 @@ export function useSheet(stands: boolean, text: string): Sheet {
     element.addEventListener(
       "click",
       (event) => {
-        if (swallowing) {
+        if (swallowing && event.detail > 0) {
           swallowing = false;
           event.stopPropagation();
           event.preventDefault();
@@ -358,7 +370,7 @@ export function useSheet(stands: boolean, text: string): Sheet {
       element.removeAttribute(DRAGGING);
       element.style.height = "";
     };
-  }, [stands]);
+  }, [stands, focusHandle]);
 
   return {
     stands,
@@ -376,9 +388,10 @@ export function useSheet(stands: boolean, text: string): Sheet {
 
 // The handle at the top of a sheet, with what measures the sheet's heights and what tells a
 // screen reader the height the reader took it to.
-export function SheetHandle({ sheet }: { sheet: Sheet }) {
+export function SheetHandle({ sheet, label }: { sheet: Sheet; label?: string }) {
   const say = useWords();
   const at = HEIGHTS.indexOf(sheet.height);
+  const heightLabel = say(HANDLE)(say(HEIGHT_NAMES[sheet.height]));
 
   function onKeyDown(event: KeyboardEvent<HTMLButtonElement>) {
     const step = { ArrowUp: 1, ArrowDown: -1 }[event.key];
@@ -397,11 +410,15 @@ export function SheetHandle({ sheet }: { sheet: Sheet }) {
       <button
         type="button"
         className="sheet-handle"
-        aria-label={say(HANDLE)(say(HEIGHT_NAMES[sheet.height]))}
+        aria-label={label ?? heightLabel}
+        aria-description={label === undefined ? undefined : heightLabel}
+        aria-expanded={label === undefined ? undefined : sheet.height !== "collapsed"}
         title={say(DRAG)}
         onClick={() => sheet.to(HEIGHTS[(at + 1) % HEIGHTS.length] ?? "collapsed")}
         onKeyDown={onKeyDown}
-      />
+      >
+        {label !== undefined && <span>{label}</span>}
+      </button>
       <div className="sheet-heights" aria-hidden="true">
         {HEIGHTS.map((name) => (
           <i key={name} data-height={name} />

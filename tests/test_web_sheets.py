@@ -2,7 +2,15 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from playwright.sync_api import FloatRect, Locator, Page, Request, ViewportSize, sync_playwright
+from playwright.sync_api import (
+    FloatRect,
+    Locator,
+    Page,
+    Request,
+    ViewportSize,
+    expect,
+    sync_playwright,
+)
 
 from tests.built_app import app_and_service, built_into, listening
 from tests.notebook import passage
@@ -11,8 +19,8 @@ from tests.test_notes import note_draft, notes, written
 
 # The sheets of one column in a browser (docs/reference.md, "The phone's sheets"): the app, built
 # as it is served, against the service with its stand-ins, in WebKit as an iPhone 15 Pro. The column
-# beside the reader is a sheet at the window's foot: a tab named in its collapsed bar opens it at
-# half height, a drag of its handle takes it to full height and another back to its bar, and a
+# beside the reader is a sheet at the window's foot: dragging its handle opens it at half height,
+# another drag takes it to full height and another collapses it to its handle, and a
 # citation pressed in the digest at full height brings it down to half, the passage glowing in view
 # above it. A row's ⋯ rises as an action sheet over where the phone's bar of tabs stands, which
 # 取消 and Escape close, the keyboard back on the ⋯; deleting a note is asked in an action sheet
@@ -118,16 +126,28 @@ def opens_and_moves_the_sheet(page: Page, base: str, item: str) -> None:
     side = page.locator("aside.side")
     page.locator("main p", has_text=f"Paragraph {PARAGRAPHS} of").wait_for()
     assert side.get_attribute("data-sheet") == "collapsed", "the sheet did not start collapsed"
+    handle = side.get_by_role("button", name="阅读工具", exact=True)
+    digest = side.get_by_role("tab", name="摘要", exact=True)
+    expect(handle).to_have_attribute("aria-expanded", "false")
+    expect(digest).to_be_hidden()
+    expect(page.locator(".tab-bar")).to_be_hidden()
+    collapsed = box(handle)
+    assert collapsed["height"] >= 44, "the handle is too small to take hold of"
     # The reader scrolled into the essay, its head held at the top of the window.
     page.locator("main p", has_text="Paragraph 5 of").evaluate(
         "(block) => scrollTo(0, block.getBoundingClientRect().top + scrollY - 200)"
     )
-    digest = side.get_by_role("tab", name="摘要", exact=True)
-    assert digest.get_attribute("aria-expanded") == "false", "the bar did not say it is collapsed"
-    digest.tap()
+    paragraph = page.locator("main p", has_text="Paragraph 5 of")
+    before = box(paragraph)["y"]
+    half = box(side.locator('.sheet-heights > [data-height="half"]'))["height"]
+    start = collapsed["y"] + collapsed["height"] / 2
+    travel = (half - box(side)["height"]) * 0.75
+    drag(page, start, start - travel)
     settled(page, "half")
+    expect(handle).to_have_attribute("aria-expanded", "true")
+    assert abs(box(paragraph)["y"] - before) <= 1, "opening the sheet moved the reader's place"
     assert digest.get_attribute("aria-expanded") == "true", "the bar did not say it is open"
-    assert digest.get_attribute("aria-selected") == "true", "the tab named did not open"
+    assert digest.get_attribute("aria-selected") == "true", "the digest was not selected"
     assert side.locator(".sheet-grip .heard").inner_text() == "面板在半高"
     page.locator("#side-panel-digest .citation").first.wait_for()
     # Dragged by its handle to the top of the window, it settles at full height, just under the
@@ -142,8 +162,10 @@ def opens_and_moves_the_sheet(page: Page, base: str, item: str) -> None:
     assert side.locator(".sheet-grip .heard").inner_text() == "面板在全高"
     drag(page, box(side.locator(".sheet-grip"))["y"] + 8, window(page)["height"] - 4)
     settled(page, "collapsed")
+    expect(digest).to_be_hidden()
+    assert abs(box(paragraph)["y"] - before) <= 1, "dragging the sheet moved the reader's place"
     # Escape collapses an open sheet and gives the keyboard back to the text.
-    digest.tap()
+    handle.tap()
     settled(page, "half")
     digest.focus()
     page.keyboard.press("Escape")
@@ -152,10 +174,9 @@ def opens_and_moves_the_sheet(page: Page, base: str, item: str) -> None:
         "Escape did not give the keyboard back to the text"
     )
     # The handle, from the keyboard: ↑ one height up, a press the next height round.
-    side.get_by_role("tab", name="对话", exact=True).tap()
-    settled(page, "half")
-    handle = side.locator(".sheet-handle")
     handle.focus()
+    page.keyboard.press("ArrowUp")
+    settled(page, "half")
     page.keyboard.press("ArrowUp")
     settled(page, "full")
     page.keyboard.press("Enter")
@@ -164,7 +185,7 @@ def opens_and_moves_the_sheet(page: Page, base: str, item: str) -> None:
 
 def a_citation_brings_the_passage_above_the_sheet(page: Page) -> None:
     side = page.locator("aside.side")
-    side.get_by_role("tab", name="摘要", exact=True).tap()
+    side.get_by_role("button", name="阅读工具", exact=True).tap()
     settled(page, "half")
     side.locator(".sheet-handle").focus()
     page.keyboard.press("ArrowUp")
@@ -180,6 +201,35 @@ def a_citation_brings_the_passage_above_the_sheet(page: Page) -> None:
         f"the passage glows at {glowing}, not between the reader's head and the sheet at "
         f"{sheet['y']}"
     )
+
+
+def the_reader_header_holds_the_display_choices(page: Page, base: str, item: str) -> None:
+    page.goto(f"{base}/#/items/{item}")
+    head = page.locator(".reading-head")
+    modes = head.locator(".display-control")
+    back = head.locator(".layer-back")
+    more = head.locator(".reader-more")
+    expect(modes).to_have_text("原文")
+    centres = [bounds["y"] + bounds["height"] / 2 for bounds in map(box, (back, modes, more))]
+    assert max(centres) - min(centres) <= 1, "the reader's controls sit in different rows"
+    expect(head.get_by_role("tab", name="原件")).to_be_hidden()
+
+    modes.click()
+    dialog = page.get_by_role("dialog", name="显示与翻译")
+    expect(dialog.get_by_role("tab", name="原件")).to_be_visible()
+    expect(dialog.get_by_role("tab", name="文本")).to_have_attribute("aria-selected", "true")
+    dialog.get_by_role("button", name="译文", exact=True).click()
+    expect(modes).to_have_text("译文")
+    page.keyboard.press("Escape")
+    expect(dialog).to_be_hidden()
+    expect(modes).to_be_focused()
+    modes.click()
+    expect(dialog.get_by_role("button", name="译文", exact=True)).to_have_attribute(
+        "aria-pressed", "true"
+    )
+    dialog.get_by_role("button", name="原文", exact=True).click()
+    page.keyboard.press("Escape")
+    expect(modes).to_have_text("原文")
 
 
 def rises_over_the_tabs(page: Page) -> Locator:
@@ -311,6 +361,7 @@ def test_in_safaris_engine_on_a_phone_the_sheet_moves_and_menus_and_questions_ri
             page = browser.new_context(**playwright.devices[DEVICE]).new_page()
             opens_and_moves_the_sheet(page, base, item)
             a_citation_brings_the_passage_above_the_sheet(page)
+            the_reader_header_holds_the_display_choices(page, base, item)
             a_rows_menu_rises(page, base)
             deleting_a_note_rises(page, base, app, note)
         finally:

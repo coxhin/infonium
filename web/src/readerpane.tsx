@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, type ReactNode, type RefObject } from "react";
-import { LayerBar, usePhoneLayers } from "./phone";
+import { LayerBack, usePhoneLayers } from "./phone";
 import { setRoomAside } from "./scrolling";
 import { SideFoldControl } from "./sidefold";
 import { StatusLine } from "./statusline";
@@ -80,15 +80,14 @@ function usePagesUncovered(pane: RefObject<HTMLElement | null>, oneColumn: boole
 // The reader: its bar, and with it what stands at the head of the pane while what is read scrolls
 // under it; what is read; and the status line, held at the pane's foot, where it stands under a
 // short text too. At the end of the bar the column beside the reader is folded and unfolded,
-// whatever the reader shows. In one column, where that column is a drawer with its own fold, the
-// status line stands under the bar, only while it has something to tell, what the item is, at the
-// line's end, is left out, and a reader with nothing in its bar has no bar. On the phone, where the
-// reader is the reading tab's third layer, the bar with ‹ to the list under it heads the pane.
+// whatever the reader shows. The phone's sticky head holds the way back to the list beside the
+// other controls, and the player of a recording. Notices below it can scroll with the source.
 export function ReaderPane({
   bar,
   told,
   extent,
   underBar,
+  player,
   children,
 }: {
   bar?: ReactNode;
@@ -97,10 +96,11 @@ export function ReaderPane({
   extent?: ReactNode;
   // What stands at the head under the bar and the status line.
   underBar?: ReactNode;
+  player?: ReactNode;
   children: ReactNode;
 }) {
   const oneColumn = useOneColumn();
-  const layers = usePhoneLayers();
+  const phone = usePhoneLayers() !== undefined;
   const pane = useRef<HTMLElement>(null);
   const head = useRef<HTMLDivElement>(null);
   const foot = useRef<HTMLDivElement>(null);
@@ -125,20 +125,26 @@ export function ReaderPane({
       resized.disconnect();
       parts.forEach(({ name }) => scroller?.removeProperty(name));
     };
-  }, [oneColumn, bar === undefined, layers === undefined]);
+  }, [oneColumn, bar === undefined, phone]);
 
+  const standing = oneColumn && told !== undefined && <StatusLine told={told} />;
   return (
     <main ref={pane}>
-      {(bar !== undefined || !oneColumn || layers !== undefined) && (
+      {(bar !== undefined || !oneColumn || phone) && (
         <div ref={head} className="reading-head">
-          <LayerBar to="list" />
-          {(bar !== undefined || !oneColumn) && (
-            <div className="reading-bar">
-              {bar}
-              {!oneColumn && <SideFoldControl />}
-            </div>
-          )}
-          {oneColumn && told !== undefined && <StatusLine told={told} />}
+          <div className={phone ? "reading-bar reading-bar-phone" : "reading-bar"}>
+            {phone && <LayerBack to="list" />}
+            {bar}
+            {!oneColumn && <SideFoldControl />}
+          </div>
+          {!phone && standing}
+          {!phone && underBar}
+          {player}
+        </div>
+      )}
+      {phone && (told !== undefined || underBar !== undefined) && (
+        <div className="reading-notices">
+          {standing}
           {underBar}
         </div>
       )}

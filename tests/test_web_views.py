@@ -121,8 +121,19 @@ def scrolled_to_the_middle(page: Page) -> float:
 
 
 def show(page: Page, view: str) -> None:
-    # The view's tab pressed where it stands, as a reader presses it: Playwright's click would
-    # first scroll the tab into view, past the room the pane sets aside for the head it stands in.
+    size = page.viewport_size
+    if size is not None and size["width"] <= 1024:
+        page.locator(".reading-head .display-control").click()
+        dialog = page.get_by_role("dialog", name="显示与翻译")
+        tab = dialog.get_by_role("tab", name=view, exact=True)
+        tab.click()
+        expect(tab).to_have_attribute("aria-selected", "true")
+        page.keyboard.press("Escape")
+        expect(dialog).to_be_hidden()
+        page.wait_for_timeout(SETTLE_MILLISECONDS)
+        return
+    # The wide reader's tab is pressed where it stands. Playwright's click would first scroll
+    # the tab into view, past the room the pane sets aside for the head it stands in.
     tab = page.get_by_role("tab", name=view, exact=True)
     box = tab.bounding_box()
     assert box is not None, f"the tab {view} is not on show"
@@ -367,7 +378,7 @@ def arriving_unopened(page: Page, base: str, items: Items) -> Locator:
 
 def original_pressed(page: Page, base: str, item: str) -> None:
     page.goto(f"{base}/#/items/{item}")
-    page.get_by_role("tab", name=ORIGINAL, exact=True).click()
+    show(page, ORIGINAL)
 
 
 def webpage_opening(page: Page, base: str, items: Items) -> Locator:

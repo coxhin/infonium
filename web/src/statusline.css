@@ -77,8 +77,8 @@ main > .status-line {
   border-top: 1px solid var(--line);
 }
 
-/* In one column, under the bar. */
-.reading-head > .status-line {
+/* In one column, before the source's content. */
+.reading-notices > .status-line {
   padding-inline: var(--pad);
   border-bottom: 1px solid var(--line);
 }

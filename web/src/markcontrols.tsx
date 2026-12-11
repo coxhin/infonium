@@ -4,6 +4,7 @@ import { itemTitle } from "./entry";
 import { ITEM_ACTIONS, ItemMenu } from "./itemmenu";
 import { useToggled } from "./menu";
 import { notDone, sayNotDone, setMark } from "./readingmarks";
+import type { ReadAgain } from "./revisions";
 import { TrashBar } from "./trashing";
 import { useWords, type Words } from "./words";
 import "./markcontrols.css";
@@ -26,10 +27,12 @@ const MORE_SIGN = "⋯";
 function MarkControls({
   entry,
   shownDocument,
+  reread,
   more,
 }: {
   entry: ItemEntry;
   shownDocument?: string;
+  reread?: ReadAgain;
   more: RefObject<HTMLButtonElement | null>;
 }) {
   const say = useWords();
@@ -80,6 +83,7 @@ function MarkControls({
           opening={toggled.opening}
           entry={entry}
           shownDocument={shownDocument}
+          reread={reread}
           title={title}
           moving={undefined}
           onLeave={toggled.leave}
@@ -92,10 +96,16 @@ function MarkControls({
 // What the reader's head shows of the item open: the marks and ⋯ for its bar, and, of an item in
 // the trash, the bar that says so, to stand under it. An item restored there hands the keyboard
 // to ⋯.
-export function useItemHead(entry: ItemEntry, shownDocument?: string): { controls: ReactNode; trashBar: ReactNode } {
+export function useItemHead(
+  entry: ItemEntry,
+  shownDocument?: string,
+  reread?: ReadAgain,
+): { controls: ReactNode; trashBar: ReactNode } {
   const more = useRef<HTMLButtonElement>(null);
   return {
-    controls: <MarkControls entry={entry} shownDocument={shownDocument} more={more} />,
+    controls: (
+      <MarkControls entry={entry} shownDocument={shownDocument} reread={reread} more={more} />
+    ),
     trashBar:
       entry.trash === null ? undefined : (
         <TrashBar

@@ -19,6 +19,7 @@ import { openedFrom } from "./menu";
 import { MODEL_WORDS, ModelMenu, useModelChoice } from "./modelchoice";
 import { NotebookPanel, useNotebookAsked } from "./notebook";
 import { tookTurn, useTurn } from "./notes";
+import { usePhoneLayers } from "./phone";
 import { isOneColumn, useOneColumn, useWidthPassed } from "./windowwidth";
 import type { Seat, Unshown } from "./seat";
 import { SheetHandle, useSheet, type Sheet } from "./sheet";
@@ -163,6 +164,7 @@ const DIGEST_TO_COME: Words = {
   zh: "原文打开后，这里显示它的摘要。",
   en: "Once a source is open, its digest is shown here.",
 };
+const READING_TOOLS: Words = { zh: "阅读工具", en: "Reading tools" };
 // The tabs that are about one item, which cannot be chosen while none is open.
 const ITEM_TABS: ReadonlySet<Tab> = new Set(["digest"]);
 
@@ -238,20 +240,17 @@ export function SideColumn({
     seating.lose.current = (reason) => pointing.fail(() => reason);
   });
 
-  // Where the app is one column, the column is a sheet at the foot of the window while an item is
-  // open, or while the notebook asked for with none open is (sheet.tsx). It starts collapsed to its
-  // tabs, so that the first screen of a source shows the source, not the sheet over it; a tab
-  // pressed there opens it at half height, another tab pressed changes the tab at the height it is
-  // at, and the tab on show pressed again collapses it. In the wide layout the column folds to
-  // nothing, by the press in the reader's bar, and goes on working while it is folded, out of reach
-  // of the keyboard and unheard. Neither folding touches the other.
+  // On the phone an open item's sheet starts at its handle. The notebook asked for with no item
+  // open keeps the sheet's usual tab bar. The column's desktop fold and the sheet's height are
+  // independent.
   const oneColumn = useOneColumn();
+  const layers = usePhoneLayers();
   const column = useSideFold();
   const hidden = column.folded && !oneColumn;
   const [askedWithNone, setAskedWithNone] = useState(false);
-  // Whether the column has something to show, for which it stands as a sheet in one column.
+  const readerTools = layers?.layer === 3 && selected !== undefined;
   const showing = selected !== undefined || askedWithNone;
-  const sheet = useSheet(oneColumn && showing, ITEM_HEADING);
+  const sheet = useSheet(oneColumn && showing, ITEM_HEADING, readerTools);
   useEffect(() => {
     if (selected !== undefined || sheet.height === "collapsed") {
       setAskedWithNone(false);
@@ -377,9 +376,12 @@ export function SideColumn({
       className="side"
       data-column={column.folded ? "folded" : "unfolded"}
       data-sheet={sheet.stands ? sheet.height : undefined}
+      data-reader-tools={readerTools ? "" : undefined}
     >
       <div ref={inside} className="side-in" inert={hidden}>
-        {sheet.stands && <SheetHandle sheet={sheet} />}
+        {sheet.stands && (
+          <SheetHandle sheet={sheet} label={readerTools ? say(READING_TOOLS) : undefined} />
+        )}
         <div className="side-head sheet-bar">
           <TabRow
             className="tabs seg"

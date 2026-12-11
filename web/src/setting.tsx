@@ -7,7 +7,7 @@ import { useWords, type Words } from "./words";
 // both, each block followed by its translation.
 export type Setting = "source" | "translation" | "both";
 
-const SETTING_NAMES: Record<Setting, Words> = {
+export const SETTING_NAMES: Record<Setting, Words> = {
   source: { zh: "原文", en: "Source" },
   translation: { zh: "译文", en: "Translation" },
   both: { zh: "对照", en: "Both" },
@@ -17,7 +17,7 @@ const DEFAULT_SETTING: Setting = "source";
 // The setting is the reader's, not an item's: it stays as it was set when another item is
 // opened, over a reload of the page, and when an account signs out.
 const KEPT_SETTING = kept("setting");
-const SWITCH_NAME: Words = { zh: "显示的语言", en: "Language shown" };
+export const LANGUAGE_SHOWN: Words = { zh: "显示的语言", en: "Language shown" };
 
 const listeners = new Set<() => void>();
 
@@ -89,19 +89,22 @@ export function useSetting(itemId: string): Setting {
 // already too, asks for the item's translation.
 export function SettingSwitch({
   setting,
+  onChoosing,
   onTranslationAsked,
 }: {
   setting: Setting;
+  onChoosing?: (setting: Setting) => void;
   onTranslationAsked: () => void;
 }) {
   const say = useWords();
   return (
-    <div className="setting-switch seg" role="group" aria-label={say(SWITCH_NAME)}>
+    <div className="setting-switch seg" role="group" aria-label={say(LANGUAGE_SHOWN)}>
       {SETTINGS.map((choice) => (
         <button
           key={choice}
           aria-pressed={setting === choice}
           onClick={() => {
+            onChoosing?.(choice);
             dropFoundIn();
             chooseSetting(choice);
             if (choice !== "source") {

@@ -1,4 +1,13 @@
-import { useCallback, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
+import { BLOCK_ATTRIBUTE } from "./blocks";
 import { sourceLink, type ItemDocument, type ItemEntry, type PagePlace, type TimePlace } from "./client";
 import { CitedBy } from "./citedby";
 import type { Pointer } from "./citing";
@@ -8,17 +17,20 @@ import { useItemHead } from "./markcontrols";
 import { SelectionActions } from "./selectionactions";
 import { NO_MARKING, type Marking, type Selected } from "./marking";
 import { placesOf, surfaceOf, timePlaces } from "./places";
+import { usePhoneLayers } from "./phone";
 import { Clock, Player } from "./player";
 import { endGlow } from "./readerglow";
 import { checkAnchor, scrollerAround } from "./reader";
 import { ReaderPane } from "./readerpane";
 import { useModelChoice } from "./modelchoice";
 import { isRereading, RevisionLines, toldOfRevision, type Revising } from "./revisions";
-import { SettingSwitch, useSetting } from "./setting";
+import { uncovered } from "./scrolling";
+import { LANGUAGE_SHOWN, SettingSwitch, useSetting, type Setting } from "./setting";
 import { SidePanel, useLosing } from "./side";
 import { Extent } from "./statusline";
 import { TabRow } from "./tabrow";
-import { TranslationNote, translationCost } from "./translated";
+import { LINES_ATTRIBUTE } from "./transcript";
+import { TRANSLATION_ATTRIBUTE, TranslationNote, translationCost } from "./translated";
 import { useTranslation } from "./translation";
 import { PDF_MEDIA_TYPE, viewsOf, type Pointed, type ViewContext, type ViewName } from "./views";
 import { useWords, type Words } from "./words";
@@ -47,6 +59,7 @@ const REREADING_FAILED_ABOVE: Words = {
 // Why it failed follows the sentence: in Chinese straight after its full stop, in English after
 // a space.
 const REASON: Words = { zh: "原因：", en: " Reason: " };
+const DISPLAY_VIEW: Words = { zh: "显示方式", en: "View" };
 
 // What the latest attempt to read an item again has come to, above the document that is kept,
 // or above an earlier revision, which is not what the last reading gave.
@@ -78,6 +91,49 @@ function viewPanelId(name: ViewName): string {
   return `view-panel-${name}`;
 }
 
+const BLOCKS_ON_SHOW = [BLOCK_ATTRIBUTE, TRANSLATION_ATTRIBUTE, LINES_ATTRIBUTE];
+const MATCH_BLOCK = BLOCKS_ON_SHOW.map((attribute) => `[${attribute}]`).join(", ");
+const SLIVER = 4;
+
+type TextPlace = {
+  attribute: string;
+  number: string;
+  offset: number;
+  scrollTop: number;
+};
+
+// The first paragraph below the bar, by its block number. The same passage may be shown in a
+// different element once translated, or as a group of lines in a recording's transcript.
+function textPlace(panel: HTMLElement): TextPlace | undefined {
+  const scrollTop = scrollerAround(panel).scrollTop;
+  if (scrollTop <= 1) {
+    return undefined;
+  }
+  const { top } = uncovered(panel);
+  const block = [...panel.querySelectorAll(MATCH_BLOCK)].find((element) => {
+    const box = element.getBoundingClientRect();
+    return box.height > 0 && box.bottom > top + SLIVER;
+  });
+  const attribute = BLOCKS_ON_SHOW.find((candidate) => block?.hasAttribute(candidate));
+  const number = attribute === undefined ? null : block?.getAttribute(attribute);
+  return block !== undefined && attribute !== undefined && number != null
+    ? { attribute, number, offset: block.getBoundingClientRect().top - top, scrollTop }
+    : undefined;
+}
+
+function restoreTextPlace(panel: HTMLElement, place: TextPlace): void {
+  const match = BLOCKS_ON_SHOW.map((attribute) => `[${attribute}="${place.number}"]`).join(", ");
+  const visible = [...panel.querySelectorAll(match)]
+    .map((element) => ({ element, box: element.getBoundingClientRect() }))
+    .filter(({ box }) => box.height > 0);
+  const shown = visible.find(({ element }) => element.hasAttribute(place.attribute)) ?? visible[0];
+  if (shown !== undefined) {
+    // If the translated paragraph is shorter, keep at least its last line uncovered.
+    const target = uncovered(panel).top + Math.max(place.offset, SLIVER - shown.box.height);
+    scrollerAround(panel).scrollBy({ top: shown.box.top - target, behavior: "instant" });
+  }
+}
+
 // An item that has been read: its source in the reader, and beside it what infonium wrote
 // about it. A passage is shown through the pointer the reader hands the column, which says
 // itself when the passage cannot be found. The reader offers the views its source has, draws
@@ -98,6 +154,7 @@ export function ReadItem({
   revising: Revising;
 }) {
   const say = useWords();
+  const phone = usePhoneLayers() !== undefined;
   const earlier = revision.kind === "earlier";
   const surface = earlier || itemDocument.archive_url ? "flow" : surfaceOf(itemDocument.blocks);
   const views = viewsOf(itemDocument).filter((view) => !earlier || view.name === "text");
@@ -112,10 +169,12 @@ export function ReadItem({
   // scrolled it, read before it is hidden.
   const shownPanel = useRef<HTMLDivElement>(null);
   const leftAt = useRef(new Map<ViewName, number>());
+  const leftInText = useRef<TextPlace>(undefined);
   const [figurePlace, setFigurePlace] = useState<PagePlace>();
   function showView(name: ViewName) {
     setFigurePlace(undefined);
     if (shown !== undefined && name !== shown.name && shownPanel.current !== null) {
+      leftInText.current = undefined;
       leftAt.current.set(shown.name, scrollerAround(shownPanel.current).scrollTop);
     }
     setViewName(name);
@@ -132,6 +191,38 @@ export function ReadItem({
     answeringChoice.chosen,
   );
   const [pointed, setPointed] = useState<Pointed>();
+  function beforeChoosing(choice: Setting) {
+    const panel = shownPanel.current;
+    if (phone && shown?.name === "text" && panel !== null && choice !== setting) {
+      leftInText.current = textPlace(panel);
+    }
+  }
+  useEffect(() => {
+    if (!phone) {
+      return undefined;
+    }
+    const scrolled = () => {
+      const place = leftInText.current;
+      if (place !== undefined && Math.abs(window.scrollY - place.scrollTop) > 1) {
+        leftInText.current = undefined;
+      }
+    };
+    addEventListener("scroll", scrolled);
+    return () => removeEventListener("scroll", scrolled);
+  }, [phone]);
+  useLayoutEffect(() => {
+    const place = leftInText.current;
+    const panel = shownPanel.current;
+    if (place === undefined || panel === null) {
+      return;
+    }
+    if (!phone || !panel.checkVisibility({ visibilityProperty: true })) {
+      leftInText.current = undefined;
+      return;
+    }
+    restoreTextPlace(panel, place);
+    place.scrollTop = scrollerAround(panel).scrollTop;
+  }, [phone, setting, translation.loaded, translation.blocks]);
   // A view shown again comes back where it was left. Where a passage is pointed at, the view
   // brings the passage into view itself instead; a view's first showing leaves the reader be.
   useLayoutEffect(() => {
@@ -145,7 +236,8 @@ export function ReadItem({
   const [length, setLength] = useState<number>();
   const [pages, setPages] = useState<number>();
   const lose = useLosing();
-  const head = useItemHead(entry, itemDocument.id);
+  const reread = { underway: isRereading(revising), start: revising.onReadAgain };
+  const head = useItemHead(entry, itemDocument.id, phone ? reread : undefined);
   const playFrom = useCallback((place: TimePlace) => setPlayed([place]), []);
 
   // The reader's highlights that stand in this document, for every view to draw, and the
@@ -173,6 +265,7 @@ export function ReadItem({
       // the passage lies in what it shows, and brings it into view there; the recording,
       // which is not a view, plays from it.
       anchors.forEach((anchor) => checkAnchor(itemDocument, anchor));
+      leftInText.current = undefined;
       if (view && views.some((offered) => offered.name === view)) {
         showView(view);
       }
@@ -217,37 +310,66 @@ export function ReadItem({
         {revisionTold}
       </>
     ) : undefined;
+  const viewSwitch = views.length > 1 && shown !== undefined && (
+    <TabRow
+      className="views seg"
+      label={phone ? say(DISPLAY_VIEW) : undefined}
+      tabs={views.map((view) => ({
+        name: view.name,
+        tabId: viewTabId(view.name),
+        panelId: made.has(view.name) ? viewPanelId(view.name) : undefined,
+        label: say(view.label),
+      }))}
+      chosen={shown.name}
+      onChoose={showView}
+    />
+  );
+  const languageSwitch = !earlier && (
+    <SettingSwitch
+      setting={setting}
+      onChoosing={phone ? beforeChoosing : undefined}
+      onTranslationAsked={translation.ask}
+    />
+  );
+  const citedBy = <CitedBy itemId={entry.id} />;
   return (
     <>
       <ReaderPane
         bar={
           <>
-            <div className="reading-choices">
-              {views.length > 1 && shown !== undefined && (
-                <TabRow
-                  className="views seg"
-                  tabs={views.map((view) => ({
-                    name: view.name,
-                    tabId: viewTabId(view.name),
-                    panelId: made.has(view.name) ? viewPanelId(view.name) : undefined,
-                    label: say(view.label),
-                  }))}
-                  chosen={shown.name}
-                  onChoose={showView}
-                />
-              )}
-              {!earlier && (
-                <SettingSwitch setting={setting} onTranslationAsked={translation.ask} />
-              )}
-            </div>
-            <CitedBy itemId={entry.id} />
+            {!phone && (
+              <>
+                <div className="reading-choices">
+                  {viewSwitch}
+                  {languageSwitch}
+                </div>
+                {citedBy}
+              </>
+            )}
             <DisplayControl
               size={size}
               models={earlier ? undefined : translationChoice}
               cost={tellsTranslation ? translationCost(translation, say) : undefined}
-              rereading={isRereading(revising)}
-              onReadAgain={revising.onReadAgain}
-            />
+              reread={phone ? undefined : reread}
+              setting={phone ? setting : undefined}
+            >
+              {phone && (
+                <>
+                  {viewSwitch && (
+                    <div className="display-choice">
+                      <span aria-hidden="true">{say(DISPLAY_VIEW)}</span>
+                      {viewSwitch}
+                    </div>
+                  )}
+                  {languageSwitch && (
+                    <div className="display-choice">
+                      <span aria-hidden="true">{say(LANGUAGE_SHOWN)}</span>
+                      {languageSwitch}
+                    </div>
+                  )}
+                </>
+              )}
+            </DisplayControl>
             {head.controls}
           </>
         }
@@ -263,6 +385,7 @@ export function ReadItem({
         }
         underBar={
           <>
+            {phone && citedBy}
             {head.trashBar}
             {itemDocument.archive_url && (
               <a href={itemDocument.archive_url} target="_blank" rel="noreferrer">
@@ -270,15 +393,17 @@ export function ReadItem({
               </a>
             )}
             <RevisionLines revising={revising} />
-            {surface === "time" && (
-              <Player
-                source={sourceLink(entry.id)}
-                pointed={played}
-                clock={clock}
-                onLength={setLength}
-              />
-            )}
           </>
+        }
+        player={
+          surface === "time" && (
+            <Player
+              source={sourceLink(entry.id)}
+              pointed={played}
+              clock={clock}
+              onLength={setLength}
+            />
+          )
         }
       >
         <RereadingNote entry={entry} earlier={earlier} />
@@ -291,7 +416,8 @@ export function ReadItem({
               ref={view === shown ? shownPanel : undefined}
               id={views.length > 1 ? viewPanelId(view.name) : undefined}
               role={views.length > 1 ? "tabpanel" : undefined}
-              aria-labelledby={views.length > 1 ? viewTabId(view.name) : undefined}
+              aria-labelledby={!phone && views.length > 1 ? viewTabId(view.name) : undefined}
+              aria-label={phone && views.length > 1 ? say(view.label) : undefined}
               className="view"
               hidden={view !== shown}
             >

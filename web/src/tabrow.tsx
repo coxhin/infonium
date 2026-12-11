@@ -26,6 +26,7 @@ const STEPS: Record<string, -1 | 1 | "first" | "last"> = {
 // says whether the sheet is open.
 export function TabRow<Name extends string>({
   className,
+  label,
   tabs,
   chosen,
   onChoose,
@@ -33,6 +34,7 @@ export function TabRow<Name extends string>({
   expanded,
 }: {
   className: string;
+  label?: string;
   tabs: RowTab<Name>[];
   chosen: Name;
   onChoose: (name: Name) => void;
@@ -63,7 +65,7 @@ export function TabRow<Name extends string>({
   }
 
   return (
-    <div className={className} role="tablist" onKeyDown={onKeyDown}>
+    <div className={className} role="tablist" aria-label={label} onKeyDown={onKeyDown}>
       {tabs.map((tab) => (
         <button
           key={tab.name}

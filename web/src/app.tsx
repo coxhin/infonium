@@ -1218,7 +1218,7 @@ function Spaces({
           </PaneBoundary>
         </SpaceRegion>
       )}
-      {phone && (
+      {phone && !(page === "read" && atLayer.read === 3 && selected !== undefined) && (
         <TabBar
           shown={page}
           links={{ ...links, settings: keptSettings }}

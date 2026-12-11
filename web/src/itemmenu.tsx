@@ -12,6 +12,7 @@ import {
   sayNotDone,
   setMark,
 } from "./readingmarks";
+import { READ_AGAIN, READING_AGAIN, ReadAgainQuestion, type ReadAgain } from "./revisions";
 import { ASK_DELETE, DeleteQuestion, RESTORE } from "./trashing";
 import { useWords, type Words } from "./words";
 import "./itemmenu.css";
@@ -82,6 +83,7 @@ export function ItemMenu({
   title,
   moving,
   shownDocument,
+  reread,
   onLeave,
 }: {
   opening: Opening;
@@ -89,10 +91,11 @@ export function ItemMenu({
   title: string;
   moving: Moving | undefined;
   shownDocument?: string;
+  reread?: ReadAgain;
   onLeave: (refocus: boolean) => void;
 }) {
   const say = useWords();
-  const [turned, setTurned] = useState<"placing" | "deleting">();
+  const [turned, setTurned] = useState<"placing" | "deleting" | "rereading">();
   const noteId = useId();
 
   function chosen(act: () => void): () => void {
@@ -148,10 +151,26 @@ export function ItemMenu({
       />
     );
   }
+  if (turned === "rereading" && reread?.underway === false) {
+    return (
+      <ReadAgainQuestion
+        opening={opening}
+        onLeave={(byKey) => (byKey ? setTurned(undefined) : onLeave(false))}
+        onCancel={() => setTurned(undefined)}
+        onConfirm={chosen(reread.start)}
+      />
+    );
+  }
+  const readAgain = reread !== undefined && (
+    <MenuItem disabled={reread.underway} onChoose={() => setTurned("rereading")}>
+      {say(reread.underway ? READING_AGAIN : READ_AGAIN)}
+    </MenuItem>
+  );
   if (entry.trash !== null) {
     return (
       <Popup opening={opening} role="menu" label={say(ITEM_ACTIONS)(title)} onLeave={onLeave}>
         <MenuItem onChoose={chosen(() => restoring(entry))}>{say(RESTORE)}</MenuItem>
+        {readAgain}
         <div role="separator" />
         <DangerItem onChoose={() => setTurned("deleting")}>{say(ASK_DELETE)}</DangerItem>
       </Popup>
@@ -209,6 +228,7 @@ export function ItemMenu({
             : { zh: "下载离线阅读文件", en: "Download offline copy" })}
         </MenuItem>
       )}
+      {readAgain}
       <DangerItem onChoose={chosen(() => trashing(entry))}>{say(MOVE_TO_TRASH)}</DangerItem>
     </Popup>
   );

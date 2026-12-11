@@ -85,10 +85,18 @@
 
 /* In one column the column is a sheet at the foot of the window while an item is open
    (sheet.css), and nothing while none is. Its head is the sheet's bar, ruled off from what it holds
-   while the sheet is open. Collapsed, the bar holds the names of its tabs alone, spread across it,
-   none of them marked as chosen, since none is shown; what the tabs hold, and the model, are
-   unseen and out of reach then, but while a finger moves the sheet. */
+   while the sheet is open. An item's sheet collapses to its handle. When the notebook is opened
+   with no item on show, the bar of tabs stays visible at the collapsed height. */
 @media (max-width: 64rem) {
+  html {
+    --reader-tools-h: 2.75rem;
+    --reader-tools-bar: calc(var(--reader-tools-h) + var(--sheet-inset));
+  }
+
+  html:has(.space[data-shown="true"] > .side[data-reader-tools][data-sheet="collapsed"]) {
+    --sheet-room: var(--reader-tools-bar);
+  }
+
   .space > .side:not([data-sheet]) {
     display: none;
   }
@@ -128,6 +136,7 @@
     font-weight: inherit;
   }
 
+  .side[data-reader-tools][data-sheet="collapsed"]:not([data-dragging]) .side-head,
   .side[data-sheet="collapsed"]:not([data-dragging]) .side-head > .model-choice,
   .side[data-sheet="collapsed"]:not([data-dragging]) .side-in > :not(.sheet-grip, .side-head) {
     visibility: hidden;
@@ -135,6 +144,45 @@
 
   .side[data-sheet="collapsed"]:not([data-dragging]) .side-head > .model-choice {
     position: absolute;
+  }
+
+  .side[data-reader-tools][data-sheet] {
+    --sheet-bar: var(--reader-tools-bar);
+    padding-inline: env(safe-area-inset-left) env(safe-area-inset-right);
+  }
+
+  .side[data-reader-tools][data-sheet] :is(.sheet-grip, .sheet-bar) {
+    touch-action: pinch-zoom;
+  }
+
+  .side[data-reader-tools][data-sheet="collapsed"]:not([data-dragging]) {
+    border-top: 0;
+    border-radius: 0;
+    background: var(--surface);
+    box-shadow: none;
+  }
+
+  .side[data-reader-tools][data-sheet="collapsed"] .sheet-grip {
+    height: var(--reader-tools-h);
+  }
+
+  .side[data-reader-tools][data-sheet="collapsed"] .sheet-handle {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: 0.3125rem;
+    width: 8rem;
+    color: var(--ink-2);
+    font-size: var(--fs-s);
+    line-height: 1.25;
+  }
+
+  .side[data-reader-tools][data-sheet] .sheet-handle::before {
+    height: 0.1875rem;
+  }
+
+  .side[data-reader-tools]:not([data-sheet="collapsed"]) .sheet-handle > span {
+    display: none;
   }
 }
 
