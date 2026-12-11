@@ -21,10 +21,12 @@ agent:
 	pnpm --dir web exec vite build --config vite.agent.config.ts --logLevel warn
 
 protocol:
+	uv run python -m infonium.plugin_manifest > protocol/plugins/v1/manifest.json
 	uv run infonium-protocol > protocol/openapi.json
 	pnpm --dir web exec openapi-typescript ../protocol/openapi.json -o src/protocol.d.ts
 
 check:
+	uv run python -m infonium.plugin_manifest | diff - protocol/plugins/v1/manifest.json
 	uv run ruff check
 	uv run ruff format --check
 	uv run mypy
