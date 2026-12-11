@@ -30,6 +30,8 @@ Set `INFONIUM_SPEECH_SOCKET` in infonium's `.env` to the full path to that socke
 
 The supervisor uses the registered `nvidia` container runtime and the GPU selected by `SPEECH_GPU`. Whisper loads its model when it receives audio. The container stops if the supervisor exits unexpectedly, too. Start the supervisor again at the same socket path to take new requests. The model files stay in the Docker volume shared with the manual Compose configuration. Put the control socket on a local filesystem on the Docker host so the container can observe the supervisor's lock. To share the socket between service accounts, put it in a directory with a shared group and the setgid bit. The socket allows its owner and group to request a transcription session.
 
+On normal shutdown the supervisor lets active recordings finish for up to 10 seconds, then closes any remaining sessions and stops the recogniser. A Docker start or stop already in progress has its own timeout.
+
 ## A faster model
 
 Whisper large-v3-turbo is almost twice as fast, and less accurate in Chinese. Fetch `deepdml/faster-whisper-large-v3-turbo-ct2` (1.6 GB) the same way and set `INFONIUM_SPEECH_MODEL` to that name.

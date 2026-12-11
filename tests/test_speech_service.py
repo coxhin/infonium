@@ -1,5 +1,6 @@
 import select
 import shutil
+import socket
 import subprocess
 import sys
 from collections.abc import Iterator
@@ -7,7 +8,7 @@ from contextlib import contextmanager
 from functools import partial
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from threading import Event, Thread
+from threading import Event, Thread, Timer
 
 import httpx2
 import pytest
@@ -24,11 +25,11 @@ CONTAINER_RUNNER = Path(__file__).resolve().parents[1] / "engines" / "speech" / 
 
 
 @contextmanager
-def listening(service: SpeechService) -> Iterator[Path]:
+def listening(service: SpeechService, *, shutdown_seconds: float = 1) -> Iterator[Path]:
     # Unix socket paths have a short length limit even when the checkout is deep.
     with TemporaryDirectory(prefix="infonium-speech-") as folder:
         path = Path(folder) / "listen.sock"
-        with SpeechListener(path, service) as listener:
+        with SpeechListener(path, service, shutdown_seconds=shutdown_seconds) as listener:
             thread = Thread(target=partial(listener.serve_forever, poll_interval=0.01))
             thread.start()
             try:
@@ -114,6 +115,29 @@ def test_the_recogniser_stops_when_the_supervisor_loses_its_lock(tmp_path: Path)
                 process.wait(timeout=5)
             if process.stdout is not None:
                 process.stdout.close()
+
+
+def test_a_client_cannot_keep_the_listener_open_past_its_shutdown_grace() -> None:
+    service = SpeechService(lambda: None, lambda: None, idle_seconds=0)
+    timed_out = Event()
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as connection:
+        connection.settimeout(2)
+
+        def disconnect() -> None:
+            timed_out.set()
+            connection.shutdown(socket.SHUT_RDWR)
+
+        watchdog = Timer(3, disconnect)
+        try:
+            with listening(service, shutdown_seconds=0) as path:
+                connection.connect(str(path))
+                connection.sendall(b"L")
+                assert connection.recv(1) == b"1"
+                watchdog.start()
+            assert not timed_out.is_set()
+            assert connection.recv(1) == b""
+        finally:
+            watchdog.cancel()
 
 
 def test_all_the_pieces_of_one_recording_share_one_lease(

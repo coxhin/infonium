@@ -15,7 +15,7 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager, suppress
 from hashlib import sha256
 from pathlib import Path
-from threading import Lock
+from threading import Condition, Event, Lock
 from types import FrameType
 
 from filelock import FileLock
@@ -30,6 +30,7 @@ READY = b"1"
 HANDSHAKE_SECONDS = 2.0
 START_SECONDS = 180
 STOP_SECONDS = 30
+SHUTDOWN_SECONDS = 10.0
 LEASE_SECONDS = START_SECONDS + STOP_SECONDS + HANDSHAKE_SECONDS
 IDLE_SECONDS = 60.0
 DOWNLOAD_SECONDS = 1800
@@ -74,12 +75,15 @@ class SpeechService:
         self.stop = stop
         self.idle_seconds = idle_seconds
         self.lock = Lock()
+        self.closing = Event()
         self.leases = 0
         self.stop_at: float | None = None
 
     @contextmanager
     def hold(self) -> Iterator[None]:
         with self.lock:
+            if self.closing.is_set():
+                raise ConnectionAbortedError
             if not self.leases:
                 # Even a failed start may have left a container running.
                 self.stop_at = time.monotonic()
@@ -117,6 +121,10 @@ class SpeechRequest(socketserver.BaseRequestHandler):
     server: "SpeechListener"
 
     def handle(self) -> None:
+        with self.server.drained:
+            if self.server.speech.closing.is_set():
+                return
+            self.server.connections.add(self.request)
         try:
             self.request.settimeout(HANDSHAKE_SECONDS)
             if self.request.recv(1) != LEASE:
@@ -125,19 +133,39 @@ class SpeechRequest(socketserver.BaseRequestHandler):
             with self.server.speech.hold():
                 self.request.sendall(READY)
                 self.request.recv(1)
-        except (BrokenPipeError, ConnectionResetError, TimeoutError):
+        except (BrokenPipeError, ConnectionAbortedError, ConnectionResetError, TimeoutError):
             return
         except (OSError, subprocess.SubprocessError):
             logger.exception("Could not hold the speech recogniser")
+        finally:
+            with self.server.drained:
+                self.server.connections.remove(self.request)
+                self.server.drained.notify_all()
 
 
 class SpeechListener(socketserver.ThreadingUnixStreamServer):
-    def __init__(self, path: Path, speech: SpeechService) -> None:
+    def __init__(
+        self, path: Path, speech: SpeechService, *, shutdown_seconds: float = SHUTDOWN_SECONDS
+    ) -> None:
         self.speech = speech
+        self.shutdown_seconds = shutdown_seconds
+        self.drained = Condition()
+        self.connections: set[socket.socket] = set()
         super().__init__(str(path), SpeechRequest)
 
     def service_actions(self) -> None:
         self.speech.stop_if_idle()
+
+    def server_close(self) -> None:
+        self.speech.closing.set()
+        self.socket.close()
+        # Let recordings finish before waking any handlers whose clients are still connected.
+        with self.drained:
+            if not self.drained.wait_for(lambda: not self.connections, self.shutdown_seconds):
+                for connection in self.connections:
+                    with suppress(OSError):
+                        connection.shutdown(socket.SHUT_RDWR)
+        super().server_close()
 
 
 def clear_stale_socket(path: Path) -> None:
@@ -242,10 +270,6 @@ def run_speech_service(path: Path, idle_seconds: float, download_model: str | No
                 path.unlink(missing_ok=True)
 
 
-def interrupted(signum: int, frame: FrameType | None) -> None:
-    raise KeyboardInterrupt
-
-
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--socket", type=Path, required=True)
@@ -255,6 +279,16 @@ def main() -> None:
     if not math.isfinite(args.idle_seconds) or args.idle_seconds < 0:
         parser.error("--idle-seconds must be finite and at least zero")
     logging.basicConfig(level=logging.INFO)
+    stopping = False
+
+    def interrupted(signum: int, frame: FrameType | None) -> None:
+        nonlocal stopping
+        # A repeated signal must not interrupt the closing of held leases.
+        if not stopping:
+            stopping = True
+            raise KeyboardInterrupt
+
+    signal.signal(signal.SIGINT, interrupted)
     signal.signal(signal.SIGTERM, interrupted)
     with suppress(KeyboardInterrupt):
         run_speech_service(args.socket, args.idle_seconds, args.download_model)
