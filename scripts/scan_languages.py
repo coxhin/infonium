@@ -1,12 +1,22 @@
 """Score archived readings or run infonium's installed PDF engine on the same scans."""
 
 import argparse
+import gzip
 import json
+import os
+import sys
 import unicodedata
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from infonium.pdf import extract_pdf
+from infonium.mineru import (
+    BACKEND_KEY,
+    ENGINE_RESULTS,
+    READ_AS_PICTURES_KEY,
+    RESULTS_FOLDER,
+    VERSION_KEY,
+)
+from infonium.pdf import NoReadablePdfText, extract_pdf
 
 FIXTURES = Path(__file__).resolve().parents[1] / "tests" / "fixtures"
 SAMPLES = {"en": "marks_scan", "ja-vertical": "vertical_scan"}
@@ -32,35 +42,75 @@ def edit_distance(reference: str, reading: str) -> int:
     return previous[-1]
 
 
-def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--engine", type=Path, help="run this MinerU command on each PDF")
-    args = parser.parse_args()
-    for language, sample in SAMPLES.items():
-        pdf = FIXTURES / "pdf"
-        if args.engine is None:
-            saved = json.loads((pdf / "readings" / f"{sample}.json").read_text())
-            words = "\n".join(block["text"] for block in saved["blocks"])
-        else:
-            with TemporaryDirectory() as folder:
-                path = pdf / "samples" / f"{sample}.pdf"
-                result = extract_pdf(path, path.name, args.engine, Path(folder))
+def engine_command(argument: str) -> Path:
+    # Path("./mineru") loses the directory and subprocess would search PATH for it.
+    return Path(argument).absolute() if os.path.dirname(argument) else Path(argument)
+
+
+def reading(sample: str, engine: Path | None) -> tuple[str, dict[str, object]]:
+    pdf = FIXTURES / "pdf"
+    if engine is None:
+        saved = json.loads((pdf / "readings" / f"{sample}.json").read_bytes())
+        words = "\n".join(block["text"] for block in saved["blocks"])
+        with gzip.open(pdf / "engine" / f"{sample}.json.gz", "rb") as archived:
+            middle = json.load(archived)["middle"]
+    else:
+        path = pdf / "samples" / f"{sample}.pdf"
+        with TemporaryDirectory() as temporary:
+            folder = Path(temporary)
+            try:
+                result = extract_pdf(path, path.name, engine, folder)
+            except NoReadablePdfText:
+                words = ""
+            else:
                 words = "\n".join(block.text for block in result.blocks)
-        reference = characters((FIXTURES / "scan_languages" / f"{sample}.txt").read_text())
-        edits = edit_distance(reference, characters(words))
-        print(
-            json.dumps(
-                {
-                    "language": language,
-                    "sample": sample,
-                    "source": "archive" if args.engine is None else "live",
-                    "characters": len(reference),
-                    "edits": edits,
-                    "cer": round(edits / len(reference), 5),
-                }
+            [written] = (folder / RESULTS_FOLDER).rglob(ENGINE_RESULTS)
+            middle = json.loads(written.read_bytes())
+    return words, {
+        "version": middle[VERSION_KEY],
+        "backend": middle[BACKEND_KEY],
+        "ocr_enabled": middle[READ_AS_PICTURES_KEY],
+    }
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--engine", type=engine_command, help="run this MinerU command on each PDF")
+    args = parser.parse_args()
+    exit_code = 0
+    for language, sample in SAMPLES.items():
+        row: dict[str, object] = {
+            "language": language,
+            "sample": sample,
+            "source": "archive" if args.engine is None else "live",
+            "characters": None,
+            "edits": None,
+            "cer": None,
+        }
+        try:
+            reference = characters((FIXTURES / "scan_languages" / f"{sample}.txt").read_text())
+            row["characters"] = len(reference)
+            if not reference:
+                raise ValueError("the reference transcript has no characters")
+            words, reported = reading(sample, args.engine)
+            actual = characters(words)
+            edits = edit_distance(reference, actual)
+            row.update(
+                status="ok" if actual else "empty",
+                engine=reported,
+                edits=edits,
+                cer=round(edits / len(reference), 5),
             )
-        )
+            if not actual:
+                exit_code = max(exit_code, 1)
+        except Exception as failure:
+            # Each sample gets a result even when its engine, output or reference fails.
+            row.update(status="error", error=str(failure))
+            print(f"{sample}: {failure}", file=sys.stderr)
+            exit_code = 2
+        print(json.dumps(row), flush=True)
+    return exit_code
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

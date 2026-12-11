@@ -906,6 +906,10 @@ def without_unpictured_figures(
     return blocks, kept
 
 
+class NoReadablePdfText(UnreadableSource):
+    """The engine completed a reading with no words."""
+
+
 def extract_pdf(file: Path, name: str, engine: Path, folder: Path) -> Extracted:
     # The name is what the file goes by where it has no title of its own; the folder is
     # where the engine may write, and is the caller's to clear. The engine is given the file
@@ -922,7 +926,7 @@ def extract_pdf(file: Path, name: str, engine: Path, folder: Path) -> Extracted:
     parsed = parsed_pages(to_parse, len(stored.pages))
     read = pdf_blocks(parsed, stored, upright.turned)
     if not any(block.text for block in read.blocks):
-        raise UnreadableSource(f"no readable text in {name}")
+        raise NoReadablePdfText(f"no readable text in {name}")
     pictures = drawn_pictures(file, read.figures, folder / PICTURES_FOLDER)
     blocks, kept = without_unpictured_figures(read, pictures)
     return Extracted(title=document_title(stored.title, blocks, name), blocks=blocks, pictures=kept)
