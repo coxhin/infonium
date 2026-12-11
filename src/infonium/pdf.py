@@ -935,6 +935,10 @@ def without_unpictured_figures(
     return blocks, kept
 
 
+class NoReadablePdfText(UnreadableSource):
+    """The engine completed a reading with no usable text or pictures."""
+
+
 def read_window(file: Path, engine: Path, folder: Path) -> PdfReading:
     upright = upright_file(file, folder / UPRIGHT_COPY)
     measured = measured_file(upright.file, folder / MEASURED_COPY)
@@ -1005,5 +1009,5 @@ def extract_pdf(
     pictures = drawn_pictures(file, read.figures, folder / PICTURES_FOLDER)
     blocks, kept = without_unpictured_figures(read, pictures, figure_languages)
     if not kept and not any(block.text for block in blocks):
-        raise UnreadableSource(f"no readable text or pictures in {name}")
+        raise NoReadablePdfText(f"no readable text or pictures in {name}")
     return Extracted(title=document_title(title, blocks, name), blocks=blocks, pictures=kept)

@@ -1,6 +1,6 @@
 # Languages in scanned PDFs
 
-A usable text layer and a scanned page take different paths through MinerU. The measurements below cover the reader's output from pages read as images by MinerU 3.4.2 with the hybrid backend. A sample has one page in one typeface. These figures describe those pages only.
+A usable text layer and a scanned page take different paths through MinerU. The measurements below cover the reader's output from pages read as images by MinerU 3.4.2 with the hybrid backend. Each sample has one page. The English digital original embeds Liberation Sans, Liberation Serif and Liberation Mono. These figures describe those pages only.
 
 | Language and layout | PDF | Reference characters | Edits | Character error rate |
 | --- | --- | ---: | ---: | ---: |
@@ -18,7 +18,15 @@ uv run python scripts/scan_languages.py
 uv run python scripts/scan_languages.py --engine /path/to/mineru
 ```
 
-The first command scores the stored infonium readings from the archived MinerU run last checked on 2026-11-21. The second runs the configured executable through the same PDF extraction path as a new import, in a fresh temporary directory for each PDF. It requires the matching MinerU installation, model weights and a working GPU. Each JSON line identifies the sample and whether the reading came from the archive or a live run. The scores above were reproduced from the archive on 2026-12-11.
+The first command scores the stored infonium readings from the archived MinerU run last checked on 2026-11-21. The scores above were reproduced from that archive on 2026-12-11. The second command runs the specified executable through infonium's PDF extractor, in a fresh temporary directory for each PDF. A bare command name is looked up on `PATH`. A path such as `./mineru` runs the named file. A fresh MinerU measurement requires its installation, model weights and a working GPU.
+
+Each sample produces one JSON line. `source` is `archive` for a stored reading or `live` when the evaluator invoked the supplied command, including a stand-in. Scored rows include the version, backend and OCR flag reported in that sample's MinerU results. The evaluator continues through all samples.
+
+| Sample status | Score | Exit code if this is the most severe outcome |
+| --- | --- | ---: |
+| `ok` | Character error rate for the recognised text | 0 |
+| `empty` | Every reference character counts as a deletion, giving 100% error | 1 |
+| `error` | The sample could not be scored. Both `edits` and `cer` are null, with the reason in `error`. | 2 |
 
 The scans are under `tests/fixtures/pdf/samples/`, the archived readings under `tests/fixtures/pdf/readings/`, and the human-checked transcripts under `tests/fixtures/scan_languages/`. The evaluator applies NFC, removes whitespace and counts insertions, deletions and substitutions by Unicode code point. It divides that edit distance by the reference length. A long hallucinated passage can score over 100% error.
 
