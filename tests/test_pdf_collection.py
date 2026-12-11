@@ -6,7 +6,7 @@ import pytest
 
 from infonium.document import PDF_MEDIA_TYPE, PagePlace, Paragraph, document_of
 from infonium.library import LOCAL_OWNER, Read
-from infonium.pdf_collection import OUTLINE_BYTES
+from infonium.pdf_collection import OUTLINE_BYTES, assessment_table
 from tests.model_standin import Asked, Reply
 from tests.service import App, as_owner, keep_sources, numbered_blocks_asked
 
@@ -117,6 +117,17 @@ def test_independent_works_retain_source_ranges_and_separate_digests(
     statement = response.json()["sections"][0]["statements"][0]
     assert [(a["block_number"], a["document_id"]) for a in statement["anchors"]] == [(4, document)]
     assert statement["lost_citations"] == 1
+    # An established work may already be cited from a note or carry a digest. Its assessment
+    # written by the former classifier remains authoritative, with the same original addresses.
+    with app.store.library(LOCAL_OWNER) as library:
+        library.connection.execute(
+            assessment_table.update()
+            .where(assessment_table.c.document == document)
+            .values(body=result.text)
+        )
+    assert app.client.get(collection).json() == result.json()
+    assert app.client.post(collection).json() == result.json()
+    assert len(app.model.asked()) == 1
     assert app.client.get(digest).json() == response.json()
     assert app.client.get(digest.replace("works/3", "works/1")).json() is None
     with app.store.library(LOCAL_OWNER) as library:
@@ -260,3 +271,21 @@ def test_long_source_carries_full_passages_and_adjacent_evidence_to_global_asses
         fragments = {offset: text for batch in chunks for num, offset, text in batch if num == n}
         assert "".join(fragments[k] for k in sorted(fragments)) == original
         assert all(original[k : k + len(text)] == text for k, text in fragments.items())
+
+
+def test_a_legacy_empty_assessment_can_be_retried_once(app: App) -> None:
+    document = pdf_revision(app, ["River levels", "Readings and calibration."])
+    path = f"/api/documents/{document}/collection"
+    with app.store.library(LOCAL_OWNER) as library:
+        library.connection.execute(
+            assessment_table.insert().values(document=document, body='{"works":[]}')
+        )
+    assert app.client.get(path).json() is None
+    app.model.reset(lambda _: Reply(refused=True))
+    assert app.client.post(path).status_code == 502
+    assert app.client.get(path).json() is None
+    app.model.reset(lambda _: Reply(pieces=['{"works": []}']))
+    assert app.client.post(path).json() == {"works": []}
+    assert app.client.get(path).json() == {"works": []}
+    assert app.client.post(path).json() == {"works": []}
+    assert len(app.model.asked()) == 1

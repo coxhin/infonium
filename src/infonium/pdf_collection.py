@@ -30,6 +30,12 @@ assessment_table = sa.Table(
     sa.Column("document", sa.ForeignKey(document_table.c.id, ondelete="CASCADE"), primary_key=True),
     sa.Column("body", sa.String, nullable=False),
 )
+# Earlier empty assessments were made from paragraph prefixes. Let their reader ask again
+# once, while keeping every established work address and its digest.
+legacy_empty_assessment = sa.and_(
+    sa.func.json_type(assessment_table.c.body, "$.assessment_version").is_(None),
+    sa.func.json_array_length(assessment_table.c.body, "$.works") == 0,
+)
 work_digest_table = sa.Table(
     "pdf_work_digest",
     metadata,
@@ -65,6 +71,10 @@ class Work(ProposedWork):
 
 class Collection(BaseModel):
     works: list[Work]
+
+
+class StoredCollection(Collection):
+    assessment_version: int = 2
 
 
 class WorkDigest(BaseModel):
@@ -256,16 +266,22 @@ def pdf_document(library: Library, document_id: str) -> Document:
 
 def collection_of(library: Library, document_id: str) -> Collection | None:
     body = library.connection.scalar(
-        sa.select(assessment_table.c.body).where(assessment_table.c.document == document_id)
+        sa.select(assessment_table.c.body).where(
+            assessment_table.c.document == document_id, ~legacy_empty_assessment
+        )
     )
     return Collection.model_validate_json(body) if body is not None else None
 
 
 def keep_collection(library: Library, document_id: str, collection: Collection) -> Collection:
+    stored = StoredCollection(works=collection.works)
+    row = insert(assessment_table).values(document=document_id, body=stored.model_dump_json())
     library.connection.execute(
-        insert(assessment_table)
-        .values(document=document_id, body=collection.model_dump_json())
-        .on_conflict_do_nothing()
+        row.on_conflict_do_update(
+            index_elements=[assessment_table.c.document],
+            set_={"body": row.excluded.body},
+            where=legacy_empty_assessment,
+        )
     )
     return collection_of(library, document_id) or collection
 
