@@ -140,6 +140,62 @@ def test_a_client_cannot_keep_the_listener_open_past_its_shutdown_grace() -> Non
             watchdog.cancel()
 
 
+def test_a_lease_still_starting_when_the_listener_closes_is_refused() -> None:
+    starting = Event()
+
+    def start() -> None:
+        starting.set()
+        assert service.closing.wait(3)
+
+    service = SpeechService(start, lambda: None, idle_seconds=60)
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as connection:
+        connection.settimeout(3)
+        with listening(service) as path:
+            connection.connect(str(path))
+            connection.sendall(b"L")
+            assert starting.wait(2)
+        assert connection.recv(1) == b""
+
+
+def test_sigterm_while_an_accepted_connection_is_handed_to_a_thread(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    docker = tmp_path / "docker"
+    docker.write_text('#!/bin/sh\necho "$*" >> "${INFONIUM_SPEECH_LOCK_FILE}.calls"\n')
+    docker.chmod(0o755)
+    monkeypatch.setenv("PATH", str(tmp_path))
+    # Deliver the real signal after socketserver has recorded the thread it will join.
+    supervisor = """
+import signal
+from threading import Thread
+from infonium.speech_service import main
+
+start = Thread.start
+def interrupt_then_start(thread):
+    signal.raise_signal(signal.SIGTERM)
+    start(thread)
+Thread.start = interrupt_then_start
+main()
+"""
+    with TemporaryDirectory(prefix="infonium-speech-") as folder:
+        path = Path(folder) / "listen.sock"
+        command = [sys.executable, "-c", supervisor, "--socket", str(path)]
+        with subprocess.Popen(command, stderr=subprocess.PIPE, text=True) as process:
+            try:
+                assert process.stderr is not None
+                assert select.select([process.stderr], [], [], 5)[0]
+                assert "listening on" in process.stderr.readline()
+                with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as connection:
+                    connection.connect(str(path))
+                    assert process.wait(5) == 0, process.stderr.read()
+                assert not path.exists()
+                calls = Path(f"{path}.lock.calls").read_text().splitlines()
+                assert len(calls) == 2
+                assert all(line.endswith("stop --timeout 10 recogniser") for line in calls)
+            finally:
+                process.kill()
+
+
 def test_all_the_pieces_of_one_recording_share_one_lease(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

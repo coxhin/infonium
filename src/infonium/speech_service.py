@@ -69,13 +69,18 @@ def held_speech(path: Path | None) -> Iterator[None]:
 
 class SpeechService:
     def __init__(
-        self, start: Callable[[], None], stop: Callable[[], None], idle_seconds: float
+        self,
+        start: Callable[[], None],
+        stop: Callable[[], None],
+        idle_seconds: float,
+        *,
+        closing: Event | None = None,
     ) -> None:
         self.start = start
         self.stop = stop
         self.idle_seconds = idle_seconds
         self.lock = Lock()
-        self.closing = Event()
+        self.closing = closing if closing is not None else Event()
         self.leases = 0
         self.stop_at: float | None = None
 
@@ -88,6 +93,9 @@ class SpeechService:
                 # Even a failed start may have left a container running.
                 self.stop_at = time.monotonic()
                 self.start()
+                # Shutdown gives time to existing recordings. A waiting client has not begun one.
+                if self.closing.is_set():
+                    raise ConnectionAbortedError
             self.leases += 1
             self.stop_at = None
         try:
@@ -187,7 +195,13 @@ def clear_stale_socket(path: Path) -> None:
     path.unlink()
 
 
-def run_speech_service(path: Path, idle_seconds: float, download_model: str | None = None) -> None:
+def run_speech_service(
+    path: Path,
+    idle_seconds: float,
+    download_model: str | None = None,
+    *,
+    closing: Event | None = None,
+) -> None:
     path = path.parent.resolve() / path.name
     lock_path = f"{path}.lock"
     compose = Path("engines/speech/compose.yaml").resolve()
@@ -254,15 +268,20 @@ def run_speech_service(path: Path, idle_seconds: float, download_model: str | No
                 DOWNLOAD_SECONDS + STOP_SECONDS,
             )
             return
+        speech = SpeechService(start, stop, idle_seconds, closing=closing)
         umask = os.umask(0o117)
         try:
-            server = SpeechListener(path, SpeechService(start, stop, idle_seconds))
+            server = SpeechListener(path, speech)
         finally:
             os.umask(umask)
         try:
             with server:
                 logger.info("Speech service listening on %s", path)
-                server.serve_forever()
+                server.timeout = 0.5
+                while not speech.closing.is_set():
+                    server.handle_request()
+                    if not speech.closing.is_set():
+                        speech.stop_if_idle()
         finally:
             try:
                 stop()
@@ -279,6 +298,7 @@ def main() -> None:
     if not math.isfinite(args.idle_seconds) or args.idle_seconds < 0:
         parser.error("--idle-seconds must be finite and at least zero")
     logging.basicConfig(level=logging.INFO)
+    closing = Event()
     stopping = False
 
     def interrupted(signum: int, frame: FrameType | None) -> None:
@@ -286,9 +306,12 @@ def main() -> None:
         # A repeated signal must not interrupt the closing of held leases.
         if not stopping:
             stopping = True
-            raise KeyboardInterrupt
+            if args.download_model is not None:
+                raise KeyboardInterrupt
+            # Let the listener finish handing its accepted socket to the request thread.
+            closing.set()
 
     signal.signal(signal.SIGINT, interrupted)
     signal.signal(signal.SIGTERM, interrupted)
     with suppress(KeyboardInterrupt):
-        run_speech_service(args.socket, args.idle_seconds, args.download_model)
+        run_speech_service(args.socket, args.idle_seconds, args.download_model, closing=closing)
