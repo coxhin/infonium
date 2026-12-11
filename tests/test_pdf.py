@@ -24,6 +24,7 @@ from infonium.document import (
     PagePlace,
     Paragraph,
     Table,
+    UnreadableSource,
     put_together,
 )
 from infonium.mineru import (
@@ -1000,3 +1001,14 @@ def test_a_figure_only_page_can_be_read_from_its_label(
     extracted = drawn_reading(document, regions, standin_pdf_engine, tmp_path, "eng")
     assert [block.text for block in extracted.blocks] == ["", "Harbour"]
     assert extracted.pictures[0].block == 0
+
+
+@pytest.mark.parametrize("with_icon", [False, True], ids=["blank", "tiny-region"])
+def test_no_words_and_no_usable_figure_refuses_the_reading(
+    tmp_path: Path, standin_pdf_engine: Callable[..., Path], with_icon: bool
+) -> None:
+    box = (8.0, 8.0, 12.0, 12.0)
+    regions = [group(RegionType.IMAGE, [body(RegionType.IMAGE_BODY, box)])] if with_icon else []
+    file = drawn_pdf(tmp_path / "empty.pdf", [(LETTER, 0, filled(RED, box) if with_icon else "")])
+    with pytest.raises(UnreadableSource, match="no readable text or pictures"):
+        drawn_reading(file, regions, standin_pdf_engine, tmp_path)

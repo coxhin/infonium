@@ -345,7 +345,7 @@ export class PageText {
       ]),
     );
     blocks.forEach((block, blockNumber) => {
-      const places = pagePlaces(block.places);
+      const places = pagePlaces(block.places).filter((place) => place.end > place.start);
       const downward = isDownward(places);
       const whole = BOXED_KINDS.has(block.kind);
       const lines = [...places]

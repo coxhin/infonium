@@ -58,6 +58,7 @@ export function PagesView({
   marking,
   onShow,
   onCounted,
+  figurePlace,
 }: ViewContext) {
   const say = useWords();
   // A document's text and its places never change under its id: a reading that settles into
@@ -66,13 +67,12 @@ export function PagesView({
   // and such a reading neither works it out anew nor turns the pages to a passage again.
   const blocks = useMemo(() => itemDocument.blocks, [itemDocument.id]);
   // Worked out anew at every act of pointing, so that the pages turn to the same boxes again.
-  const boxes = useMemo(
-    () =>
-      pointed === undefined
-        ? NO_PAGES
-        : pointed.anchors.flatMap((anchor) => pagePlaces(placesOf(blocks, anchor))),
-    [pointed, blocks],
-  );
+  const boxes = useMemo(() => {
+    if (pointed !== undefined) {
+      return pointed.anchors.flatMap((anchor) => pagePlaces(placesOf(blocks, anchor)));
+    }
+    return figurePlace === undefined ? NO_PAGES : [figurePlace];
+  }, [pointed, blocks, figurePlace]);
   const layout = useMemo(() => layoutOf(blocks), [blocks]);
   const text = useMemo(() => new PageText(blocks), [blocks]);
   const marks = useMemo<PageMarks>(() => {

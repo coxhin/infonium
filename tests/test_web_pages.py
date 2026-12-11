@@ -414,13 +414,8 @@ def test_the_dev_server_serves_each_folder_of_pdfjs_that_the_reader_names_and_no
     )
 
 
-@pytest.mark.chrome
-@pytest.mark.enable_socket
-def test_a_raster_figure_label_is_translated_in_its_own_box(
-    app: App, built: Path, chrome: Path, standin_pdf_engine: Callable[..., Path], tmp_path: Path
-) -> None:
-    if shutil.which("tesseract") is None:
-        pytest.skip("Tesseract with English trained data is required")
+@pytest.fixture
+def raster_figure_pdf(standin_pdf_engine: Callable[..., Path], tmp_path: Path) -> Path:
     # The uploaded page has only pixels. The layout engine identifies the figure, then
     # Tesseract reads the label from the crop saved by the production extractor.
     picture = Image.new("RGB", (500, 220), "white")
@@ -428,11 +423,13 @@ def test_a_raster_figure_label_is_translated_in_its_own_box(
         (60, 70), "North Harbour", font=ImageFont.load_default(size=36), fill="black"
     )
     file = tmp_path / "harbour.pdf"
-    picture.save(file, resolution=72)
+    Image.new("RGB", (500, 700), "white").save(
+        file, resolution=72, save_all=True, append_images=[picture]
+    )
     box = [0, 0, 500, 220]
     figure = {"type": "image", "bbox": box, "blocks": [{"type": "image_body", "bbox": box}]}
     page_result = {
-        "page_idx": 0,
+        "page_idx": 1,
         "page_size": [500, 220],
         "preproc_blocks": [figure],
         "para_blocks": [],
@@ -444,11 +441,25 @@ def test_a_raster_figure_label_is_translated_in_its_own_box(
         BACKEND_KEY: hybrid,
         VERSION_KEY: version,
         READ_AS_PICTURES_KEY: False,
-        "pdf_info": [page_result],
+        "pdf_info": [
+            {**page_result, "page_idx": 0, "page_size": [500, 700], "preproc_blocks": []},
+            page_result,
+        ],
     }
     stored = tmp_path / "harbour.json.gz"
     stored.write_bytes(gzip.compress(json.dumps({"middle": middle}).encode()))
     standin_pdf_engine("trap").write_text(standin_pdf_engine(DRAWN, stored).read_text())
+    return file
+
+
+@pytest.mark.chrome
+@pytest.mark.enable_socket
+def test_a_raster_figure_label_is_translated_in_its_own_box(
+    app: App, built: Path, chrome: Path, raster_figure_pdf: Path
+) -> None:
+    if shutil.which("tesseract") is None:
+        pytest.skip("Tesseract with English trained data is required")
+    file = raster_figure_pdf
     api.intake().engines.figure_languages = "eng"
     app.model.reset(translating(lambda passage: "北港"))
     item = app.upload(file.name, file.read_bytes()).json()["id"]
@@ -476,5 +487,49 @@ def test_a_raster_figure_label_is_translated_in_its_own_box(
             assert actual == pytest.approx(
                 [place[key] for key in ("left", "top", "width", "height")], abs=0.01
             )
+        finally:
+            browser.close()
+
+
+@pytest.mark.chrome
+@pytest.mark.enable_socket
+def test_a_picture_without_words_leads_back_to_its_original_page(
+    app: App, built: Path, chrome: Path, raster_figure_pdf: Path
+) -> None:
+    api.intake().engines.figure_languages = ""
+    original = raster_figure_pdf.read_bytes()
+    item = app.upload("harbour.pdf", original).json()["id"]
+    assert stand(app.settled(item)) == "read/settled"
+    assert app.client.get(f"/api/items/{item}/source").content == original
+    document = app.client.get(f"/api/items/{item}/document").json()
+    [figure] = document["blocks"]
+    assert figure["text"] == "" and figure["places"][0]["page"] == 1
+    crop = app.client.get(f"/api/documents/{document['id']}/pictures/{figure['picture']['name']}")
+    assert crop.status_code == 200 and crop.headers["content-type"] == "image/webp"
+
+    with listening(app_and_service(built), APP_PORT) as base, sync_playwright() as playwright:
+        browser = playwright.chromium.launch(executable_path=chrome, chromium_sandbox=True)
+        try:
+            page = browser.new_page(viewport={"width": 1280, "height": 680})
+            page.goto(f"{base}/#/items/{item}")
+            page.get_by_role("tab", name=re.compile("^(文本|Text)$")).click()
+            image = page.locator("main figure img:visible")
+            image.wait_for()
+            assert image.evaluate("img => img.decode().then(() => img.naturalWidth)") > 0
+            page.locator(".setting-switch button").filter(
+                has_text=re.compile("^(译文|Translation)$")
+            ).click()
+            assert image.is_visible()
+            jump = page.get_by_role("button", name=re.compile("原件第 2 页|page 2 of the original"))
+            jump.click()
+            original_tab = page.get_by_role("tab", name=re.compile("^(原件|Original)$"))
+            assert original_tab.get_attribute("aria-selected") == "true"
+            box = page.locator(".page:visible").nth(1).locator(".page-box")
+            box.wait_for()
+            assert box.evaluate("""box => {
+                const r = box.getBoundingClientRect();
+                return r.top < innerHeight && r.bottom > 0;
+            }""")
+            assert not app.model.requests()
         finally:
             browser.close()
