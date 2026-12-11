@@ -1,0 +1,764 @@
+{
+  "components": {
+    "schemas": {
+      "Anchor": {
+        "properties": {
+          "block_number": {
+            "description": "The position of a block in its document, counted from 0.",
+            "minimum": 0.0,
+            "title": "Block Number",
+            "type": "integer"
+          },
+          "document_id": {
+            "title": "Document Id",
+            "type": "string"
+          },
+          "end": {
+            "description": "A position in a block's text, counted in Unicode code points.",
+            "minimum": 0.0,
+            "title": "End",
+            "type": "integer"
+          },
+          "quote": {
+            "title": "Quote",
+            "type": "string"
+          },
+          "start": {
+            "description": "A position in a block's text, counted in Unicode code points.",
+            "minimum": 0.0,
+            "title": "Start",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "document_id",
+          "block_number",
+          "start",
+          "end",
+          "quote"
+        ],
+        "title": "Anchor",
+        "type": "object"
+      },
+      "ConnectorItem": {
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "reader_url": {
+            "title": "Reader Url",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "pending",
+              "ready",
+              "failed"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          }
+        },
+        "required": [
+          "id",
+          "status",
+          "title",
+          "reader_url"
+        ],
+        "title": "ConnectorItem",
+        "type": "object"
+      },
+      "DigestStyle": {
+        "enum": [
+          "overview",
+          "guide",
+          "flash",
+          "brief",
+          "paper",
+          "outline",
+          "faq",
+          "custom"
+        ],
+        "title": "DigestStyle",
+        "type": "string"
+      },
+      "DigestView": {
+        "properties": {
+          "input_tokens": {
+            "title": "Input Tokens",
+            "type": "integer"
+          },
+          "instructions": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Instructions"
+          },
+          "model": {
+            "title": "Model",
+            "type": "string"
+          },
+          "output_tokens": {
+            "title": "Output Tokens",
+            "type": "integer"
+          },
+          "sections": {
+            "items": {
+              "$ref": "#/components/schemas/Section"
+            },
+            "title": "Sections",
+            "type": "array"
+          },
+          "style": {
+            "$ref": "#/components/schemas/DigestStyle"
+          },
+          "written": {
+            "format": "date-time",
+            "title": "Written",
+            "type": "string"
+          }
+        },
+        "required": [
+          "style",
+          "instructions",
+          "model",
+          "written",
+          "input_tokens",
+          "output_tokens",
+          "sections"
+        ],
+        "title": "DigestView",
+        "type": "object"
+      },
+      "Exchange": {
+        "additionalProperties": false,
+        "properties": {
+          "device_code": {
+            "maxLength": 128,
+            "minLength": 1,
+            "pattern": "^[a-zA-Z0-9_-]+$",
+            "title": "Device Code",
+            "type": "string"
+          }
+        },
+        "required": [
+          "device_code"
+        ],
+        "title": "Exchange",
+        "type": "object"
+      },
+      "HTTPValidationError": {
+        "properties": {
+          "detail": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationError"
+            },
+            "title": "Detail",
+            "type": "array"
+          }
+        },
+        "title": "HTTPValidationError",
+        "type": "object"
+      },
+      "LinkImport": {
+        "properties": {
+          "url": {
+            "format": "uri",
+            "maxLength": 2083,
+            "minLength": 1,
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "url"
+        ],
+        "title": "LinkImport",
+        "type": "object"
+      },
+      "Pairing": {
+        "properties": {
+          "device_code": {
+            "title": "Device Code",
+            "type": "string"
+          },
+          "expires_in": {
+            "default": 600,
+            "title": "Expires In",
+            "type": "integer"
+          },
+          "interval": {
+            "default": 5,
+            "title": "Interval",
+            "type": "integer"
+          },
+          "user_code": {
+            "title": "User Code",
+            "type": "string"
+          },
+          "verification_uri": {
+            "default": "/#/settings/plugins",
+            "title": "Verification Uri",
+            "type": "string"
+          }
+        },
+        "required": [
+          "device_code",
+          "user_code"
+        ],
+        "title": "Pairing",
+        "type": "object"
+      },
+      "PairingRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "client_id": {
+            "not": {
+              "pattern": "[^a-z0-9._-]"
+            },
+            "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$",
+            "title": "Client Id",
+            "type": "string"
+          },
+          "client_secret": {
+            "maxLength": 256,
+            "minLength": 32,
+            "pattern": "^[!-~]+$",
+            "title": "Client Secret",
+            "type": "string"
+          },
+          "scopes": {
+            "items": {
+              "enum": [
+                "items:submit",
+                "items:read",
+                "digests:write"
+              ],
+              "type": "string"
+            },
+            "maxItems": 3,
+            "minItems": 1,
+            "title": "Scopes",
+            "type": "array"
+          }
+        },
+        "required": [
+          "client_id",
+          "client_secret",
+          "scopes"
+        ],
+        "title": "PairingRequest",
+        "type": "object"
+      },
+      "Section": {
+        "properties": {
+          "form": {
+            "$ref": "#/components/schemas/SectionForm"
+          },
+          "statements": {
+            "items": {
+              "$ref": "#/components/schemas/Statement"
+            },
+            "title": "Statements",
+            "type": "array"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "form",
+          "statements"
+        ],
+        "title": "Section",
+        "type": "object"
+      },
+      "SectionForm": {
+        "enum": [
+          "list",
+          "paragraph"
+        ],
+        "title": "SectionForm",
+        "type": "string"
+      },
+      "Statement": {
+        "properties": {
+          "anchors": {
+            "items": {
+              "$ref": "#/components/schemas/Anchor"
+            },
+            "title": "Anchors",
+            "type": "array"
+          },
+          "lost_citations": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Lost Citations",
+            "type": "integer"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text",
+          "anchors"
+        ],
+        "title": "Statement",
+        "type": "object"
+      },
+      "Token": {
+        "properties": {
+          "access_token": {
+            "title": "Access Token",
+            "type": "string"
+          },
+          "expires_in": {
+            "title": "Expires In",
+            "type": "integer"
+          },
+          "grant_id": {
+            "title": "Grant Id",
+            "type": "string"
+          },
+          "scopes": {
+            "items": {
+              "enum": [
+                "items:submit",
+                "items:read",
+                "digests:write"
+              ],
+              "type": "string"
+            },
+            "title": "Scopes",
+            "type": "array"
+          },
+          "token_type": {
+            "const": "Bearer",
+            "default": "Bearer",
+            "title": "Token Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "grant_id",
+          "access_token",
+          "scopes",
+          "expires_in"
+        ],
+        "title": "Token",
+        "type": "object"
+      },
+      "ValidationError": {
+        "properties": {
+          "ctx": {
+            "title": "Context",
+            "type": "object"
+          },
+          "input": {
+            "title": "Input"
+          },
+          "loc": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "title": "Location",
+            "type": "array"
+          },
+          "msg": {
+            "title": "Message",
+            "type": "string"
+          },
+          "type": {
+            "title": "Error Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "loc",
+          "msg",
+          "type"
+        ],
+        "title": "ValidationError",
+        "type": "object"
+      }
+    },
+    "securitySchemes": {
+      "PluginBearer": {
+        "scheme": "bearer",
+        "type": "http"
+      }
+    }
+  },
+  "info": {
+    "title": "infonium connector API",
+    "version": "1"
+  },
+  "openapi": "3.1.0",
+  "paths": {
+    "/api/plugins/v1/items": {
+      "post": {
+        "description": "Submit a link using items:submit. Repeated submissions reuse its current reading.",
+        "operationId": "submit_plugin_item_api_plugins_v1_items_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LinkImport"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConnectorItem"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "A valid connector bearer token is required."
+          },
+          "403": {
+            "description": "The grant lacks the required scope or accounts are disabled."
+          },
+          "404": {
+            "description": "The requested item or overview is unavailable to this grant."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "description": "Eight connector imports are pending for this owner. Retry-After gives the delay in seconds."
+          }
+        },
+        "security": [
+          {
+            "PluginBearer": []
+          }
+        ],
+        "summary": "Submit Plugin Item",
+        "tags": [
+          "connector items"
+        ]
+      }
+    },
+    "/api/plugins/v1/items/{item_id}": {
+      "get": {
+        "description": "Read the status and browser link for a submission using items:read.",
+        "operationId": "read_plugin_item_api_plugins_v1_items__item_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "item_id",
+            "required": true,
+            "schema": {
+              "title": "Item Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConnectorItem"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "A valid connector bearer token is required."
+          },
+          "403": {
+            "description": "The grant lacks the required scope or accounts are disabled."
+          },
+          "404": {
+            "description": "The requested item or overview is unavailable to this grant."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "PluginBearer": []
+          }
+        ],
+        "summary": "Read Plugin Item",
+        "tags": [
+          "connector items"
+        ]
+      }
+    },
+    "/api/plugins/v1/items/{item_id}/digest": {
+      "get": {
+        "description": "Read the saved overview of the current revision using items:read.",
+        "operationId": "read_plugin_digest_api_plugins_v1_items__item_id__digest_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "item_id",
+            "required": true,
+            "schema": {
+              "title": "Item Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DigestView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "A valid connector bearer token is required."
+          },
+          "403": {
+            "description": "The grant lacks the required scope or accounts are disabled."
+          },
+          "404": {
+            "description": "The requested item or overview is unavailable to this grant."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "PluginBearer": []
+          }
+        ],
+        "summary": "Read Plugin Digest",
+        "tags": [
+          "connector items"
+        ]
+      },
+      "post": {
+        "description": "Ensure a cited overview using digests:write and the owner's reading preferences.",
+        "operationId": "write_plugin_digest_api_plugins_v1_items__item_id__digest_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "item_id",
+            "required": true,
+            "schema": {
+              "title": "Item Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DigestView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "A valid connector bearer token is required."
+          },
+          "403": {
+            "description": "The grant lacks the required scope or accounts are disabled."
+          },
+          "404": {
+            "description": "The requested item or overview is unavailable to this grant."
+          },
+          "409": {
+            "description": "The item has no readable revision or its revision changed."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "description": "The daily allowance or a concurrent writer limit was reached. Retry-After gives the delay in seconds."
+          },
+          "502": {
+            "description": "The model could not write an overview."
+          }
+        },
+        "security": [
+          {
+            "PluginBearer": []
+          }
+        ],
+        "summary": "Write Plugin Digest",
+        "tags": [
+          "connector items"
+        ]
+      }
+    },
+    "/api/plugins/v1/pairings": {
+      "post": {
+        "operationId": "start_pairing_api_plugins_v1_pairings_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PairingRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Pairing"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Unknown client or incorrect client secret."
+          },
+          "403": {
+            "description": "The client cannot request these scopes or accounts are disabled."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "description": "Too many attempts or pending pairings. Observe Retry-After in seconds."
+          }
+        },
+        "summary": "Start Pairing",
+        "tags": [
+          "connector pairing"
+        ]
+      }
+    },
+    "/api/plugins/v1/token": {
+      "post": {
+        "operationId": "exchange_device_code_api_plugins_v1_token_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Exchange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Token"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "description": "detail is authorization_pending, access_denied or invalid_grant."
+          },
+          "403": {
+            "description": "Accounts are disabled."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "description": "Wait at least Retry-After seconds before polling again."
+          }
+        },
+        "summary": "Exchange Device Code",
+        "tags": [
+          "connector pairing"
+        ]
+      }
+    }
+  }
+}

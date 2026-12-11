@@ -20,7 +20,8 @@ from infonium.accounts.account import AccountStore
 from infonium.accounts.invite import CODE_ALPHABET, code_digest
 from infonium.accounts.session import new_token, token_digest
 from infonium.accounts.throttle import HeldBack, Throttle
-from infonium.settings import ClientId, PluginClient, PluginScope
+from infonium.plugin_manifest import ClientId, PluginScope
+from infonium.settings import PluginClient
 
 PAIRINGS = "/api/plugins/v1/pairings"
 TOKEN = "/api/plugins/v1/token"
@@ -124,6 +125,7 @@ class Exchange(Input):
 
 
 class Token(BaseModel):
+    grant_id: str
     access_token: str
     token_type: Literal["Bearer"] = "Bearer"
     scopes: list[PluginScope]
@@ -286,7 +288,10 @@ class Plugins:
                     change.values(state=Consent.CLAIMED, device=None, token=token_digest(token))
                 )
                 return Token(
-                    access_token=token, scopes=row["scopes"], expires_in=row["expires"] - now
+                    grant_id=row["id"],
+                    access_token=token,
+                    scopes=row["scopes"],
+                    expires_in=row["expires"] - now,
                 )
             if row["state"] == Consent.DENIED:
                 db.execute(change.values(device=None))
@@ -412,37 +417,54 @@ def reader(request: Request) -> str:
 
 
 Reader = Annotated[str, Depends(reader)]
-router = APIRouter()
+pairing = APIRouter(tags=["connector pairing"])
+management = APIRouter()
 
 
-@router.post(PAIRINGS)
+@pairing.post(
+    PAIRINGS,
+    responses={
+        401: {"description": "Unknown client or incorrect client secret."},
+        403: {"description": "The client cannot request these scopes or accounts are disabled."},
+        429: {
+            "description": "Too many attempts or pending pairings. Observe Retry-After in seconds."
+        },
+    },
+)
 def start_pairing(asked: PairingRequest, request: Request, service: Service) -> Pairing:
     return service.start(asked, address(request))
 
 
-@router.post(TOKEN)
+@pairing.post(
+    TOKEN,
+    responses={
+        400: {"description": "detail is authorization_pending, access_denied or invalid_grant."},
+        403: {"description": "Accounts are disabled."},
+        429: {"description": "Wait at least Retry-After seconds before polling again."},
+    },
+)
 def exchange_device_code(asked: Exchange, request: Request, service: Service) -> Token:
     return service.exchange(asked.device_code, address(request))
 
 
-@router.post(MANAGE + "/preview")
+@management.post(MANAGE + "/preview")
 def preview_plugin(
     asked: UserCode, request: Request, owner: Reader, service: Service
 ) -> ConsentView:
     return service.review(asked.user_code, owner, address(request), None)
 
 
-@router.post(MANAGE + "/decision", status_code=HTTPStatus.NO_CONTENT)
+@management.post(MANAGE + "/decision", status_code=HTTPStatus.NO_CONTENT)
 def decide_plugin(asked: Decision, request: Request, owner: Reader, service: Service) -> None:
     service.review(asked.user_code, owner, address(request), asked.approve)
 
 
-@router.get(MANAGE + "/grants")
+@management.get(MANAGE + "/grants")
 def plugin_grants(owner: Reader, service: Service, response: Response) -> list[GrantView]:
     response.headers["Cache-Control"] = "no-store"
     return service.grants(owner)
 
 
-@router.delete(MANAGE + "/grants/{grant_id}", status_code=HTTPStatus.NO_CONTENT)
+@management.delete(MANAGE + "/grants/{grant_id}", status_code=HTTPStatus.NO_CONTENT)
 def revoke_plugin(grant_id: str, owner: Reader, service: Service) -> None:
     service.revoke(owner, grant_id)

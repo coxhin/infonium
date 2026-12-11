@@ -1,4 +1,5 @@
 import os
+import runpy
 import selectors
 import subprocess
 import sys
@@ -6,6 +7,7 @@ from datetime import UTC, datetime
 from hashlib import sha256
 from pathlib import Path
 
+import httpx
 import pytest
 from playwright.sync_api import expect, sync_playwright
 
@@ -92,6 +94,9 @@ def test_pair_from_chat_and_open_its_result(
             expect(page.get_by_role("button", name="撤销连接")).to_be_visible()
             output, errors = sample.communicate(timeout=40)
             assert sample.returncode == 0, errors
+            grant = app.client.get("/api/account/plugins/grants").json()[0]
+            expect(page.locator(".plugin-connections")).to_contain_text(grant["id"])
+            assert "Connection ID: " + grant["id"] in errors
             reader, *overview = output.splitlines()
             assert reader.startswith(base + "/#/items/") and overview
             assert secret not in output + errors and "inf_plugin_" not in output + errors
@@ -107,3 +112,35 @@ def test_pair_from_chat_and_open_its_result(
             sample.communicate()
             browser.close()
             accounts.close()
+
+
+@pytest.mark.parametrize(
+    ("reason", "message"),
+    [("access_denied", "declined"), ("invalid_grant", "no longer valid")],
+)
+def test_example_explains_when_pairing_ends(
+    monkeypatch: pytest.MonkeyPatch, reason: str, message: str
+) -> None:
+    monkeypatch.setenv("BOT_CLIENT_ID", "example-reader")
+    monkeypatch.setenv("BOT_CLIENT_SECRET", "sample-only")
+    origin = "https://reader.example"
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/pairings"):
+            return httpx.Response(
+                200,
+                json={
+                    "user_code": "EXAM-PLES",
+                    "device_code": "private",
+                    "verification_uri": "/#/settings/plugins",
+                    "expires_in": 60,
+                    "interval": 0,
+                },
+            )
+        return httpx.Response(400, json={"detail": reason})
+
+    with (
+        httpx.Client(base_url=origin, transport=httpx.MockTransport(respond)) as client,
+        pytest.raises(ValueError, match=message),
+    ):
+        runpy.run_path(str(SAMPLE))["pair"](client, origin, ["items:submit"])

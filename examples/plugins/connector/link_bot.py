@@ -51,11 +51,20 @@ def pair(client: httpx.Client, origin: str, scopes: list[str]) -> str:
         answer = client.post("/api/plugins/v1/token", json={"device_code": pairing["device_code"]})
         if answer.status_code == 429:
             delay = max(pairing["interval"], int(answer.headers["Retry-After"]))
-        elif answer.status_code == 400 and answer.json()["detail"] == "authorization_pending":
+        elif answer.status_code == 400:
+            detail = answer.json()["detail"]
+            if detail == "access_denied":
+                raise ValueError("The reader declined this connection.")
+            if detail == "invalid_grant":
+                raise ValueError("This pairing is no longer valid. Start a new pairing.")
+            if detail != "authorization_pending":
+                answer.raise_for_status()
             delay = pairing["interval"]
         else:
             answer.raise_for_status()
-            return str(answer.json()["access_token"])
+            token = answer.json()
+            print(f"Connection ID: {token['grant_id']}", file=sys.stderr)
+            return str(token["access_token"])
     raise ValueError("The pairing code expired.")
 
 
@@ -93,9 +102,9 @@ def main() -> None:
     parser.add_argument("--digest", action="store_true", help="request and print a cited overview")
     args = parser.parse_args()
     origin = public_origin(os.environ["INFONIUM_ORIGIN"])
-    scopes = ["items:submit", "items:read"] if args.digest else ["items:submit"]
+    scopes = ["items:submit"]
     if args.digest:
-        scopes.append("digests:write")
+        scopes.extend(["items:read", "digests:write"])
     with httpx.Client(base_url=origin, follow_redirects=False, timeout=120) as client:
         token = pair(client, origin, scopes)
         client.headers["Authorization"] = "Bearer " + token

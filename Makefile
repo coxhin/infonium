@@ -22,6 +22,7 @@ agent:
 
 protocol:
 	uv run python -m infonium.plugin_manifest > protocol/plugins/v1/manifest.json
+	uv run infonium-protocol --connectors > protocol/plugins/v1/openapi.json
 	uv run infonium-protocol > protocol/openapi.json
 	pnpm --dir web exec openapi-typescript ../protocol/openapi.json -o src/protocol.d.ts
 
@@ -31,6 +32,7 @@ check:
 	uv run ruff format --check
 	uv run mypy
 	pnpm --dir web exec tsc --noEmit
+	uv run infonium-protocol --connectors | diff - protocol/plugins/v1/openapi.json
 	uv run infonium-protocol | diff - protocol/openapi.json
 	pnpm --dir web exec openapi-typescript ../protocol/openapi.json | diff - web/src/protocol.d.ts
 	built=$$(mktemp -d); \

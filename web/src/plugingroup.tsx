@@ -6,7 +6,7 @@ import {
 import { Field } from "./field";
 import { useLoaded } from "./loading";
 import { Group } from "./settinggroup";
-import { useWords, type Say, type Words } from "./words";
+import { FORMAT_LANGUAGES, useWords, type Say, type Words } from "./words";
 import "./plugingroup.css";
 
 type Preview = Awaited<ReturnType<typeof previewPluginConnection>>;
@@ -122,6 +122,9 @@ export function PluginGroup() {
               <li key={grant.id}>
                 <strong>{grant.name}</strong> <code>{grant.client_id}</code>
                 <p>{grant.scopes.map((scope) => say(SCOPE_NAMES[scope])).join(say({ zh: "、", en: ", " }))}</p>
+                <p>{say({ zh: "授权时间", en: "Authorised on" })}{" "}
+                  <time dateTime={grant.created_at}>{new Date(grant.created_at).toLocaleString(say(FORMAT_LANGUAGES))}</time></p>
+                <p>{say({ zh: "连接编号", en: "Connection ID" })} <code>{grant.id}</code></p>
                 <button disabled={busy} onClick={() => void revoke(grant.id)}>{say({ zh: "撤销连接", en: "Revoke connection" })}</button>
               </li>)}</ul>)}
       </>}

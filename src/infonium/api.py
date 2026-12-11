@@ -11,7 +11,7 @@ from http import HTTPMethod, HTTPStatus
 from pathlib import PurePath
 from threading import Event
 from typing import Annotated, Any, Final, Literal
-from urllib.parse import urldefrag, urlencode, urlsplit
+from urllib.parse import urlencode, urlsplit
 
 import openai
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Query, Request, Response, UploadFile
@@ -25,7 +25,6 @@ from pydantic import (
     BaseModel,
     ConfigDict,
     Field,
-    HttpUrl,
     StrictBool,
     StringConstraints,
 )
@@ -35,7 +34,7 @@ from starlette.concurrency import run_in_threadpool
 from starlette.middleware.gzip import DEFAULT_EXCLUDED_CONTENT_TYPES, GZipMiddleware
 from starlette.routing import compile_path
 
-from infonium import pdf_collection, plugin_auth
+from infonium import pdf_collection, plugin_auth, plugin_items
 from infonium.accesslog import ACCESS_LOGGER, ValueHidden
 from infonium.accounts.account import (
     Account,
@@ -73,9 +72,11 @@ from infonium.deletion import SWEEP_INTERVAL, Deletion, ReadingUnderway, TrashSw
 from infonium.digest import (
     ChosenStyle,
     Digest,
+    DigestView,
     DraftDigest,
-    Section,
+    RecipeChoice,
     digest_instructions,
+    digest_view,
     grounded_sections,
 )
 from infonium.digest_windows import digest_for_blocks
@@ -113,7 +114,7 @@ from infonium.folder import (
 )
 from infonium.framedpage import CONTENT_POLICY, PAGE_POLICY, FramedPage, KeptPages
 from infonium.highlight import Comment, HighlightDraft, Highlights, ShownHighlight
-from infonium.intake import Engines, Intake, NothingToReadAgain
+from infonium.intake import Engines, Intake, LinkImport, NothingToReadAgain
 from infonium.item_conversation import (
     ITEM_BUSY,
     ItemConversation,
@@ -146,7 +147,6 @@ from infonium.library import (
     Item,
     Library,
     LibraryStore,
-    Link,
     NotInLibrary,
     Origin,
     OwnerTransaction,
@@ -634,10 +634,6 @@ class NamelessUpload(Exception):
     pass
 
 
-class LinkImport(BaseModel):
-    url: HttpUrl
-
-
 class Media(StrEnum):
     # What an item is read as: told by the media type of the document it holds, or, while it
     # holds none, of the file its reading keeps as it arrived. HTML is a web article, a PDF is
@@ -731,18 +727,6 @@ class DocumentView(BaseModel):
 class SpeakerNaming(BaseModel):
     # The name a reader gives a speaker.
     name: SpeakerName
-
-
-class DigestView(BaseModel):
-    # A digest of the document an item holds, in the style it was written in; the
-    # instructions are those the reader wrote for a custom one, and none of any other.
-    style: DigestStyle
-    instructions: str | None
-    model: str
-    written: AwareDatetime
-    input_tokens: int
-    output_tokens: int
-    sections: list[Section]
 
 
 class DigestStyleView(BaseModel):
@@ -1631,21 +1615,8 @@ def translation_view(standing: TranslationStanding) -> TranslationView:
     )
 
 
-def digest_view(digest: Digest) -> DigestView:
-    return DigestView(
-        style=digest.chosen.style,
-        instructions=digest.chosen.instructions,
-        model=digest.model,
-        written=digest.written,
-        input_tokens=digest.input_tokens,
-        output_tokens=digest.output_tokens,
-        sections=digest.sections,
-    )
-
-
-def written_digest(
+def compose_digest(
     holding: Holding,
-    owner: str,
     chosen: ChosenStyle,
     model: LanguageModel,
     language: ReadingLanguage,
@@ -1658,7 +1629,7 @@ def written_digest(
         digest_instructions(language, chosen),
         lambda instructions, prompt: model.structured(instructions, prompt, DraftDigest),
     )
-    digest = Digest(
+    return Digest(
         document_id=holding.document.id,
         chosen=chosen,
         model=model.name,
@@ -1667,6 +1638,16 @@ def written_digest(
         output_tokens=completion.output_tokens,
         sections=grounded_sections(holding.document, completion.output),
     )
+
+
+def written_digest(
+    holding: Holding,
+    owner: str,
+    chosen: ChosenStyle,
+    model: LanguageModel,
+    language: ReadingLanguage,
+) -> Digest:
+    digest = compose_digest(holding, chosen, model, language)
     if chosen.style is DigestStyle.FLASH:
         with library_store().write_transaction(owner) as transaction:
             Marks(transaction).untrashed(holding.document.item_id)
@@ -1703,7 +1684,7 @@ def restored(owner: str, item: Item) -> Item:
 def import_link(link: LinkImport, owner: Owner) -> ItemEntry:
     # A fragment names a place in a page, not another page. An item in the trash that the link
     # leads to is restored, and read again.
-    item = intake().begin_address(owner, Link(url=urldefrag(str(link.url)).url))
+    item = intake().begin_address(owner, link.origin())
     return answered_entry(owner, restored(owner, item))
 
 
@@ -3037,6 +3018,24 @@ def plugin_service() -> plugin_auth.Plugins:
 
 
 app.state.plugin_service = plugin_service
-app.include_router(plugin_auth.router)
+app.include_router(plugin_auth.management)
 app.include_router(accounts)
 app.include_router(invites)
+
+
+def plugin_overview(owner: str, holding: Holding) -> Digest:
+    preferences = owner_preferences(owner)
+    return compose_digest(
+        holding,
+        RecipeChoice(style=DigestStyle.OVERVIEW),
+        language_model(preferences.answering_model),
+        reading_language(preferences.reading_language),
+    )
+
+
+connector_api = APIRouter()
+connector_api.include_router(plugin_auth.pairing)
+connector_api.include_router(
+    plugin_items.routes(lambda: intake(), plugin_overview, lambda: settings.plugin_digests_per_day)
+)
+app.include_router(connector_api)
