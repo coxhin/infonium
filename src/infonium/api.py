@@ -387,6 +387,7 @@ def intake() -> Intake:
             base_url=settings.speech_base_url,
             api_key=settings.speech_api_key,
             model=settings.speech_model,
+            socket=settings.speech_socket,
         ),
         browser=settings.browser,
         speakers=settings.speaker_engine,

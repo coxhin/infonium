@@ -38,6 +38,7 @@ dependencies = [
 [project.scripts]
 infonium = "infonium.accounts.console:main"
 infonium-protocol = "infonium.openapi:main"
+infonium-speech = "infonium.speech_service:main"
 
 [build-system]
 requires = ["hatchling"]

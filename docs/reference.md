@@ -474,6 +474,7 @@ Settings are environment variables, read from `.env` by `make dev`.
 | `INFONIUM_SPEECH_BASE_URL` | `http://127.0.0.1:8750/v1` | Endpoint of the speech recogniser; the default is the one that `engines/speech` starts |
 | `INFONIUM_SPEECH_API_KEY` | `unused` | Key for that endpoint; the local recogniser asks for none |
 | `INFONIUM_SPEECH_MODEL` | `Systran/faster-whisper-large-v3` | Model the recogniser transcribes with |
+| `INFONIUM_SPEECH_SOCKET` | none | Unix socket of the optional [on-demand local recogniser supervisor](../engines/speech/README.md#on-demand). Infonium holds one connection for each transcription. |
 | `INFONIUM_SPEAKER_ENGINE` | `engines/speakers/run` | Program that tells when each voice of a recording speaks, by its path from the folder infonium starts in; the default is the one that `engines/speakers` installs |
 | `INFONIUM_EMBEDDING_BASE_URL` | `http://127.0.0.1:8751/v1` | Endpoint of the embedding engine; the default is the one that `engines/embedding` starts |
 | `INFONIUM_EMBEDDING_API_KEY` | `unused` | Key for that endpoint; the local engine asks for none |
