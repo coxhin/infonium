@@ -15,10 +15,13 @@ from tests.built_app import app_and_service, built_into, listening
 from tests.model_standin import Asked, Reply
 from tests.notebook import marked_view, passage
 from tests.pdf_engine_standin import PDF_DATA
-from tests.service import App, digest_reply, stand
+from tests.service import App, digest_reply, keep_sources, stand
 from tests.test_arrival import ARRIVAL, arrived_entry, held_until
 from tests.test_arrival import PDF as ARRIVING_PDF
+from tests.test_preferences import changed
 from tests.translation_standin import kept, long_paragraphs, translated_whole, translating
+
+pytestmark = pytest.mark.usefixtures("pdf_flash")
 
 # The views of an item in a browser (docs/reference.md, "What it reads"): the app, built as it is
 # served, against the service with its stand-ins. 文本 and 原件 share what scrolls the reader, the
@@ -261,6 +264,12 @@ def essay_with_a_highlight(app: App) -> str:
     return item
 
 
+def read_as_one_pdf(app: App, standin_pdf_engine: Callable[..., Path]) -> str:
+    # Navigation tests without a directory still use the four-page mixed sample.
+    app.model.reset(lambda _: Reply(pieces=['{"works": []}']))
+    return read_pdf(app, standin_pdf_engine)
+
+
 def read_pdf(app: App, standin_pdf_engine: Callable[..., Path]) -> str:
     standin_pdf_engine("trap").write_text(standin_pdf_engine(PDF_SAMPLE).read_text())
     content = (PDF_DATA / "samples" / f"{PDF_SAMPLE}.pdf").read_bytes()
@@ -275,7 +284,7 @@ def read_pdf(app: App, standin_pdf_engine: Callable[..., Path]) -> str:
 def test_in_chrome_a_phone_pinch_zooms_the_pdf_without_zooming_the_reader(
     app: App, built: Path, chrome: Path, standin_pdf_engine: Callable[..., Path]
 ) -> None:
-    item = read_pdf(app, standin_pdf_engine)
+    item = read_as_one_pdf(app, standin_pdf_engine)
     with listening(app_and_service(built), APP_PORT) as base, sync_playwright() as playwright:
         browser = playwright.chromium.launch(executable_path=chrome, chromium_sandbox=True)
         page = browser.new_page(viewport=PHONE, is_mobile=True, has_touch=True)
@@ -314,7 +323,7 @@ def keeps_every_place(browser: Browser, base: str, essay: str, pdf: str) -> None
 def test_in_chrome_each_view_comes_back_where_it_was_left(
     app: App, built: Path, chrome: Path, standin_pdf_engine: Callable[..., Path]
 ) -> None:
-    essay, pdf = essay_with_a_highlight(app), read_pdf(app, standin_pdf_engine)
+    essay, pdf = essay_with_a_highlight(app), read_as_one_pdf(app, standin_pdf_engine)
     with listening(app_and_service(built), APP_PORT) as base, sync_playwright() as playwright:
         browser = playwright.chromium.launch(executable_path=chrome, chromium_sandbox=True)
         try:
@@ -328,7 +337,7 @@ def test_in_chrome_each_view_comes_back_where_it_was_left(
 def test_in_safaris_engine_each_view_comes_back_where_it_was_left(
     app: App, built: Path, webkit: Browser, standin_pdf_engine: Callable[..., Path]
 ) -> None:
-    essay, pdf = essay_with_a_highlight(app), read_pdf(app, standin_pdf_engine)
+    essay, pdf = essay_with_a_highlight(app), read_as_one_pdf(app, standin_pdf_engine)
     with listening(app_and_service(built), APP_PORT) as base:
         keeps_every_place(webkit, base, essay, pdf)
 
@@ -419,7 +428,7 @@ def arriving_pdf(app: App, standin_pdf_engine: Callable[..., Path], gate: Path) 
 
 def items_said_of(app: App, standin_pdf_engine: Callable[..., Path], gate: Path) -> Items:
     essay = app.read_page("views-essay", ESSAY_PAGE.encode())
-    pdf = read_pdf(app, standin_pdf_engine)
+    pdf = read_as_one_pdf(app, standin_pdf_engine)
     # Last, as the engine stays held from then on.
     return Items(essay=essay, pdf=pdf, arriving=arriving_pdf(app, standin_pdf_engine, gate))
 
@@ -522,11 +531,30 @@ def test_in_safaris_engine_each_line_of_the_original_stands_in_from_a_phones_edg
         lines_stand_in_from_the_edges(webkit, base, items)
 
 
+WORKS = [
+    {
+        "first": 0,
+        "last": 19,
+        "title": "Survey",
+        "evidence_block": 0,
+        "evidence_quote": "Subscribers by region",
+    },
+    {
+        "first": 20,
+        "last": 42,
+        "title": "Night train",
+        "evidence_block": 20,
+        "evidence_quote": "The Night Train Comes Back",
+    },
+]
+
+
 @pytest.mark.chrome
 @pytest.mark.enable_socket
 def test_switching_pdf_works_points_to_the_original_page(
     app: App, built: Path, chrome: Path, standin_pdf_engine: Callable[..., Path]
 ) -> None:
+    changed(app, {"auto_pdf_works": False})
     item = read_pdf(app, standin_pdf_engine)
     # This reader previously received a single-work decision from the prefix-only classifier.
     document = app.client.get(f"/api/items/{item}/document").json()["id"]
@@ -534,22 +562,6 @@ def test_switching_pdf_works_points_to_the_original_page(
         library.connection.execute(
             assessment_table.insert().values(document=document, body='{"works":[]}')
         )
-    works = [
-        {
-            "first": 0,
-            "last": 19,
-            "title": "Survey",
-            "evidence_block": 0,
-            "evidence_quote": "Subscribers by region",
-        },
-        {
-            "first": 20,
-            "last": 42,
-            "title": "Night train",
-            "evidence_block": 20,
-            "evidence_quote": "The Night Train Comes Back",
-        },
-    ]
     assessments = 0
 
     def assess_or_digest(asked: Asked) -> Reply:
@@ -558,7 +570,7 @@ def test_switching_pdf_works_points_to_the_original_page(
             assessments += 1
             if assessments == 1:
                 return Reply(refused=True)
-            return Reply(pieces=[json.dumps({"works": works})])
+            return Reply(pieces=[json.dumps({"works": WORKS})])
         return digest_reply(asked)
 
     app.model.reset(assess_or_digest)
@@ -567,19 +579,26 @@ def test_switching_pdf_works_points_to_the_original_page(
         try:
             page = browser.new_page(viewport=WINDOW)
             page.goto(f"{base}/#/items/{item}")
-            works_view = page.locator(".pdf-works")
-            identify = works_view.get_by_role("button", name="识别 PDF 中的独立篇目")
-            identify.wait_for()
-            assert not app.model.asked()
+            more = page.locator(".reader-more")
+            directory = page.get_by_role("button", name="目录 · 2 篇")
+            identify = page.get_by_role("menuitem", name="识别 PDF 中的独立篇目")
             page.get_by_role("button", name="概述与要点", exact=False).first.click()
-            works_view.locator(".failed").wait_for()
             page.locator(".digest .citation").first.wait_for()
-            assert assessments == 1
+            assert assessments == 0
+            expect(directory).to_have_count(0)
+            more.click()
             identify.click()
-            choose = works_view.get_by_role("combobox")
-            choose.select_option(label="Night train")
+            page.locator('.undo-line[data-state="failed"]').wait_for()
+            assert assessments == 1
+            more.click()
+            identify.click()
+            directory.wait_for()
             show(page, TEXT)
-            works_view.get_by_role("button", name="查看篇目原文").click()
+            directory.click()
+            page.get_by_role("menuitemradio", name="Night train").click()
+            scope = page.locator(".digest-scope")
+            works_view = page.locator(".digest > section")
+            expect(scope).to_have_accessible_name("摘要范围 · Night train")
             expect(page.get_by_role("tab", name=ORIGINAL, exact=True)).to_have_attribute(
                 "aria-selected", "true"
             )
@@ -604,17 +623,200 @@ def test_switching_pdf_works_points_to_the_original_page(
             app.model.reset(lambda asked: Reply(pieces=[json.dumps(draft)], gate=gate))
             try:
                 works_view.get_by_role("button", name="生成本篇摘要").click()
-                choose.select_option(label="Survey")
+                scope.click()
+                page.get_by_role("menuitemradio", name="Survey").click()
                 expect(works_view.get_by_role("button", name="生成本篇摘要")).to_be_enabled()
-                choose.select_option(label="Night train")
+                scope.click()
+                page.get_by_role("menuitemradio", name="Night train").click()
                 expect(works_view.get_by_role("button", name="处理中…")).to_be_disabled()
             finally:
                 gate.set()
             works_view.locator(".citation").click()
             assert len(app.model.asked()) == 1
             page.locator("main .page:not([hidden])[data-page='3'] .page-box").first.wait_for()
-            works_view.get_by_role("combobox").select_option(label="Survey")
+            scope.click()
+            page.get_by_role("menuitemradio", name="Survey").click()
             works_view.get_by_role("button", name="查看篇目原文").click()
             page.locator("main .page:not([hidden])[data-page='0'] .page-box").first.wait_for()
+            scope.click()
+            page.get_by_role("menuitemradio", name="整份 PDF").click()
+            page.locator(".digest .citation").first.wait_for()
+            more.click()
+            page.get_by_role("menuitem", name="按整份阅读").click()
+            expect(directory).to_have_count(0)
+            more.click()
+            page.get_by_role("menuitem", name="显示篇目目录").click()
+            directory.wait_for()
         finally:
             browser.close()
+
+
+def delayed_pdf_works(
+    app: App,
+    built: Path,
+    browser: Browser,
+    standin_pdf_engine: Callable[..., Path],
+    phone: bool,
+    return_before_done: bool,
+) -> None:
+    gate = threading.Event()
+
+    def answer(asked: Asked) -> Reply:
+        if any("Identify independently readable" in text for _, text in asked.messages()):
+            return Reply(pieces=[json.dumps({"works": WORKS})], gate=gate)
+        return digest_reply(asked)
+
+    app.model.reset(answer)
+    try:
+        item = read_pdf(app, standin_pdf_engine)
+        [other] = keep_sources(app.store, LOCAL_OWNER, [("Other", ["Another source."])])
+        with listening(app_and_service(built), APP_PORT) as base:
+            page = browser.new_page(
+                viewport=PHONE if phone else WINDOW, is_mobile=phone, has_touch=phone
+            )
+            page.set_default_timeout(9000)
+            link = f"{base}/#/items/{item}"
+            page.goto(link)
+            if phone:
+                page.locator("aside.side").get_by_role("tab", name="摘要", exact=True).click()
+            directory = page.get_by_role("button", name="目录 · 2 篇")
+            expect(directory).to_have_count(0)
+            page.get_by_role("button", name="概述与要点", exact=False).first.click()
+            cite = page.locator(".digest .citation").first
+            cite.wait_for()
+            if return_before_done:
+                page.goto(f"{base}/#/items/{other.item}")
+                page.locator(".digest-offers").wait_for()
+                page.goto(link)
+                cite.wait_for()
+            page.wait_for_timeout(SETTLE_MILLISECONDS)
+            assert len(app.model.asked()) == 2
+            source = page.locator("main .page:not([hidden]) canvas").first
+            source.wait_for()
+            before = [
+                loc.evaluate("el => el.getBoundingClientRect().top") for loc in (source, cite)
+            ]
+            gate.set()
+            directory.wait_for()
+            expect(page.locator(".digest-scope")).to_have_accessible_name("摘要范围 · 整份 PDF")
+            after = [loc.evaluate("el => el.getBoundingClientRect().top") for loc in (source, cite)]
+            assert after == pytest.approx(before, abs=1)
+            assert len(app.model.asked()) == 2
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+            directory.click()
+            page.get_by_role("menuitemradio", name="Night train").click()
+            expect(page.get_by_role("button", name="生成本篇摘要")).to_be_enabled()
+            opening = page.locator("main .page:not([hidden])[data-page='2'] .page-box").first
+            opening.wait_for()
+            page.wait_for_timeout(SETTLE_MILLISECONDS)
+            offset = opening.evaluate("""el => el.getBoundingClientRect().top -
+                document.querySelector('.reading-head').getBoundingClientRect().bottom""")
+            assert 0 <= offset < 48, "the title must lead into the page below the reader bar"
+            page.locator(".digest-scope").click()
+            page.get_by_role("menuitemradio", name="整份 PDF").click()
+            expect(cite).to_be_visible()
+            assert len(app.model.asked()) == 2
+            page.close()
+    finally:
+        gate.set()
+
+
+@pytest.mark.chrome
+@pytest.mark.enable_socket
+@pytest.mark.parametrize("return_before_done", [False, True])
+def test_an_open_pdf_picks_up_its_contents_without_moving_the_digest(
+    app: App,
+    built: Path,
+    chrome: Path,
+    standin_pdf_engine: Callable[..., Path],
+    return_before_done: bool,
+) -> None:
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch(executable_path=chrome, chromium_sandbox=True)
+        try:
+            delayed_pdf_works(app, built, browser, standin_pdf_engine, False, return_before_done)
+        finally:
+            browser.close()
+
+
+@pytest.mark.webkit
+@pytest.mark.enable_socket
+def test_a_phones_pdf_contents_leave_the_digest_in_place(
+    app: App, built: Path, webkit: Browser, standin_pdf_engine: Callable[..., Path]
+) -> None:
+    delayed_pdf_works(app, built, webkit, standin_pdf_engine, True, False)
+
+
+@pytest.mark.chrome
+@pytest.mark.enable_socket
+def test_turning_off_automatic_pdf_identification_leaves_manual_identification(
+    app: App, built: Path, chrome: Path, standin_pdf_engine: Callable[..., Path]
+) -> None:
+    with listening(app_and_service(built), APP_PORT) as base, sync_playwright() as playwright:
+        browser = playwright.chromium.launch(executable_path=chrome, chromium_sandbox=True)
+        try:
+            page = browser.new_page(viewport=WINDOW)
+            page.goto(f"{base}/#/settings/reading")
+            setting = page.get_by_role("radiogroup", name="自动识别 PDF 篇目")
+            expect(setting.get_by_role("radio", name="开")).to_have_attribute(
+                "aria-checked", "true"
+            )
+            with page.expect_response(
+                lambda r: r.url.endswith("/api/preferences") and r.request.method == "PATCH"
+            ):
+                setting.get_by_role("radio", name="关").click()
+            app.model.reset(lambda _: Reply(pieces=[json.dumps({"works": WORKS})]))
+            item = read_pdf(app, standin_pdf_engine)
+            page.goto(f"{base}/#/items/{item}")
+            page.locator(".digest-offers").wait_for()
+            expect(page.locator(".pdf-contents, .digest-scope")).to_have_count(0)
+            page.locator(".reader-more").click()
+            identify = page.get_by_role("menuitem", name="识别 PDF 中的独立篇目")
+            expect(identify).to_be_enabled()
+            assert not app.model.asked()
+            identify.click()
+            page.locator(".pdf-contents").wait_for()
+            assert len(app.model.asked()) == 1
+        finally:
+            browser.close()
+
+
+@pytest.mark.webkit
+@pytest.mark.enable_socket
+def test_a_long_phone_directory_keeps_page_numbers_with_wrapped_titles(
+    app: App, built: Path, webkit: Browser, standin_pdf_engine: Callable[..., Path]
+) -> None:
+    changed(app, {"auto_pdf_works": False})
+    item = read_pdf(app, standin_pdf_engine)
+    blocks = app.client.get(f"/api/items/{item}/document").json()["blocks"]
+    works = [
+        dict(
+            first=n,
+            last=n,
+            title=f"Contribution {n} about the changing world of railway travel in Europe",
+            evidence_block=n,
+            evidence_quote=b["text"][:20],
+        )
+        for n, b in enumerate(blocks)
+        if b["text"].strip()
+    ]
+    app.model.reset(lambda _: Reply(pieces=[json.dumps({"works": works})]))
+    with listening(app_and_service(built), APP_PORT) as base:
+        page = webkit.new_page(viewport=PHONE, is_mobile=True, has_touch=True)
+        try:
+            page.goto(f"{base}/#/items/{item}")
+            page.locator(".reader-more").click()
+            page.get_by_role("menuitem", name="识别 PDF 中的独立篇目").click()
+            page.locator(".pdf-contents").click()
+            titles = page.locator(".action-group .work-title")
+            expect(titles).to_have_count(len(works))
+            assert titles.evaluate_all("""items => items.every(t => {
+                const text = t.getBoundingClientRect();
+                const row = t.parentElement.getBoundingClientRect();
+                return text.top >= row.top && text.bottom <= row.bottom;
+            })""")
+            titles.last.click()
+            page.locator("aside.side").get_by_role("tab", name="摘要", exact=True).click()
+            expect(page.locator(".digest .work-title bdi")).to_have_text(works[-1]["title"])
+        finally:
+            page.close()

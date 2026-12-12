@@ -19,7 +19,7 @@ const HTML_MEDIA_TYPE = "text/html";
 // One act of pointing at a passage: made anew at every click, so that pointing at the same
 // passage again leads there again. The passage is given by its anchors, one for each block it
 // runs through. Each view works out where the passage lies in what it shows.
-export type Pointed = { anchors: Anchors };
+export type Pointed = { anchors: Anchors; workOpening?: boolean };
 
 // The views there are. A view to come is named here, given an entry, and offered in viewsOf.
 export type ViewName = "pages" | "text" | "webpage";

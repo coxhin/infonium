@@ -84,6 +84,7 @@ from infonium.library import (
     reading_settled,
     reading_started,
 )
+from infonium.pdf_recognition import Recognition, possible_collection
 from infonium.reasons import kept_reason
 from infonium.speakers.attribution import with_speakers
 from infonium.speakers.engine import heard_turns
@@ -468,11 +469,13 @@ class Intake:
         engines: Engines,
         namer: Namer,
         flashes: FlashQueue,
+        recognition: Recognition,
     ) -> None:
         self.store = store
         self.engines = engines
         self.namer = namer
         self.flashes = flashes
+        self.recognition = recognition
         self.pool = ThreadPoolExecutor(max_workers=readers, thread_name_prefix="reader")
         # A change to an item's reading, to the waiting copy of its upload, and to the files kept
         # of sources as they arrived, is made by one thread at a time. So an item that is being
@@ -621,6 +624,7 @@ class Intake:
     def resume(self) -> None:
         # What the service's last stopping left: work in progress goes, readings that were
         # under way wait their turn again, and no other upload is kept waiting.
+        self.recognition.resume()
         self.store.clear_work()
         underway = self.store.underway()
         self.store.clear_uploads({reading.item_id for reading in underway})
@@ -629,6 +633,7 @@ class Intake:
 
     def close(self) -> None:
         self.pool.shutdown(wait=False, cancel_futures=True)
+        self.recognition.close()
 
     def read_in_background(self, owner: str, item_id: str) -> None:
         finished = self.pool.submit(self.read, owner, item_id)
@@ -676,6 +681,7 @@ class Intake:
             # A reading that gives a document the library keeps already leaves that document and
             # its file as they are, and keeps no other file beside it; of its pictures, it keeps
             # those it gives the document's figures that have none.
+            candidate = possible_collection(document)
             awaited: list[AwaitedNaming] = []
             flash_asked = False
             with self.turn:
@@ -707,9 +713,14 @@ class Intake:
                         GivenNames(transaction).carry(item.id, document.id)
                         awaited = self.namer.awaited(transaction, document.id, told)
                     library.keep_item(item_with(current, settled))
+                    pdf_job = (
+                        self.recognition.enqueue(transaction, document.id) if candidate else None
+                    )
                     flash_asked = self.flashes.read_in(transaction, item_with(current, settled))
                 self.drop_upload(current)
                 self.drop_arrival(current.reading, [snapshot.name] if new_document else [])
+            if pdf_job is not None:
+                self.recognition.begin(owner, document.id, pdf_job)
             for naming in awaited:
                 self.namer.begin(owner, naming)
             if flash_asked:

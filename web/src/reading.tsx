@@ -17,6 +17,7 @@ import { useItemHead } from "./markcontrols";
 import { SelectionActions } from "./selectionactions";
 import { NO_MARKING, type Marking, type Selected } from "./marking";
 import { placesOf, surfaceOf, timePlaces } from "./places";
+import { usePdfWorks, WorkMenu } from "./pdfworks";
 import { usePhoneLayers } from "./phone";
 import { Clock, Player } from "./player";
 import { endGlow } from "./readerglow";
@@ -237,7 +238,10 @@ export function ReadItem({
   const [pages, setPages] = useState<number>();
   const lose = useLosing();
   const reread = { underway: isRereading(revising), start: revising.onReadAgain };
-  const head = useItemHead(entry, itemDocument.id, phone ? reread : undefined);
+  const { contents, action } = usePdfWorks(
+    itemDocument.media_type === PDF_MEDIA_TYPE ? itemDocument.id : undefined,
+  );
+  const head = useItemHead(entry, itemDocument.id, phone ? reread : undefined, action);
   const playFrom = useCallback((place: TimePlace) => setPlayed([place]), []);
 
   // The reader's highlights that stand in this document, for every view to draw, and the
@@ -270,7 +274,9 @@ export function ReadItem({
         showView(view);
       }
       setFigurePlace(undefined);
-      setPointed({ anchors });
+      // The two commands that explicitly open the original PDF lead to a work's
+      // first line. Leave the room below it for reading, even above a half sheet.
+      setPointed({ anchors, workOpening: view === "pages" });
       setPlayed(timePlaces(anchors.flatMap((anchor) => placesOf(itemDocument.blocks, anchor))));
     },
     hide() {
@@ -345,6 +351,9 @@ export function ReadItem({
                 </div>
                 {citedBy}
               </>
+            )}
+            {contents && (
+              <WorkMenu contents={contents} onOpen={(work) => pointer.show([work.opening], "pages")} />
             )}
             <DisplayControl
               size={size}
@@ -427,7 +436,7 @@ export function ReadItem({
         {!earlier && <SelectionActions itemId={entry.id} selected={selected} />}
       </ReaderPane>
       <SidePanel
-        pdf={itemDocument.media_type === PDF_MEDIA_TYPE}
+        contents={contents}
         itemId={entry.id}
         documentId={itemDocument.id}
         holding={revision.kind === "earlier" ? revision.holding : itemDocument.id}

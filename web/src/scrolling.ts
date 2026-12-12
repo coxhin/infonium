@@ -127,6 +127,18 @@ export function bringToMiddle(
   element: Element | null | undefined,
   behavior?: ScrollBehavior,
 ): void {
+  bringToPosition(element, "center", behavior);
+}
+
+export function bringToStart(element: Element | null | undefined): void {
+  bringToPosition(element, "start");
+}
+
+function bringToPosition(
+  element: Element | null | undefined,
+  position: "start" | "center",
+  behavior?: ScrollBehavior,
+): void {
   if (!element) {
     return;
   }
@@ -136,7 +148,7 @@ export function bringToMiddle(
   setRoomAside(scroller, true);
   const { scrollPaddingTop: above, scrollPaddingBottom: below } = getComputedStyle(scroller);
   const room = scroller.clientHeight - parseFloat(above) - parseFloat(below);
-  const block = element.getBoundingClientRect().height > room ? "start" : "center";
+  const block = element.getBoundingClientRect().height > room ? "start" : position;
   element.scrollIntoView({ block, behavior });
   setRoomAside(scroller, false);
 }

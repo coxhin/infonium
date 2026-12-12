@@ -206,6 +206,7 @@ export function PagesView({
         <PageViewer
           source={sourceLink(entry.id)}
           pointed={boxes}
+          workOpening={pointed?.workOpening}
           glow={glow}
           inView={onShow}
           overlays={overlays}

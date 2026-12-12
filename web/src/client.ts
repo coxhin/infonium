@@ -456,22 +456,29 @@ export function readDigests(itemId: string, document: string): Promise<Digest[]>
 export type Collection = Schemas["Collection"];
 export type WorkDigest = Schemas["WorkDigest"];
 
-export function readCollection(documentId: string): Promise<Collection | null> {
-  return settled(api.GET("/api/documents/{document_id}/collection", {
+export type WorkList = Collection | "pending" | null;
+
+export async function readCollection(documentId: string): Promise<WorkList> {
+  // A reader coming back before its own request ends follows the same answer.
+  const asking = assessingDocuments.get(documentId);
+  if (asking) return asking;
+  const { data, response, error } = await api.GET("/api/documents/{document_id}/collection", {
     params: { path: { document_id: documentId } },
-  }));
+  });
+  if (response.status === 202) return "pending";
+  if (data === undefined) throw refused(error, response);
+  return data;
 }
 
-// A reader may start identification and then write a digest, or reopen the same PDF
-// while the request runs. All such views share the assessment for this revision.
+// Reopening the PDF or pressing again follows the same assessment for this revision.
 const assessingDocuments = new Map<string, Promise<Collection>>();
 
-export function assessCollection(documentId: string, model?: string): Promise<Collection> {
+export function assessCollection(documentId: string): Promise<Collection> {
   const pending = assessingDocuments.get(documentId);
   if (pending) return pending;
   const assessment = settled(
     api.POST("/api/documents/{document_id}/collection", {
-      params: { path: { document_id: documentId }, query: chosen(model) },
+      params: { path: { document_id: documentId }, query: { retry_single: true } },
     }),
   ).finally(() => assessingDocuments.delete(documentId));
   assessingDocuments.set(documentId, assessment);

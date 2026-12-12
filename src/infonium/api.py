@@ -34,7 +34,7 @@ from starlette.concurrency import run_in_threadpool
 from starlette.middleware.gzip import DEFAULT_EXCLUDED_CONTENT_TYPES, GZipMiddleware
 from starlette.routing import compile_path
 
-from infonium import pdf_collection
+from infonium import pdf_collection, pdf_recognition
 from infonium.accesslog import ACCESS_LOGGER, ValueHidden
 from infonium.accounts.account import (
     Account,
@@ -412,6 +412,9 @@ def intake() -> Intake:
         engines=engines,
         namer=namer(),
         flashes=flash_queue(),
+        recognition=pdf_recognition.Recognition(
+            library_store(), pdf_works_model, preference_defaults
+        ),
     )
 
 
@@ -532,6 +535,15 @@ def flash_model(name: str) -> LanguageModel:
     if name in settings.glm_models:
         return background_glm_model(name=name, endpoint=glm_endpoint(name))
     return endable_openai_model(name=name, wire_api=settings.wire_api)
+
+
+@cache
+def pdf_works_model(background: bool = False) -> LanguageModel:
+    # Recognition has its own fixed endpoint, even when the GLM models offered
+    # for digests have been customised. Never route a missing key to another provider.
+    name = "glm-5.3-flash"
+    make = background_glm_model if background else glm_model
+    return make(name=name, endpoint=glm_endpoint(name))
 
 
 @cache
@@ -845,6 +857,7 @@ class PreferencesChange(BaseModel):
     answering_model: Annotated[str, AfterValidator(reachable_model)] | None = None
     translate_on_opening: StrictBool | None = None
     auto_flash: StrictBool | None = None
+    auto_pdf_works: StrictBool | None = None
 
 
 def preference_defaults() -> Defaults:
@@ -2065,11 +2078,30 @@ def document_picture(document_id: str, name: str, owner: Owner) -> FileResponse:
     )
 
 
-@app.get("/api/documents/{document_id}/collection", responses=NOT_IN_LIBRARY)
-def pdf_collection_kept(document_id: str, owner: Owner) -> pdf_collection.Collection | None:
-    with library_store().library(owner) as library:
-        pdf_collection.pdf_document(library, document_id)
-        return pdf_collection.collection_of(library, document_id)
+@app.get(
+    "/api/documents/{document_id}/collection",
+    responses=NOT_IN_LIBRARY
+    | {
+        202: {
+            "description": "Identification is pending",
+            "content": {"application/json": {"schema": {"type": "null"}}},
+        }
+    },
+)
+def pdf_collection_kept(
+    document_id: str, owner: Owner, response: Response
+) -> pdf_collection.Collection | None:
+    with library_store().read_transaction(owner) as transaction:
+        library = Library(transaction)
+        pdf_collection.require_pdf(library, document_id)
+        result = pdf_collection.collection_of(library, document_id)
+        if (result is None and pdf_recognition.queued(library, document_id) is not None) or (
+            (result is None or not result.works)
+            and intake().recognition.pending(owner, document_id)
+        ):
+            response.status_code = HTTPStatus.ACCEPTED
+            return None
+        return result
 
 
 @app.post(
@@ -2077,20 +2109,11 @@ def pdf_collection_kept(document_id: str, owner: Owner) -> pdf_collection.Collec
     responses=NOT_IN_LIBRARY | UPSTREAM_FAILED | UNREACHABLE,
 )
 def assess_pdf_collection(
-    document_id: str, owner: Owner, preferences: OwnerPreferences, model: ChosenModel = None
+    document_id: str,
+    owner: Owner,
+    retry_single: bool = False,
 ) -> pdf_collection.Collection:
-    with library_store().library(owner) as library:
-        document = pdf_collection.pdf_document(library, document_id)
-        kept = pdf_collection.collection_of(library, document_id)
-    if kept is not None:
-        return kept
-    collection = pdf_collection.assessed(
-        document, language_model(answering_with(model, preferences))
-    )
-    with library_store().write_transaction(owner) as transaction:
-        library = Library(transaction)
-        pdf_collection.pdf_document(library, document_id)
-        return pdf_collection.keep_collection(library, document_id, collection)
+    return intake().recognition.identify(owner, document_id, retry_single=retry_single)
 
 
 @app.get("/api/documents/{document_id}/works/{start}/digest", responses=NOT_IN_LIBRARY)

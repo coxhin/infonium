@@ -115,7 +115,7 @@ export function sayNotDone(said: Words): void {
 }
 
 // Says on the line what was done that is not offered back, as an item restored.
-function sayDone(said: Words): void {
+export function sayDone(said: Words): void {
   offers += 1;
   showOffer({ number: offers, said, undo: undefined, state: "offered" });
 }
