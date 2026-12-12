@@ -885,10 +885,14 @@ export function restoreItem(itemId: string): Promise<ItemEntry> {
   );
 }
 
-// Deletes an item in the trash for good. One being read, or about which a question is being
-// answered, is refused (409) until that has ended.
-export function deleteItem(itemId: string): Promise<void> {
-  return done(api.DELETE("/api/items/{item_id}", { params: { path: { item_id: itemId } } }));
+// One moved to the trash again since the question is refused (412), as is one being read
+// or about which a question is being answered (409).
+export function deleteItem(itemId: string, trashed: string): Promise<void> {
+  return done(
+    api.DELETE("/api/items/{item_id}", {
+      params: { path: { item_id: itemId }, query: { trashed } },
+    }),
+  );
 }
 
 // The items in the trash, the one moved there last first.
@@ -898,8 +902,8 @@ export function listTrash(): Promise<ItemEntry[]> {
 
 // Deletes for good the items named that are in the trash, and no other; answered with those named
 // that the library still holds, as one being read.
-export function deleteFromTrash(itemIds: string[]): Promise<ItemEntry[]> {
-  return settled(api.POST("/api/trash/deletions", { body: { items: itemIds } }));
+export function deleteFromTrash(items: Record<string, string>): Promise<ItemEntry[]> {
+  return settled(api.POST("/api/trash/deletions", { body: { items } }));
 }
 
 // The notes whose passages lie in an item, the one changed last first.

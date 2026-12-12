@@ -14,7 +14,7 @@ from tests.built_app import app_and_service, built_into, listening
 from tests.feed_standin import FeedStandin
 from tests.foldering import made_folder, placed
 from tests.notebook import passage
-from tests.service import SITE, App, keep_sources
+from tests.service import SITE, App, article, keep_sources
 from tests.subscribing import admissions_ended, page_posting, served_feed, subscribed
 from tests.test_notes import note_draft, note_of, written
 
@@ -358,6 +358,98 @@ def opened(browser: Browser, errors: list[str]) -> Page:
     page = browser.new_page(viewport=WINDOW)
     page.on("pageerror", lambda error: errors.append(str(error)))
     return page
+
+
+def keeps_a_later_visit_to_the_trash(browser: Browser, built: Path, app: App) -> None:
+    item = app.read_page("edition", article("First edition"))
+    other = app.read_page("other", article("Other item"))
+    for named in (item, other):
+        trashed_now(app, named)
+    errors: list[str] = []
+    page = opened(browser, errors)
+    page.clock.install()
+    row = page.locator(f'.library li[data-item="{item}"]')
+    question = page.get_by_role("dialog")
+    confirm = question.locator("button.danger")
+    notice = page.locator(".undo-line .undo-said")
+
+    def another_edition(title: str) -> None:
+        assert app.client.delete(f"/api/items/{item}/trash").status_code == HTTPStatus.OK
+        assert app.read_page("edition", article(title)) == item
+        trashed_now(app, item)
+
+    def refresh_list(title: str) -> None:
+        page.clock.fast_forward(61_000)
+        expect(row).to_contain_text(title)
+
+    with listening(app_and_service(built), APP_PORT) as base:
+        page.goto(f"{base}/{TRASH_LIST}")
+        row_menu(page, item)
+        page.get_by_role("menuitem", name="永久删除…").click()
+        # A retry of this question must still be about the first edition, even though the
+        # list meanwhile reads the second from the service.
+        page.route(
+            lambda url: url.partition("?")[0] == f"{base}/api/items/{item}",
+            lambda route: route.fulfill(status=503),
+            times=1,
+        )
+        confirm.click()
+        expect(question.get_by_role("alert")).to_contain_text("没有删除")
+        another_edition("Second edition")
+        refresh_list("Second edition")
+        expect(question).to_contain_text("First edition")
+        confirm.click()
+        expect(question).to_be_hidden()
+        expect(notice).to_contain_text("请重新确认")
+        assert entry_of(app, item)["trash"] is not None
+
+        row.locator("a").click()
+        delete = page.locator(".trash-bar").get_by_role("button", name="永久删除")
+        expect(delete).to_be_visible()
+        page.locator(".list-head .trash-empty").click()
+        another_edition("Third edition")
+        refresh_list("Third edition")
+        confirm.click()
+        expect(notice).to_contain_text("已永久删除 1 篇")
+        expect(notice).to_contain_text("请重新确认")
+        assert app.client.get(f"/api/items/{other}").status_code == HTTPStatus.NOT_FOUND
+        assert entry_of(app, item)["trash"] is not None
+
+        # The open reader takes up the item left by emptying the trash. A stale question
+        # of its own must also refresh the entry without waiting for the next poll.
+        delete.click()
+        expect(question).to_contain_text("Third edition")
+        another_edition("Fourth edition")
+        confirm.click()
+        expect(question).to_be_hidden()
+        expect(row).to_contain_text("Fourth edition")
+        delete.click()
+        expect(question).to_contain_text("Fourth edition")
+        confirm.click()
+        expect(row).to_have_count(0)
+        assert app.client.get(f"/api/items/{item}").status_code == HTTPStatus.NOT_FOUND
+    assert errors == []
+
+
+@pytest.mark.chrome
+@pytest.mark.enable_socket
+def test_in_chrome_a_deletion_keeps_a_later_visit_to_the_trash(
+    app: App, built: Path, chrome: Path
+) -> None:
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch(executable_path=chrome, chromium_sandbox=True)
+        try:
+            keeps_a_later_visit_to_the_trash(browser, built, app)
+        finally:
+            browser.close()
+
+
+@pytest.mark.webkit
+@pytest.mark.enable_socket
+def test_in_webkit_a_deletion_keeps_a_later_visit_to_the_trash(
+    app: App, built: Path, webkit: Browser
+) -> None:
+    keeps_a_later_visit_to_the_trash(webkit, built, app)
 
 
 @pytest.mark.chrome
