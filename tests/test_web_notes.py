@@ -1,16 +1,18 @@
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from pathlib import Path
 
 import pytest
-from playwright.sync_api import Page, Request, ViewportSize, sync_playwright
+from playwright.sync_api import Page, Request, Route, ViewportSize, expect, sync_playwright
 
 from infonium import api
 from infonium.library import LOCAL_OWNER
 from tests.built_app import app_and_service, built_into, listening
+from tests.conversation import answered_turn, asking
 from tests.notebook import passage
 from tests.service import App, keep_sources
-from tests.test_notes import note_draft, note_of, notes, written
+from tests.test_chat import Citation, Said, Spoken, conversation_path, spoken_reply
+from tests.test_notes import note_draft, note_of, notes, rewritten, written
 
 # The notes space in a browser (docs/reference.md, "The notes space"): the app, built as it is
 # served, against the service with its stand-ins, in Chrome at 1600 pixels. What is typed in the
@@ -43,6 +45,141 @@ COUNTED = ("全部笔记", "最近", "未分类")
 @pytest.fixture(scope="module")
 def built(tmp_path_factory: pytest.TempPathFactory) -> Path:
     return built_into(tmp_path_factory.mktemp("built"), APP_PORT)
+
+
+@pytest.fixture(
+    params=[
+        pytest.param("chrome", marks=pytest.mark.chrome),
+        pytest.param("webkit", marks=pytest.mark.webkit),
+    ]
+)
+def notebook(request: pytest.FixtureRequest, built: Path) -> Iterator[tuple[Page, str]]:
+    with listening(app_and_service(built), APP_PORT) as base:
+        if request.param == "webkit":
+            yield request.getfixturevalue("webkit").new_page(viewport=WINDOW), base
+            return
+        with sync_playwright() as playwright:
+            browser = playwright.chromium.launch(
+                executable_path=request.getfixturevalue("chrome"), chromium_sandbox=True
+            )
+            try:
+                yield browser.new_page(viewport=WINDOW), base
+            finally:
+                browser.close()
+
+
+@pytest.mark.enable_socket
+@pytest.mark.parametrize("when", ["typing", "composing", "after conflict", "removed"])
+def test_a_refresh_cannot_discard_text_typed_in_a_cached_note(
+    app: App, notebook: tuple[Page, str], when: str
+) -> None:
+    page, base = notebook
+    first = written(app, note_draft("Original", "First.", []))["id"]
+    second = written(app, note_draft("Another", "Second.", []))["id"]
+    page.goto(f"{base}/#/notes/{first}")
+    editor = page.locator(".notes-middle .note-text")
+    expect(editor).to_have_text("First.")
+    page.locator(f".notes-row[href$='{second}']").click()
+    expect(editor).to_have_text("Second.")
+    if when == "removed":
+        assert app.client.delete(f"{NOTES_PATH}/{first}").is_success
+    else:
+        rewritten(app, first, note_draft("Original", "Changed elsewhere.", [], edition=2))
+
+    # Reopening shows the cached text while the newer edition is still on its way.
+    path = f"**{NOTES_PATH}/{first}"
+    held: list[Route] = []
+    page.route(path, lambda route: held.append(route), times=1)
+    with page.expect_request(path):
+        page.locator(f".notes-row[href$='{first}']").click()
+    expect(editor).to_have_text("First.")
+    editor.locator("p").first.click()
+    page.keyboard.press("End")
+    if when == "composing":
+        editor.dispatch_event("compositionstart")
+    else:
+        page.keyboard.insert_text(" Local.")
+    problem = page.locator(".notes-middle .keeping")
+    if when == "after conflict":
+        expect(problem).to_contain_text("这篇笔记在别处改过")
+    with page.expect_event(
+        "requestfinished", predicate=lambda r: r.method == "GET" and first in r.url
+    ):
+        held[0].continue_()
+    if when == "composing":
+        editor.dispatch_event("compositionend")
+        page.keyboard.insert_text(" Local.")
+    if when == "removed":
+        expect(problem).to_contain_text("这篇笔记在别处删除了")
+        expect(editor).to_have_text("First. Local.")
+        with page.expect_response(
+            lambda r: r.request.method == "POST" and r.url.endswith(NOTES_PATH)
+        ) as saved:
+            problem.get_by_role("button", name="另存为新笔记").click()
+        assert saved.value.json()["markdown"] == "First. Local."
+        expect(editor).to_have_text("First. Local.")
+        return
+    expect(problem).to_contain_text("这篇笔记在别处改过")
+    expect(editor).to_have_text("First. Local.")
+    assert note_of(app, first)["markdown"] == "Changed elsewhere."
+    problem.get_by_role("button", name="读入那边的").click()
+    expect(editor).to_have_text("Changed elsewhere.")
+
+
+@pytest.mark.enable_socket
+@pytest.mark.parametrize("existing", [True, False])
+def test_a_whole_answer_goes_into_the_note_chosen_at_the_press(
+    app: App, notebook: tuple[Page, str], existing: bool
+) -> None:
+    page, base = notebook
+    [source] = keep_sources(app.store, LOCAL_OWNER, [("Harbour log", BLOCKS)])
+    lines = ["The ferry left.", "Gulls followed."]
+    spoken = Spoken(
+        statements=[
+            Said(text=line, citations=[Citation(block_number=i, quote=BLOCKS[i])])
+            for i, line in enumerate(lines)
+        ]
+    )
+    app.model.reset(lambda asked: spoken_reply(spoken))
+    answered_turn(asking(app.client, conversation_path(source.item), "What happened?"))
+    other = written(app, note_draft("Another", "Second.", []))["id"]
+    if existing:
+        first = written(app, note_draft("Original", "First.", []))["id"]
+    page.goto(f"{base}/#/items/{source.item}")
+    panel = page.locator("#side-panel-notes")
+
+    def choose(title: str) -> None:
+        page.locator("#side-tab-notes").click()
+        panel.get_by_role("button", name="换一篇笔记来记").click()
+        page.locator('[role="menu"]').get_by_text(title, exact=True).click()
+        expect(panel.locator(".noted-into-name")).to_contain_text(title)
+        panel.locator(".note-text").wait_for()
+
+    if existing:
+        choose("Original")
+    page.locator("#side-tab-chat").click()
+    button = page.get_by_role("button", name="整个回答")
+    button.wait_for()
+    # Hold the first source title until the reader has chosen a different note.
+    path = f"**/api/items/{source.item}"
+    held: list[Route] = []
+    page.route(path, lambda route: held.append(route), times=1)
+    with page.expect_request(path):
+        button.click()
+    # The next press has to wait for this whole answer, including the making of a note.
+    page.get_by_role("button", name="这句回答").first.click()
+    choose("Another")
+    held[0].continue_()
+    expect(page.locator(".answer-foot .notedown-said")).to_contain_text("已记到")
+    expect(page.locator(".answer p .notedown-said")).to_contain_text("已记到")
+    expect(panel.locator(".noted-into-name")).to_contain_text("Another")
+    assert note_of(app, other)["markdown"] == "Second."
+    if not existing:
+        [first] = [entry["id"] for entry in notes(app) if entry["id"] != other]
+    kept = note_of(app, first)
+    assert kept["markdown"].index(lines[0]) < kept["markdown"].index(lines[1])
+    assert kept["markdown"].index(lines[1]) < kept["markdown"].rindex(lines[0])
+    assert len(kept["passages"]) == 3
 
 
 def within(seconds: float, held: Callable[[], bool]) -> bool:

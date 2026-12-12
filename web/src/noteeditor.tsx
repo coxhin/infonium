@@ -637,6 +637,7 @@ function Writing({ noteId, place, ready, anew }: Shown & { ready: Ready; anew: b
 
   writing.current = {
     text,
+    typing: () => written.current.dirty || editor.view.composing,
     append,
     // Where the cursor is, after what is selected, and the cursor after it, so that the next one
     // follows it; at the end while the reader has not put the cursor in the text. It is brought
@@ -662,6 +663,7 @@ function Writing({ noteId, place, ready, anew }: Shown & { ready: Ready; anew: b
     () =>
       attachWriter(noteId, {
         text: () => writing.current?.text() ?? start,
+        typing: () => writing.current?.typing() ?? false,
         append: (markdown) => writing.current?.append(markdown),
         insert: (markdown) => writing.current?.insert(markdown),
         flush: (leaving) => writing.current?.flush(leaving) ?? false,
