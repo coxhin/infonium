@@ -200,6 +200,17 @@ export function BlockForm({
   }
 }
 
+// Let a narrow title wrap between clauses without adding a character to the text
+// a selection or citation counts. A clause wider than the reader can still wrap.
+export function ArticleTitle({ text }: { text: string }) {
+  return text.split(/(?<=[，。！？；：])(?=\S)/u).map((part, index) => (
+    <Fragment key={index}>
+      {index > 0 && <wbr />}
+      {part}
+    </Fragment>
+  ));
+}
+
 // A block of a document in the words it was written in.
 export function SourceBlock({
   block,
@@ -218,7 +229,13 @@ export function SourceBlock({
       block={block}
       documentId={documentId}
       text={block.text}
-      content={<MarkedText text={block.text} marks={marks} />}
+      content={
+        number === 0 && block.kind === "heading" && block.level === 1 && marks.length === 0 ? (
+          <ArticleTitle text={block.text} />
+        ) : (
+          <MarkedText text={block.text} marks={marks} />
+        )
+      }
       marking={numbered(number)}
       hidden={hidden}
     />

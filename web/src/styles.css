@@ -169,6 +169,10 @@ main > .status:not(.failed) {
   letter-spacing: -0.018em;
 }
 
+.reader h1 wbr {
+  display: none;
+}
+
 .reader h2 {
   font-size: var(--fs-h2);
 }
@@ -417,6 +421,55 @@ main > .status:not(.failed) {
 }
 
 @media (max-width: 64rem) {
+  /* A web article in its source alone has no per-block translation controls in its margin. */
+  .reader.reader-source {
+    padding: 1.25rem 1.25rem 8rem;
+    font-size: var(--fs-read-phone);
+    line-height: var(--lh-read-phone);
+  }
+
+  .reader-source > header {
+    line-height: var(--lh-ui);
+  }
+
+  .reader-source > header :is(a, span) {
+    font-size: var(--fs-ui);
+  }
+
+  .reader-source > header a {
+    color: var(--accent-ink);
+  }
+
+  .reader-source > header a:hover {
+    color: var(--ink);
+  }
+
+  .reader-source > header > h1,
+  .reader-source > header + :is(h1, h2, h3, h4, h5, h6) {
+    margin-top: 0.25em;
+  }
+
+  .reader-source h1 {
+    line-height: 1.35;
+  }
+
+  .reader-source h1:has(wbr) {
+    word-break: keep-all;
+    overflow-wrap: anywhere;
+  }
+
+  .reader-source h1 wbr {
+    display: inline;
+  }
+
+  .reader-source p {
+    margin-bottom: 1em;
+  }
+
+  .reader-source h2 {
+    margin-top: 1.15em;
+  }
+
   /* The one column, the phone's layout, is a flow of blocks, never wider than the screen: the
      widest table or listing scrolls inside itself. Out of a grid, the column beside the reader
      can be held at the foot of the window while the page scrolls. Each pane of a tab stands

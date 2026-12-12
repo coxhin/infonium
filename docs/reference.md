@@ -60,7 +60,9 @@ In a wide window the press at the end of the reader's bar folds the column and u
 
 ### Digests
 
-Nothing is written about a source until you ask for it. Under 摘要 you choose a style, and the model chosen under 摘要和对话的模型 writes the source's digest in it. With no digest written, the tab lists the styles with what each holds, and pressing one writes it; 自定义 opens a box for your own instructions first. Once a digest is written, a row above it holds the styles that are written, being written or failed, and the one on show, and ＋ 风格 at its end opens the others; one chosen there shows what it holds and 生成, and nothing is written until you press it. A style written already is shown again without asking the model. A source keeps one digest of each style, and writing a style again (重新生成, the sign at the row's right end) replaces only that style's digest. The tab opens on the style you chose last, where the source has it or it is being written, and otherwise on the one written last. A digest still being written when you come back to its source shows as being written, and appears when it is done. The browser remembers the style chosen last and the custom instructions written last.
+Nothing is written about a source until you ask for it. Under 摘要 you choose a style, and the model chosen under 摘要和对话的模型 writes the source's digest in it. With no digest written, the tab lists the styles with what each holds, and pressing one writes it; 自定义 opens a box for your own instructions first. In a wide window, once a digest is written, a row above it holds the styles that are written, being written or failed, and the one on show, and ＋ 风格 at its end opens the others; one chosen there shows what it holds and 生成, and nothing is written until you press it. A style written already is shown again without asking the model. A source keeps one digest of each style, and writing a style again (重新生成, the sign at the row's right end) replaces only that style's digest. The tab opens on the style you chose last, where the source has it or it is being written, and otherwise on the one written last. A digest still being written when you come back to its source shows as being written, and appears when it is done. The browser remembers the style chosen last and the custom instructions written last.
+
+On a phone the name of the current style opens a menu of all styles. A tick marks the one on show. Choosing another style here never starts writing. Press 重写 to write the digest on show again.
 
 | Style | What its digest holds | Drawn from |
 | --- | --- | --- |
@@ -304,7 +306,9 @@ For the keyboard the sidebar is a tree: ↑ and ↓ move, → unfolds a folder o
 
 ### The phone's sheets
 
-In one column the column beside the reader is a sheet held at the window's foot, over the text. While an item is open it starts as a small handle labelled 阅读工具, clear of the phone's home indicator. Drag it up to show 摘要, 对话 and 笔记 at half height. The sheet also opens while it shows a note or highlight asked for with no item open, and in that case stands above the space tabs until it is collapsed. Press a tab to show it at the sheet's current height. At full height the sheet reaches up to just under the reader's head. In a window as low as a phone's held on its side, half height is higher, up to all but two lines under the head, so that the chat keeps room to ask in.
+In one column the tools beside the reader sit in a sheet at the window's foot. While an item is open a short line stands over 摘要, 对话 and 笔记, clear of the phone's home indicator. Drag up anywhere on the strip to open the last tool at half height, or press a name to go straight to that tool. Dragging from a name leaves the choice unchanged. A screen reader calls the handle 阅读工具.
+
+With the sheet open, press another tab to switch at the same height, or the selected tab to collapse it. 摘要 and 对话 show the model beside the tabs. At full height the sheet reaches just under the reader's head. On a phone held on its side, half height leaves at least two lines under the head where there is room, keeping space for the conversation. A note or highlight asked for with no item open brings the sheet up above the space tabs until it is collapsed.
 
 The sheet follows the handle as it is dragged. When let go it settles at the nearest height, or, flicked, at the next height in that direction. Pull up for more room and down to collapse it. A press on the handle takes the sheet to the next height, round from full to collapsed, and ↑ and ↓ on the handle move it one height up and down. Escape collapses an open sheet and gives the keyboard back to what held it last outside the sheet, or to the item's heading. The handle says whether the sheet is open, and a screen reader is told each height the sheet is taken to.
 
@@ -370,7 +374,7 @@ Until a reading language or a model is chosen, infonium uses its setting: `INFON
 
 At 1024 pixels wide and narrower, as on a phone, infonium is four tabs at the window's foot: 阅读, 笔记, 订阅 and 设置. The tab bar stands above the home indicator and clear of the screen's rounded sides, and the page reaches the screen's edges. Each tab is a link to where that tab was left, which a middle press opens in a new tab, and the tab on show is marked. Beside 阅读 stands the number of new items while another tab is on show, and on 订阅 the red dot while a subscription's checks fail, as on the switch ([Spaces and addresses](#spaces-and-addresses)); a screen reader hears both after the tab's name.
 
-Each tab is a stack of layers. The first holds the tab's name as a big title, ＋ at its right, and what a computer's sidebar holds: in 阅读 the media, 全部, 新来源, 未分类, the folders and the subscriptions; in 笔记 and 订阅 their scopes; in 设置 the page's groups. The second is a list under a bar with ‹ and the first layer's name: the items of the scope chosen, the notes, the subscriptions, or in 设置 the group alone. The third is what the list opens: the item, the note or the subscription's panel. While an item is open, the tab bar gives its space to the reader and the 阅读工具 handle at the foot. The item has one row at its head with ‹, the current reading mode and ⋯. Press the mode to open 显示与翻译, which holds the choice of view, language and text or page size where those are available. ‹ returns to the list and brings back the space tabs.
+Each tab is a stack of layers. The first holds the tab's name as a big title, ＋ at its right, and what a computer's sidebar holds: in 阅读 the media, 全部, 新来源, 未分类, the folders and the subscriptions; in 笔记 and 订阅 their scopes; in 设置 the page's groups. The second is a list under a bar with ‹ and the first layer's name: the items of the scope chosen, the notes, the subscriptions, or in 设置 the group alone. The third is what the list opens: the item, the note or the subscription's panel. While an item is open, the tab bar gives its space to the reader and the strip of tools at the foot. The item has one row at its head with ‹, the current reading mode and ⋯. Press the mode to open 显示与翻译, which holds the choice of view, language and text or page size where those are available. ‹ returns to the list and brings back the space tabs.
 
 Every step inward is a step of the window's history. ‹ goes back where the step before is the layer above, so that ‹ and Back agree; elsewhere, as after a jump from another tab, it opens the layer above as a step of its own. Back returns to the step before, in whichever tab it lies.
 
@@ -405,7 +409,7 @@ The English of the controls this reference names:
 | 取消 (an action sheet's) | Cancel |
 | 收起右栏, 展开右栏 | Collapse side column, Expand side column |
 | 摘要和对话的模型 | Model for digests and chat |
-| ＋ 风格, 生成, 重新生成, 修改要求 | + Style, Write, Write again, Change instructions |
+| ＋ 风格, 生成, 重新生成, 重写, 修改要求 | + Style, Write, Write again, Rewrite, Change instructions |
 | 整个库 (the chat's scope) | Whole library |
 | 高亮, 批注, 记到笔记 | Highlight, Comment, Add to note |
 | 出处找不到, 无出处 | Source not found, No source |
@@ -1067,7 +1071,7 @@ PDFs longer than 64 pages are automatically read in successive windows of up to 
 
 ### The phone's sheets
 
-- The sheets and the action sheets were tried in WebKit as an iPhone 15 Pro, 393 by 659 pixels in Playwright, light and dark, in both interface languages, touch only in emulation and with no screen reader. A drag was made of the pointer events WebKit takes from a mouse, as Playwright moves no finger.
+- The sheets and the action sheets were tried in WebKit as an iPhone 15 Pro, 393 by 659 pixels in Playwright, light and dark, in both interface languages, touch only in emulation and with no screen reader. Drags used mouse pointer events in WebKit and emulated touch in Chrome, including a drag from a tab at 320 by 568 pixels with reduced motion.
 - Drags of the handle recorded in WebKit, 36 of them while other browsers were at work on the same machine, drew no frame longer than 43 ms; a frame took 16 to 24 ms on average over a drag.
 - In Safari with a hardware keyboard, as on an iPad or in a Mac's window 1024 pixels wide or narrower, Space and Page Down page by the whole window while the sheet is open, and skip the lines it covers. Chrome pages by what the sheet leaves uncovered.
 - With the text scrolled to its very end, a sheet collapsed leaves the page shorter by the room it took, and the window moves up with it; opened again, the sheet covers the last lines until the text is scrolled down to them.

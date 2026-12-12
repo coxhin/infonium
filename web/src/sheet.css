@@ -18,7 +18,10 @@
     --sheet-bar: calc(var(--sheet-grip) + var(--bar-h) + var(--sheet-inset));
     --sheet-under: var(--head-covers, var(--bar-h));
     --sheet-full: calc(100dvh - var(--phone-tabs-height, 0px) - var(--sheet-under));
-    --sheet-half: max(var(--sheet-full) / 2, min(15.75rem, var(--sheet-full) - 3.25rem));
+    --sheet-half: min(
+      max(15.75rem, (var(--sheet-full) + var(--sheet-reserved, 0px)) / 2),
+      var(--sheet-full) - 3.25rem
+    );
     --sheet-room: 0px;
     --foot-covers: calc(var(--sheet-room) + var(--phone-tabs-height, 0px));
   }

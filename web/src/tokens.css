@@ -122,6 +122,8 @@
   /* The text being read, and its headings. */
   --fs-read: 0.96875rem; /* 15.5px */
   --lh-read: 1.72;
+  --fs-read-phone: 1rem; /* 16px */
+  --lh-read-phone: 1.75;
   --fs-h1: 1.625rem; /* 26px */
   --fs-h2: 1.1875rem; /* 19px */
   --fs-h3: 1rem; /* 16px */
@@ -266,6 +268,16 @@
   --status-h: 1.625rem; /* 26px */
 
   /* The column beside the reader. */
+
+  /* The tools of the phone reader rise a little above the text, including in the dark theme. */
+  --tools-surface: light-dark(#f9f9f7, #161b28);
+  --tools-track: light-dark(#edede9, #0a0d16);
+  --tools-thumb: light-dark(#ffffff, #30394e);
+  --tools-grip: light-dark(#7f8686, #79839c);
+  --shadow-tools: 0 -6px 26px -6px light-dark(rgb(16 38 38 / 0.14), rgb(0 0 0 / 0.37));
+  --r-tools: 1rem;
+  --fs-tool: 0.875rem;
+  --fs-tool-text: 0.9375rem;
 
   /* The corner of a sheet at the window's foot, as the column beside the reader is in one column,
      and of the groups of an action sheet. */

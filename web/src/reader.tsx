@@ -1,6 +1,6 @@
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import type { Anchor, Anchors, ItemDocument, ItemEntry, PagePlace, TimePlace } from "./client";
-import { BLOCK_ATTRIBUTE, SourceBlock } from "./blocks";
+import { ArticleTitle, BLOCK_ATTRIBUTE, SourceBlock } from "./blocks";
 import { unitOffset, unitOffsets } from "./blocktext";
 import { useWatching } from "./comingin";
 import { originLabel } from "./entry";
@@ -147,7 +147,7 @@ export function Reader({
   return (
     <article
       ref={article}
-      className="reader"
+      className={entry.media === "web" && setting === "source" ? "reader reader-source" : "reader"}
       style={{ zoom }}
       onClickCapture={pressed}
       {...{ [DOCUMENT_ATTRIBUTE]: itemDocument.id }}
@@ -160,7 +160,11 @@ export function Reader({
             {originLabel(entry.origin)} ↗
           </a>
         )}
-        {blocks[0]?.kind !== "heading" && <h1>{title}</h1>}
+        {blocks[0]?.kind !== "heading" && (
+          <h1>
+            <ArticleTitle text={title} />
+          </h1>
+        )}
       </header>
       {!earlier && (
         <SpeakerNames documentId={itemDocument.id} speakers={speakers} onNamed={named} />

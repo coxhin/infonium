@@ -16,6 +16,7 @@ from tests.built_app import app_and_service, built_into, listening
 from tests.notebook import passage
 from tests.service import OVERVIEW, App
 from tests.test_notes import note_draft, notes, written
+from tests.test_preferences import changed
 from tests.translation_standin import translated_whole, translating
 
 # The sheets of one column in a browser (docs/reference.md, "The phone's sheets"): the app, built
@@ -28,8 +29,7 @@ from tests.translation_standin import translated_whole, translating
 # 取消 and Escape close, the keyboard back on the ⋯; deleting a note is asked in an action sheet
 # too, with the keyboard on 取消: 取消 and the dimmed page send nothing, a second press made where
 # the first asked the question answers nothing while it rises, and 删除 pressed once it has risen
-# deletes the note. A drag is made of the pointer events WebKit takes from a mouse: Playwright
-# moves no touch, and the sheet follows any pointer alike.
+# deletes the note. WebKit takes the drag from a mouse. Chrome also tries a touch on a tab.
 APP_PORT = 9072
 DEVICE = "iPhone 15 Pro"
 # How long after the first press of a double press the second is made, in milliseconds: as a
@@ -131,10 +131,19 @@ def opens_and_moves_the_sheet(page: Page, base: str, item: str) -> None:
     handle = side.get_by_role("button", name="阅读工具", exact=True)
     digest = side.get_by_role("tab", name="摘要", exact=True)
     expect(handle).to_have_attribute("aria-expanded", "false")
-    expect(digest).to_be_hidden()
+    expect(digest).to_have_attribute("aria-expanded", "false")
+    expect(side.get_by_role("tabpanel")).to_have_count(0)
     expect(page.locator(".tab-bar")).to_be_hidden()
-    collapsed = box(handle)
-    assert collapsed["height"] >= 44, "the handle is too small to take hold of"
+    collapsed = box(side)
+    assert collapsed["height"] == 44
+    tabs = side.get_by_role("tab")
+    expect(tabs).to_have_text(["摘要", "对话", "笔记"])
+    for tab in tabs.all():
+        assert box(tab)["width"] >= 44 and box(tab)["height"] >= 44
+    line = page.locator("main p[data-block]", has_text="Paragraph 5 of")
+    assert box(line)["x"] == 20 and box(line)["width"] == window(page)["width"] - 40
+    expect(line).to_have_css("font-size", "16px")
+    expect(line).to_have_css("line-height", "28px")
     # The reader scrolled into the essay, its head held at the top of the window.
     page.locator("main p", has_text="Paragraph 5 of").evaluate(
         "(block) => scrollTo(0, block.getBoundingClientRect().top + scrollY - 200)"
@@ -164,8 +173,40 @@ def opens_and_moves_the_sheet(page: Page, base: str, item: str) -> None:
     assert side.locator(".sheet-grip .heard").inner_text() == "面板在全高"
     drag(page, box(side.locator(".sheet-grip"))["y"] + 8, window(page)["height"] - 4)
     settled(page, "collapsed")
-    expect(digest).to_be_hidden()
+    expect(digest).to_have_attribute("aria-expanded", "false")
     assert abs(box(paragraph)["y"] - before) <= 1, "dragging the sheet moved the reader's place"
+    # A tap takes the named tool directly. A drag starting on a name must not choose it.
+    chat = side.get_by_role("tab", name="对话", exact=True)
+    notes_tab = side.get_by_role("tab", name="笔记", exact=True)
+    # Just below the grip the middle label already answers a tap.
+    chat.tap(position={"x": box(chat)["width"] / 2, "y": 16})
+    settled(page, "half")
+    expect(chat).to_have_attribute("aria-selected", "true")
+    expect(side.locator(".composer:visible textarea")).not_to_be_focused()
+    notes_tab.tap()
+    expect(notes_tab).to_have_attribute("aria-selected", "true")
+    expect(side.locator(".model-choice")).to_be_hidden()
+    notes_tab.tap()
+    settled(page, "collapsed")
+    digest.tap()
+    settled(page, "half")
+    expect(digest).to_have_attribute("aria-selected", "true")
+    assert abs(box(paragraph)["y"] - before) <= 1
+    style = side.locator(".chosen-style")
+    style.tap()
+    menu = page.get_by_role("menu", name="摘要风格")
+    expect(menu.get_by_role("menuitemradio", checked=True)).to_have_count(1)
+    sent = sent_by(page)
+    menu.get_by_role("menuitemradio", name="导读").tap()
+    expect(style).to_have_text("导读")
+    expect(side.get_by_role("button", name="生成", exact=True)).to_be_visible()
+    style.tap()
+    menu.get_by_role("menuitemradio", name="概述与要点").tap()
+    expect(menu).to_be_hidden()
+    expect(side.get_by_role("button", name="重写", exact=True)).to_be_visible()
+    assert not any(path.endswith("/digest") for path in sent)
+    drag(page, box(handle)["y"] + 8, window(page)["height"] - 4)
+    settled(page, "collapsed")
     # Escape collapses an open sheet and gives the keyboard back to the text.
     handle.tap()
     settled(page, "half")
@@ -207,6 +248,11 @@ def points_at_the_far_paragraph(page: Page, side: Locator) -> None:
         f"the passage glows at {glowing}, not between the reader's head and the sheet at "
         f"{sheet['y']}"
     )
+    # Opening other tools over the citation does not take the text back to the start.
+    before = box(far)["y"]
+    for name in ("对话", "笔记", "摘要"):
+        side.get_by_role("tab", name=name, exact=True).tap()
+        assert abs(box(far)["y"] - before) <= 1
 
 
 def changing_language_keeps_the_readers_place(page: Page) -> None:
@@ -228,6 +274,7 @@ def changing_language_keeps_the_readers_place(page: Page) -> None:
     dialog = page.get_by_role("dialog", name="显示与翻译")
     dialog.get_by_role("button", name="对照", exact=True).tap()
     expect(page.locator("main .status-line")).to_contain_text("已译完")
+    expect(page.locator("article.reader")).to_have_css("padding-left", "48px")
     page.keyboard.press("Escape")
     expect(dialog).to_be_hidden()
     expect(opener).to_be_focused()
@@ -418,5 +465,60 @@ def test_in_safaris_engine_on_a_phone_the_sheet_moves_and_menus_and_questions_ri
             the_reader_header_holds_the_display_choices(page, base, item)
             a_rows_menu_rises(page, base)
             deleting_a_note_rises(page, base, app, note)
+        finally:
+            browser.close()
+
+
+@pytest.mark.chrome
+@pytest.mark.enable_socket
+def test_a_touch_drag_on_a_tools_name_keeps_the_tool_on_show(
+    app: App, built: Path, chrome: Path
+) -> None:
+    changed(app, {"interface_language": "en"})
+    item, _ = read_essay(app)
+    with listening(app_and_service(built), APP_PORT) as base, sync_playwright() as playwright:
+        browser = playwright.chromium.launch(executable_path=chrome, chromium_sandbox=True)
+        try:
+            page = browser.new_page(
+                viewport={"width": 320, "height": 568},
+                is_mobile=True,
+                has_touch=True,
+                color_scheme="dark",
+                reduced_motion="reduce",
+            )
+            page.goto(f"{base}/#/items/{item}")
+            side = page.locator("aside.side")
+            chat = side.get_by_role("tab", name="Chat", exact=True)
+            expect(side.get_by_role("tab")).to_have_text(["Digest", "Chat", "Notes"])
+            expect(side).to_have_css("transition-property", "none")
+            page.locator("main p[data-block]").first.wait_for()
+            start = box(chat)
+            x = start["x"] + start["width"] / 2
+            y = start["y"] + start["height"] / 2
+            touch = page.context.new_cdp_session(page)
+            for step in range(11):
+                touch.send(
+                    "Input.dispatchTouchEvent",
+                    {
+                        "type": "touchStart" if step == 0 else "touchMove",
+                        "touchPoints": [{"x": x, "y": y - 17 * step}],
+                    },
+                )
+            # Chrome delivers the final move on its next frame, before the finger lifts.
+            expect(side).to_have_css("height", "214px")
+            # Hold the sheet still before letting go. Chrome takes a tap immediately
+            # after a fling to stop the fling and sends no click for it.
+            page.wait_for_timeout(150)
+            touch.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
+            settled(page, "half")
+            expect(side.get_by_role("tab", name="Digest")).to_have_attribute(
+                "aria-selected", "true"
+            )
+            expect(side.get_by_role("button", name="Rewrite")).to_be_visible()
+            assert page.evaluate("document.documentElement.scrollWidth") == 320
+            chat.tap()
+            expect(chat).to_have_attribute("aria-selected", "true")
+            expect(side.locator(".composer:visible textarea")).not_to_be_focused()
+            assert page.evaluate("scrollY") == 0
         finally:
             browser.close()

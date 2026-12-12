@@ -85,8 +85,8 @@
 
 /* In one column the column is a sheet at the foot of the window while an item is open
    (sheet.css), and nothing while none is. Its head is the sheet's bar, ruled off from what it holds
-   while the sheet is open. An item's sheet collapses to its handle. When the notebook is opened
-   with no item on show, the bar of tabs stays visible at the collapsed height. */
+   while the sheet is open. An item's sheet collapses to a handle over the three tab names.
+   With no item on show, the notebook keeps the ordinary full-width bar of tabs. */
 @media (max-width: 64rem) {
   html {
     --reader-tools-h: 2.75rem;
@@ -95,6 +95,11 @@
 
   html:has(.space[data-shown="true"] > .side[data-reader-tools][data-sheet="collapsed"]) {
     --sheet-room: var(--reader-tools-bar);
+  }
+
+  /* Split the space left after the reader's foot and the home indicator. */
+  html:has(.space[data-shown="true"] > .side[data-reader-tools]) {
+    --sheet-reserved: var(--reader-tools-bar);
   }
 
   .space > .side:not([data-sheet]) {
@@ -116,19 +121,19 @@
     border-bottom: 1px solid var(--line);
   }
 
-  .side[data-sheet="collapsed"]:not([data-dragging]) .side-head {
+  .side:not([data-reader-tools])[data-sheet="collapsed"]:not([data-dragging]) .side-head {
     padding-inline: 0.5rem;
     border-bottom-color: transparent;
   }
 
-  .side[data-sheet="collapsed"]:not([data-dragging]) .side-head > .tabs {
+  .side:not([data-reader-tools])[data-sheet="collapsed"]:not([data-dragging]) .side-head > .tabs {
     flex: 1;
     padding: 0;
     background: none;
   }
 
   .side[data-sheet="collapsed"]:not([data-dragging]) .side-head > .tabs::before {
-    content: none;
+    opacity: 0;
   }
 
   .side[data-sheet="collapsed"]:not([data-dragging]) .side-head > .tabs > button {
@@ -136,7 +141,6 @@
     font-weight: inherit;
   }
 
-  .side[data-reader-tools][data-sheet="collapsed"]:not([data-dragging]) .side-head,
   .side[data-sheet="collapsed"]:not([data-dragging]) .side-head > .model-choice,
   .side[data-sheet="collapsed"]:not([data-dragging]) .side-in > :not(.sheet-grip, .side-head) {
     visibility: hidden;
@@ -146,13 +150,65 @@
     position: absolute;
   }
 
+  /* The same three tabs travel from the centre of the foot into the open sheet. Only
+     their thumb moves when changing tools. Neither the article nor its tools scale. */
   .side[data-reader-tools][data-sheet] {
     --sheet-bar: var(--reader-tools-bar);
+    --sheet-grip: 1.125rem;
+    --fs-digest: var(--fs-tool-text);
+    --pad: 1.25rem;
     padding-inline: env(safe-area-inset-left) env(safe-area-inset-right);
+    background: var(--tools-surface);
+    border-radius: var(--r-tools) var(--r-tools) 0 0;
+    box-shadow: var(--shadow-tools);
   }
 
-  .side[data-reader-tools][data-sheet] :is(.sheet-grip, .sheet-bar) {
+  .side[data-reader-tools] :is(.sheet-grip, .sheet-bar) {
     touch-action: pinch-zoom;
+  }
+
+  .side[data-reader-tools] .sheet-handle::before {
+    width: 2.5rem;
+    height: 0.25rem;
+    background: var(--tools-grip);
+  }
+
+  .side[data-reader-tools] .sheet-handle:active::before {
+    background: var(--ink-2);
+  }
+
+  .side[data-reader-tools] .side-head {
+    padding-inline: 1.125rem;
+    transition: margin-top var(--t1) var(--ease);
+  }
+
+  .side[data-reader-tools] .tabs {
+    width: 10.875rem;
+    font-size: var(--fs-tool);
+    background: var(--tools-track);
+    transition:
+      margin-inline-start var(--t2) var(--ease),
+      width var(--t1) var(--ease),
+      background-color var(--t1);
+  }
+
+  .side[data-reader-tools] .tabs > button {
+    padding-inline: 0;
+  }
+
+  .side[data-reader-tools] .tabs::before {
+    background: var(--tools-thumb);
+    transition: transform var(--t1) var(--ease), opacity var(--t1);
+  }
+
+  .side[data-reader-tools] .panel {
+    animation: none;
+  }
+
+  .side[data-reader-tools][data-sheet="collapsed"]:not([data-dragging]) .panel {
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity var(--t1), visibility var(--t1);
   }
 
   .side[data-reader-tools][data-sheet="collapsed"]:not([data-dragging]) {
@@ -162,27 +218,78 @@
     box-shadow: none;
   }
 
-  .side[data-reader-tools][data-sheet="collapsed"] .sheet-grip {
+  /* The strip, including the spaces beside the names, can be dragged. Leave the handle
+     itself above the middle tab so a tap on the line opens the last tool. */
+  .side[data-reader-tools][data-sheet="collapsed"]:not([data-dragging]) .sheet-grip {
+    z-index: 1;
+    align-self: center;
+    height: 0.875rem;
+    margin-bottom: calc(var(--sheet-grip) - 0.875rem);
+  }
+
+  .side[data-reader-tools][data-sheet="collapsed"]:not([data-dragging]) .sheet-handle {
+    width: 2.75rem;
+    padding-top: 0.25rem;
+  }
+
+  .side[data-reader-tools][data-sheet="collapsed"]:not([data-dragging]) .side-head {
+    margin-top: calc(-1 * var(--sheet-grip));
     height: var(--reader-tools-h);
+    border-bottom: 0;
   }
 
-  .side[data-reader-tools][data-sheet="collapsed"] .sheet-handle {
-    display: flex;
-    flex-direction: column;
-    justify-content: center;
-    gap: 0.3125rem;
-    width: 8rem;
-    color: var(--ink-2);
+  .side[data-reader-tools][data-sheet="collapsed"]:not([data-dragging]) .tabs {
+    --names-width: 9rem;
+    width: var(--names-width);
+    margin-inline-start: calc((100% - var(--names-width)) / 2);
+    padding: 0;
     font-size: var(--fs-s);
-    line-height: 1.25;
+    background: none;
   }
 
-  .side[data-reader-tools][data-sheet] .sheet-handle::before {
-    height: 0.1875rem;
+  .side[data-reader-tools][data-sheet="collapsed"]:not([data-dragging]) .tabs > button {
+    height: var(--reader-tools-h);
+    padding-block: 0.75rem 0;
+    outline-offset: -2px;
   }
 
-  .side[data-reader-tools]:not([data-sheet="collapsed"]) .sheet-handle > span {
+  .side[data-reader-tools][data-sheet="collapsed"]:not([data-dragging]) .tabs > button + button::before {
+    content: "";
+    position: absolute;
+    left: 0;
+    width: 0.15625rem;
+    height: 0.15625rem;
+    background: var(--ink-3);
+    border-radius: 50%;
+  }
+
+  .side[data-reader-tools] .citation:not(.asking) {
+    min-width: 1.625rem;
+    min-height: 1.5rem;
+    border-color: transparent;
+    border-radius: var(--r-ctl);
+    background: var(--accent-tint);
+    color: var(--accent-ink);
+    font-size: var(--fs-ui);
+  }
+
+  .side[data-reader-tools] .citation[aria-pressed="true"] {
+    border-color: var(--accent);
+  }
+
+  .side[data-reader-tools] .thread .question {
+    width: fit-content;
+    margin-left: auto;
+    background: var(--accent-tint);
+  }
+
+  /* Leave the whole invitation in view while there is no conversation to clear. */
+  .side[data-reader-tools] .thread:not(:has(article)) ~ .forget:has(> button:disabled) {
     display: none;
+  }
+
+  .side[data-reader-tools] .thread:not(:has(article)) ~ .composer {
+    grid-column: 1 / -1;
   }
 }
 
@@ -190,7 +297,7 @@
    leave a phone's bar no room for the model's name. In English they leave less, wide targets
    still for the width of their words. */
 @media (max-width: 64rem) and (pointer: coarse) {
-  :root:lang(en) .side .tabs > button {
+  :root:lang(en) .side:not([data-reader-tools]) .tabs > button {
     padding-inline: 0.375rem;
   }
 }
@@ -198,7 +305,7 @@
 /* In a window as low as a phone's on its side, what stands around the conversation takes less: what
    clears it stands beside the box that asks, before it, and in a row of its own only while it asks
    whether to; and the conversation ends close to them, on a ruled edge. */
-@media (max-width: 64rem) and (max-height: 36rem) {
+@media (23rem <= width <= 64rem) and (max-height: 36rem) {
   .side .chat-scope:not([hidden]) {
     display: grid;
     grid-template: minmax(0, 1fr) / auto minmax(0, 1fr);

@@ -240,7 +240,7 @@ export function SideColumn({
     seating.lose.current = (reason) => pointing.fail(() => reason);
   });
 
-  // On the phone an open item's sheet starts at its handle. The notebook asked for with no item
+  // An open item's sheet starts at a handle and three short names. The notebook with no item
   // open keeps the sheet's usual tab bar. The column's desktop fold and the sheet's height are
   // independent.
   const oneColumn = useOneColumn();
@@ -397,11 +397,13 @@ export function SideColumn({
             onPress={press}
             expanded={sheet.stands ? sheet.height !== "collapsed" : undefined}
           />
-          <ModelMenu
-            choice={answeringChoice}
-            label={say(MODEL_WORDS.answering.label)}
-            explanation={say(MODEL_WORDS.answering.explanation)}
-          />
+          {(!readerTools || tab !== "notes") && (
+            <ModelMenu
+              choice={answeringChoice}
+              label={say(MODEL_WORDS.answering.label)}
+              explanation={say(MODEL_WORDS.answering.explanation)}
+            />
+          )}
         </div>
         <CitingNote citing={citing} />
         <div

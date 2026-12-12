@@ -141,10 +141,16 @@ export function useSheet(stands: boolean, text: string, focusHandle = false): Sh
   // What is measured against the sheet is measured again where it settles, before the page is laid
   // out with it there (scrolling.ts).
   function to(next: SheetHeight) {
-    // The reader's tabs disappear as it collapses. Hand focus back before their contents are hidden.
+    // Keep the focused tab. If the control itself goes away, hand focus to the handle first.
     const element = own.current;
     const held = document.activeElement;
-    if (focusHandle && next === "collapsed" && held !== null && element?.contains(held)) {
+    if (
+      focusHandle &&
+      next === "collapsed" &&
+      held !== null &&
+      element?.contains(held) &&
+      !held.matches('.sheet-bar [role="tab"]')
+    ) {
       element.querySelector<HTMLElement>(".sheet-handle")?.focus({ preventScroll: true });
     }
     going.current = next;
@@ -416,9 +422,7 @@ export function SheetHandle({ sheet, label }: { sheet: Sheet; label?: string }) 
         title={say(DRAG)}
         onClick={() => sheet.to(HEIGHTS[(at + 1) % HEIGHTS.length] ?? "collapsed")}
         onKeyDown={onKeyDown}
-      >
-        {label !== undefined && <span>{label}</span>}
-      </button>
+      />
       <div className="sheet-heights" aria-hidden="true">
         {HEIGHTS.map((name) => (
           <i key={name} data-height={name} />

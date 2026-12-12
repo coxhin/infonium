@@ -50,6 +50,37 @@
   margin-block: calc((1.5rem - var(--ctl-h)) / 2);
 }
 
+@media (max-width: 64rem) {
+  .digest .digest-bar {
+    align-items: center;
+    margin-bottom: 1rem;
+  }
+
+  .digest-bar :is(.chosen-style, .rewrite) {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.375rem;
+    min-height: 2.75rem;
+  }
+
+  .digest-bar .chosen-style {
+    margin-left: -0.625rem;
+    font-size: var(--fs-tool);
+  }
+
+  .digest-bar .rewrite {
+    margin: 0 -0.625rem 0 0;
+  }
+
+  .digest section h2 {
+    font-family: var(--font-ui);
+    font-size: var(--fs-h3);
+    letter-spacing: normal;
+    color: var(--ink);
+    margin-top: 1rem;
+  }
+}
+
 /* The other styles in their menu: each its name over what its digest holds, with no room for a
    tick, as none of them is chosen. */
 .popup [role="menuitem"]:has(> .style-offer)::before {

@@ -35,9 +35,10 @@ import { onFlashWritten, tellFlashBegun, tellFlashesChanged } from "./listflashe
 import { reasonOf, useLoaded } from "./loading";
 import { MenuItem, Popup, useToggled } from "./menu";
 import { NOTE_GUTTER, NoteDown, statementTaking } from "./notedown";
-import { Sign } from "./signs";
+import { Chevron, Sign } from "./signs";
 import { boldPieces, StatementWords } from "./statementwords";
 import { ToSettings } from "./tosettings";
+import { useOneColumn } from "./windowwidth";
 import { FORMAT_LANGUAGES, useWords, type Words } from "./words";
 import "./digest.css";
 
@@ -65,6 +66,7 @@ const WRITE: Words = { zh: "生成", en: "Write" };
 const WRITTEN_BY: Words = { zh: "按这些要求生成：", en: "Written to these instructions:" };
 const CHANGE_INSTRUCTIONS: Words = { zh: "修改要求", en: "Change instructions" };
 const WRITING_FAILED: Words = { zh: "生成失败：", en: "Writing failed: " };
+const LAST_WRITE_FAILED: Words = { zh: "上次生成失败", en: "Last attempt failed" };
 const WRITING: Words<(style: string) => string> = {
   zh: (style) => `正在生成「${style}」摘要…`,
   en: (style) => `Writing the “${style}” digest…`,
@@ -81,6 +83,7 @@ const WRITTEN: Words<(description: string) => string> = {
   en: (description) => `${description} (written)`,
 };
 const WRITE_AGAIN: Words = { zh: "重新生成", en: "Write again" };
+const REWRITE: Words = { zh: "重写", en: "Rewrite" };
 const READING_DIGESTS: Words = { zh: "正在读取摘要…", en: "Reading the digests…" };
 const DIGESTS_UNREAD: Words = { zh: "读不到摘要：", en: "The digests could not be read: " };
 const FLASH_UNREAD: Words = {
@@ -379,35 +382,63 @@ function StylePane({
   );
 }
 
-// The styles that are not in the row, behind a press at its end: each a name over what its digest
-// holds. Choosing one puts it on show and writes nothing.
-function MoreStyles({
+// On a phone the current style opens a menu of all styles, leaving room to rewrite
+// the one on show. In a wide window only styles left out of the row are in the menu.
+// Choosing a style here never asks for a new digest.
+function StyleMenu({
   styles,
   onChoose,
+  current,
 }: {
   styles: StyleOffer[];
   onChoose: (style: DigestStyle) => void;
+  current?: {
+    offer: StyleOffer;
+    kept: ReadonlyMap<DigestStyle, Digest>;
+    writings: ReadonlyMap<DigestStyle, DigestWriting>;
+  };
 }) {
   const say = useWords();
   const { control, opening, leave } = useToggled("left");
+  const label = say(current ? STYLES : OTHER_STYLES);
+
+  function description(style: StyleOffer): string {
+    const state = current?.writings.get(style.id)?.state;
+    if (state === "writing") {
+      return say(WRITING)(say(style.name));
+    }
+    if (state === "failed") {
+      return say(LAST_WRITE_FAILED);
+    }
+    const text = say(style.description);
+    return current?.kept.has(style.id) ? say(WRITTEN)(text) : text;
+  }
+
   return (
     <>
-      <button className="more-styles chip" aria-haspopup="menu" {...control}>
-        {say(MORE_STYLES)}
+      <button
+        className={current ? "chosen-style quiet" : "more-styles chip"}
+        aria-haspopup="menu"
+        {...control}
+      >
+        {current ? say(current.offer.name) : say(MORE_STYLES)}
+        {current && <Chevron />}
       </button>
       {opening !== undefined && (
-        <Popup opening={opening} role="menu" label={say(OTHER_STYLES)} onLeave={leave}>
+        <Popup opening={opening} role="menu" label={label} onLeave={leave}>
           <p className="menu-heading" aria-hidden="true">
-            {say(OTHER_STYLES)}
+            {label}
           </p>
           {styles.map((style) => (
             <MenuItem
               key={style.id}
+              checked={current && current.offer.id === style.id}
+              focusOnOpen={current?.offer.id === style.id}
               onChoose={() => {
                 leave(true);
                 // With the last of these styles in the row the press goes, and the keyboard to the
                 // first of the row.
-                if (styles.length === 1) {
+                if (!current && styles.length === 1) {
                   opening.opener.parentElement?.querySelector("button")?.focus();
                 }
                 onChoose(style.id);
@@ -415,7 +446,7 @@ function MoreStyles({
             >
               <span className="style-offer">
                 <span className="name">{say(style.name)}</span>
-                <span className="description">{say(style.description)}</span>
+                <span className="description">{description(style)}</span>
               </span>
             </MenuItem>
           ))}
@@ -451,6 +482,7 @@ function Digests({
   onWrite: (() => void) | undefined;
 }) {
   const say = useWords();
+  const oneColumn = useOneColumn();
   const [kept, setKept] = useState(
     () => new Map(keptAtFirst.map((digest) => [digest.style, digest])),
   );
@@ -590,28 +622,32 @@ function Digests({
     <>
       <div className="digest-bar">
         <div className="digest-styles" role="group" aria-label={say(STYLES)}>
-          {inRow.map((style) => (
-            <button
-              key={style.id}
-              className="chip"
-              aria-pressed={style === offer}
-              data-writing={writings.get(style.id)?.state === "writing"}
-              title={
-                kept.has(style.id)
-                  ? say(WRITTEN)(say(style.description))
-                  : say(style.description)
-              }
-              onClick={() => choose(style.id)}
-            >
-              {say(style.name)}
-            </button>
-          ))}
-          {others.length > 0 && <MoreStyles styles={others} onChoose={choose} />}
+          {oneColumn && (
+            <StyleMenu styles={styles} onChoose={choose} current={{ offer, kept, writings }} />
+          )}
+          {!oneColumn &&
+            inRow.map((style) => (
+              <button
+                key={style.id}
+                className="chip"
+                aria-pressed={style === offer}
+                data-writing={writings.get(style.id)?.state === "writing"}
+                title={
+                  kept.has(style.id)
+                    ? say(WRITTEN)(say(style.description))
+                    : say(style.description)
+                }
+                onClick={() => choose(style.id)}
+              >
+                {say(style.name)}
+              </button>
+            ))}
+          {!oneColumn && others.length > 0 && <StyleMenu styles={others} onChoose={choose} />}
         </div>
         {digest !== undefined && (
           <button
-            className="icon"
-            aria-label={say(WRITE_AGAIN)}
+            className={oneColumn ? "rewrite quiet" : "icon"}
+            aria-label={oneColumn ? undefined : say(WRITE_AGAIN)}
             aria-disabled={busy}
             title={say(WRITE_AGAIN)}
             onClick={() =>
@@ -624,6 +660,7 @@ function Digests({
             }
           >
             <Sign of="again" />
+            {oneColumn && say(REWRITE)}
           </button>
         )}
       </div>
