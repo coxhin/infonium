@@ -2007,11 +2007,15 @@ def release_source(item_id: str, capture: ArchiveCapture, owner: Owner) -> Respo
     with intake().quiesced():
         with store.write_transaction(owner) as transaction:
             library = Library(transaction)
+            # The same URL and bytes can belong to a newly added item. The earlier
+            # request to release its original ends with the item it was made for.
+            current_item = library.item(item_id)
             current = library.holding(item_id).document
             if (
-                current.id != document.id
+                current_item.added != item.added
+                or current_item.origin != item.origin
+                or current.id != document.id
                 or current.snapshot != document.snapshot
-                or library.item(item_id).origin != item.origin
                 or (document.archive_url is not None and current.archive_url is None)
             ):
                 return refusal(HTTPStatus.CONFLICT, "The current revision changed.")

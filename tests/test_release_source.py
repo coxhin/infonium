@@ -122,9 +122,16 @@ def test_concurrent_release_keeps_the_first_verified_capture(
     assert app.client.get(f"{path}/document").json()["archive_url"] == first
 
 
-@pytest.mark.parametrize("replace_item", [False, True])
+@pytest.mark.parametrize(
+    ("replace_item", "second"),
+    [
+        pytest.param(False, READER.replace(b"Reader", b"Changed"), id="new revision"),
+        pytest.param(True, READER + b"<!--new copy-->", id="new item with changed bytes"),
+        pytest.param(True, READER, id="new item with identical bytes"),
+    ],
+)
 def test_menu_eligibility_and_rereading_during_verification(
-    app: App, monkeypatch: pytest.MonkeyPatch, replace_item: bool
+    app: App, monkeypatch: pytest.MonkeyPatch, replace_item: bool, second: bytes
 ) -> None:
     item = app.read_page("editions", READER)
     path = f"/api/items/{item}"
@@ -132,7 +139,6 @@ def test_menu_eligibility_and_rereading_during_verification(
     capture = f"https://web.archive.org/web/20261211000000/{SITE}/page/editions"
     release = f"{path}/release"
     checked, resume = Event(), Event()
-    second = READER + b"<!--new copy-->" if replace_item else READER.replace(b"Reader", b"Changed")
 
     def replay(request: httpx.Request) -> httpx.Response:
         checked.set()
