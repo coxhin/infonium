@@ -69,7 +69,9 @@ def notebook(request: pytest.FixtureRequest, built: Path) -> Iterator[tuple[Page
 
 
 @pytest.mark.enable_socket
-@pytest.mark.parametrize("when", ["typing", "composing", "after conflict", "removed"])
+@pytest.mark.parametrize(
+    "when", ["typing", "composing", "composing title", "after conflict", "removed"]
+)
 def test_a_refresh_cannot_discard_text_typed_in_a_cached_note(
     app: App, notebook: tuple[Page, str], when: str
 ) -> None:
@@ -93,10 +95,13 @@ def test_a_refresh_cannot_discard_text_typed_in_a_cached_note(
     with page.expect_request(path):
         page.locator(f".notes-row[href$='{first}']").click()
     expect(editor).to_have_text("First.")
-    editor.locator("p").first.click()
+    in_title = when == "composing title"
+    field = page.locator(".notes-middle .note-title") if in_title else editor
+    (field if in_title else editor.locator("p").first).click()
     page.keyboard.press("End")
-    if when == "composing":
-        editor.dispatch_event("compositionstart")
+    composing = when in {"composing", "composing title"}
+    if composing:
+        field.dispatch_event("compositionstart")
     else:
         page.keyboard.insert_text(" Local.")
     problem = page.locator(".notes-middle .keeping")
@@ -106,8 +111,9 @@ def test_a_refresh_cannot_discard_text_typed_in_a_cached_note(
         "requestfinished", predicate=lambda r: r.method == "GET" and first in r.url
     ):
         held[0].continue_()
-    if when == "composing":
-        editor.dispatch_event("compositionend")
+    if composing:
+        expect(field).to_be_focused()
+        field.dispatch_event("compositionend")
         page.keyboard.insert_text(" Local.")
     if when == "removed":
         expect(problem).to_contain_text("这篇笔记在别处删除了")
@@ -120,10 +126,46 @@ def test_a_refresh_cannot_discard_text_typed_in_a_cached_note(
         expect(editor).to_have_text("First. Local.")
         return
     expect(problem).to_contain_text("这篇笔记在别处改过")
-    expect(editor).to_have_text("First. Local.")
+    if in_title:
+        expect(field).to_have_value("Original Local.")
+    else:
+        expect(editor).to_have_text("First. Local.")
     assert note_of(app, first)["markdown"] == "Changed elsewhere."
     problem.get_by_role("button", name="读入那边的").click()
     expect(editor).to_have_text("Changed elsewhere.")
+
+
+@pytest.mark.enable_socket
+def test_only_the_confirmed_title_is_sent_after_a_pause_in_composition(
+    app: App, notebook: tuple[Page, str]
+) -> None:
+    page, base = notebook
+    note = written(app, note_draft("Original", "First.", []))["id"]
+    page.clock.install()
+    page.goto(f"{base}/#/notes/{note}")
+    title = page.locator(".notes-middle .note-title")
+    title.focus()
+    sent: list[str] = []
+
+    def watch(request: Request) -> None:
+        if request.method == "PUT" and request.url.endswith(f"{NOTES_PATH}/{note}"):
+            draft = request.post_data_json
+            assert draft is not None
+            sent.append(draft["title"])
+
+    page.on("request", watch)
+    title.dispatch_event("compositionstart")
+    title.fill("zhong")
+    page.clock.fast_forward(1200)
+    expect(title).to_be_focused()
+    assert sent == []
+    assert note_of(app, note)["title"] == "Original"
+    title.fill("中")
+    title.dispatch_event("compositionend")
+    page.clock.fast_forward(1200)
+    expect(page.locator(".notes-middle .keeping")).to_have_text("已保存")
+    assert sent == ["中"]
+    assert note_of(app, note)["title"] == "中"
 
 
 @pytest.mark.enable_socket

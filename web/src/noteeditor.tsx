@@ -84,6 +84,8 @@ type Shown = { noteId: string; place: EditorPlace };
 
 // How long after the last key a change is kept.
 const MOMENT_MS = 800;
+// Safari can end composition just before the Enter that confirms the word.
+const COMPOSING_KEY_CODE = 229;
 const NO_WEB_ADDRESS: Words = {
   zh: "链接只能指向其他网站的 http 或 https 网址。",
   en: "A link can lead only to an http or https address of another site.",
@@ -439,7 +441,7 @@ function Writing({ noteId, place, ready, anew }: Shown & { ready: Ready; anew: b
   const refusals = refusedWords(ready);
   // The address being given to a link, and why it was refused.
   const [linking, setLinking] = useState<{ address: string; refused: boolean }>();
-  const written = useRef({ title: start.title, dirty: false });
+  const written = useRef({ title: start.title, dirty: false, composingTitle: false });
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const toolbar = useRef<HTMLDivElement>(null);
   const addressField = useRef<HTMLInputElement>(null);
@@ -523,6 +525,10 @@ function Writing({ noteId, place, ready, anew }: Shown & { ready: Ready; anew: b
     };
   }
 
+  function composing(): boolean {
+    return written.current.composingTitle || editor.view.composing;
+  }
+
   // What was typed is handed in, unless a word is still being composed by an input method,
   // which is handed in once it is written; as the page is left it is handed in as it stands.
   // Answers whether what was typed is still not handed in.
@@ -531,7 +537,7 @@ function Writing({ noteId, place, ready, anew }: Shown & { ready: Ready; anew: b
     if (!written.current.dirty) {
       return false;
     }
-    if (editor.view.composing && !leaving) {
+    if (!leaving && composing()) {
       timer.current = setTimeout(() => writing.current?.flush(false), MOMENT_MS);
       return true;
     }
@@ -637,7 +643,7 @@ function Writing({ noteId, place, ready, anew }: Shown & { ready: Ready; anew: b
 
   writing.current = {
     text,
-    typing: () => written.current.dirty || editor.view.composing,
+    typing: () => written.current.dirty || composing(),
     append,
     // Where the cursor is, after what is selected, and the cursor after it, so that the next one
     // follows it; at the end while the reader has not put the cursor in the text. It is brought
@@ -699,7 +705,11 @@ function Writing({ noteId, place, ready, anew }: Shown & { ready: Ready; anew: b
 
   function retitle(words: string) {
     setTitle(words);
-    written.current.title = words;
+    // Show the input method's unfinished word, but even a save on leaving the page should
+    // only take the title as last confirmed.
+    if (!written.current.composingTitle) {
+      written.current.title = words;
+    }
     changed();
   }
 
@@ -841,9 +851,23 @@ function Writing({ noteId, place, ready, anew }: Shown & { ready: Ready; anew: b
       maxLength={TITLE_CHARACTERS}
       value={title}
       onChange={(event) => retitle(event.target.value)}
+      onCompositionStart={() => {
+        written.current.composingTitle = true;
+      }}
+      onCompositionEnd={(event) => {
+        written.current.composingTitle = false;
+        if (event.currentTarget.value !== written.current.title) {
+          retitle(event.currentTarget.value);
+        }
+      }}
       onKeyDown={(event) => {
         // Enter ends the title, as Tab does, unless it ends a word an input method composes.
-        if (event.key === "Enter" && !event.nativeEvent.isComposing) {
+        if (
+          event.key === "Enter" &&
+          !written.current.composingTitle &&
+          !event.nativeEvent.isComposing &&
+          event.nativeEvent.keyCode !== COMPOSING_KEY_CODE
+        ) {
           event.preventDefault();
           // Focused at once, so that the keys that follow go into the text, not the title.
           editor.view.focus();
