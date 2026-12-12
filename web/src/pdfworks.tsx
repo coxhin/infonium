@@ -35,7 +35,7 @@ const PAGES: Words<(first: number, last: number) => string> = {
 
 // A reader follows only the job for the revision on show. A result arriving while
 // someone reads a digest leaves that digest selected until they choose a work.
-export function usePdfWorks(documentId: string | undefined, model: string | undefined) {
+export function usePdfWorks(documentId: string | undefined) {
   const { loaded, watchFrom, readNow } = useWatched(
     () => documentId ? readCollection(documentId) : Promise.resolve(null),
     documentId ?? "",
@@ -72,7 +72,7 @@ export function usePdfWorks(documentId: string | undefined, model: string | unde
       disabled: pending || loaded.state === "loading",
       act() {
         setAsking(true);
-        assessCollection(documentId, model).then(
+        assessCollection(documentId).then(
           (collection) => {
             if (!here.current) return;
             watchFrom(collection);

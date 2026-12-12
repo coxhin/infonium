@@ -2555,6 +2555,13 @@ export interface components {
          * @enum {string}
          */
         Sought: "all" | "items" | "notes";
+        /** Span */
+        Span: {
+            /** First */
+            first: number;
+            /** Last */
+            last: number;
+        };
         /** SpeakerNaming */
         SpeakerNaming: {
             /** Name */
@@ -2951,6 +2958,8 @@ export interface components {
             /** Last Page */
             last_page: number | null;
             opening: components["schemas"]["Anchor"];
+            /** Spans */
+            spans?: components["schemas"]["Span"][] | null;
             /** Title */
             title: string;
         };
@@ -3375,8 +3384,6 @@ export interface operations {
     assess_pdf_collection_api_documents__document_id__collection_post: {
         parameters: {
             query?: {
-                /** @description The model to ask, one of those GET /api/models offers; without one, the owner's preference for the operation */
-                model?: string | null;
                 retry_single?: boolean;
             };
             header?: never;

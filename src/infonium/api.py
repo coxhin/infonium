@@ -403,7 +403,9 @@ def intake() -> Intake:
         engines=engines,
         namer=namer(),
         flashes=flash_queue(),
-        recognition=pdf_recognition.Recognition(library_store(), flash_model, preference_defaults),
+        recognition=pdf_recognition.Recognition(
+            library_store(), pdf_works_model, preference_defaults
+        ),
     )
 
 
@@ -524,6 +526,15 @@ def flash_model(name: str) -> LanguageModel:
     if name in settings.glm_models:
         return background_glm_model(name=name, endpoint=glm_endpoint(name))
     return endable_openai_model(name=name, wire_api=settings.wire_api)
+
+
+@cache
+def pdf_works_model(background: bool = False) -> LanguageModel:
+    # Recognition has its own fixed endpoint, even when the GLM models offered
+    # for digests have been customised. Never route a missing key to another provider.
+    name = "glm-5.3-flash"
+    make = background_glm_model if background else glm_model
+    return make(name=name, endpoint=glm_endpoint(name))
 
 
 @cache
@@ -2060,16 +2071,9 @@ def pdf_collection_kept(
 def assess_pdf_collection(
     document_id: str,
     owner: Owner,
-    preferences: OwnerPreferences,
-    model: ChosenModel = None,
     retry_single: bool = False,
 ) -> pdf_collection.Collection:
-    return intake().recognition.identify(
-        owner,
-        document_id,
-        partial(language_model, answering_with(model, preferences)),
-        retry_single=retry_single,
-    )
+    return intake().recognition.identify(owner, document_id, retry_single=retry_single)
 
 
 @app.get("/api/documents/{document_id}/works/{start}/digest", responses=NOT_IN_LIBRARY)

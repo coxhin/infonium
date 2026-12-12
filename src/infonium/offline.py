@@ -115,7 +115,7 @@ def offline_book(
     if collection and collection.works:
         out.append("<nav><h2>Works</h2><ol>" if english else "<nav><h2>合集篇目</h2><ol>")
         out.extend(
-            f'<li><a href="#b{work.first}">{escape(work.title)}</a></li>'
+            f'<li><a href="#b{work.opening.block_number}">{escape(work.title)}</a></li>'
             for work in collection.works
         )
         out.append("</ol></nav>")
@@ -147,7 +147,9 @@ def offline_book(
         saved = kept_work_digests(library, document.id)
         for work in collection.works:
             if work.first in saved:
-                out.append(f'<h2><a href="#b{work.first}">{escape(work.title)}</a></h2>')
+                out.append(
+                    f'<h2><a href="#b{work.opening.block_number}">{escape(work.title)}</a></h2>'
+                )
                 out.extend(digest_html(saved[work.first].sections, document.id))
     if highlights:
         out.append("<h2>Highlights</h2>" if english else "<h2>高亮</h2>")

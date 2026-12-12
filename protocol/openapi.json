@@ -3700,6 +3700,24 @@
         "title": "Sought",
         "type": "string"
       },
+      "Span": {
+        "properties": {
+          "first": {
+            "title": "First",
+            "type": "integer"
+          },
+          "last": {
+            "title": "Last",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "first",
+          "last"
+        ],
+        "title": "Span",
+        "type": "object"
+      },
       "SpeakerNaming": {
         "properties": {
           "name": {
@@ -4681,6 +4699,20 @@
           "opening": {
             "$ref": "#/components/schemas/Anchor"
           },
+          "spans": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/Span"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Spans"
+          },
           "title": {
             "title": "Title",
             "type": "string"
@@ -5218,24 +5250,6 @@
             "schema": {
               "title": "Document Id",
               "type": "string"
-            }
-          },
-          {
-            "description": "The model to ask, one of those GET /api/models offers; without one, the owner's preference for the operation",
-            "in": "query",
-            "name": "model",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "The model to ask, one of those GET /api/models offers; without one, the owner's preference for the operation",
-              "title": "Model"
             }
           },
           {

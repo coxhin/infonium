@@ -473,12 +473,12 @@ export async function readCollection(documentId: string): Promise<WorkList> {
 // Reopening the PDF or pressing again follows the same assessment for this revision.
 const assessingDocuments = new Map<string, Promise<Collection>>();
 
-export function assessCollection(documentId: string, model?: string): Promise<Collection> {
+export function assessCollection(documentId: string): Promise<Collection> {
   const pending = assessingDocuments.get(documentId);
   if (pending) return pending;
   const assessment = settled(
     api.POST("/api/documents/{document_id}/collection", {
-      params: { path: { document_id: documentId }, query: { ...chosen(model), retry_single: true } },
+      params: { path: { document_id: documentId }, query: { retry_single: true } },
     }),
   ).finally(() => assessingDocuments.delete(documentId));
   assessingDocuments.set(documentId, assessment);

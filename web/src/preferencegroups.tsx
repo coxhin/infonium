@@ -48,8 +48,8 @@ const AUTO_FLASH = {
 const AUTO_PDF_WORKS = {
   heading: { zh: "自动识别 PDF 篇目", en: "Identify works in PDFs automatically" },
   line: {
-    zh: "读入 PDF 后，先在本机查看结构。疑似合集的文字会交给摘要模型识别，可能产生费用。关闭后仍可从阅读器的「⋯」手动识别。",
-    en: "After reading a PDF, check its structure locally. For likely collections the digest model receives the text and may incur charges. You can always ask from the reader’s ⋯ menu.",
+    zh: "本机先筛选疑似合集，再由智谱 GLM-5.3-Flash 根据目录、标题、页码和必要的短摘录识别篇目，可能产生费用。关闭后仍可从阅读器的「⋯」手动识别。",
+    en: "For likely collections, send the contents, headings, page numbers and short excerpts as needed to Zhipu’s GLM-5.3-Flash. Charges may apply. You can also ask from the reader’s ⋯ menu.",
   },
 };
 const ON = { zh: "开", en: "On" };

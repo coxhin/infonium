@@ -240,7 +240,6 @@ export function ReadItem({
   const reread = { underway: isRereading(revising), start: revising.onReadAgain };
   const { contents, action } = usePdfWorks(
     itemDocument.media_type === PDF_MEDIA_TYPE ? itemDocument.id : undefined,
-    answeringChoice.chosen,
   );
   const head = useItemHead(entry, itemDocument.id, phone ? reread : undefined, action);
   const playFrom = useCallback((place: TimePlace) => setPlayed([place]), []);

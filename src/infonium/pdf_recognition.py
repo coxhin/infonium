@@ -4,7 +4,6 @@ import logging
 import re
 from collections.abc import Callable
 from concurrent.futures import Future, ThreadPoolExecutor
-from functools import partial
 from threading import Lock
 from uuid import uuid4
 
@@ -32,6 +31,7 @@ from infonium.pdf_collection import (
     pdf_document,
     require_pdf,
 )
+from infonium.pdf_outline import ATTRIBUTION, CONTENTS
 from infonium.preferences import Defaults, PreferenceShelf, applied
 
 logger = logging.getLogger(__name__)
@@ -42,11 +42,6 @@ VOLUME = re.compile(
     r"\b(?:anthology|proceedings|collected (?:works|essays|stories|papers)|"
     r"special issue|reprinted (?:from|by)|published separately)\b|"
     r"论文集|論文集|文选|文選|文集|合集|短篇小说集|书信集|書信集|来往书札|本期目录|本期目錄",
-    re.IGNORECASE,
-)
-ATTRIBUTION = re.compile(
-    r"^(?:by\s+|author[s]?\s*[:\uff1a]|[文图圖]\s*[/\uff0f|\uff5c]|作者\s*[:\uff1a]|致\S|Dear\s+)|"
-    r"(?:\s[—\u2013]\s|\bfirst published\b|原载|原載|署名|^摘要\s*[:\uff1a]|^abstract\b|^doi\s*:)",
     re.IGNORECASE,
 )
 
@@ -75,7 +70,7 @@ def possible_collection(document: Document) -> bool:
                 first_credit = passages
             elif passages - first_credit >= 3:
                 return True
-        if passages <= 12 and VOLUME.search(text[:500]):
+        if passages <= 12 and (VOLUME.search(text[:500]) or CONTENTS.fullmatch(text)):
             volume = True
         if passages >= 2 and (
             volume or len(titles) >= 2 or (late_title and first_credit is not None)
@@ -104,7 +99,7 @@ class Recognition:
     def __init__(
         self,
         store: LibraryStore,
-        models: Callable[[str], LanguageModel],
+        models: Callable[[bool], LanguageModel],
         defaults: Callable[[], Defaults],
     ) -> None:
         self.store = store
@@ -172,9 +167,7 @@ class Recognition:
                     or Marks(transaction).is_trashed(item_id)
                 ):
                     return
-            self.identify(
-                owner, document_id, partial(self.models, preferences.answering_model), job=job
-            )
+            self.identify(owner, document_id, job=job)
         except NotInLibrary:
             pass
         except Exception as error:
@@ -201,7 +194,6 @@ class Recognition:
         self,
         owner: str,
         document_id: str,
-        model: Callable[[], LanguageModel],
         *,
         job: str | None = None,
         retry_single: bool = False,
@@ -221,7 +213,9 @@ class Recognition:
                 document = pdf_document(library, document_id)
                 result = collection_of(library, document_id)
             if result is None or (retry_single and not result.works):
-                result = assessed(document, model(), self.ending if job else None)
+                result = assessed(
+                    document, lambda: self.models(job is not None), self.ending if job else None
+                )
                 with self.store.write_transaction(owner) as transaction:
                     library = Library(transaction)
                     require_pdf(library, document_id)

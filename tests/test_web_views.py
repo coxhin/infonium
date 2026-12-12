@@ -21,6 +21,8 @@ from tests.test_arrival import PDF as ARRIVING_PDF
 from tests.test_preferences import changed
 from tests.translation_standin import kept, long_paragraphs, translated_whole, translating
 
+pytestmark = pytest.mark.usefixtures("pdf_flash")
+
 # The views of an item in a browser (docs/reference.md, "What it reads"): the app, built as it is
 # served, against the service with its stand-ins. 文本 and 原件 share what scrolls the reader, the
 # pane at 1600 pixels and the window in one column, and each comes back where the reader left it:
@@ -777,3 +779,44 @@ def test_turning_off_automatic_pdf_identification_leaves_manual_identification(
             assert len(app.model.asked()) == 1
         finally:
             browser.close()
+
+
+@pytest.mark.webkit
+@pytest.mark.enable_socket
+def test_a_long_phone_directory_keeps_page_numbers_with_wrapped_titles(
+    app: App, built: Path, webkit: Browser, standin_pdf_engine: Callable[..., Path]
+) -> None:
+    changed(app, {"auto_pdf_works": False})
+    item = read_pdf(app, standin_pdf_engine)
+    blocks = app.client.get(f"/api/items/{item}/document").json()["blocks"]
+    works = [
+        dict(
+            first=n,
+            last=n,
+            title=f"Contribution {n} about the changing world of railway travel in Europe",
+            evidence_block=n,
+            evidence_quote=b["text"][:20],
+        )
+        for n, b in enumerate(blocks)
+        if b["text"].strip()
+    ]
+    app.model.reset(lambda _: Reply(pieces=[json.dumps({"works": works})]))
+    with listening(app_and_service(built), APP_PORT) as base:
+        page = webkit.new_page(viewport=PHONE, is_mobile=True, has_touch=True)
+        try:
+            page.goto(f"{base}/#/items/{item}")
+            page.locator(".reader-more").click()
+            page.get_by_role("menuitem", name="识别 PDF 中的独立篇目").click()
+            page.locator(".pdf-contents").click()
+            titles = page.locator(".action-group .work-title")
+            expect(titles).to_have_count(len(works))
+            assert titles.evaluate_all("""items => items.every(t => {
+                const text = t.getBoundingClientRect();
+                const row = t.parentElement.getBoundingClientRect();
+                return text.top >= row.top && text.bottom <= row.bottom;
+            })""")
+            titles.last.click()
+            page.locator("aside.side").get_by_role("tab", name="摘要", exact=True).click()
+            expect(page.locator(".digest .work-title bdi")).to_have_text(works[-1]["title"])
+        finally:
+            page.close()

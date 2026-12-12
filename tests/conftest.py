@@ -46,6 +46,7 @@ from tests.feed_standin import INTERVAL, FeedStandin
 from tests.library_before_digest_styles import DATA_FOLDER
 from tests.model_standin import (
     GLM_BASE_URL,
+    GLM_KEY,
     MODEL_BASE_URL,
     MODEL_KEY,
     STANDIN_MODEL,
@@ -271,6 +272,7 @@ def start_app(
     made_sweeper = api.trash_sweeper.__wrapped__
     made_language_model = api.language_model.__wrapped__
     made_answering_model = api.answering_model.__wrapped__
+    made_pdf_works_model = api.pdf_works_model.__wrapped__
     made_flash_model = api.flash_model.__wrapped__
     made_flash_queue = api.flash_queue.__wrapped__
     made_glm_pace = api.glm_pace.__wrapped__
@@ -282,6 +284,7 @@ def start_app(
         poller: Callable[[], Poller] = made_poller,
         folder: str = DATA_FOLDER,
         sweeper: Callable[[], TrashSweeper] = made_sweeper,
+        glm_key: str | None = None,
     ) -> App:
         store = LibraryStore(tmp_path / folder)
         monkeypatch.setattr(api, "library_store", lambda: store)
@@ -308,12 +311,13 @@ def start_app(
         monkeypatch.setattr(api.settings, "model", STANDIN_MODEL)
         monkeypatch.setattr(api.settings, "translation_model", TRANSLATION_MODEL)
         monkeypatch.setattr(api.settings, "glm_base_url", GLM_BASE_URL)
-        monkeypatch.setattr(api.settings, "glm_api_key", None)
+        monkeypatch.setattr(api.settings, "glm_api_key", SecretStr(glm_key) if glm_key else None)
         monkeypatch.setattr(api.settings, "glm_requests_per_minute", UNHURRIED_GLM_REQUESTS)
         monkeypatch.setattr(api, "glm_pace", cache(made_glm_pace))
         monkeypatch.setattr(api, "language_model", cache(made_language_model))
         monkeypatch.setattr(api, "answering_model", cache(made_answering_model))
         monkeypatch.setattr(api, "flash_model", cache(made_flash_model))
+        monkeypatch.setattr(api, "pdf_works_model", cache(made_pdf_works_model))
         monkeypatch.setattr(api.settings, "language", language)
         # The namer and the queue of flashes take the providers of models as they stand now: a
         # test that gives either another model sets its own, for setting the service's provider
@@ -328,7 +332,7 @@ def start_app(
             engines=engines,
             namer=naming,
             flashes=flashing,
-            recognition=Recognition(store, api.flash_model, api.preference_defaults),
+            recognition=Recognition(store, api.pdf_works_model, api.preference_defaults),
         )
         monkeypatch.setattr(api, "intake", lambda: reader)
         translating = made_translator()
@@ -440,3 +444,8 @@ def public_site(monkeypatch: pytest.MonkeyPatch) -> Iterator[PublicSite]:
         monkeypatch.setattr(egress, "public_connection", connection)
         monkeypatch.setattr(socket, "getaddrinfo", resolver(served.names))
         yield served
+
+
+@pytest.fixture
+def pdf_flash(app: App, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(api.settings, "glm_api_key", SecretStr(GLM_KEY))

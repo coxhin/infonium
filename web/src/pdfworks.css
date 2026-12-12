@@ -71,3 +71,10 @@
     gap: 0.125rem;
   }
 }
+
+/* A long, scrollable list must leave each headline and its page line together. */
+.popup.action-sheet .action-group [role="menuitemradio"]:has(.work-title) {
+  flex: none;
+  justify-content: flex-start;
+  text-align: start;
+}

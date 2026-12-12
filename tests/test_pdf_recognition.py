@@ -9,11 +9,11 @@ import pytest
 from infonium.document import HTML_MEDIA_TYPE, PDF_MEDIA_TYPE, Paragraph, document_of
 from infonium.library import LOCAL_OWNER
 from infonium.pdf_recognition import possible_collection
-from tests.model_standin import TRANSLATION_MODEL, Reply
+from tests.model_standin import GLM_KEY, TRANSLATION_MODEL, Reply
 from tests.pdf_engine_standin import PDF_DATA
 from tests.service import App, as_owner
 from tests.subscribing import waited_for
-from tests.test_preferences import changed
+from tests.test_preferences import changed, with_glm_key
 
 
 def read_sample(app: App, engine: Callable[..., Path], sample: str) -> str:
@@ -52,6 +52,7 @@ def test_a_potential_collection_is_hint_only_and_pdf_only() -> None:
             assert possible_collection(doc) == (media == PDF_MEDIA_TYPE)
 
 
+@pytest.mark.usefixtures("pdf_flash")
 def test_a_pdf_is_readable_while_its_works_are_identified_once(
     app: App, standin_pdf_engine: Callable[..., Path]
 ) -> None:
@@ -62,7 +63,7 @@ def test_a_pdf_is_readable_while_its_works_are_identified_once(
         try:
             path = read_sample(app, standin_pdf_engine, "magazine")
             waited_for(app.model.asked, bool, "background recognition")
-            assert app.model.asked()[0].body["model"] == TRANSLATION_MODEL
+            assert app.model.asked()[0].body["model"] == "glm-5.3-flash"
             assert app.client.get(path).status_code == 202
             with as_owner("another-reader"):
                 assert app.client.get(path).status_code == 404
@@ -78,6 +79,7 @@ def test_a_pdf_is_readable_while_its_works_are_identified_once(
 
 
 @pytest.mark.parametrize(("enabled", "sample"), [(False, "magazine"), (True, "article_I")])
+@pytest.mark.usefixtures("pdf_flash")
 def test_single_pdfs_and_the_owners_switch_leave_the_model_idle(
     app: App, standin_pdf_engine: Callable[..., Path], enabled: bool, sample: str
 ) -> None:
@@ -91,6 +93,7 @@ def test_single_pdfs_and_the_owners_switch_leave_the_model_idle(
     assert len(app.model.asked()) == 1
 
 
+@pytest.mark.usefixtures("pdf_flash")
 def test_background_failure_leaves_whole_pdf_and_manual_retry(
     app: App, standin_pdf_engine: Callable[..., Path]
 ) -> None:
@@ -108,9 +111,12 @@ def test_background_failure_leaves_whole_pdf_and_manual_retry(
 
 
 def test_interrupted_recognition_resumes_once(
-    start_app: Callable[..., App], standin_pdf_engine: Callable[..., Path]
+    start_app: Callable[..., App],
+    standin_pdf_engine: Callable[..., Path],
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     app = start_app()
+    with_glm_key(monkeypatch)
     changed(app, {"auto_pdf_works": True})
     gate = Event()
     app.model.reset(lambda _: Reply(pieces=[two_works()], gate=gate))
@@ -121,12 +127,13 @@ def test_interrupted_recognition_resumes_once(
     finally:
         gate.set()
     app.model.reset(lambda _: Reply(pieces=[two_works()]))
-    again = start_app()
+    again = start_app(glm_key=GLM_KEY)
     result = waited_for(lambda: again.client.get(path), lambda r: r.status_code == 200, "resume")
     assert len(result.json()["works"]) == 2
     assert len(again.model.asked()) == 1
 
 
+@pytest.mark.usefixtures("pdf_flash")
 def test_reimport_of_the_same_bytes_never_inherits_a_deleted_job(
     app: App, standin_pdf_engine: Callable[..., Path]
 ) -> None:
@@ -147,3 +154,15 @@ def test_reimport_of_the_same_bytes_never_inherits_a_deleted_job(
     result = waited_for(lambda: app.client.get(path), lambda r: r.status_code == 200, "new result")
     assert result.json() == {"works": []}
     assert len(app.model.asked()) == 1
+
+
+def test_no_glm_key_never_routes_pdf_text_to_the_digest_provider(
+    app: App, standin_pdf_engine: Callable[..., Path]
+) -> None:
+    path = read_sample(app, standin_pdf_engine, "magazine")
+    result = waited_for(
+        lambda: app.client.get(path), lambda r: r.status_code == 200, "no Flash key"
+    )
+    assert result.json() is None
+    assert app.client.post(path).status_code == 503
+    assert not app.model.asked()
