@@ -92,6 +92,8 @@ export type Session =
 // in what was typed since it last did.
 export type Writer = {
   text: () => Text;
+  // Includes an input method's unfinished word, even before the first change to the text.
+  typing: () => boolean;
   append: (markdown: string) => void;
   insert: (markdown: string) => void;
   // Answers whether it still holds text not handed in, as a word an input method composes.
@@ -425,11 +427,32 @@ function startReading(given: string, anew: boolean): Promise<Ready | undefined> 
   const noteId = currentId(given);
   readCount += 1;
   const reading = readCount;
+
+  // A later opening or an explicit choice in a conflict supersedes this request. Even a
+  // current request must leave the editor alone if the reader has started typing since it
+  // went out, before the editor's timer has handed anything in. This holds for a 404 too.
+  function keepHere(note?: Note): boolean {
+    const session = sessionOf(noteId);
+    if (session?.state === "loading") {
+      return session.reading !== reading;
+    }
+    if (session?.state !== "ready" || session.rereading !== read) {
+      return true;
+    }
+    if (
+      writerOf(noteId)?.typing() ||
+      unkept(session) ||
+      (note !== undefined && session.shown >= note.edition)
+    ) {
+      update(noteId, (held) => ({ ...held, rereading: undefined }));
+      return true;
+    }
+    return false;
+  }
+
   const read: Promise<Ready | undefined> = readNote(noteId).then(
     (note) => {
-      const now = readyOf(noteId);
-      if (now !== undefined && (unkept(now) || (!anew && now.note.edition === note.edition))) {
-        update(noteId, (held) => ({ ...held, rereading: undefined }));
+      if (keepHere(note)) {
         return readyOf(noteId);
       }
       const ready = readyFrom(note, reading);
@@ -439,6 +462,12 @@ function startReading(given: string, anew: boolean): Promise<Ready | undefined> 
     },
     (error: unknown) => {
       const gone = error instanceof Refused && error.status === NOT_FOUND;
+      if (keepHere()) {
+        if (!gone) {
+          throw error;
+        }
+        return readyOf(noteId);
+      }
       if (!gone && readyOf(noteId) !== undefined) {
         update(noteId, (held) => ({ ...held, rereading: undefined }));
         throw error;

@@ -73,6 +73,8 @@ let turn: Turn | undefined;
 const KEPT_LAST_NOTED = kept("lastNoted");
 let lastNoted: string | undefined;
 let excerpts: Promise<unknown> = Promise.resolve();
+// Consecutive presses on the same target share the id of a note the first is still making.
+let destination: { noteId: string | undefined } | undefined;
 
 // Reads the note this tab last put an excerpt into, as a library is drawn: only then is it known
 // whom the page is for, and what the tab kept for another account forgotten (browserkeeping.ts).
@@ -241,18 +243,27 @@ async function intoNote(
   throw new NotSent(wordsNow(OVERTAKEN));
 }
 
-async function putDown(excerpt: Excerpt): Promise<Noted> {
-  const titles = await sourceTitles(citedOf(excerpt));
-  const target = openedNote() ?? lastNoted;
-  try {
-    const into =
-      (target === undefined ? undefined : await intoNote(target, excerpt, titles)) ??
-      (await intoNewNote(excerpt, titles));
-    noted(into.noteId);
-    return into;
-  } catch (error) {
-    throw notNoted(error, titles);
+// Choose at the press, before waiting for earlier turns, a comment or a source title. When
+// the first excerpt makes a note, the rest of this answer goes into that same note.
+function putIntoChosenNote(): PutDown {
+  const noteId = openedNote() ?? lastNoted;
+  if (destination === undefined || destination.noteId !== noteId) {
+    destination = { noteId };
   }
+  const target = destination;
+  return async (excerpt) => {
+    const titles = await sourceTitles(citedOf(excerpt));
+    try {
+      const into =
+        (target.noteId === undefined ? undefined : await intoNote(target.noteId, excerpt, titles)) ??
+        (await intoNewNote(excerpt, titles));
+      target.noteId = into.noteId;
+      noted(into.noteId);
+      return into;
+    } catch (error) {
+      throw notNoted(error, titles);
+    }
+  };
 }
 
 // Puts an excerpt where the cursor is in a note open in an editor, as the notes space does: as a
@@ -298,7 +309,7 @@ export type PutDown = (excerpt: Excerpt) => Promise<Noted>;
 // fails ends, and the turns after it still run.
 export function inTurn<Value>(
   work: (putExcerpt: PutDown) => Promise<Value>,
-  put: PutDown = putDown,
+  put: PutDown = putIntoChosenNote(),
 ): Promise<Value> {
   const done = excerpts.then(() => work(put));
   excerpts = done.catch(() => undefined);
