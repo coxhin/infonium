@@ -68,7 +68,15 @@ from infonium.chat import (
     Turn,
     Unanswered,
 )
-from infonium.deletion import SWEEP_INTERVAL, Deletion, ReadingUnderway, TrashSweeper
+from infonium.deletion import (
+    SWEEP_INTERVAL,
+    Deletion,
+    ReadingUnderway,
+    TrashSweeper,
+    release_pending,
+    source_release,
+    write_release,
+)
 from infonium.digest import (
     ChosenStyle,
     Digest,
@@ -1975,15 +1983,27 @@ def release_source(item_id: str, capture: ArchiveCapture, owner: Owner) -> Respo
         library = Library(transaction)
         item = library.item(item_id)
         document = library.holding(item_id).document
+        release = source_release(owner, document)
+        pending = document.archive_url is not None and release_pending(transaction, release)
     if document.id != capture.document:
         return refusal(HTTPStatus.CONFLICT, "The current revision changed.")
     try:
         raw = archive_address(item.origin, document, capture.address)
-        if document.archive_url is not None:
-            if document.archive_url == capture.address:
-                return Response(status_code=HTTPStatus.NO_CONTENT)
+        if document.archive_url is not None and document.archive_url != capture.address:
             return refusal(HTTPStatus.CONFLICT, "The original already has a verified capture.")
-        verify_capture(raw, document.snapshot, store.snapshot(document.snapshot).stat().st_size)
+        if document.archive_url is not None and document.verified_snapshot == document.snapshot:
+            if not pending:
+                return Response(status_code=HTTPStatus.NO_CONTENT)
+        else:
+            # A legacy capture might have been checked against a previous file. Verify
+            # any remaining bytes, including a file still in use by another item.
+            try:
+                size = store.snapshot(document.snapshot).stat().st_size
+            except FileNotFoundError:
+                if document.archive_url is not None:
+                    return Response(status_code=HTTPStatus.NO_CONTENT)
+                raise
+            verify_capture(raw, document.snapshot, size)
     except OSError:
         return refusal(HTTPStatus.CONFLICT, "The local file could not be checked.")
     except ArchiveRefused as error:
@@ -1992,13 +2012,25 @@ def release_source(item_id: str, capture: ArchiveCapture, owner: Owner) -> Respo
         with store.write_transaction(owner) as transaction:
             library = Library(transaction)
             current = library.holding(item_id).document
-            if current.id != document.id or library.item(item_id).origin != item.origin:
+            if (
+                current.id != document.id
+                or current.snapshot != document.snapshot
+                or library.item(item_id).origin != item.origin
+                or (document.archive_url is not None and current.archive_url is None)
+            ):
                 return refusal(HTTPStatus.CONFLICT, "The current revision changed.")
-            if current.archive_url is None:
-                library.record_release(current, capture.address)
-            elif current.archive_url != capture.address:
+            if current.archive_url is not None and current.archive_url != capture.address:
                 return refusal(HTTPStatus.CONFLICT, "The original already has a verified capture.")
-        store.release_files({document.snapshot}, set())
+            if current.archive_url is None or current.verified_snapshot != document.snapshot:
+                library.record_release(
+                    current, capture.address, verified_snapshot=document.snapshot
+                )
+            if not release_pending(transaction, release):
+                write_release(transaction, release)
+        try:
+            deletion().release(release)
+        except OSError:
+            return refusal(HTTPStatus.CONFLICT, "The verified file is awaiting removal.")
     return Response(status_code=HTTPStatus.NO_CONTENT)
 
 
