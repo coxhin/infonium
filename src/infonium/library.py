@@ -448,6 +448,14 @@ SPEAKER_PATH = field_path((Paragraph, "speaker"))
 PICTURE_NAME_PATH = field_path((Figure, "picture"), (KeptPicture, "name"))
 document_snapshot = sqlalchemy.func.json_extract(document_table.c.body, SNAPSHOT_PATH)
 document_archive = sqlalchemy.func.json_extract(document_table.c.body, "$.archive_url")
+verified_snapshot = sqlalchemy.func.json_extract(
+    document_table.c.body, field_path((Document, "verified_snapshot"))
+)
+# An older capture could have been checked against a different file. Keep any remaining
+# copy until the capture is verified against this snapshot, even when a sharer lets it go.
+document_keeps_file = document_archive.is_(None) | verified_snapshot.is_distinct_from(
+    document_snapshot
+)
 document_media_type = sqlalchemy.func.json_extract(document_table.c.body, MEDIA_TYPE_PATH)
 document_speakers = sqlalchemy.func.json_extract(document_table.c.body, SPEAKERS_PATH)
 arrival_snapshot = sqlalchemy.func.json_extract(
@@ -989,11 +997,16 @@ class Library:
             raise NotInLibrary(f"document {document_id} holds no picture {name}")
         return named[0]
 
-    def record_release(self, document: Document, archive_url: str | None) -> None:
+    def record_release(
+        self, document: Document, archive_url: str | None, *, verified_snapshot: str | None = None
+    ) -> None:
+        recorded = document.model_copy(
+            update={"archive_url": archive_url, "verified_snapshot": verified_snapshot}
+        )
         self.connection.execute(
             sqlalchemy.update(document_table)
             .where(document_table.c.owner == self.owner, document_table.c.id == document.id)
-            .values(body=document.model_copy(update={"archive_url": archive_url}).model_dump_json())
+            .values(body=recorded.model_dump_json())
         )
 
     def kept_source(self, item_id: str) -> KeptSource:
@@ -1180,20 +1193,16 @@ class LibraryStore:
         kept.parent.mkdir(parents=True, exist_ok=True)
         staged.file.replace(kept)
 
-    def snapshot_held(self, snapshot: str) -> bool:
-        # A document of anyone's, or a reading under way, keeps these bytes.
-        held = sqlalchemy.select(
-            sqlalchemy.exists().where(document_snapshot == snapshot, document_archive.is_(None))
-            | sqlalchemy.exists().where(arrival_snapshot == snapshot)
-        )
-        with self.engine.begin() as connection:
-            return connection.execute(held).scalar_one()
-
     def release_arrival(self, arrival: KeptSource) -> None:
         # A file a reading kept of its source as it arrived goes once no one keeps it.
         # Its caller holds other changes to files and to what names them until it goes.
-        if not self.snapshot_held(arrival.snapshot):
-            self.snapshot(arrival.snapshot).unlink()
+        held = sqlalchemy.select(
+            sqlalchemy.exists().where(document_snapshot == arrival.snapshot, document_keeps_file)
+            | sqlalchemy.exists().where(arrival_snapshot == arrival.snapshot)
+        )
+        with self.engine.begin() as connection:
+            if not connection.execute(held).scalar_one():
+                self.snapshot(arrival.snapshot).unlink()
 
     def release_files(self, snapshots: set[str], pictures: set[str]) -> None:
         # Of the files given, those a document of anyone's or a reading under way names stay.
@@ -1209,7 +1218,7 @@ class LibraryStore:
                 connection.execute(
                     sqlalchemy.union(
                         sqlalchemy.select(document_snapshot).where(
-                            document_snapshot.in_(snapshots), document_archive.is_(None)
+                            document_snapshot.in_(snapshots), document_keeps_file
                         ),
                         sqlalchemy.select(arrival_snapshot).where(arrival_snapshot.in_(snapshots)),
                     )

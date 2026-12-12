@@ -175,6 +175,8 @@ For a linked web page, PDF or direct audio file, choose 验证存档并释放原
 
 If the original changes during verification, the service keeps the new file. Verify the new original separately. If the service cannot remove a verified file, the revision already links to the archive. The service retries removal at startup and then hourly. Repeating the request with the same capture also retries removal. Files still in use by a new reading or another revision stay on disk.
 
+Older releases recorded the archive address alone. If a copy of those bytes is still on disk, infonium keeps it until the archive is checked against that copy. Repeating the release request with the same address performs this check.
+
 ### Reading a source again
 
 重新读取 reads a source again. On a computer it is under Aa, and on a phone it is under the item’s ⋯. A link is fetched again, and an upload is read again from the file infonium keeps. A reading that gives other text than the readings before it is kept as a new revision, and every earlier revision stays. The status line lists the revisions, and an earlier one opens as its text.

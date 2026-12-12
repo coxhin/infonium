@@ -1987,17 +1987,18 @@ def release_source(item_id: str, capture: ArchiveCapture, owner: Owner) -> Respo
         raw = archive_address(item.origin, document, capture.address)
         if document.archive_url is not None and document.archive_url != capture.address:
             return refusal(HTTPStatus.CONFLICT, "The original already has a verified capture.")
-        if not pending:
-            # Earlier versions could record a capture without a job, even for a replaced
-            # snapshot. Check any such file before allowing a retry to remove it.
+        if document.archive_url is not None and document.verified_snapshot == document.snapshot:
+            if not pending:
+                return Response(status_code=HTTPStatus.NO_CONTENT)
+        else:
+            # A legacy capture might have been checked against a previous file. Verify
+            # any remaining bytes, including a file still in use by another item.
             try:
                 size = store.snapshot(document.snapshot).stat().st_size
             except FileNotFoundError:
                 if document.archive_url is not None:
                     return Response(status_code=HTTPStatus.NO_CONTENT)
                 raise
-            if document.archive_url is not None and store.snapshot_held(document.snapshot):
-                return Response(status_code=HTTPStatus.NO_CONTENT)
             verify_capture(raw, document.snapshot, size)
     except OSError:
         return refusal(HTTPStatus.CONFLICT, "The local file could not be checked.")
@@ -2014,10 +2015,12 @@ def release_source(item_id: str, capture: ArchiveCapture, owner: Owner) -> Respo
                 or (document.archive_url is not None and current.archive_url is None)
             ):
                 return refusal(HTTPStatus.CONFLICT, "The current revision changed.")
-            if current.archive_url is None:
-                library.record_release(current, capture.address)
-            elif current.archive_url != capture.address:
+            if current.archive_url is not None and current.archive_url != capture.address:
                 return refusal(HTTPStatus.CONFLICT, "The original already has a verified capture.")
+            if current.archive_url is None or current.verified_snapshot != document.snapshot:
+                library.record_release(
+                    current, capture.address, verified_snapshot=document.snapshot
+                )
             if not release_pending(transaction, release):
                 write_release(transaction, release)
         try:

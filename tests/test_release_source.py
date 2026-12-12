@@ -181,8 +181,9 @@ def pending_releases(app: App) -> int:
 
 
 @pytest.mark.parametrize("matches", [True, False])
-def test_retry_checks_unclaimed_files_left_by_earlier_versions(
-    app: App, monkeypatch: pytest.MonkeyPatch, matches: bool
+@pytest.mark.parametrize("shared", [True, False])
+def test_retry_checks_files_left_by_earlier_versions(
+    app: App, monkeypatch: pytest.MonkeyPatch, matches: bool, shared: bool
 ) -> None:
     source = READER if matches else READER + b"<!--new copy-->"
     item = app.read_page("legacy", source)
@@ -192,6 +193,8 @@ def test_retry_checks_unclaimed_files_left_by_earlier_versions(
         document = library.holding(item).document
         library.record_release(document, capture)
     snapshot = app.store.snapshot(document.snapshot)
+    if shared:
+        other = app.read_page("shared", source)
     with httpx.Client(
         transport=httpx.MockTransport(lambda request: httpx.Response(200, content=READER))
     ) as client:
@@ -200,6 +203,10 @@ def test_retry_checks_unclaimed_files_left_by_earlier_versions(
             f"/api/items/{item}/release", json={"document": document.id, "address": capture}
         )
     assert response.status_code == (204 if matches else 409)
+    if shared:
+        assert app.client.get(f"/api/items/{other}/source").content == source
+        assert app.client.put(f"/api/items/{other}/trash").status_code == 200
+        assert app.client.delete(f"/api/items/{other}").status_code == 204
     api.deletion().release_left()
     assert snapshot.exists() is not matches
     assert pending_releases(app) == 0
