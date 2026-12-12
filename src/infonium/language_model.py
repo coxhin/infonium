@@ -490,10 +490,10 @@ class LanguageModel(ABC):
                 client = client.with_options(max_retries=left - 1)
 
     def structured[Output: BaseModel](
-        self, instructions: str, prompt: str, output: type[Output]
+        self, instructions: str, prompt: str, output: type[Output], ending: Ending | None = None
     ) -> StructuredCompletion[Output]:
         events = self.replying(
-            instructions, [Message(side=Side.ASKER, text=prompt)], output, [], Ending()
+            instructions, [Message(side=Side.ASKER, text=prompt)], output, [], ending or Ending()
         )
         return next(event.completion for event in events if isinstance(event, Replied))
 

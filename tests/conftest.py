@@ -22,6 +22,7 @@ from infonium.deletion import TrashSweeper
 from infonium.finding.finder import Finder
 from infonium.language_model import WireApi
 from infonium.library import LibraryStore
+from infonium.pdf_recognition import Recognition
 from infonium.settings import Settings
 from infonium.subscriptions import discovery, fetcher
 from infonium.subscriptions.poller import Poller
@@ -98,6 +99,7 @@ SERVICE_WORKERS = (
     "indexer",
     "finder",
     "namer",
+    "pdf-recognition",
     "translator",
     "translation-request",
     "trash",
@@ -321,7 +323,12 @@ def start_app(
         flashing = made_flash_queue()
         monkeypatch.setattr(api, "flash_queue", lambda: flashing)
         reader = intake.Intake(
-            store=store, readers=api.READERS, engines=engines, namer=naming, flashes=flashing
+            store=store,
+            readers=api.READERS,
+            engines=engines,
+            namer=naming,
+            flashes=flashing,
+            recognition=Recognition(store, api.flash_model, api.preference_defaults),
         )
         monkeypatch.setattr(api, "intake", lambda: reader)
         translating = made_translator()

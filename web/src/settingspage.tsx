@@ -185,6 +185,7 @@ export function SettingsPage({
                   {parts.readingLanguage}
                   {parts.onOpening}
                   {parts.autoFlash}
+                  {parts.autoPdfWorks}
                 </SettingsPart>
               )}
               {shows("models") && <SettingsPart group="models">{parts.models}</SettingsPart>}

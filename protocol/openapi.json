@@ -3041,6 +3041,10 @@
             "title": "Auto Flash",
             "type": "boolean"
           },
+          "auto_pdf_works": {
+            "title": "Auto Pdf Works",
+            "type": "boolean"
+          },
           "interface_language": {
             "$ref": "#/components/schemas/InterfaceLanguage"
           },
@@ -3063,7 +3067,8 @@
           "translation_model",
           "answering_model",
           "translate_on_opening",
-          "auto_flash"
+          "auto_flash",
+          "auto_pdf_works"
         ],
         "title": "Preferences",
         "type": "object"
@@ -3092,6 +3097,17 @@
               }
             ],
             "title": "Auto Flash"
+          },
+          "auto_pdf_works": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Auto Pdf Works"
           },
           "interface_language": {
             "anyOf": [
@@ -5149,6 +5165,16 @@
             },
             "description": "Successful Response"
           },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "null"
+                }
+              }
+            },
+            "description": "Identification is pending"
+          },
           "401": {
             "content": {
               "application/json": {
@@ -5210,6 +5236,16 @@
               ],
               "description": "The model to ask, one of those GET /api/models offers; without one, the owner's preference for the operation",
               "title": "Model"
+            }
+          },
+          {
+            "in": "query",
+            "name": "retry_single",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Retry Single",
+              "type": "boolean"
             }
           }
         ],

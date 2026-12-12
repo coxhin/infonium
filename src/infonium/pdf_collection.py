@@ -19,7 +19,8 @@ from infonium.digest_windows import digest_for_blocks
 from infonium.document import PDF_MEDIA_TYPE, Document, Heading, PagePlace
 from infonium.language_model import LanguageModel, UnstructuredCompletion
 from infonium.languages import ReadingLanguage
-from infonium.library import Library, NotInLibrary, document_table, metadata
+from infonium.library import Library, NotInLibrary, document_table, media_type_table, metadata
+from infonium.model_connection import Ending
 from infonium.recipe import DigestStyle
 
 # The same source revision and work start always refer to the same passages. The first
@@ -145,7 +146,9 @@ def passage_rows(
     yield from passage_rows(number, kind, level, page, text[cut:], start + cut, limit)
 
 
-def structural_outline(document: Document, model: LanguageModel) -> str:
+def structural_outline(
+    document: Document, model: LanguageModel, ending: Ending | None = None
+) -> str:
     if sum(len(block.text) for block in document.blocks) <= OUTLINE_BYTES:
         full = "\n".join(source_rows(document))
         if byte_size(full) <= OUTLINE_BYTES:
@@ -159,7 +162,7 @@ def structural_outline(document: Document, model: LanguageModel) -> str:
         for row in rows:
             width = byte_size(row) + 1
             if size + width - 1 > OUTLINE_BYTES:
-                notes.append(condensed(batch, model))
+                notes.append(condensed(batch, model, ending))
                 # Carry the preceding passages into the next excerpt so an ending and the
                 # following attribution or chapter opening can be read together.
                 overlap = 0
@@ -173,11 +176,11 @@ def structural_outline(document: Document, model: LanguageModel) -> str:
             size += width
         if not notes:
             return "\n".join(batch)
-        notes.append(condensed(batch, model))
+        notes.append(condensed(batch, model, ending))
         rows = iter(notes)
 
 
-def condensed(batch: list[str], model: LanguageModel) -> str:
+def condensed(batch: list[str], model: LanguageModel, ending: Ending | None) -> str:
     notes = model.structured(
         instructions=(
             "Record structural evidence from this excerpt in under 3000 characters. "
@@ -192,16 +195,18 @@ def condensed(batch: list[str], model: LanguageModel) -> str:
         ),
         prompt="\n".join(batch),
         output=Evidence,
+        ending=ending,
     ).output.notes
     if not notes.strip() or byte_size(notes) > OUTLINE_BYTES // 4:
         raise UnstructuredCompletion("the PDF structure report was empty or exceeded its budget")
     return notes
 
 
-def assessed(document: Document, model: LanguageModel) -> Collection:
+def assessed(document: Document, model: LanguageModel, ending: Ending | None = None) -> Collection:
     proposed = model.structured(
         instructions=ASSESS,
-        prompt=structural_outline(document, model),
+        prompt=structural_outline(document, model, ending),
+        ending=ending,
         output=Assessment,
     ).output.works
     works = []
@@ -257,6 +262,18 @@ def assessed(document: Document, model: LanguageModel) -> Collection:
     return Collection(works=works if len(works) >= 2 else [])
 
 
+def require_pdf(library: Library, document_id: str) -> None:
+    # A reader following a long assessment needs only the indexed type and ownership,
+    # without deserialising every page on every poll.
+    media_type = library.connection.scalar(
+        sa.select(media_type_table.c.media_type).where(
+            media_type_table.c.document_id == document_id, media_type_table.c.owner == library.owner
+        )
+    )
+    if media_type != PDF_MEDIA_TYPE:
+        raise NotInLibrary("the document is not a PDF")
+
+
 def pdf_document(library: Library, document_id: str) -> Document:
     document = library.owned_document(document_id)
     if document.media_type != PDF_MEDIA_TYPE:
@@ -273,14 +290,22 @@ def collection_of(library: Library, document_id: str) -> Collection | None:
     return Collection.model_validate_json(body) if body is not None else None
 
 
-def keep_collection(library: Library, document_id: str, collection: Collection) -> Collection:
+def keep_collection(
+    library: Library, document_id: str, collection: Collection, *, retry_single: bool = False
+) -> Collection:
     stored = StoredCollection(works=collection.works)
     row = insert(assessment_table).values(document=document_id, body=stored.model_dump_json())
     library.connection.execute(
         row.on_conflict_do_update(
             index_elements=[assessment_table.c.document],
             set_={"body": row.excluded.body},
-            where=legacy_empty_assessment,
+            # A fresh look can correct an empty decision. An existing work may already
+            # have a digest or a note linked to it and always keeps its address.
+            where=(
+                sa.func.json_array_length(assessment_table.c.body, "$.works") == 0
+                if retry_single
+                else legacy_empty_assessment
+            ),
         )
     )
     return collection_of(library, document_id) or collection

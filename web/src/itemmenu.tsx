@@ -4,6 +4,7 @@ import { MOVE_TO_FOLDER } from "./commonwords";
 import type { Placer } from "./folders";
 import { useLoaded } from "./loading";
 import { MenuItem, Popup, type Opening } from "./menu";
+import type { WorkAction } from "./pdfworks";
 import { PlaceMenu } from "./placemenu";
 import {
   moveToTrash,
@@ -83,6 +84,7 @@ export function ItemMenu({
   title,
   moving,
   shownDocument,
+  works,
   reread,
   onLeave,
 }: {
@@ -91,6 +93,7 @@ export function ItemMenu({
   title: string;
   moving: Moving | undefined;
   shownDocument?: string;
+  works?: WorkAction;
   reread?: ReadAgain;
   onLeave: (refocus: boolean) => void;
 }) {
@@ -223,6 +226,11 @@ export function ItemMenu({
           )}
           <div role="separator" />
         </>
+      )}
+      {works && (
+        <MenuItem disabled={works.disabled} onChoose={chosen(works.act)}>
+          {say(works.label)}
+        </MenuItem>
       )}
       {entry.reading.kind === "read" && (
         <MenuItem onChoose={chosen(() =>

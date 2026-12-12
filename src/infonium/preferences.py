@@ -27,6 +27,7 @@ preference_table = sqlalchemy.Table(
 DEFAULT_INTERFACE_LANGUAGE = InterfaceLanguage.CHINESE
 DEFAULT_TRANSLATE_ON_OPENING = False
 DEFAULT_AUTO_FLASH = False
+DEFAULT_AUTO_PDF_WORKS = True
 
 
 class Chosen(BaseModel):
@@ -38,6 +39,7 @@ class Chosen(BaseModel):
     answering_model: str | None = None
     translate_on_opening: bool | None = None
     auto_flash: bool | None = None
+    auto_pdf_works: bool | None = None
 
 
 class Preferences(BaseModel):
@@ -48,6 +50,7 @@ class Preferences(BaseModel):
     answering_model: str
     translate_on_opening: bool
     auto_flash: bool
+    auto_pdf_works: bool
 
 
 class Defaults(BaseModel):
@@ -88,6 +91,9 @@ def applied(chosen: Chosen, defaults: Defaults) -> Preferences:
             DEFAULT_TRANSLATE_ON_OPENING
             if chosen.translate_on_opening is None
             else chosen.translate_on_opening
+        ),
+        auto_pdf_works=(
+            DEFAULT_AUTO_PDF_WORKS if chosen.auto_pdf_works is None else chosen.auto_pdf_works
         ),
         auto_flash=DEFAULT_AUTO_FLASH if chosen.auto_flash is None else chosen.auto_flash,
     )

@@ -45,6 +45,13 @@ const AUTO_FLASH = {
     en: "On: once an item a subscription brings is read in, its flash is written in the background. Off: a flash is written when you press Write flash in a list.",
   },
 };
+const AUTO_PDF_WORKS = {
+  heading: { zh: "自动识别 PDF 篇目", en: "Identify works in PDFs automatically" },
+  line: {
+    zh: "读入 PDF 后，先在本机查看结构。疑似合集的文字会交给摘要模型识别，可能产生费用。关闭后仍可从阅读器的「⋯」手动识别。",
+    en: "After reading a PDF, check its structure locally. For likely collections the digest model receives the text and may incur charges. You can always ask from the reader’s ⋯ menu.",
+  },
+};
 const ON = { zh: "开", en: "On" };
 const OFF = { zh: "关", en: "Off" };
 const READING_THEM = { zh: "正在读取设置…", en: "Reading the settings…" };
@@ -135,6 +142,7 @@ export type PreferenceParts = {
   models: ReactNode;
   onOpening: ReactNode;
   autoFlash: ReactNode;
+  autoPdfWorks: ReactNode;
 };
 
 function oneAfterAnother(parts: PreferenceParts): ReactNode {
@@ -145,6 +153,7 @@ function oneAfterAnother(parts: PreferenceParts): ReactNode {
       {parts.models}
       {parts.onOpening}
       {parts.autoFlash}
+      {parts.autoPdfWorks}
     </>
   );
 }
@@ -165,6 +174,7 @@ export function PreferenceGroups({
   const readingRefused = useRefused("reading_language");
   const onOpeningRefused = useRefused("translate_on_opening");
   const autoFlashRefused = useRefused("auto_flash");
+  const autoPdfWorksRefused = useRefused("auto_pdf_works");
   const reading = useReadingLanguages();
   const translationChoice = useModelChoice("translation");
   const answeringChoice = useModelChoice("answering");
@@ -258,6 +268,26 @@ export function PreferenceGroups({
             ]}
             chosen={preferences.translate_on_opening}
             onChoose={(on) => changePreferences({ translate_on_opening: on })}
+          />
+        )}
+      </Group>
+    ),
+    autoPdfWorks: (
+      <Group
+        heading={say(AUTO_PDF_WORKS.heading)}
+        line={say(AUTO_PDF_WORKS.line)}
+        refused={autoPdfWorksRefused}
+      >
+        {({ labelledBy, describedBy }) => (
+          <Parts
+            labelledBy={labelledBy}
+            describedBy={describedBy}
+            parts={[
+              { value: true, name: say(ON) },
+              { value: false, name: say(OFF) },
+            ]}
+            chosen={preferences.auto_pdf_works}
+            onChoose={(on) => changePreferences({ auto_pdf_works: on })}
           />
         )}
       </Group>

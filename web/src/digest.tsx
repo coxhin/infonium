@@ -1,13 +1,10 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { kept } from "./browserkeeping";
 import {
-  assessCollection,
   digestWritings,
-  readCollection,
   readWorkDigest,
   pendingWorkDigest,
   writeWorkDigest,
-  type Collection,
   type WorkDigest,
   readDigestStyles,
   readDigests,
@@ -35,6 +32,7 @@ import { onFlashWritten, tellFlashBegun, tellFlashesChanged } from "./listflashe
 import { reasonOf, useLoaded } from "./loading";
 import { MenuItem, Popup, useToggled } from "./menu";
 import { NOTE_GUTTER, NoteDown, statementTaking } from "./notedown";
+import { WorkTitle, type Work } from "./pdfworks";
 import { Chevron, Sign } from "./signs";
 import { boldPieces, StatementWords } from "./statementwords";
 import { ToSettings } from "./tosettings";
@@ -461,7 +459,6 @@ function StyleMenu({
 // Otherwise the style chosen last is on show if it is one of those, or else the one written
 // last, or else one being written or failed, under a row of those styles and the one on show.
 function Digests({
-  onWrite,
   documentId,
   current,
   itemId,
@@ -479,7 +476,6 @@ function Digests({
   styles: StyleOffer[];
   keptAtFirst: Digest[];
   writingsAtFirst: ReadonlyMap<DigestStyle, DigestWriting>;
-  onWrite: (() => void) | undefined;
 }) {
   const say = useWords();
   const oneColumn = useOneColumn();
@@ -563,7 +559,6 @@ function Digests({
   // The chips of the digest that is written anew are gone, so the passage one of them showed
   // is taken off show with them.
   function write(asked: ChosenStyle) {
-    onWrite?.();
     if (asked.style === CUSTOM) {
       KEPT_INSTRUCTIONS.keep(asked.instructions);
     }
@@ -680,23 +675,14 @@ function Digests({
   );
 }
 
-const FIND_WORKS: Words = { zh: "识别 PDF 中的独立篇目", en: "Identify independent works in this PDF" };
-const SINGLE_WORK: Words = { zh: "按一篇作品阅读", en: "Read as one work" };
 const OPEN_WORK: Words = { zh: "查看篇目原文", en: "Open the work in the source" };
 const EVIDENCE: Words = { zh: "查看识别依据", en: "Show identifying passage" };
 const DIGEST_WORK: Words = { zh: "生成本篇摘要", en: "Write a digest of this work" };
-const WORKS: Words = { zh: "合集篇目", en: "Works in this collection" };
-const WHOLE_PDF: Words = { zh: "整份 PDF 的摘要", en: "Whole PDF digest" };
 const WORKING: Words = { zh: "处理中…", en: "Working…" };
-const PAGES: Words<(first: number, last: number) => string> = {
-  zh: (first, last) => `第 ${first}–${last} 页`,
-  en: (first, last) => `pp. ${first}–${last}`,
-};
-
 type WorkPanelProps = { itemId: string; documentId: string; model: string | undefined; citing: Citing };
 
 function OneWork({ itemId, documentId, model, citing, work }: WorkPanelProps & {
-  work: Collection["works"][number];
+  work: Work;
 }) {
   const say = useWords();
   const appearing = useComingIn(NUMBERS_APPEARING);
@@ -716,14 +702,18 @@ function OneWork({ itemId, documentId, model, citing, work }: WorkPanelProps & {
   }
   return (
     <section>
-      <button onClick={() => citing.point([work.opening], "pages")}>{say(OPEN_WORK)}</button>
-      {work.first_page != null && work.last_page != null && (
-        <span> {say(PAGES)(work.first_page + 1, work.last_page + 1)}</span>
-      )}
-      <button onClick={() => citing.point([work.evidence])}>{say(EVIDENCE)}</button>
-      <button disabled={!!writing || loaded.state === "loading"} onClick={write}>
-        {say(writing ? WORKING : digest ? WRITE_AGAIN : DIGEST_WORK)}
-      </button>
+      <WorkTitle work={work} />
+      <div className="work-actions">
+        <button className="quiet" onClick={() => citing.point([work.opening], "pages")}>
+          {say(OPEN_WORK)}
+        </button>
+        <button className="quiet" onClick={() => citing.point([work.evidence])}>
+          {say(EVIDENCE)}
+        </button>
+        <button disabled={!!writing || loaded.state === "loading"} onClick={write}>
+          {say(writing ? WORKING : digest ? WRITE_AGAIN : DIGEST_WORK)}
+        </button>
+      </div>
       {(failure || loaded.state === "failed") && <p className="status failed">
         {failure ?? (loaded.state === "failed" ? loaded.reason : "")}
       </p>}
@@ -732,74 +722,19 @@ function OneWork({ itemId, documentId, model, citing, work }: WorkPanelProps & {
   );
 }
 
-function PdfWorks({ children, current, ...props }: WorkPanelProps & {
-  children: (assess: (() => void) | undefined) => ReactNode;
-  current: boolean;
-}) {
-  const { documentId, model } = props;
-  const say = useWords();
-  const loaded = useLoaded(() => readCollection(documentId), documentId);
-  const [assessed, setAssessed] = useState<Collection>();
-  const [start, setStart] = useState<number>();
-  const [busy, setBusy] = useState(false);
-  const [failure, setFailure] = useState<string>();
-  const collection = assessed ?? (loaded.state === "ready" ? loaded.value : null);
-  const work = collection?.works.find((entry) => entry.first === start) ?? collection?.works[0];
-  function assess() {
-    if (collection || busy) {
-      return;
-    }
-    setBusy(true);
-    setFailure(undefined);
-    assessCollection(documentId, model)
-      .then(setAssessed, (error: unknown) => setFailure(reasonOf(error)))
-      .finally(() => setBusy(false));
-  }
-  return (
-    <>
-      <section className="pdf-works">
-        {collection == null ? (
-          <button disabled={busy || loaded.state === "loading"} onClick={assess}>
-            {say(busy ? WORKING : FIND_WORKS)}
-          </button>
-        ) : work ? (
-          <>
-            <label>
-              {say(WORKS)}
-              <select value={work.first} onChange={(event) => setStart(Number(event.target.value))}>
-                {collection.works.map((entry) => (
-                  <option key={entry.first} value={entry.first}>{entry.title}</option>
-                ))}
-              </select>
-            </label>
-            <OneWork key={work.first} {...props} work={work} />
-          </>
-        ) : (
-          <p>{say(SINGLE_WORK)}</p>
-        )}
-        {(failure || loaded.state === "failed") && (
-          <p className="status failed">{failure ?? (loaded.state === "failed" && loaded.reason)}</p>
-        )}
-        {work && <h2>{say(WHOLE_PDF)}</h2>}
-      </section>
-      {children(current ? assess : undefined)}
-    </>
-  );
-}
-
 // What infonium wrote about the open item, in the styles the reader chose. Its citations point
 // into the reader, at passages of the document that is on show there. A digest is written by
 // the model chosen when the reader asks for it; one that is kept stays when another model is
 // chosen.
 export function DigestPanel({
-  pdf,
+  work,
   documentId,
   current,
   itemId,
   model,
   citing,
 }: {
-  pdf: boolean;
+  work: Work | undefined;
   documentId: string;
   current: boolean;
   itemId: string;
@@ -818,43 +753,45 @@ export function DigestPanel({
       writings,
     }));
   }, documentId);
-  const content = (onWrite?: () => void) => (
-    <>
-      {loaded.state === "loading" && <p className="status">{say(READING_DIGESTS)}</p>}
-      {loaded.state === "failed" && (
-        <p className="status failed">
-          {say(DIGESTS_UNREAD)}
-          {loaded.reason}
-        </p>
-      )}
-      {loaded.state === "ready" && (
-        <Digests
-          onWrite={onWrite}
-          documentId={documentId}
-          current={current}
+  const panel = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    // A different scope opens at its own heading. A late list of works alone
+    // leaves the scope, the scroll position and any custom draft untouched.
+    if (panel.current?.parentElement) panel.current.parentElement.scrollTop = 0;
+  }, [work?.first]);
+  return (
+    <div className="digest" ref={panel}>
+      {work && (
+        <OneWork
+          key={work.first}
           itemId={itemId}
+          documentId={documentId}
           model={model}
           citing={citing}
-          styles={loaded.value.styles}
-          keptAtFirst={loaded.value.kept}
-          writingsAtFirst={loaded.value.writings}
+          work={work}
         />
       )}
-    </>
-  );
-  return (
-    <div className="digest">
-      {pdf ? (
-        <PdfWorks
-          itemId={itemId}
-          documentId={documentId}
-          current={current}
-          model={model}
-          citing={citing}
-        >
-          {content}
-        </PdfWorks>
-      ) : content()}
+      <div hidden={work !== undefined}>
+        {loaded.state === "loading" && <p className="status">{say(READING_DIGESTS)}</p>}
+        {loaded.state === "failed" && (
+          <p className="status failed">
+            {say(DIGESTS_UNREAD)}
+            {loaded.reason}
+          </p>
+        )}
+        {loaded.state === "ready" && (
+          <Digests
+            documentId={documentId}
+            current={current}
+            itemId={itemId}
+            model={model}
+            citing={citing}
+            styles={loaded.value.styles}
+            keptAtFirst={loaded.value.kept}
+            writingsAtFirst={loaded.value.writings}
+          />
+        )}
+      </div>
     </div>
   );
 }

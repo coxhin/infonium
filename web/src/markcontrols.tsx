@@ -3,6 +3,7 @@ import type { ItemEntry, MarkKind } from "./client";
 import { itemTitle } from "./entry";
 import { ITEM_ACTIONS, ItemMenu } from "./itemmenu";
 import { useToggled } from "./menu";
+import type { WorkAction } from "./pdfworks";
 import { notDone, sayNotDone, setMark } from "./readingmarks";
 import type { ReadAgain } from "./revisions";
 import { TrashBar } from "./trashing";
@@ -28,10 +29,12 @@ function MarkControls({
   entry,
   shownDocument,
   reread,
+  works,
   more,
 }: {
   entry: ItemEntry;
   shownDocument?: string;
+  works?: WorkAction;
   reread?: ReadAgain;
   more: RefObject<HTMLButtonElement | null>;
 }) {
@@ -84,6 +87,7 @@ function MarkControls({
           entry={entry}
           shownDocument={shownDocument}
           reread={reread}
+          works={works}
           title={title}
           moving={undefined}
           onLeave={toggled.leave}
@@ -100,11 +104,18 @@ export function useItemHead(
   entry: ItemEntry,
   shownDocument?: string,
   reread?: ReadAgain,
+  works?: WorkAction,
 ): { controls: ReactNode; trashBar: ReactNode } {
   const more = useRef<HTMLButtonElement>(null);
   return {
     controls: (
-      <MarkControls entry={entry} shownDocument={shownDocument} reread={reread} more={more} />
+      <MarkControls
+        entry={entry}
+        shownDocument={shownDocument}
+        reread={reread}
+        works={works}
+        more={more}
+      />
     ),
     trashBar:
       entry.trash === null ? undefined : (

@@ -44,7 +44,7 @@ import { NO_PAGE_TEXTS, type PageTexts } from "./pagetexts";
 import { PageTranslation } from "./pagetranslation";
 import { positionOf, turnTo, usePagesZoom, type PagePosition } from "./pageturning";
 import { useStandingTold } from "./placekeeping";
-import { bringToMiddle, scrollerOf } from "./scrolling";
+import { bringToMiddle, bringToStart, scrollerOf } from "./scrolling";
 import { useWords, wordsNow, type Words } from "./words";
 
 const RENDERER_UNLOADED: Words<(reason: string) => string> = {
@@ -538,6 +538,7 @@ const NO_TEXTS: PageTexts = NO_PAGE_TEXTS;
 function Pages({
   file,
   pointed,
+  workOpening,
   glow,
   inView,
   overlays,
@@ -550,6 +551,7 @@ function Pages({
 }: {
   file: PDFDocumentProxy;
   pointed: PagePlace[];
+  workOpening?: boolean;
   glow: Glow | undefined;
   inView: boolean;
   overlays: Map<number, PageTexts> | undefined;
@@ -580,6 +582,7 @@ function Pages({
   const [wide, setWide] = useState(false);
   // The outline turned to under the translation before the area that holds its line was set:
   // the area is turned to when it comes.
+  const bring = workOpening ? bringToStart : bringToMiddle;
   const awaited = useRef<Element>(undefined);
   const marked = useCallback((area: HTMLElement) => {
     const box = awaited.current;
@@ -589,9 +592,9 @@ function Pages({
       area.closest(PAGE_CLASS_SELECTOR) === box.closest(PAGE_CLASS_SELECTOR)
     ) {
       awaited.current = undefined;
-      bringToMiddle(area);
+      bring(area);
     }
-  }, []);
+  }, [bring]);
 
   useEffect(() => onCounted?.(file.numPages), [file, onCounted]);
 
@@ -655,12 +658,17 @@ function Pages({
         ? (box.closest(PAGE_CLASS_SELECTOR)?.querySelector(CITED_AREA) ?? undefined)
         : undefined;
       awaited.current = under && over === undefined ? box : undefined;
-      bringToMiddle(over ?? box);
+      bring(over ?? box);
     }
-  }, [pointed, inView, shapes, pairing, wide]);
+  }, [pointed, inView, shapes, pairing, wide, bring]);
 
   const pages = (
-    <div className="pages" ref={viewer} style={{ "--zoom": zoom } as CSSProperties}>
+    <div
+      className="pages"
+      data-work-opening={workOpening || undefined}
+      ref={viewer}
+      style={{ "--zoom": zoom } as CSSProperties}
+    >
       {Array.from({ length: file.numPages }, (_, number) => (
         <Page
           key={number}
@@ -709,6 +717,7 @@ function Pages({
 export const PageViewer = memo(function PageViewer({
   source,
   pointed,
+  workOpening,
   glow,
   inView,
   overlays,
@@ -721,6 +730,7 @@ export const PageViewer = memo(function PageViewer({
 }: {
   source: string;
   pointed: PagePlace[];
+  workOpening?: boolean;
   // The passage pointed at, as it glows.
   glow: Glow | undefined;
   inView: boolean;
@@ -747,6 +757,7 @@ export const PageViewer = memo(function PageViewer({
         <Pages
           file={file.value}
           pointed={pointed}
+          workOpening={workOpening}
           glow={glow}
           inView={inView}
           overlays={overlays}

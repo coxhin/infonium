@@ -2324,6 +2324,8 @@ export interface components {
             answering_model: string;
             /** Auto Flash */
             auto_flash: boolean;
+            /** Auto Pdf Works */
+            auto_pdf_works: boolean;
             interface_language: components["schemas"]["InterfaceLanguage"];
             /** Reading Language */
             reading_language: string;
@@ -2338,6 +2340,8 @@ export interface components {
             answering_model?: string | null;
             /** Auto Flash */
             auto_flash?: boolean | null;
+            /** Auto Pdf Works */
+            auto_pdf_works?: boolean | null;
             interface_language?: components["schemas"]["InterfaceLanguage"] | null;
             /** Reading Language */
             reading_language?: string | null;
@@ -3330,6 +3334,15 @@ export interface operations {
                     "application/json": components["schemas"]["Collection"] | null;
                 };
             };
+            /** @description Identification is pending */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": null;
+                };
+            };
             /** @description Unauthorized */
             401: {
                 headers: {
@@ -3364,6 +3377,7 @@ export interface operations {
             query?: {
                 /** @description The model to ask, one of those GET /api/models offers; without one, the owner's preference for the operation */
                 model?: string | null;
+                retry_single?: boolean;
             };
             header?: never;
             path: {

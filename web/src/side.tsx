@@ -19,6 +19,7 @@ import { openedFrom } from "./menu";
 import { MODEL_WORDS, ModelMenu, useModelChoice } from "./modelchoice";
 import { NotebookPanel, useNotebookAsked } from "./notebook";
 import { tookTurn, useTurn } from "./notes";
+import { WorkMenu, type Contents } from "./pdfworks";
 import { usePhoneLayers } from "./phone";
 import { isOneColumn, useOneColumn, useWidthPassed } from "./windowwidth";
 import type { Seat, Unshown } from "./seat";
@@ -30,11 +31,12 @@ import "./side.css";
 
 // What the reader tells of itself: its item, the document it shows, the document the item
 // holds now, and the link it was opened by.
-type Shown = { pdf: boolean; itemId: string; documentId: string; holding: string; link: string };
+type Shown = Omit<Seat, "life" | "contents">;
 
 type Seating = {
   seat: (shown: Shown) => Seat;
   unseat: (seat: Seat) => void;
+  setContents: (documentId: string, contents: Contents | undefined) => void;
   pointer: RefObject<Pointer | undefined>;
   cannotShow: (unshown: Unshown) => void;
   canShow: (unshown: Unshown) => void;
@@ -66,13 +68,18 @@ export function useSeating(): {
     () => ({
       seat: (shown) => {
         lives.current += 1;
-        const seat = { ...shown, life: lives.current };
+        const seat = { ...shown, contents: undefined, life: lives.current };
         setSeated(seat);
         return seat;
       },
       unseat: (left) => {
         current.current = undefined;
         setSeated((held) => (held?.life === left.life ? undefined : held));
+      },
+      setContents: (documentId, contents) => {
+        setSeated((held) => held?.documentId === documentId && held.contents !== contents
+          ? { ...held, contents }
+          : held);
       },
       pointer: current,
       cannotShow: setUnshown,
@@ -128,7 +135,7 @@ export function useLosing(): (reason: string) => void {
 // Where the reader of an item meets the column beside it: the column itself is drawn by the
 // app, which keeps it while items come and go.
 export function SidePanel({
-  pdf,
+  contents,
   itemId,
   documentId,
   holding,
@@ -140,7 +147,7 @@ export function SidePanel({
   holding: string;
   link: string;
   pointer: Pointer;
-  pdf: boolean;
+  contents: Contents | undefined;
 }) {
   const seating = useSeatingContext();
   // The reader's pointer is made anew at every render and knows what is in view then.
@@ -148,9 +155,13 @@ export function SidePanel({
     seating.pointer.current = pointer;
   });
   useLayoutEffect(() => {
-    const seat = seating.seat({ pdf, itemId, documentId, holding, link });
+    const seat = seating.seat({ itemId, documentId, holding, link });
     return () => seating.unseat(seat);
-  }, [pdf, itemId, documentId, holding, link]);
+  }, [itemId, documentId, holding, link]);
+  // An assessment or a selection is still the same reader with the same citations.
+  useLayoutEffect(() => {
+    seating.setContents(documentId, contents);
+  }, [itemId, documentId, holding, link, contents]);
   return null;
 }
 
@@ -397,6 +408,7 @@ export function SideColumn({
             onPress={press}
             expanded={sheet.stands ? sheet.height !== "collapsed" : undefined}
           />
+          {tab === "digest" && seat?.contents && <WorkMenu contents={seat.contents} />}
           {(!readerTools || tab !== "notes") && (
             <ModelMenu
               choice={answeringChoice}
@@ -417,7 +429,7 @@ export function SideColumn({
             <DigestPanel
               documentId={seat.documentId}
               current={seat.documentId === seat.holding}
-              pdf={seat.pdf}
+              work={seat.contents?.selected}
               key={seat.documentId}
               itemId={seat.itemId}
               model={answeringChoice.chosen}
