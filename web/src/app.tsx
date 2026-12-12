@@ -6,6 +6,7 @@ import {
   type ReactElement,
   type ReactNode,
 } from "react";
+import { ComparisonProvider } from "./comparisonpanel";
 import { useVisitor, useVisitorAsked } from "./account";
 import {
   isUnanswered,
@@ -1158,8 +1159,10 @@ function Spaces({
             />
           </LayerInSight>
           <LayerInSight layer={3}>
-            {reader}
-            {side}
+            <ComparisonProvider>
+              {reader}
+              {side}
+            </ComparisonProvider>
           </LayerInSight>
         </SpaceRegion>
       )}

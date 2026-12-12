@@ -2,268 +2,354 @@ import {
   createContext,
   useCallback,
   useContext,
-  useEffect,
   useLayoutEffect,
   useMemo,
-  useRef,
   useState,
   type ReactNode,
   type RefObject,
 } from "react";
-import { createPortal } from "react-dom";
-import { percent } from "./areas";
-import { MarkedText } from "./blocks";
-import type { Block } from "./client";
+import { percent, type Box } from "./areas";
+import type { PagePlace } from "./client";
+import { useComparisonLayout } from "./comparisonpanel";
+import {
+  characterUnder,
+  lightSentences,
+  sentenceAt,
+  sentenceRange,
+  type Match,
+  type Paragraph,
+} from "./comparisontext";
 import { nearestLine, type PageText } from "./pagelines";
-import { measureAgainstFoot, uncovered } from "./scrolling";
-import { SETTING_NAMES } from "./setting";
-import { Sign } from "./signs";
-import { useWords, type Words } from "./words";
+import { HOLD } from "./pageselecting";
+import { scrollerOf, uncovered } from "./scrolling";
 import "./pagecomparison.css";
 
-const CLOSE: Words = { zh: "关闭", en: "Close" };
-const GAP = 8;
-const AREA = ".area[data-block-translated]";
-
-type Check = { number: number; anchor: HTMLElement; pointerY?: number };
 type Comparison = {
-  number?: number;
-  check?: (paragraph: Check) => void;
+  match?: Match;
+  paragraph?: Paragraph;
+  check?: (match: Match) => void;
 };
-
 export const Comparing = createContext<Comparison>({});
 
-// The two pages need not have their paragraphs level. Use the block that owns the
-// printed line, even when the translation runs into another column.
-function paragraphAt(event: PointerEvent, text: PageText): number | undefined {
-  if (event.pointerType === "touch" || event.buttons !== 0 || !(event.target instanceof Element)) {
+type Paragraphs = ReadonlyMap<number, Paragraph>;
+const AREA = ".area[data-block-translated]";
+const DOUBLE_PRESS = 250;
+
+// The pages need not have their paragraphs level. Use the printed line or the
+// translation area's own offset, including on the far side of a column break.
+function matchAt(event: MouseEvent, text: PageText, paragraphs: Paragraphs): Match | undefined {
+  if (!(event.target instanceof Element)) {
     return undefined;
   }
   const page = event.target.closest<HTMLElement>(".page[data-page]");
-  if (page === null) {
+  if (!page) {
     return undefined;
   }
+  const { clientX: x, clientY: y } = event;
   if (page.hasAttribute("data-translated")) {
     const area = event.target.closest<HTMLElement>(AREA);
-    return area === null ? undefined : Number(area.dataset.blockTranslated);
+    const number = Number(area?.dataset.blockTranslated);
+    const paragraph = paragraphs.get(number);
+    if (!area || !paragraph) {
+      return undefined;
+    }
+    const words = area.querySelector<HTMLElement>(".area-text");
+    const start = paragraph.starts.get(area.dataset.piece ?? "");
+    const at = words && characterUnder(words, x, y);
+    const offset = start === undefined || at == null ? undefined : start + at;
+    return { number, sentence: sentenceAt(paragraph, "translation", offset) };
   }
   const rect = page.getBoundingClientRect();
-  const found = nearestLine(
-    text.onPages.get(Number(page.dataset.page)) ?? [],
-    { x: (event.clientX - rect.left) / rect.width, y: (event.clientY - rect.top) / rect.height },
-    rect.height / rect.width,
-  );
-  // Allow the gap between lines, but not a pointer in the margin or over a figure.
-  if (found === undefined || found.depths > 0.5) {
+  const point = { x: (x - rect.left) / rect.width, y: (y - rect.top) / rect.height };
+  const index = Number(page.dataset.page);
+  const found = nearestLine(text.onPages.get(index) ?? [], point, rect.height / rect.width);
+  if (!found || found.depths > 0.5) {
     return undefined;
   }
-  const number = found.line.blockNumber;
-  return page.nextElementSibling?.querySelector(`.area[data-block-translated="${number}"]`)
-    ? number
-    : undefined;
+  const { line } = found;
+  const number = line.blockNumber;
+  const paragraph = paragraphs.get(number);
+  if (!paragraph) {
+    return undefined;
+  }
+  text.read(index);
+  const at = line.whole ? undefined : text.spanAt(line, point).start;
+  return { number, sentence: sentenceAt(paragraph, "source", at) };
+}
+
+function lineBox(box: Box, index: number) {
+  return (
+    <div
+      key={index}
+      aria-hidden
+      style={{
+        left: percent(box.left),
+        top: percent(box.top),
+        width: percent(box.width),
+        height: percent(box.height),
+      }}
+    />
+  );
 }
 
 export function ComparedLines({ text, page }: { text: PageText; page: number }) {
-  const { number } = useContext(Comparing);
-  if (number === undefined) {
+  const { match, paragraph } = useContext(Comparing);
+  if (!match || !paragraph) {
     return null;
   }
+  const { number, sentence } = match;
   const lines = text.ofBlocks.get(number)?.filter((line) => line.place.page === page);
-  return lines?.map(({ place }, i) => (
-    <div
-      key={i}
-      className="compared-line"
-      aria-hidden
-      style={{
-        left: percent(place.left),
-        top: percent(place.top),
-        width: percent(place.width),
-        height: percent(place.height),
-      }}
-    />
-  ));
+  if (!lines?.length) {
+    return null;
+  }
+  // Use one continuous wash per column, including the leading between lines.
+  // Only the sentence itself follows the precise edges of the printed words.
+  const rooms = paragraph.areas.filter((area) => area.page === page);
+  const boxes = sentence && lines.flatMap((line) =>
+    text.coveredBox(line, sentence.source.start, sentence.source.end) ?? [],
+  );
+  return (
+    <>
+      <div className="compared-lines">{rooms.map((area, i) => lineBox(area.box, i))}</div>
+      {boxes?.length ? <div className="compared-sentence">{boxes.map(lineBox)}</div> : null}
+    </>
+  );
 }
 
-// A single open paragraph for the whole viewer. Keeping the comparison here leaves
-// the page drawings and their fitted translations alone as the pointer moves.
+// A page rendered after navigation must also receive the selected sentence.
+// Only the handful of drawn pages have areas, even in a long paper.
+function showTranslation(viewer: HTMLElement, paragraph: Paragraph, match: Match) {
+  const { sentence } = match;
+  if (!sentence) {
+    return;
+  }
+  const ranges = [...viewer.querySelectorAll<HTMLElement>(
+    `.area[data-block-translated="${match.number}"]`,
+  )].flatMap((area) => {
+    const start = paragraph.starts.get(area.dataset.piece ?? "");
+    const words = area.querySelector<HTMLElement>(".area-text");
+    return start === undefined || !words ? [] : sentenceRange(words, sentence.translation, start);
+  });
+  return lightSentences("page-sentence", ranges);
+}
+
+// When the sheet opens make only the scroll needed to clear it. A paragraph
+// reached with Previous or Next might be on a page not drawn yet.
+function reveal(viewer: HTMLElement, text: PageText, match: Match) {
+  const lines = text.ofBlocks.get(match.number);
+  const first = lines?.find((line) => !match.sentence || line.end > match.sentence.source.start);
+  if (!first) {
+    return;
+  }
+  const place = first.place;
+  const pair = viewer.children[place.page];
+  if (!pair) {
+    return;
+  }
+  const page = pair.getBoundingClientRect();
+  const translated = pair.querySelector(`.area[data-block-translated="${match.number}"]`);
+  const rect = translated?.getBoundingClientRect();
+  const last = lines?.filter((line) =>
+    line.place.page === place.page && (!match.sentence || line.start < match.sentence.source.end),
+  ).at(-1) ?? first;
+  const start = rect?.top ?? page.top + place.top * page.height;
+  const end = rect?.bottom ?? page.top + (last.place.top + last.place.height) * page.height;
+  const { top, foot } = uncovered(viewer);
+  const room = foot - top;
+  if (start < top || end > foot) {
+    const space = Math.max(0, room - (end - start));
+    (scrollerOf(viewer) ?? document.scrollingElement)?.scrollBy({
+      top: start - top - space / 2,
+    });
+  }
+}
+
 export function PageComparison({
   viewer,
   text,
-  mode,
+  paragraphs,
+  paired,
+  pointed,
   children,
 }: {
   viewer: RefObject<HTMLDivElement | null>;
   text: PageText;
-  mode: "single" | "paired" | undefined;
+  paragraphs?: Paragraphs;
+  paired: boolean;
+  pointed: PagePlace[];
   children: ReactNode;
 }) {
-  const [hover, setHover] = useState<number>();
-  const [open, setOpen] = useState<Check>();
+  const { publish, focused, original } = useComparisonLayout();
+  const [hover, setHover] = useState<Match>();
+  const [chosen, choose] = useState<Match>();
+  const [request, ask] = useState<object>();
+  const active = paragraphs !== undefined;
+  const order = useMemo(() => [...(paragraphs?.keys() ?? [])], [paragraphs]);
+  const paragraph = chosen && paragraphs?.get(chosen.number);
+  const index = paragraph ? order.indexOf(paragraph.number) : -1;
+  const check = useCallback((match: Match) => {
+    choose(match);
+    ask({});
+  }, []);
+
   useLayoutEffect(() => {
-    setOpen(undefined);
+    choose(undefined);
+    ask(undefined);
+    setHover(undefined);
+  }, [active, pointed, text]);
+
+  useLayoutEffect(() => {
+    if (!active) {
+      publish(undefined);
+      return;
+    }
+    publish({
+      paired,
+      paragraph,
+      index,
+      count: order.length,
+      sentence: chosen?.sentence,
+      request,
+      step(delta) {
+        const number = order[index + delta];
+        if (number !== undefined) {
+          choose({ number });
+        }
+      },
+      select(sentence) {
+        if (paragraph) {
+          choose({ number: paragraph.number, sentence });
+        }
+      },
+    });
+  }, [active, paired, paragraph, index, order, chosen, request, publish]);
+  useLayoutEffect(() => () => publish(undefined), [publish]);
+
+  useLayoutEffect(() => {
+    if (!chosen || !active) {
+      return;
+    }
+    // After the tool has claimed its share of the phone's screen.
+    const frame = requestAnimationFrame(() => {
+      if (viewer.current) {
+        reveal(viewer.current, text, chosen);
+      }
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [chosen, viewer, text, original, active]);
+
+  // Pointer movement changes only transient ink. A press chooses a paragraph.
+  // A hold, selection, drag, pinch or double press belongs to normal reading.
+  useLayoutEffect(() => {
     setHover(undefined);
     const pages = viewer.current;
-    if (pages === null || mode !== "paired") {
+    if (!pages || !paragraphs) {
       return;
     }
-    const move = (event: PointerEvent) => setHover(paragraphAt(event, text));
-    const clear = () => setHover(undefined);
     const own = new AbortController();
     const { signal } = own;
+    let timer: number | undefined;
+    let down: PointerEvent | undefined;
+    const clear = () => setHover(undefined);
+    const cancel = () => {
+      window.clearTimeout(timer);
+      down = undefined;
+      clear();
+    };
+    const move = (event: PointerEvent) => {
+      if (down && Math.hypot(event.clientX - down.clientX, event.clientY - down.clientY) > 8) {
+        down = undefined;
+      }
+      if (!paired || event.pointerType === "touch" || event.buttons !== 0) {
+        return;
+      }
+      const next = matchAt(event, text, paragraphs);
+      setHover((before) =>
+        before?.number === next?.number && before?.sentence === next?.sentence ? before : next,
+      );
+    };
+    const press = (event: MouseEvent) => {
+      const start = down;
+      down = undefined;
+      if (
+        !start ||
+        event.defaultPrevented ||
+        event.detail > 1 ||
+        event.timeStamp - start.timeStamp >= HOLD ||
+        Math.hypot(event.clientX - start.clientX, event.clientY - start.clientY) > 8 ||
+        !(event.target instanceof Element) ||
+        event.target.closest("button, a, .page-link") ||
+        event.target.closest('.flow[role="button"]')
+      ) {
+        return;
+      }
+      const next = matchAt(event, text, paragraphs);
+      if (!next) {
+        return;
+      }
+      timer = window.setTimeout(() => {
+        if (!getSelection()?.isCollapsed) {
+          return;
+        }
+        if (!paired) {
+          check(next);
+        } else if (focused) {
+          choose(next);
+        }
+      }, start.pointerType === "touch" ? 0 : DOUBLE_PRESS);
+    };
+    pages.addEventListener("pointerdown", (event) => {
+      cancel();
+      if (event.isPrimary && event.button === 0) {
+        down = event;
+      }
+    }, { signal });
     pages.addEventListener("pointermove", move, { signal });
     pages.addEventListener("pointerleave", clear, { signal });
-    pages.addEventListener("pointerdown", clear, { signal });
-    document.addEventListener("scroll", clear, { capture: true, signal });
-    window.addEventListener("blur", clear, { signal });
-    return () => own.abort();
-  }, [mode, viewer, text]);
-
-  const close = useCallback(() => setOpen(undefined), []);
-  const comparison = useMemo<Comparison>(() => {
-    if (mode !== "single") {
-      return { number: hover };
-    }
-    return {
-      number: open?.number,
-      check: (paragraph) =>
-        setOpen((before) => (before?.anchor === paragraph.anchor ? undefined : paragraph)),
+    pages.addEventListener("pointercancel", cancel, { signal });
+    pages.addEventListener("click", press, { signal });
+    document.addEventListener("scroll", (event) => {
+      const target = event.target;
+      if (target === document || (target instanceof Element && target.contains(pages))) {
+        cancel();
+      }
+    }, { capture: true, signal });
+    window.addEventListener("blur", cancel, { signal });
+    return () => {
+      window.clearTimeout(timer);
+      own.abort();
     };
-  }, [mode, open, hover]);
-  const block = open === undefined ? undefined : text.blocks[open.number];
-  return (
-    <Comparing value={comparison}>
-      {children}
-      {mode === "single" && open !== undefined && block !== undefined && (
-        <SourceParagraph
-          key={open.number}
-          paragraph={open}
-          block={block}
-          onClose={close}
-        />
-      )}
-    </Comparing>
-  );
-}
+  }, [paragraphs, viewer, text, paired, focused, check]);
 
-// Keep the translation where it is. The original paragraph can be longer than the
-// space it left in the column, so it has its own scroll clear of the reader's tools.
-function SourceParagraph({
-  paragraph: { anchor, pointerY },
-  block,
-  onClose,
-}: {
-  paragraph: Check;
-  block: Block;
-  onClose: () => void;
-}) {
-  const say = useWords();
-  const own = useRef<HTMLDivElement>(null);
+  const match = active ? hover ?? (paired && !focused ? undefined : chosen) : undefined;
+  const comparison = useMemo(
+    () => ({
+      match,
+      paragraph: match && paragraphs?.get(match.number),
+      check: active && !paired ? check : undefined,
+    }),
+    [match, active, paragraphs, paired, check],
+  );
   useLayoutEffect(() => {
-    const card = own.current;
-    const pages = anchor.closest<HTMLElement>(".pages");
-    if (card === null || pages === null) {
-      onClose();
+    const pages = viewer.current;
+    if (!pages || !match?.sentence || (!paired && original)) {
       return;
     }
-    const place = () => {
-      if (!anchor.isConnected || !anchor.checkVisibility()) {
-        onClose();
-        return;
-      }
-      const at = anchor.getBoundingClientRect();
-      const bounds = pages.getBoundingClientRect();
-      const { top, foot } = uncovered(pages);
-      if (at.bottom <= top || at.top >= foot) {
-        onClose();
-        return;
-      }
-      const above = at.top - top;
-      const below = foot - at.bottom;
-      const beside = Math.max(at.left - bounds.left, bounds.right - at.right);
-      const side = beside >= 320;
-      const width = Math.min(460, (side ? beside : bounds.width) - 2 * GAP);
-      // Only share the paragraph's own space if neither end has room for the heading
-      // and a few lines. A long source scrolls inside the card.
-      const minimum = Math.min(150, (foot - top) / 2);
-      const room = side ? foot - top : Math.max(above, below, minimum);
-      const after =
-        !side && Math.max(above, below) < minimum && pointerY !== undefined
-          ? pointerY < (foot + top) / 2
-          : below >= above;
-      card.style.width = `${width}px`;
-      card.style.maxHeight = `${room - 2 * GAP}px`;
-      const left = side
-        ? at.left - bounds.left === beside
-          ? at.left - width - GAP
-          : at.right + GAP
-        : at.left + (at.width - width) / 2;
-      const y = side ? at.top : after ? at.bottom + GAP : at.top - card.offsetHeight - GAP;
-      card.style.left = `${Math.max(bounds.left + GAP, Math.min(left, bounds.right - width - GAP))}px`;
-      card.style.top = `${Math.max(top + GAP, Math.min(y, foot - card.offsetHeight - GAP))}px`;
-    };
-    place();
-    if (anchor.matches(":focus-visible")) {
-      card.focus({ preventScroll: true });
+    const block = paragraphs?.get(match.number);
+    if (!block) {
+      return;
     }
-    const size = new ResizeObserver(place);
-    size.observe(anchor);
-    size.observe(pages);
-    const stop = measureAgainstFoot(place);
+    let remove = showTranslation(pages, block, match);
+    const watcher = new MutationObserver(() => {
+      remove?.();
+      remove = showTranslation(pages, block, match);
+    });
+    watcher.observe(pages, { childList: true, subtree: true, characterData: true });
     return () => {
-      stop();
-      size.disconnect();
+      watcher.disconnect();
+      remove?.();
     };
-  }, [anchor, pointerY, onClose]);
+  }, [viewer, match, paragraphs, original, paired]);
 
-  function close() {
-    anchor.focus({ preventScroll: true });
-    onClose();
-  }
-  useEffect(() => {
-    const ownEvents = new AbortController();
-    const capture = { capture: true, signal: ownEvents.signal };
-    const leave = (event: Event) => {
-      const target = event.target;
-      if (target instanceof Node && !own.current?.contains(target) && !anchor.contains(target)) {
-        onClose();
-      }
-    };
-    document.addEventListener("pointerdown", leave, capture);
-    document.addEventListener("focusin", leave, capture);
-    const scrolled = (event: Event) => {
-      const target = event.target;
-      if (target === document || (target instanceof Element && target.contains(anchor))) {
-        onClose();
-      }
-    };
-    const escape = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        event.stopPropagation();
-        close();
-      }
-    };
-    document.addEventListener("scroll", scrolled, capture);
-    document.addEventListener("keydown", escape, capture);
-    return () => ownEvents.abort();
-  }, [anchor, onClose]);
-  return createPortal(
-    <div
-      className="source-paragraph"
-      role="dialog"
-      aria-label={say(SETTING_NAMES.source)}
-      ref={own}
-      tabIndex={-1}
-    >
-      <div className="source-heading">
-        {say(SETTING_NAMES.source)}
-        <button className="icon" aria-label={say(CLOSE)} onClick={close}>
-          <Sign of="close" />
-        </button>
-      </div>
-      <div dir="auto">
-        <MarkedText text={block.text} marks={"marks" in block ? block.marks : []} />
-      </div>
-    </div>,
-    document.body,
-  );
+  return <Comparing value={comparison}>{children}</Comparing>;
 }

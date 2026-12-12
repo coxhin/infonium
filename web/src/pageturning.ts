@@ -74,7 +74,7 @@ export function usePagesZoom(
   viewer: RefObject<HTMLElement | null>,
   inView: boolean,
   onTurned: ((position: PagePosition) => void) | undefined,
-  layout: "source" | "translated" | "paired",
+  layout: "source" | "translated" | "paired" | "focus",
 ): number {
   const zoom = useZoom("pages");
   const standing = useRef<PagePosition>(undefined);

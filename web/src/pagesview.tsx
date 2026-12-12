@@ -3,6 +3,7 @@ import { layoutOf, placedOf, translatedText, writtenUnspaced, type AreaText } fr
 import { useArrivalPosition } from "./arrival";
 import { sourceLink, type PagePlace, type TranslatedBlock } from "./client";
 import { useWatching } from "./comingin";
+import { paragraphOf, type Paragraph } from "./comparisontext";
 import { NO_MARKING } from "./marking";
 import { PageViewer, type PageMarks } from "./pages";
 import { PageText } from "./pagelines";
@@ -195,6 +196,24 @@ export function PagesView({
       translated,
     };
   }, [pointed, overlays, blocks, translation.blocks]);
+  // Only translated blocks actually drawn on the paper participate in navigation.
+  // Reading order comes from the document, independent of network completion order.
+  const comparison = useMemo(() => {
+    if (setting !== "both" || overlays === undefined) {
+      return undefined;
+    }
+    const paragraphs = new Map<number, Paragraph>();
+    blocks.forEach((block, number) => {
+      const translated = translation.blocks.get(number);
+      if (translated !== undefined) {
+        const paragraph = paragraphOf(number, block, translated, placedKept.get(translated) ?? []);
+        if (paragraph !== undefined) {
+          paragraphs.set(number, paragraph);
+        }
+      }
+    });
+    return paragraphs;
+  }, [setting, overlays, blocks, translation.blocks]);
   const hasTables = blocks.some((block) => block.kind === "table");
   const opening = useArrivalPosition(entry.id);
   return (
@@ -209,7 +228,7 @@ export function PagesView({
           glow={glow}
           inView={onShow}
           overlays={overlays}
-          pairing={setting === "both"}
+          comparison={comparison}
           marks={marks}
           opening={opening}
           onTurned={undefined}

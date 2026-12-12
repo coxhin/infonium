@@ -17,9 +17,11 @@ import {
 } from "react";
 import { percent } from "./areas";
 import type { PagePlace } from "./client";
+import { useComparisonLayout } from "./comparisonpanel";
 import { OPENING_ORIGINAL } from "./commonwords";
 import { whenIdle } from "./idle";
 import { reasonOf, type Loaded } from "./loading";
+import type { Paragraph } from "./comparisontext";
 import { ComparedLines, PageComparison } from "./pagecomparison";
 import type { PageText } from "./pagelines";
 import {
@@ -500,6 +502,7 @@ function Page({
           drawings={drawings}
           under={translated}
         />
+        {near && !translated && <ComparedLines text={text} page={number} />}
         <SelectionLayer drawing={drawing} page={number} under={translated} />
         {failure !== undefined && (
           <p className="status failed">
@@ -542,7 +545,7 @@ function Pages({
   glow,
   inView,
   overlays,
-  pairing,
+  comparison,
   marks,
   opening,
   onTurned,
@@ -554,7 +557,7 @@ function Pages({
   glow: Glow | undefined;
   inView: boolean;
   overlays: Map<number, PageTexts> | undefined;
-  pairing: boolean;
+  comparison: ReadonlyMap<number, Paragraph> | undefined;
   marks: PageMarks;
   opening: PagePosition | undefined;
   onTurned: ((position: PagePosition) => void) | undefined;
@@ -564,13 +567,17 @@ function Pages({
   const viewer = useRef<HTMLDivElement>(null);
   const [drawing] = useState(() => new SelectionDrawing());
   usePageSelecting(viewer, drawing, marks.selecting, inView);
-  useTranslatedGlow(viewer, glow, inView);
+  const { focused, original } = useComparisonLayout();
   // A link that leads to a place of the document turns the pages there, with a way back.
   const goingBack = useGoingBack(viewer);
   useLinkPresses(viewer, goingBack.follow);
   const [wide, setWide] = useState(false);
-  const paired = pairing && wide;
-  const layout = paired ? "paired" : overlays === undefined ? "source" : "translated";
+  const paired = comparison !== undefined && (wide || focused);
+  const pagesShown = comparison !== undefined && !paired && original ? undefined : overlays;
+  useTranslatedGlow(viewer, glow, inView && pagesShown !== undefined);
+  const layout = paired
+    ? focused ? "focus" : "paired"
+    : pagesShown === undefined ? "source" : "translated";
   const zoom = usePagesZoom(viewer, inView, onTurned, layout);
   // Pages made narrower or wider keep their place by how far down which page it is.
   useStandingTold(inView, () => {
@@ -687,10 +694,10 @@ function Pages({
           onPlace={goingBack.follow}
           onLinks={onLinks}
           overlay={
-            overlays === undefined
+            pagesShown === undefined
               ? undefined
               : {
-                  texts: overlays.get(number) ?? NO_TEXTS,
+                  texts: pagesShown.get(number) ?? NO_TEXTS,
                   paired,
                 }
           }
@@ -703,7 +710,9 @@ function Pages({
       <PageComparison
         viewer={viewer}
         text={marks.text}
-        mode={inView && pairing ? (paired ? "paired" : "single") : undefined}
+        paragraphs={inView ? comparison : undefined}
+        paired={paired}
+        pointed={pointed}
       >
         {pages}
       </PageComparison>
@@ -727,7 +736,7 @@ export const PageViewer = memo(function PageViewer({
   glow,
   inView,
   overlays,
-  pairing,
+  comparison,
   marks,
   opening,
   onTurned,
@@ -740,7 +749,7 @@ export const PageViewer = memo(function PageViewer({
   glow: Glow | undefined;
   inView: boolean;
   overlays: Map<number, PageTexts> | undefined;
-  pairing: boolean;
+  comparison: ReadonlyMap<number, Paragraph> | undefined;
   marks: PageMarks;
   opening: PagePosition | undefined;
   onTurned: ((position: PagePosition) => void) | undefined;
@@ -765,7 +774,7 @@ export const PageViewer = memo(function PageViewer({
           glow={glow}
           inView={inView}
           overlays={overlays}
-          pairing={pairing}
+          comparison={comparison}
           marks={marks}
           opening={opening}
           onTurned={onTurned}

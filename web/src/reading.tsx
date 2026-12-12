@@ -11,6 +11,7 @@ import { BLOCK_ATTRIBUTE } from "./blocks";
 import { sourceLink, type ItemDocument, type ItemEntry, type PagePlace, type TimePlace } from "./client";
 import { CitedBy } from "./citedby";
 import type { Pointer } from "./citing";
+import { FocusControl } from "./comparisonpanel";
 import { DisplayControl } from "./display";
 import { markedOf, openHighlight, useHighlights, useOpenedHighlight } from "./highlights";
 import { useItemHead } from "./markcontrols";
@@ -370,6 +371,7 @@ export function ReadItem({
                 </>
               )}
             </DisplayControl>
+            {shown?.name === "pages" && setting === "both" && <FocusControl />}
             {head.controls}
           </>
         }

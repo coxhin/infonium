@@ -150,7 +150,7 @@
     position: absolute;
   }
 
-  /* The same three tabs travel from the centre of the foot into the open sheet. Only
+  /* The same tabs travel from the centre of the foot into the open sheet. Only
      their thumb moves when changing tools. Neither the article nor its tools scale. */
   .side[data-reader-tools][data-sheet] {
     --sheet-bar: var(--reader-tools-bar);
@@ -261,6 +261,18 @@
     height: 0.15625rem;
     background: var(--ink-3);
     border-radius: 50%;
+  }
+
+  .side[data-reader-tools][data-comparison] .tabs {
+    width: 13rem;
+  }
+
+  .side[data-reader-tools][data-comparison][data-sheet="collapsed"]:not([data-dragging]) .tabs {
+    --names-width: 12rem;
+  }
+
+  .side[data-reader-tools][data-comparison] .tabs:lang(en) {
+    font-size: var(--fs-s);
   }
 
   .side[data-reader-tools] .citation:not(.asking) {

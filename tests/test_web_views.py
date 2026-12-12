@@ -18,6 +18,7 @@ from tests.pdf_engine_standin import PDF_DATA
 from tests.service import OVERVIEW, App, digest_reply, stand
 from tests.test_arrival import ARRIVAL, arrived_entry, held_until
 from tests.test_arrival import PDF as ARRIVING_PDF
+from tests.test_web_sheets import box, drag, settled
 from tests.translation_standin import kept, long_paragraphs, translated_whole, translating
 
 # The views of an item in a browser (docs/reference.md, "What it reads"): the app, built as it is
@@ -653,7 +654,7 @@ def choose_pdf_language(page: Page, mode: str, phone: bool) -> None:
         page.touchscreen.tap(30, 80)
         expect(dialog).to_be_hidden()
     else:
-        button = page.get_by_role("button", name=mode, exact=True)
+        button = page.locator(".reading-head").get_by_role("button", name=mode, exact=True)
         box = button.bounding_box()
         assert box is not None
         page.mouse.click(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
@@ -661,6 +662,8 @@ def choose_pdf_language(page: Page, mode: str, phone: bool) -> None:
 
 
 def checks_one_paragraph(page: Page, base: str, item: str, phone: bool) -> None:
+    requests: list[str] = []
+    page.on("request", lambda r: requests.append(r.url) if r.method == "POST" else None)
     page.goto(f"{base}/#/items/{item}")
     pair = page.locator(".page-pair").nth(2)
     pair.wait_for()
@@ -681,80 +684,141 @@ def checks_one_paragraph(page: Page, base: str, item: str, phone: bool) -> None:
     target = pair.locator(f'[data-block-translated="{MIDDLE}"]').first
     target.wait_for()
     page.wait_for_timeout(SETTLE_MILLISECONDS)
-    before = target.bounding_box()
-    assert before is not None
-    paragraph = page.get_by_role("dialog", name="原文", exact=True)
+    before = box(target)
+    panel = page.locator("#side-panel-comparison")
+    side = page.locator("aside.side")
     expect(target).to_contain_text("铁路公司")
+    requests.clear()
     if phone:
         target.tap()
+        settled(page, "half")
     else:
         target.click()
-    expect(paragraph).to_contain_text(MIDDLE_SOURCE)
-    expect(paragraph).not_to_contain_text("carriages smelled")
-    expect(paragraph).not_to_contain_text("national railway")
+    expect(panel).to_be_visible()
+    expect(panel).to_contain_text(MIDDLE_SOURCE)
+    expect(panel).to_contain_text("铁路公司")
+    expect(panel).not_to_contain_text("carriages smelled")
+    expect(panel).not_to_contain_text("national railway")
+    expect(target).to_have_attribute("data-compared", "")
     for number in (25, 26, 27):
         expect(pair.locator(f'[data-block-translated="{number}"]').first).to_be_visible()
-    assert target.bounding_box() == before
-    card = paragraph.bounding_box()
-    assert card is not None and card["y"] >= 0
-    assert (
-        card["y"] + card["height"] <= before["y"]
-        or card["y"] >= before["y"] + before["height"]
-        or card["x"] + card["width"] <= before["x"]
-        or card["x"] >= before["x"] + before["width"]
-    )
     if phone:
-        target.tap()
+        assert box(target)["y"] + before["height"] <= box(side)["y"] + SAME
+        drag(page, box(side.locator(".sheet-grip"))["y"] + 8, 20)
+        settled(page, "full")
     else:
-        page.keyboard.press("Escape")
-        expect(target).to_be_focused()
-        target.press("Enter")
-        expect(paragraph).to_be_visible()
-        paragraph.get_by_role("button", name="关闭").click()
-    expect(paragraph).to_be_hidden()
-    assert target.bounding_box() == before
+        assert box(target) == before
+
+    # One English sentence was translated as three. A press in the middle
+    # Chinese sentence must recover the full group in both directions.
+    last = panel.locator(".paragraph-text section:last-child > div")
+    position = last.evaluate("""element => {
+        const text = element.firstChild;
+        const at = text.data.indexOf("机场");
+        const range = document.createRange();
+        range.setStart(text, at);
+        range.setEnd(text, at + 1);
+        const rect = range.getBoundingClientRect();
+        return [rect.x + rect.width / 2, rect.y + rect.height / 2];
+    }""")
+    page.mouse.click(*position)
+    marked = page.evaluate("() => [...CSS.highlights.get('panel-sentence')].map(String)")
+    assert len(marked) == 2 and marked[0].startswith("Fuel prices")
+    assert marked[1].startswith("燃料价格") and marked[1].endswith("碳排放。")
+    panel.get_by_role("button", name="下一段").click()
+    expect(panel).to_contain_text("national railway")
+    panel.get_by_role("button", name="上一段").click()
+    expect(panel).to_contain_text(MIDDLE_SOURCE)
+    panel.get_by_role("button", name="原文", exact=True).click()
+    source = pair.locator(".page:not([hidden])").first
+    expect(target).to_have_count(0)
+    line = source.locator(".compared-lines > div").first
+    expect(line).to_be_visible()
     if phone:
-        # On a phone the translation status line above the PDF comes and goes.
-        # Check the page on screen, since scrollTop changes by the height of the line.
-        position = pair.bounding_box()
-        assert position is not None and reader_top(page) > 0
+        drag(page, box(side.locator(".sheet-grip"))["y"] + 8, 840)
+        settled(page, "collapsed")
+        # WebKit may send a click after a touch hold. That press belongs to
+        # the note toolbar and must leave the comparison sheet closed.
+        hold_for_note(page, source, line)
+        settled(page, "collapsed")
+        page.touchscreen.tap(25, 88)
+        expect(page.locator(".selection-actions")).to_be_hidden()
+        point = box(line)
+        page.touchscreen.tap(point["x"] + point["width"] / 2, point["y"] + point["height"] / 2)
+        settled(page, "half")
+        expect(panel).to_contain_text(MIDDLE_SOURCE)
+        panel.get_by_role("button", name="译文", exact=True).tap()
+        expect(target).to_be_visible()
+        side.get_by_role("tab", name="对照").tap()
+        settled(page, "collapsed")
+        position = box(pair)
         for mode in ("译文", "原文", "对照"):
             choose_pdf_language(page, mode, True)
-            current = pair.bounding_box()
-            assert current is not None and same(current["y"], position["y"]), mode
-        expect(paragraph).to_be_hidden()
+            assert same(box(pair)["y"], position["y"]), mode
+        assert not requests
         return
 
-    # A double click selects the words. Its first press must not open a card.
+    panel.get_by_role("button", name="译文", exact=True).click()
+    target.press("Enter")
+    expect(panel).to_contain_text(MIDDLE_SOURCE)
+    page.get_by_role("button", name="专注阅读").click()
+    expect(side).to_be_hidden()
+    expect(pair.locator(".page:not([hidden])")).to_have_count(2)
+    page.wait_for_timeout(SETTLE_MILLISECONDS)
+    assert box(pair)["y"] < 450 < box(pair)["y"] + box(pair)["height"]
+    page.get_by_role("button", name="退出专注").click()
+    expect(panel).to_be_visible()
+    expect(panel).to_contain_text(MIDDLE_SOURCE)
+    side.get_by_role("tab", name="笔记", exact=True).click()
     target.dblclick()
     page.wait_for_timeout(SETTLE_MILLISECONDS)
-    expect(paragraph).to_be_hidden()
+    expect(panel).to_be_hidden()
+    expect(page.locator(".selection-actions")).to_be_visible()
     page.evaluate("getSelection().removeAllRanges()")
     page.set_viewport_size({"width": 2200, "height": 950})
     page.wait_for_timeout(SETTLE_MILLISECONDS)
     pair.evaluate("(pair) => pair.scrollIntoView({block: 'center'})")
-    source = pair.locator(".page").first
     expect(source).to_be_visible()
-    target.hover()
-    lines = source.locator(".compared-line")
-    expect(lines.first).to_be_visible()
+    target.hover(position={"x": 10, "y": 8})
+    expect(line).to_be_visible()
     expect(target).to_have_attribute("data-compared", "")
     expect(pair.locator("[data-compared]")).to_have_count(1)
-    line = lines.first.bounding_box()
-    assert line is not None
+    lit = source.locator(".compared-sentence > div")
+    expect(lit.first).to_be_visible()
+    wash = source.locator(".compared-lines > div")
+    expect(wash).to_have_count(1)
+    assert box(lit.last)["y"] < box(wash)["y"] + box(wash)["height"] / 2
+    words = "() => [...(CSS.highlights.get('page-sentence') || [])].map(String).join('')"
+    assert "铁路公司" in page.evaluate(words)
+    point = box(lit.first)
     page.mouse.move(5, 5)
-    expect(lines).to_have_count(0)
-    page.mouse.move(line["x"] + line["width"] / 2, line["y"] + line["height"] / 2)
+    expect(line).to_have_count(0)
+    page.mouse.move(point["x"] + point["width"] / 2, point["y"] + point["height"] / 2)
     expect(target).to_have_attribute("data-compared", "")
-    expect(lines.first).to_be_visible()
+    expect(lit.first).to_be_visible()
+    assert "铁路公司" in page.evaluate(words)
     page.mouse.move(5, 5)
     expect(pair.locator("[data-compared]")).to_have_count(0)
-
-    # Going to a single page and back should change the paper size about the same place.
+    assert not page.evaluate(words)
     for mode in ("译文", "对照"):
         choose_pdf_language(page, mode, False)
-        place = pair.bounding_box()
-        assert place is not None and place["y"] < 150 < place["y"] + place["height"]
+        place = box(pair)
+        assert place["y"] < 150 < place["y"] + place["height"]
+    assert not requests
+
+
+def hold_for_note(page: Page, source: Locator, line: Locator) -> None:
+    point = box(line)
+    x, y = point["x"] + point["width"] / 2, point["y"] + point["height"] / 2
+    press = {"pointerType": "touch", "isPrimary": True, "clientX": x, "clientY": y}
+    canvas = source.locator("canvas")
+    canvas.dispatch_event("pointerdown", press)
+    toolbar = page.locator(".selection-actions")
+    expect(toolbar.get_by_role("button", name="批注")).to_be_visible()
+    canvas.dispatch_event("pointerup", press)
+    canvas.dispatch_event("click", press)
+    page.wait_for_timeout(350)
+    expect(toolbar).to_be_visible()
 
 
 @pytest.mark.chrome

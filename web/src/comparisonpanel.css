@@ -1,0 +1,139 @@
+/* One tool for both layouts. Only the text scrolls, leaving the page choice
+   and paragraph navigation in reach even with the phone sheet at half height. */
+.paragraph-panel {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  padding-inline: var(--pad);
+}
+
+.paragraph-head,
+.paragraph-steps {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 0.625rem;
+  min-height: var(--bar-h);
+  color: var(--ink-2);
+  font-size: var(--fs-s);
+  font-variant-numeric: tabular-nums;
+}
+
+.paragraph-head {
+  margin-block: 0.375rem;
+}
+
+.paragraph-head > span:last-child {
+  margin-left: auto;
+}
+
+.paragraph-steps {
+  justify-content: space-between;
+  margin-top: auto;
+  border-top: 1px solid var(--line);
+}
+
+.paragraph-steps button {
+  min-height: var(--bar-h);
+  font-size: var(--fs-ui);
+}
+
+.paragraph-text {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  font-size: var(--fs-read-phone);
+  line-height: var(--lh-read);
+  scrollbar-width: thin;
+}
+
+.paragraph-text section {
+  padding: 0.75rem 0.125rem 1rem;
+}
+
+.paragraph-text section:first-child > div {
+  font-family: var(--font-brand);
+  font-size: 1.125em;
+  line-height: 1.5;
+}
+
+.paragraph-text section + section {
+  border-top: 1px solid var(--line);
+}
+
+.paragraph-text h3 {
+  margin: 0 0 0.375rem;
+  font-size: var(--fs-s);
+  color: var(--accent-ink);
+  font-weight: 500;
+}
+
+.paragraph-text ::highlight(panel-sentence) {
+  background-color: color-mix(in srgb, var(--accent) 19%, transparent);
+}
+
+@media (max-width: 64rem) {
+  .side[data-sheet="half"] .paragraph-head {
+    min-height: var(--ctl-h);
+    margin-block: 0.5rem 0;
+  }
+
+  .side[data-sheet="half"] .paragraph-text {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    line-height: 1.5;
+  }
+
+  .side[data-sheet="half"] .paragraph-text section {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 auto;
+    min-height: 0;
+    padding-block: 0.5rem;
+  }
+
+  .side[data-sheet="half"] .paragraph-text section > div {
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+  }
+
+  .side[data-sheet="half"] .paragraph-text h3 {
+    margin-bottom: 0.125rem;
+  }
+
+  .side[data-sheet="half"] .paragraph-text section:first-child > div {
+    font-size: 1.025em;
+  }
+}
+
+@media (width > 64rem) {
+  .reading-bar > .comparison-focus {
+    flex: none;
+    padding-inline: 0.5rem;
+    min-height: var(--ctl-h);
+    border-radius: var(--r-ctl);
+    color: var(--accent-ink);
+  }
+
+  .reading-bar > .comparison-focus[aria-pressed="true"] {
+    background: var(--accent-tint);
+  }
+
+  .reading-bar > .paragraph-steps {
+    gap: 1.25rem;
+    border: 0;
+    margin: 0 auto;
+  }
+
+  .app > .space[data-space="read"] > main:has(.comparison-focus[aria-pressed="true"]) {
+    grid-column: 1 / -1;
+  }
+
+  .app:has(.space[data-shown="true"] .comparison-focus[aria-pressed="true"]) > :is(.sidebar, .sidebar-place),
+  .space[data-shown="true"]:has(.comparison-focus[aria-pressed="true"]) > :is(.library, .side),
+  .reading-bar:has(.comparison-focus[aria-pressed="true"]) > .side-fold {
+    display: none;
+  }
+}

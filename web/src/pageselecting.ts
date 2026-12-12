@@ -17,7 +17,7 @@ import { SELECTION_ACTIONS_CLASS } from "./selectionactions";
 const STILL_MOUSE = 4;
 const STILL_FINGER = 8;
 // A finger held this long on a line, in milliseconds, selects its block.
-const HOLD = 450;
+export const HOLD = 450;
 // A pointer within this many pixels of the edge of the view scrolls it, faster the nearer it
 // is, up to this many pixels a frame.
 const SCROLL_EDGE = 48;
@@ -510,6 +510,7 @@ export function usePageSelecting(
       }
       const chosen = lastBegun(under);
       if (chosen !== undefined) {
+        dragged = true;
         marking.onPress(chosen.id);
       }
     }
@@ -522,6 +523,8 @@ export function usePageSelecting(
         return;
       }
       held.held = true;
+      // Some touch browsers also send a click after a held selection.
+      dragged = true;
       const whole = marking.text.wholeBlock(held.spot.span.blockNumber);
       draw(whole, whole);
       handOverDrawn(held.spot.page);

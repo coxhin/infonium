@@ -38,12 +38,12 @@ const REVEALING: Words = {
 export const Arriving = createContext<(blockNumber: number) => boolean>(() => false);
 
 // A drag that selects words ends in a click too, and a double press begins with one.
-function useSinglePress(act: (anchor: HTMLElement, pointerY: number) => void) {
+function useSinglePress(act: () => void) {
   const turning = useRef<number>(undefined);
   useEffect(() => () => window.clearTimeout(turning.current), []);
   return (event: MouseEvent<HTMLElement>) => {
     event.stopPropagation();
-    const { currentTarget: anchor, clientY } = event;
+    const anchor = event.currentTarget;
     window.clearTimeout(turning.current);
     if (event.detail > 1) {
       return;
@@ -56,7 +56,7 @@ function useSinglePress(act: (anchor: HTMLElement, pointerY: number) => void) {
         selection.containsNode(anchor, true) &&
         selection.toString().trim() !== "";
       if (!selects && anchor.isConnected && anchor.matches('[role="button"]')) {
-        act(anchor, clientY);
+        act();
       }
     }, DOUBLE_PRESS);
   };
@@ -92,11 +92,8 @@ function TranslatedArea({
   drawing: SelectionDrawing;
 }) {
   const say = useWords();
-  const { check, number } = useContext(Comparing);
-  const compared = number === text.blockNumber;
-  const pressed = useSinglePress((anchor, pointerY) =>
-    check?.({ number: text.blockNumber, anchor, pointerY }),
-  );
+  const { check, match } = useContext(Comparing);
+  const compared = match?.number === text.blockNumber;
   const selected = useSelectedBlock(drawing, text.blockNumber);
   const arrives = useContext(Arriving);
   const arriving = useComingIn(TRANSLATION_ARRIVING);
@@ -132,21 +129,21 @@ function TranslatedArea({
       data-mark={marked}
       style={style}
       data-block-translated={text.blockNumber}
+      data-piece={text.key}
       data-kind={text.kind}
       data-compared={compared ? "" : undefined}
       role={check ? "button" : undefined}
       tabIndex={check ? 0 : undefined}
       title={check ? say(REVEALING) : undefined}
-      aria-expanded={check ? compared : undefined}
-      aria-haspopup={check ? "dialog" : undefined}
-      onClick={check ? pressed : undefined}
+      aria-current={check && compared ? "true" : undefined}
+      aria-controls={check ? "side-panel-comparison" : undefined}
       onKeyDown={
         check
           ? (event) => {
               if (event.key === "Enter" || event.key === " ") {
                 event.stopPropagation();
                 event.preventDefault();
-                check({ number: text.blockNumber, anchor: event.currentTarget });
+                check({ number: text.blockNumber });
               }
             }
           : undefined
@@ -155,7 +152,7 @@ function TranslatedArea({
       data-cited={cited ? "" : undefined}
     >
       {text.marker !== undefined && <span className="marker">{text.marker}</span>}
-      <MarkedText text={piece.text} marks={piece.marks} />
+      <span className="area-text"><MarkedText text={piece.text} marks={piece.marks} /></span>
     </div>
   );
 }

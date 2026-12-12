@@ -138,7 +138,11 @@ const SHARE_WEIGHT = 400;
 // them in their order (Gale and Church's), where a pairing costs as much as its sentences' shares
 // of their texts differ, and more as it is rarer. The result gives, for each source sentence,
 // the translation sentences that stand for it with the others of its pairing.
-function paired(source: Stretch[], translation: Stretch[]): [number, number][] {
+function paired(
+  source: Stretch[],
+  translation: Stretch[],
+  beads = BEADS,
+): [number, number][] {
   const sourceTotal = source.reduce((sum, sentence) => sum + lengthOf(sentence), 0) || 1;
   const translationTotal = translation.reduce((sum, sentence) => sum + lengthOf(sentence), 0) || 1;
   const rows = source.length + 1;
@@ -152,7 +156,7 @@ function paired(source: Stretch[], translation: Stretch[]): [number, number][] {
       if (here === Infinity) {
         continue;
       }
-      BEADS.forEach((bead, way) => {
+      beads.forEach((bead, way) => {
         const toI = i + bead.source;
         const toJ = j + bead.translation;
         if (toI >= rows || toJ >= columns) {
@@ -178,7 +182,7 @@ function paired(source: Stretch[], translation: Stretch[]): [number, number][] {
   let j = translation.length;
   while (i > 0 || j > 0) {
     const way = ways[i * columns + j] ?? -1;
-    const bead = BEADS[way];
+    const bead = beads[way];
     if (bead === undefined) {
       break;
     }
@@ -240,4 +244,53 @@ export function sourceStretch(source: string, translation: string, stretch: Stre
   const first = covered[0];
   const last = covered.at(-1);
   return first === undefined || last === undefined ? whole : { start: first.start, end: last.end };
+}
+
+// Hovering over either language should light exactly the same pair. Keep joined or
+// split sentences together. Where a sentence has no partner, or a passage is too long
+// to align interactively, the reader can still compare the whole paragraph.
+export type SentencePair = { source: Stretch; translation: Stretch };
+
+// A long sentence can become three short ones, especially a list of clauses.
+// Permit that for browsing without changing the established citation anchors.
+const COMPARISON_BEADS = [
+  ...BEADS,
+  { source: 1, translation: 3, cost: 4.6 },
+  { source: 3, translation: 1, cost: 4.6 },
+];
+
+export function sentencePairs(source: string, translation: string): SentencePair[] {
+  const left = sentencesOf(source);
+  const right = sentencesOf(translation);
+  if (left.length === 0 || right.length === 0 || left.length * right.length > 10000) {
+    return [];
+  }
+  const matches =
+    left.length === right.length
+      ? left.map((_, index): [number, number] => [index, index])
+      : paired(left, right, COMPARISON_BEADS);
+  const result: SentencePair[] = [];
+  matches.forEach(([first, last], index) => {
+    const sentence = left[index];
+    const start = right[first]?.start;
+    const end = right[last]?.end;
+    if (sentence === undefined || start === undefined || end === undefined || first > last) {
+      return;
+    }
+    const previous = result.at(-1);
+    if (previous?.translation.start === start) {
+      previous.source.end = sentence.end;
+    } else {
+      result.push({ source: { ...sentence }, translation: { start, end } });
+    }
+  });
+  // A large disparity in the share of the paragraph is a poor basis for
+  // pointing at exact words, even when the sentence counts happen to agree.
+  const sourceLength = [...source].length;
+  const targetLength = [...translation].length;
+  return result.filter((pair) => {
+    const a = lengthOf(pair.source) / sourceLength;
+    const b = lengthOf(pair.translation) / targetLength;
+    return Math.max(a, b) <= 2.5 * Math.min(a, b);
+  });
 }
