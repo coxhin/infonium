@@ -77,6 +77,7 @@ from infonium.library import (
     is_underway,
     item_identity,
     item_with,
+    missing_item,
     reading_arrived,
     reading_begun,
     reading_failed,
@@ -505,27 +506,44 @@ class Intake:
         )
 
     def begin_again(self, owner: str, item_id: str) -> Item:
-        # A link is fetched again. An upload is read again from the file kept beside the
-        # document the item holds, under its name: for a recording, the sound that was kept.
-        with self.store.library(owner) as library:
+        # Reading again can only change an existing item. Take the same turn as deletion
+        # before looking it up, and never go through the path that admits a new item.
+        with self.turn, self.store.write_transaction(owner) as transaction:
+            library = Library(transaction)
             item = library.item(item_id)
-            kept = (
-                [library.kept_source(item_id)]
-                if isinstance(item.origin, Upload) and isinstance(item.reading, Read)
-                else []
-            )
-        if is_underway(item.reading):
-            return item
-        match item.origin:
-            case Link() | Subscribed():
-                return self.begin_address(owner, item.origin)
-            case Upload(name=name) if not kept:
-                # The file of an upload is kept only beside a document read from it.
-                raise NothingToReadAgain(NOTHING_KEPT.format(name=name))
-            case Upload():
-                with self.store.snapshot(kept[0].snapshot).open("rb") as content:
-                    arrived = self.store.staged(content)
-                return self.begin_waiting(owner, item_id, item.origin, arrived)
+            if is_underway(item.reading):
+                return item
+            started = item_with(item, reading_started(item.reading))
+            if isinstance(item.origin, Upload):
+                if not isinstance(item.reading, Read):
+                    raise NothingToReadAgain(NOTHING_KEPT.format(name=item.origin.name))
+                kept = library.kept_source(item_id)
+                content = self.store.snapshot(kept.snapshot).open("rb")
+            else:
+                library.keep_item(started)
+                content = None
+
+        if content is not None:
+            # The open file survives deletion. Make the copy outside the turn, then check
+            # that it still belongs to this upload, even if the same bytes arrived again.
+            with content:
+                arrived = self.store.staged(content)
+            try:
+                with self.turn, self.store.write_transaction(owner) as transaction:
+                    library = Library(transaction)
+                    current = library.item(item_id)
+                    if current.added != item.added:
+                        raise missing_item(item_id)
+                    if is_underway(current.reading):
+                        return current
+                    if current != item or library.kept_source(item_id) != kept:
+                        raise missing_item(item_id)
+                    arrived.replace(self.store.upload(item_id))
+                    library.keep_item(started)
+            finally:
+                arrived.unlink(missing_ok=True)
+        self.read_in_background(owner, item_id)
+        return started
 
     def begin_waiting(self, owner: str, item_id: str, origin: Upload, arrived: Path) -> Item:
         # A reading of a file that has arrived; where one of the item is under way already, that
