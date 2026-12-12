@@ -15,7 +15,7 @@ from tests.built_app import app_and_service, built_into, listening
 from tests.model_standin import Asked, Reply
 from tests.notebook import marked_view, passage
 from tests.pdf_engine_standin import PDF_DATA
-from tests.service import App, digest_reply, stand
+from tests.service import OVERVIEW, App, digest_reply, stand
 from tests.test_arrival import ARRIVAL, arrived_entry, held_until
 from tests.test_arrival import PDF as ARRIVING_PDF
 from tests.translation_standin import kept, long_paragraphs, translated_whole, translating
@@ -618,3 +618,163 @@ def test_switching_pdf_works_points_to_the_original_page(
             page.locator("main .page:not([hidden])[data-page='0'] .page-box").first.wait_for()
         finally:
             browser.close()
+
+
+# These three paragraphs share the left column on page three. The last continues on the right.
+MIDDLE = 26
+MIDDLE_SOURCE = "operators across the continent closed more than a dozen overnight routes"
+
+
+@pytest.fixture
+def bilingual_pdf(app: App, standin_pdf_engine: Callable[..., Path]) -> str:
+    item = read_pdf(app, standin_pdf_engine)
+    app.model.reset(
+        translating(
+            lambda part: (
+                "欧洲各地的铁路公司在十年间停运了十几条夜车线路。"
+                "廉价航班让夜车显得过时。谁也想不出什么理由去更换老旧的车厢。"
+                "后来这笔账变了。燃料价格上涨。机场日益拥挤。"
+                "新一代旅客像计算旅费一样仔细计算起行程的碳排放。"
+                if MIDDLE_SOURCE in part.text
+                else "夜车回来了。" * max(1, len(part.text) // 24)
+            )
+        )
+    )
+    translated_whole(app, item)
+    digest = app.client.post(f"/api/items/{item}/digest", json=OVERVIEW)
+    assert digest.status_code == 200, digest.text
+    return item
+
+
+def choose_pdf_language(page: Page, mode: str, phone: bool) -> None:
+    if phone:
+        dialog = open_phone_display(page, page.touchscreen.tap)
+        dialog.get_by_role("button", name=mode, exact=True).tap()
+        page.touchscreen.tap(30, 80)
+        expect(dialog).to_be_hidden()
+    else:
+        button = page.get_by_role("button", name=mode, exact=True)
+        box = button.bounding_box()
+        assert box is not None
+        page.mouse.click(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+    page.wait_for_timeout(SETTLE_MILLISECONDS)
+
+
+def checks_one_paragraph(page: Page, base: str, item: str, phone: bool) -> None:
+    page.goto(f"{base}/#/items/{item}")
+    pair = page.locator(".page-pair").nth(2)
+    pair.wait_for()
+    if phone:
+        page.locator("aside.side").get_by_role("tab", name="摘要", exact=True).tap()
+        page.locator(".digest .citation").first.tap()
+        page.locator('.page[data-page="2"] .page-box').first.wait_for(state="attached")
+        page.wait_for_timeout(SETTLE_MILLISECONDS)
+        assert reader_top(page) > 500
+        page.evaluate(SCROLL_READER, 0)
+        page.wait_for_timeout(SETTLE_MILLISECONDS)
+    choose_pdf_language(page, "对照", phone)
+    if phone:
+        assert reader_top(page) <= SAME, "对照 returned to an old citation"
+        page.locator("aside.side").get_by_role("tab", name="摘要", exact=True).tap()
+        page.wait_for_timeout(SETTLE_MILLISECONDS)
+    pair.evaluate("(pair) => pair.scrollIntoView({block: 'center'})")
+    target = pair.locator(f'[data-block-translated="{MIDDLE}"]').first
+    target.wait_for()
+    page.wait_for_timeout(SETTLE_MILLISECONDS)
+    before = target.bounding_box()
+    assert before is not None
+    paragraph = page.get_by_role("dialog", name="原文", exact=True)
+    expect(target).to_contain_text("铁路公司")
+    if phone:
+        target.tap()
+    else:
+        target.click()
+    expect(paragraph).to_contain_text(MIDDLE_SOURCE)
+    expect(paragraph).not_to_contain_text("carriages smelled")
+    expect(paragraph).not_to_contain_text("national railway")
+    for number in (25, 26, 27):
+        expect(pair.locator(f'[data-block-translated="{number}"]').first).to_be_visible()
+    assert target.bounding_box() == before
+    card = paragraph.bounding_box()
+    assert card is not None and card["y"] >= 0
+    assert (
+        card["y"] + card["height"] <= before["y"]
+        or card["y"] >= before["y"] + before["height"]
+        or card["x"] + card["width"] <= before["x"]
+        or card["x"] >= before["x"] + before["width"]
+    )
+    if phone:
+        target.tap()
+    else:
+        page.keyboard.press("Escape")
+        expect(target).to_be_focused()
+        target.press("Enter")
+        expect(paragraph).to_be_visible()
+        paragraph.get_by_role("button", name="关闭").click()
+    expect(paragraph).to_be_hidden()
+    assert target.bounding_box() == before
+    if phone:
+        # On a phone the translation status line above the PDF comes and goes.
+        # Check the page on screen, since scrollTop changes by the height of the line.
+        position = pair.bounding_box()
+        assert position is not None and reader_top(page) > 0
+        for mode in ("译文", "原文", "对照"):
+            choose_pdf_language(page, mode, True)
+            current = pair.bounding_box()
+            assert current is not None and same(current["y"], position["y"]), mode
+        expect(paragraph).to_be_hidden()
+        return
+
+    # A double click selects the words. Its first press must not open a card.
+    target.dblclick()
+    page.wait_for_timeout(SETTLE_MILLISECONDS)
+    expect(paragraph).to_be_hidden()
+    page.evaluate("getSelection().removeAllRanges()")
+    page.set_viewport_size({"width": 2200, "height": 950})
+    page.wait_for_timeout(SETTLE_MILLISECONDS)
+    pair.evaluate("(pair) => pair.scrollIntoView({block: 'center'})")
+    source = pair.locator(".page").first
+    expect(source).to_be_visible()
+    target.hover()
+    lines = source.locator(".compared-line")
+    expect(lines.first).to_be_visible()
+    expect(target).to_have_attribute("data-compared", "")
+    expect(pair.locator("[data-compared]")).to_have_count(1)
+    line = lines.first.bounding_box()
+    assert line is not None
+    page.mouse.move(5, 5)
+    expect(lines).to_have_count(0)
+    page.mouse.move(line["x"] + line["width"] / 2, line["y"] + line["height"] / 2)
+    expect(target).to_have_attribute("data-compared", "")
+    expect(lines.first).to_be_visible()
+    page.mouse.move(5, 5)
+    expect(pair.locator("[data-compared]")).to_have_count(0)
+
+    # Going to a single page and back should change the paper size about the same place.
+    for mode in ("译文", "对照"):
+        choose_pdf_language(page, mode, False)
+        place = pair.bounding_box()
+        assert place is not None and place["y"] < 150 < place["y"] + place["height"]
+
+
+@pytest.mark.chrome
+@pytest.mark.enable_socket
+def test_pdf_comparison_follows_one_paragraph_in_chrome(
+    built: Path, chrome: Path, bilingual_pdf: str
+) -> None:
+    with listening(app_and_service(built), APP_PORT) as base, sync_playwright() as playwright:
+        browser = playwright.chromium.launch(executable_path=chrome, chromium_sandbox=True)
+        try:
+            checks_one_paragraph(browser.new_page(viewport=WINDOW), base, bilingual_pdf, False)
+        finally:
+            browser.close()
+
+
+@pytest.mark.webkit
+@pytest.mark.enable_socket
+def test_pdf_comparison_checks_one_paragraph_without_returning_to_a_citation(
+    built: Path, webkit: Browser, bilingual_pdf: str
+) -> None:
+    with listening(app_and_service(built), APP_PORT) as base:
+        phone = webkit.new_page(viewport=PHONE, is_mobile=True, has_touch=True)
+        checks_one_paragraph(phone, base, bilingual_pdf, True)

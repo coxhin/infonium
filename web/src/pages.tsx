@@ -20,6 +20,7 @@ import type { PagePlace } from "./client";
 import { OPENING_ORIGINAL } from "./commonwords";
 import { whenIdle } from "./idle";
 import { reasonOf, type Loaded } from "./loading";
+import { ComparedLines, PageComparison } from "./pagecomparison";
 import type { PageText } from "./pagelines";
 import {
   MarksLayer,
@@ -170,9 +171,9 @@ function useFile(source: string): Loaded<PDFDocumentProxy> {
   return file;
 }
 
-// How a page's translation is shown: over the page alone, over the page and the source beside
-// it, or over the page with each flow letting the source through when pressed.
-export type Overlay = { texts: PageTexts; paired: boolean; revealing: boolean };
+// The translation is laid over the page. Where there is room, 对照 adds a second page
+// beside it. PageComparison handles checking an individual paragraph in the space available.
+export type Overlay = { texts: PageTexts; paired: boolean };
 
 // The reader's highlights as the pages draw them: on each page, and by the blocks they run
 // through, for the areas of a translation; and how a selection is made, where one can be.
@@ -476,6 +477,7 @@ function Page({
         {paired && (
           <MarksLayer marks={marks} text={text} page={number} drawings={drawings} under={false} />
         )}
+        {paired && near && <ComparedLines text={text} page={number} />}
         {paired && <SelectionLayer drawing={drawing} page={number} under={false} />}
         <Boxes boxes={boxes} under={false} />
         {paired && <LinksLayer links={links} under={false} onPlace={onPlace} />}
@@ -511,7 +513,6 @@ function Page({
             texts={overlay.texts}
             shape={shape}
             drawn={drawn}
-            revealing={overlay.revealing}
             settledWidth={settledWidth}
             pointed={boxes}
             onMarked={onMarked}
@@ -567,7 +568,10 @@ function Pages({
   // A link that leads to a place of the document turns the pages there, with a way back.
   const goingBack = useGoingBack(viewer);
   useLinkPresses(viewer, goingBack.follow);
-  const zoom = usePagesZoom(viewer, inView, onTurned);
+  const [wide, setWide] = useState(false);
+  const paired = pairing && wide;
+  const layout = paired ? "paired" : overlays === undefined ? "source" : "translated";
+  const zoom = usePagesZoom(viewer, inView, onTurned, layout);
   // Pages made narrower or wider keep their place by how far down which page it is.
   useStandingTold(inView, () => {
     const pages = viewer.current;
@@ -577,19 +581,24 @@ function Pages({
       : { putBack: () => turnTo(pages, position), holds: () => false };
   });
   const [shapes, setShapes] = useState<number[]>();
-  const [wide, setWide] = useState(false);
-  // The outline turned to under the translation before the area that holds its line was set:
-  // the area is turned to when it comes.
-  const awaited = useRef<Element>(undefined);
+  // The translation may arrive after the jump. Follow it only while the outline
+  // is still where the jump left it.
+  const awaited = useRef<{ box: Element; top: number }>(undefined);
   const marked = useCallback((area: HTMLElement) => {
-    const box = awaited.current;
-    if (
-      box !== undefined &&
-      box.isConnected &&
-      area.closest(PAGE_CLASS_SELECTOR) === box.closest(PAGE_CLASS_SELECTOR)
-    ) {
+    const waiting = awaited.current;
+    if (waiting === undefined) {
+      return;
+    }
+    const { box, top } = waiting;
+    if (area.closest(PAGE_CLASS_SELECTOR) === box.closest(PAGE_CLASS_SELECTOR)) {
       awaited.current = undefined;
-      bringToMiddle(area);
+      if (
+        box.isConnected &&
+        box.checkVisibility() &&
+        Math.abs(box.getBoundingClientRect().top - top) < 1
+      ) {
+        bringToMiddle(area);
+      }
     }
   }, []);
 
@@ -644,7 +653,7 @@ function Pages({
   // The boxes of the source page kept beside each page for 对照 stand in the page while it is
   // hidden, so what is turned to is the first outline on show; where it lies under the
   // translation, the area that holds the translation of its line, wherever that stands in its
-  // flow.
+  // flow. A change of layout alone preserves the reader's place, even after a citation.
   useEffect(() => {
     if (shapes !== undefined) {
       const box = [...(viewer.current?.querySelectorAll(`.${BOX_CLASS}`) ?? [])].find((each) =>
@@ -654,10 +663,11 @@ function Pages({
       const over = under
         ? (box.closest(PAGE_CLASS_SELECTOR)?.querySelector(CITED_AREA) ?? undefined)
         : undefined;
-      awaited.current = under && over === undefined ? box : undefined;
       bringToMiddle(over ?? box);
+      awaited.current =
+        under && over === undefined ? { box, top: box.getBoundingClientRect().top } : undefined;
     }
-  }, [pointed, inView, shapes, pairing, wide]);
+  }, [pointed, inView, shapes]);
 
   const pages = (
     <div className="pages" ref={viewer} style={{ "--zoom": zoom } as CSSProperties}>
@@ -681,8 +691,7 @@ function Pages({
               ? undefined
               : {
                   texts: overlays.get(number) ?? NO_TEXTS,
-                  paired: pairing && wide,
-                  revealing: pairing && !wide,
+                  paired,
                 }
           }
         />
@@ -691,7 +700,13 @@ function Pages({
   );
   return (
     <>
-      {pages}
+      <PageComparison
+        viewer={viewer}
+        text={marks.text}
+        mode={inView && pairing ? (paired ? "paired" : "single") : undefined}
+      >
+        {pages}
+      </PageComparison>
       <GoingBack going={goingBack} />
     </>
   );
@@ -700,7 +715,7 @@ function Pages({
 // Shows a PDF page by page, turns to the boxes that were pointed at and makes the passage glow
 // there, draws the reader's highlights, lets the reader select by dragging over the lines, and
 // sets a translation over the pages where one is given, by page; with the source beside each
-// page, or under each flow, where pairing is asked for. A link of a page leads where it leads,
+// page, or available by paragraph, where pairing is asked for. A link of a page leads where it leads,
 // with a way back from a place of the document. It opens at the position given, if one is,
 // and tells where the reader stands as they scroll, if asked to; it tells the links of each
 // page as they are read, and how many pages there are, if asked to. The reader is drawn again

@@ -336,7 +336,7 @@ export class PageText {
   private readonly versions = new Map<number, number>();
   private readonly listeners = new Set<() => void>();
 
-  constructor(blocks: Block[]) {
+  constructor(readonly blocks: Block[]) {
     this.characters = blocks.map((block) => [...block.text]);
     this.formulas = new Map(
       blocks.map((block, blockNumber) => [

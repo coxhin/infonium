@@ -34,8 +34,7 @@ const SETTLED = 250;
 const PAGE_SELECTOR = ".page[data-page]";
 const TRANSLATED_AREAS = ".page[data-translated] .area[data-block-translated]";
 const AREA_SELECTOR = ".area[data-block-translated]";
-const OPEN_FLOW = ".flow[data-open]";
-const PRESSABLE_FLOW = '.flow[role="button"]';
+const PRESSABLE = '[role="button"]';
 
 // What marking on the pages is told by the view: where the document's text lies, the
 // highlights as they are drawn, and where a selection is handed over.
@@ -141,21 +140,14 @@ function holdsTextOf(range: Range, element: Element): boolean {
   return inside.toString().trim() !== "";
 }
 
-// An area lets the source through, and so stands for nothing, where its flow was pressed to
-// show it.
-function standing(area: Element): boolean {
-  return !(area.closest(".revealing") !== null && area.closest(OPEN_FLOW) !== null);
-}
-
-// An area whose flow does something of its own when pressed: shows the source under it, or its
-// text whole.
+// Pressing a translated paragraph to read its source or opening a cut flow
+// should not also open a highlight.
 function pressable(area: Element): boolean {
-  return area.closest(PRESSABLE_FLOW) !== null;
+  return area.closest(PRESSABLE) !== null;
 }
 
 function areaOf(page: HTMLElement, blockNumber: number): HTMLElement | undefined {
   return [...page.querySelectorAll<HTMLElement>(`.area[data-block-translated="${blockNumber}"]`)]
-    .filter(standing)
     .at(-1);
 }
 
@@ -299,7 +291,7 @@ export function usePageSelecting(
       }
       const translated = found.dataset.translated !== undefined;
       const area = page === undefined ? undefined : hit?.closest<HTMLElement>(AREA_SELECTOR);
-      if (translated && area !== undefined && area !== null && standing(area)) {
+      if (translated && area !== undefined && area !== null) {
         const blockNumber = Number(area.dataset.blockTranslated);
         return { span: text.wholeBlock(blockNumber), page: found, area };
       }
@@ -396,7 +388,7 @@ export function usePageSelecting(
         range === undefined
           ? []
           : [...(root?.querySelectorAll<HTMLElement>(TRANSLATED_AREAS) ?? [])].filter(
-              (area) => standing(area) && holdsTextOf(range, area),
+              (area) => holdsTextOf(range, area),
             );
       if (marking === undefined || areas.length === 0) {
         if (handed?.native === true) {

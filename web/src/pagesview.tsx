@@ -44,7 +44,7 @@ function numberOf(pointed: Pointed): number {
 }
 
 // A PDF as its pages. With a translation on show, each translated block is set over the lines
-// it stands for, and in 对照 the source stands beside each page, or under each flow where
+// it stands for, and in 对照 the source stands beside each page, or by paragraph where
 // there is no room for two. The reader's highlights are drawn on the lines they cover, and the
 // reader selects by dragging over the lines. A passage pointed at is turned to and glows for a
 // moment: its words above it all, and the sentences of the translation that stand for them.

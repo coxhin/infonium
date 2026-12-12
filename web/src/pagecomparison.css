@@ -1,0 +1,51 @@
+.compared-line,
+.page-translation .area[data-compared] {
+  background-color: color-mix(in srgb, var(--glow-light) 65%, transparent);
+}
+
+.compared-line {
+  position: absolute;
+  pointer-events: none;
+  mix-blend-mode: multiply;
+}
+
+.page-translation .area[role="button"] {
+  cursor: pointer;
+}
+
+.page-translation .area[role="button"]:is(:hover, :focus-visible) {
+  outline: 1px solid var(--ring);
+  outline-offset: 1px;
+}
+
+.source-paragraph {
+  position: fixed;
+  z-index: 10;
+  padding: 0 var(--pad) var(--pad);
+  background: var(--raised);
+  box-shadow: var(--shadow-pop);
+  border-radius: var(--r-pop);
+  color: var(--ink);
+  font-size: var(--fs-read-phone);
+  line-height: var(--lh-read);
+  overflow: auto;
+  overflow-wrap: anywhere;
+  overscroll-behavior: contain;
+}
+
+.source-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  position: sticky;
+  top: 0;
+  background: var(--raised);
+  color: var(--ink-2);
+  font-size: var(--fs-ui);
+}
+
+.source-heading button {
+  height: var(--bar-h);
+  width: var(--bar-h);
+  margin-right: calc(-0.5 * var(--pad));
+}

@@ -111,7 +111,7 @@ A switch above the reader shows the source (原文), its translation (译文), o
 
 | Source | Its translation |
 | --- | --- |
-| PDF | On the page: each block is drawn where its lines stand, in the page's layout and at the size of its text. With both on show and room for two, the source's page stands beside the translated page. The translation carries the page's links where it keeps their words. |
+| PDF | On the page: each block is drawn where its lines stand, in the page's layout and at the size of its text. With room for two pages in 对照, move the pointer over either page to light up the corresponding paragraph on both. With room for one, press a translated paragraph to see its source alongside it. The translation carries the page's links where it keeps their words. |
 | Recording | As lines that follow the playback: each sentence of the transcript with its translation. A click on a line plays from that moment. |
 | Web article | In the page's own layout: each block's translation stands in the place of its words, or after them with both on show. |
 
@@ -650,7 +650,9 @@ A page takes one leading for its body text, from 1.25 to 1.6 for a translation i
 
 An area is set flush left where justifying it would widen the gaps of a line other than its last, its characters of Chinese, Japanese and Korean and their punctuation and its spaces, by more than 0.15 of the type size each; a line is what shows letters, digits, marks or a formula, and a raised or lowered letter or a formula belongs to the line it stands on.
 
-A page is set when it is drawn, when a block of it arrives, when its fonts arrive, and once its width has stood still for 300 ms; a translation read again with the same blocks leaves it as it is, and while it is set again each flow keeps its setting, the keyboard's focus and whether it shows its source. In 对照 without room for two pages, a press on a flow shows the source under all of it until it is pressed again. A formula is set from its LaTeX by [KaTeX](https://katex.org/), here as in the text.
+A page is set when it is drawn, when a block of it arrives, when its fonts arrive, and once its width has stood still for 300 ms. A translation read again with the same blocks leaves it as it is. While it is set again each flow keeps its setting, the keyboard's focus and whether a cut flow is open. Changing between 原文, 译文 and 对照 keeps the place you have scrolled to, including after following a citation.
+
+In 对照 with one page, pressing a translated paragraph or using Enter or Space on it opens the source text read from the PDF. The translation stays in place. On a scan this text may contain recognition errors. Press the same paragraph again, press outside, scroll the page or use Escape to close it. In the two-page layout the paragraph and its translation light up together, even where they stand at different heights. A formula is set from its LaTeX by [KaTeX](https://katex.org/), here as in the text.
 
 For a web article the reader can also show the kept page itself, in a frame sealed from the reader. infonium serves the page under a sandbox that gives it an origin of its own, which no other page shares, and with headers that let no script run but infonium's agent, which it writes into the page's head, and no plugin or frame, and send none of its forms. It removes from the page what would run, writes the headers' policy before everything of the page's own, makes its links and forms open nothing by themselves, and marks the element that holds each block's text, and each cell of a table, so that the agent can put a translation in its place. Since the agent runs, the page is changed to look as a page does without scripts: what it holds for a browser without scripts is put in an element that every browser shows, its videos have controls, and its pictures are all loaded at once. A link that is clicked is opened by the agent, in a new tab, with no opener and no referrer.
 
