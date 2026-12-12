@@ -439,11 +439,15 @@ function Page({
   // The source beside the translated page is the same drawing, copied.
   useEffect(() => {
     const beside = copy.current;
-    if (paired && drawn !== undefined && beside !== null) {
-      beside.width = drawn.canvas.width;
-      beside.height = drawn.canvas.height;
-      beside.getContext("2d")?.drawImage(drawn.canvas, 0, 0);
+    const source = drawn?.canvas;
+    // A resize can pair the pages just as a distant page gives up its canvas.
+    // The new drawing will be copied when that page comes back into view.
+    if (!paired || !beside || !source || source.width === 0 || source.height === 0) {
+      return;
     }
+    beside.width = source.width;
+    beside.height = source.height;
+    beside.getContext("2d")?.drawImage(source, 0, 0);
   }, [paired, drawn]);
 
   // The lines of the page are read off its drawing when it arrives; the highlights are drawn

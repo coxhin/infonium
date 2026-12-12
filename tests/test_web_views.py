@@ -647,6 +647,14 @@ def bilingual_pdf(app: App, standin_pdf_engine: Callable[..., Path]) -> str:
     return item
 
 
+def press_pdf_control(page: Page, name: str) -> None:
+    # A locator click may scroll the document before pressing a sticky control.
+    button = page.locator(".reading-head").get_by_role("button", name=name, exact=True)
+    button.wait_for()
+    rect = box(button)
+    page.mouse.click(rect["x"] + rect["width"] / 2, rect["y"] + rect["height"] / 2)
+
+
 def choose_pdf_language(page: Page, mode: str, phone: bool) -> None:
     if phone:
         dialog = open_phone_display(page, page.touchscreen.tap)
@@ -654,10 +662,7 @@ def choose_pdf_language(page: Page, mode: str, phone: bool) -> None:
         page.touchscreen.tap(30, 80)
         expect(dialog).to_be_hidden()
     else:
-        button = page.locator(".reading-head").get_by_role("button", name=mode, exact=True)
-        box = button.bounding_box()
-        assert box is not None
-        page.mouse.click(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+        press_pdf_control(page, mode)
     page.wait_for_timeout(SETTLE_MILLISECONDS)
 
 
@@ -761,12 +766,12 @@ def checks_one_paragraph(page: Page, base: str, item: str, phone: bool) -> None:
     panel.get_by_role("button", name="译文", exact=True).click()
     target.press("Enter")
     expect(panel).to_contain_text(MIDDLE_SOURCE)
-    page.get_by_role("button", name="专注阅读").click()
+    press_pdf_control(page, "专注阅读")
     expect(side).to_be_hidden()
     expect(pair.locator(".page:not([hidden])")).to_have_count(2)
     page.wait_for_timeout(SETTLE_MILLISECONDS)
     assert box(pair)["y"] < 450 < box(pair)["y"] + box(pair)["height"]
-    page.get_by_role("button", name="退出专注").click()
+    press_pdf_control(page, "退出专注")
     expect(panel).to_be_visible()
     expect(panel).to_contain_text(MIDDLE_SOURCE)
     side.get_by_role("tab", name="笔记", exact=True).click()
@@ -842,3 +847,138 @@ def test_pdf_comparison_checks_one_paragraph_without_returning_to_a_citation(
     with listening(app_and_service(built), APP_PORT) as base:
         phone = webkit.new_page(viewport=PHONE, is_mobile=True, has_touch=True)
         checks_one_paragraph(phone, base, bilingual_pdf, True)
+
+
+@pytest.mark.webkit
+@pytest.mark.enable_socket
+@pytest.mark.parametrize(
+    "width,height,focus,first",
+    [
+        (393, 852, False, 20),
+        (1366, 768, False, 20),
+        (1440, 820, True, 20),
+        (1366, 560, False, MIDDLE),
+    ],
+)
+def test_first_next_paragraph_starts_in_view(
+    built: Path,
+    webkit: Browser,
+    bilingual_pdf: str,
+    width: int,
+    height: int,
+    focus: bool,
+    first: int,
+) -> None:
+    phone = width <= 1024
+    with listening(app_and_service(built), APP_PORT) as base:
+        page = webkit.new_page(
+            viewport={"width": width, "height": height}, is_mobile=phone, has_touch=phone
+        )
+        page.goto(f"{base}/#/items/{bilingual_pdf}")
+        third = page.locator(".page-pair").nth(2)
+        third.wait_for()
+        choose_pdf_language(page, "对照", phone)
+        if focus:
+            press_pdf_control(page, "专注阅读")
+            steps = page.locator(".reading-head .paragraph-steps")
+        else:
+            page.locator("#side-tab-comparison").click()
+            steps = page.locator("#side-panel-comparison .paragraph-steps")
+            if phone:
+                settled(page, "half")
+        steps.wait_for()
+        page.wait_for_timeout(SETTLE_MILLISECONDS)
+        # Start at page three without pressing a paragraph. In the short window,
+        # scroll past a translation whose printed source is still in view.
+        third.evaluate("(pair) => pair.scrollIntoView({block: 'center'})")
+        target = third.locator(f'[data-block-translated="{first}"]').first
+        target.wait_for()
+        page.wait_for_timeout(SETTLE_MILLISECONDS)
+        head = box(page.locator(".reading-head"))
+        start = box(third)["y"]
+        if first == MIDDLE:
+            area = box(target)
+            start = area["y"] + area["height"] / 2
+        page.evaluate(SCROLL_READER, reader_top(page) + start - head["y"] - head["height"])
+        page.wait_for_timeout(SETTLE_MILLISECONDS)
+        top = box(third)["y"]
+        steps.get_by_role("button", name="下一段").click()
+        expect(target).to_have_attribute("data-compared", "")
+        page.wait_for_timeout(SETTLE_MILLISECONDS)
+        assert same(box(third)["y"], top)
+        steps.get_by_role("button", name="下一段").click()
+        expect(third.locator(f'[data-block-translated="{first + 1}"]').first).to_have_attribute(
+            "data-compared", ""
+        )
+        steps.get_by_role("button", name="上一段").click()
+        expect(target).to_have_attribute("data-compared", "")
+
+
+@pytest.mark.webkit
+@pytest.mark.enable_socket
+@pytest.mark.parametrize("width,height", [(320, 568), (480, 320), (852, 393)])
+def test_short_phone_sheet_keeps_a_line_of_each_language(
+    built: Path, webkit: Browser, bilingual_pdf: str, width: int, height: int
+) -> None:
+    with listening(app_and_service(built), APP_PORT) as base:
+        page = webkit.new_page(
+            viewport={"width": width, "height": height}, is_mobile=True, has_touch=True
+        )
+        page.goto(f"{base}/#/items/{bilingual_pdf}")
+        third = page.locator(".page-pair").nth(2)
+        third.wait_for()
+        dialog = open_phone_display(page, page.touchscreen.tap)
+        dialog.get_by_role("button", name="对照", exact=True).tap()
+        page.keyboard.press("Escape")
+        expect(dialog).to_be_hidden()
+        third.evaluate("(pair) => pair.scrollIntoView({block: 'center'})")
+        target = third.locator(f'[data-block-translated="{MIDDLE}"]').first
+        target.wait_for()
+        page.wait_for_timeout(SETTLE_MILLISECONDS)
+        target.tap()
+        settled(page, "half")
+        words = page.locator("#side-panel-comparison .paragraph-text section > div")
+        expect(words).to_have_count(2)
+        for text in words.all():
+            assert text.evaluate(
+                "e => e.clientHeight >= parseFloat(getComputedStyle(e).lineHeight)"
+            )
+            assert box(text)["y"] + box(text)["height"] <= height
+
+
+@pytest.mark.webkit
+@pytest.mark.enable_socket
+def test_pairing_pdf_pages_after_a_resize_redraws_released_pages(
+    built: Path, webkit: Browser, bilingual_pdf: str
+) -> None:
+    with listening(app_and_service(built), APP_PORT) as base:
+        page = webkit.new_page(viewport={"width": 1600, "height": 900})
+        page.goto(f"{base}/#/items/{bilingual_pdf}")
+        pairs = page.locator(".page-pair")
+        third = pairs.nth(2)
+        third.wait_for()
+        choose_pdf_language(page, "对照", False)
+        third.evaluate("(pair) => pair.scrollIntoView({block: 'center'})")
+        page.wait_for_timeout(SETTLE_MILLISECONDS)
+        # The first page goes out of drawing range as the reader starts showing pairs.
+        for width in (1366, 2200):
+            page.set_viewport_size({"width": width, "height": 900})
+            page.wait_for_timeout(SETTLE_MILLISECONDS)
+        expect(pairs).to_have_count(4)
+        for pair in (third, pairs.first):
+            pair.evaluate("(pair) => pair.scrollIntoView({block: 'center'})")
+            expect(pair.locator(".page:not([hidden])")).to_have_count(2)
+            pair.locator(".area[data-block-translated]").first.wait_for()
+            # A visible empty canvas would also leave this page unreadable.
+            page.wait_for_function(
+                """pair => {
+                const [copy, page] = pair.querySelectorAll('.page > canvas');
+                const { width, height } = copy;
+                if (!width || !height || width !== page.width || height !== page.height) {
+                    return false;
+                }
+                const pixels = copy.getContext('2d').getImageData(0, 0, width, height).data;
+                return pixels.some((value, i) => i % 4 === 3 && value !== 0 && pixels[i-1] < 200);
+            }""",
+                arg=pair.element_handle(),
+            )

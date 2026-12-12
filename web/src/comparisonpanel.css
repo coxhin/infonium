@@ -73,6 +73,10 @@
 }
 
 @media (max-width: 64rem) {
+  .side[data-sheet="half"] .paragraph-panel {
+    container: comparison / size;
+  }
+
   .side[data-sheet="half"] .paragraph-head {
     min-height: var(--ctl-h);
     margin-block: 0.5rem 0;
@@ -88,8 +92,9 @@
   .side[data-sheet="half"] .paragraph-text section {
     display: flex;
     flex-direction: column;
-    flex: 1 1 auto;
+    flex: 1;
     min-height: 0;
+    min-width: 0;
     padding-block: 0.5rem;
   }
 
@@ -105,6 +110,44 @@
 
   .side[data-sheet="half"] .paragraph-text section:first-child > div {
     font-size: 1.025em;
+  }
+}
+
+/* In a short sheet spend the space on the words. On a narrow phone the
+   labels stand beside the text. With room across, give each language a column. */
+@container comparison (height < 17rem) {
+  .side[data-sheet="half"] .paragraph-head {
+    margin-block: 0;
+  }
+
+  .side[data-sheet="half"] .paragraph-text section {
+    flex-direction: row;
+    gap: 0.625rem;
+    padding-block: 0.25rem;
+  }
+
+  .side[data-sheet="half"] .paragraph-text h3 {
+    flex: none;
+    line-height: 1.125rem;
+    margin: 0;
+  }
+}
+
+@container comparison (height < 17rem) and ((width >= 24rem) or (height < 11rem)) {
+  .side[data-sheet="half"] .paragraph-text {
+    flex-direction: row;
+  }
+
+  .side[data-sheet="half"] .paragraph-text section {
+    flex-direction: column;
+    gap: 0;
+    padding: 0 0.75rem 0.25rem 0;
+  }
+
+  .side[data-sheet="half"] .paragraph-text section + section {
+    padding-inline: 0.75rem 0;
+    border-top: 0;
+    border-left: 1px solid var(--line);
   }
 }
 

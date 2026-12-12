@@ -133,6 +133,61 @@ function showTranslation(viewer: HTMLElement, paragraph: Paragraph, match: Match
   return lightSentences("page-sentence", ranges);
 }
 
+type Choice = Match & { inPlace?: boolean };
+
+// The first Next starts where the reader is. Look in reading order across both
+// columns, including a paragraph continued from an earlier page. Keep the view
+// still if the paragraph is already visible, even if its beginning is not.
+function firstParagraph(
+  viewer: HTMLElement,
+  text: PageText,
+  paragraphs: Paragraphs,
+): Choice | undefined {
+  const { top, foot } = uncovered(viewer);
+  for (const [page, pair] of [...viewer.children].entries()) {
+    const rect = pair.getBoundingClientRect();
+    if (rect.bottom <= top) {
+      continue;
+    }
+    let visible: number | undefined;
+    let following: number | undefined;
+    // Translation flows need not be mounted in the document's reading order.
+    const consider = (number: number, start: number, end: number) => {
+      if (end <= top || end <= start || !paragraphs.has(number)) {
+        return;
+      }
+      if (start < foot) {
+        visible = Math.min(visible ?? number, number);
+      } else {
+        following = Math.min(following ?? number, number);
+      }
+    };
+    const areas = pair.hasAttribute("data-paired") ? [] : pair.querySelectorAll<HTMLElement>(AREA);
+    if (areas.length) {
+      // A short translation can be well above the lines it stands for.
+      for (const area of areas) {
+        const box = area.getBoundingClientRect();
+        const cut = area.closest(".flow[data-cut]")?.getBoundingClientRect();
+        const bottom = cut ? Math.min(box.bottom, cut.bottom) : box.bottom;
+        consider(Number(area.dataset.blockTranslated), box.top, bottom);
+      }
+    } else {
+      // Printed lines also locate the next paragraph on a page not yet drawn.
+      for (const { blockNumber, place } of text.onPages.get(page) ?? []) {
+        const start = rect.top + place.top * rect.height;
+        consider(blockNumber, start, start + place.height * rect.height);
+      }
+    }
+    if (visible !== undefined) {
+      return { number: visible, inPlace: true };
+    }
+    if (following !== undefined) {
+      return { number: following };
+    }
+  }
+  return undefined;
+}
+
 // When the sheet opens make only the scroll needed to clear it. A paragraph
 // reached with Previous or Next might be on a page not drawn yet.
 function reveal(viewer: HTMLElement, text: PageText, match: Match) {
@@ -181,7 +236,7 @@ export function PageComparison({
 }) {
   const { publish, focused, original } = useComparisonLayout();
   const [hover, setHover] = useState<Match>();
-  const [chosen, choose] = useState<Match>();
+  const [chosen, choose] = useState<Choice>();
   const [request, ask] = useState<object>();
   const active = paragraphs !== undefined;
   const order = useMemo(() => [...(paragraphs?.keys() ?? [])], [paragraphs]);
@@ -211,6 +266,12 @@ export function PageComparison({
       sentence: chosen?.sentence,
       request,
       step(delta) {
+        if (index < 0) {
+          if (delta > 0 && viewer.current) {
+            choose(firstParagraph(viewer.current, text, paragraphs));
+          }
+          return;
+        }
         const number = order[index + delta];
         if (number !== undefined) {
           choose({ number });
@@ -222,11 +283,11 @@ export function PageComparison({
         }
       },
     });
-  }, [active, paired, paragraph, index, order, chosen, request, publish]);
+  }, [active, paired, paragraph, index, order, chosen, request, publish, viewer, text, paragraphs]);
   useLayoutEffect(() => () => publish(undefined), [publish]);
 
   useLayoutEffect(() => {
-    if (!chosen || !active) {
+    if (!chosen || chosen.inPlace || !active) {
       return;
     }
     // After the tool has claimed its share of the phone's screen.
