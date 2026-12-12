@@ -807,14 +807,58 @@ def test_only_the_items_named_are_deleted_from_the_trash(app: App) -> None:
         assert ids(app, TRASH) == [theirs], "another owner's item named was deleted for good"
 
 
+def test_a_deletion_keeps_a_later_visit_to_the_trash(app: App) -> None:
+    item = app.read_page("marks-editions", article("First", (LANTERN,)))
+    old = trashed(app, item)
+    restored(app, item)
+    assert app.read_page("marks-editions", article("Revised", (LANTERN_AGAIN,))) == item
+    new = trashed(app, item)
+    assert new["reading"]["document"] != old["reading"]["document"]
+    assert new["trash"] != old["trash"]
+
+    path = f"{ITEMS}/{item}"
+    stale = app.client.delete(path, params={"trashed": old["trash"]["trashed"]})
+    assert stale.status_code == HTTPStatus.PRECONDITION_FAILED
+    assert entry_of(app, item) == new
+    fresh = app.client.delete(path, params={"trashed": new["trash"]["trashed"]})
+    assert fresh.status_code == HTTPStatus.NO_CONTENT
+    assert gone(app, item)
+
+
+def test_emptying_the_trash_rechecks_when_each_item_was_moved_there(
+    app: App, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    first = app.read_page("marks-first", article("First", (HARBOUR,)))
+    second = app.read_page("marks-second", article("Second", (LANTERN,)))
+    shown = {item: trashed(app, item)["trash"]["trashed"] for item in (first, second)}
+    forget = Deletion.forget
+
+    def forgetting(deletion: Deletion, owner: str, doomed: Doomed) -> None:
+        if doomed.item_id == second:
+            # The request was accepted before another window restored and trashed this item.
+            restored(app, second)
+            trashed(app, second)
+        forget(deletion, owner, doomed)
+
+    monkeypatch.setattr(Deletion, "forget", forgetting)
+    stayed = answered(app.client.post(DELETIONS, json={"items": shown}), "emptying the trash")
+    assert gone(app, first)
+    assert stayed == [entry_of(app, second)]
+    assert stayed[0]["trash"]["trashed"] != shown[second]
+
+
 def test_a_deletion_naming_too_many_items_or_what_is_no_items_id_is_refused(app: App) -> None:
     """Requirement 7: a request that names more items to delete for good than the service takes
     at once, or names one by what is not an item's id, is refused as malformed, and deletes
     nothing of what it names."""
     item = app.read_page("marks-capped", article("Capped", (HARBOUR,)))
-    trashed(app, item)
+    moved = trashed(app, item)["trash"]["trashed"]
     unknown = [f"{number:064x}" for number in range(api.MOST_DELETED_AT_ONCE)]
     for named, what in (
+        (dict.fromkeys([item, *unknown], moved), "too many item times"),
+        ({item: moved, "no-such-item": moved}, "a time for a malformed id"),
+        ({item: moved, unknown[0]: None}, "a missing time"),
+        ({item: moved, unknown[0]: "2026-01-01T00:00:00"}, "a time without its zone"),
         ([item, *unknown], "more items than the service takes at once"),
         ([item, "no-such-item"], "what is no item's id"),
         ([item, item.upper()], "an id in capitals"),

@@ -132,7 +132,7 @@ class ReadingUnderway(Exception):
 
 # Why an item is not deleted for good now: it is being read, a question about it or the library
 # is being answered or another item is being deleted, it is no longer in the trash or the
-# library, or it was moved to the trash again since its time there was found over.
+# library, or it was moved to the trash again since the reader or the sweep saw it.
 WAITING = (ReadingUnderway, ConversationBusy, NotInTrash, NotInLibrary, TrashedAgain)
 
 
@@ -154,8 +154,8 @@ class Release(BaseModel):
 
 
 class Doomed(BaseModel):
-    # An item to delete for good: by its reader, or by the service, as it was moved to the trash
-    # when its time there was found over.
+    # When the item was moved to the trash, as the question or the sweep saw it. Only earlier
+    # clients name an item without saying when it was moved there.
     item_id: str
     trashed: AwareDatetime | None
 
@@ -317,17 +317,18 @@ class Deletion:
                 held.enter_context(worker.quiesced())
             yield
 
-    def delete(self, owner: str, item_id: str) -> None:
+    def delete(self, owner: str, item_id: str, trashed: datetime | None = None) -> None:
         # Only an item in the trash is deleted for good; one that is being read, or about which
         # a question is being answered, is refused until that has ended.
-        self.forget(owner, Doomed(item_id=item_id, trashed=None))
+        self.forget(owner, Doomed(item_id=item_id, trashed=trashed))
         self.purge_words(owner)
 
-    def delete_each(self, owner: str, item_ids: list[str]) -> list[str]:
+    def delete_each(self, owner: str, item_ids: list[str] | dict[str, datetime]) -> list[str]:
         # Deletes each of the owner's items given for good, as delete does; one that is refused,
         # or whose deletion fails, stays as it is. The items deleted.
+        named = dict.fromkeys(item_ids) if isinstance(item_ids, list) else item_ids
         return self.forget_each(
-            owner, [Doomed(item_id=item_id, trashed=None) for item_id in item_ids], Event()
+            owner, [Doomed(item_id=item, trashed=at) for item, at in named.items()], Event()
         )
 
     def delete_due(self, owner: str, due: list[TrashedItem], stopped: Event) -> list[str]:

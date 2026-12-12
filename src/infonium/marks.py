@@ -27,10 +27,7 @@ MARK_FORMAT = 1
 TRASH_FORMAT = 1
 IN_TRASH = "item {item_id} is in the trash: it is marked only once it is restored"
 NOT_IN_TRASH = "item {item_id} is not in the trash: only an item in the trash is deleted for good"
-TRASHED_AGAIN = (
-    "item {item_id} was moved to the trash again since its time there was found over: it is kept"
-    " its whole time from then"
-)
+TRASHED_AGAIN = "item {item_id} was restored and moved to the trash again"
 
 
 class MarkKind(StrEnum):
@@ -86,8 +83,7 @@ class NotInTrash(Exception):
 
 
 class TrashedAgain(Exception):
-    # An item the service found over its time in the trash, but restored and moved there again
-    # since, is kept its whole time from then.
+    # Restoring an item ends the visit to the trash that the question or sweep saw.
     pass
 
 
@@ -274,8 +270,8 @@ class Marks:
 
     def held_in_trash(self, item_id: str, trashed: datetime | None) -> None:
         # Refuses an item that is not in the trash, as deleting it for good does, and one the
-        # library does not hold; and, given when the item was moved to the trash as its time
-        # there was found over, one that has been moved there again since.
+        # library does not hold; and, given when the item was moved to the trash, one that has
+        # been moved there again since.
         self.library.item(item_id)
         kept = self.connection.execute(
             sqlalchemy.select(trash_table.c.trashed).where(

@@ -218,31 +218,32 @@ const PERIOD: Words = { zh: "。", en: ". " };
 // another try.
 export function DeleteQuestion({
   opening,
-  asked,
+  asked: initial,
   onDeleted,
   onLeave,
 }: {
   opening: Opening;
-  // One item, by its entry, or the items the trash's list shows, by their ids, of the type it
-  // shows.
+  // One item, or the entries of the type the trash's list shows.
   asked:
     | { kind: "one"; entry: ItemEntry; title: string }
-    | { kind: "shown"; itemIds: string[]; media: MediaChoice };
-  // Deleted, with the items that stayed in the library, as one being read.
-  onDeleted: (stayed: ItemEntry[]) => void;
+    | { kind: "shown"; entries: ItemEntry[]; media: MediaChoice };
+  onDeleted: () => void;
   onLeave: (refocus: boolean) => void;
 }) {
   const say = useWords();
   const { press, ask } = usePress();
-  const [itemIds] = useState(() => (asked.kind === "one" ? [asked.entry.id] : asked.itemIds));
-  const [media] = useState(() => (asked.kind === "one" ? "any" : asked.media));
+  // Keep the entries, including their exact times in the trash, through list refreshes and
+  // retries. A later entry under the same id needs a new question.
+  const [asked] = useState(initial);
+  const itemIds = asked.kind === "one" ? [asked.entry.id] : asked.entries.map((entry) => entry.id);
+  const media = asked.kind === "one" ? "any" : asked.media;
   const citing = useCiting(itemIds);
   const waiting = press.state === "asking";
   const looking = citing.state === "looking";
   const pressSaid =
     asked.kind === "one" ? say(DELETE_FOR_GOOD) : shownPress(media, itemIds.length, say);
-  function deleting(): Promise<ItemEntry[]> {
-    return asked.kind === "one" ? deleteForGood(asked.entry).then(() => []) : deleteNamed(itemIds);
+  function deleting(): Promise<void> {
+    return asked.kind === "one" ? deleteForGood(asked.entry) : deleteNamed(asked.entries);
   }
   return (
     <Popup key="question" opening={opening} role="dialog" label={pressSaid} onLeave={onLeave}>
@@ -287,11 +288,11 @@ export function DeleteQuestion({
 // could not delete, as an item being read, is said by the line at the window's foot
 // (readingmarks.ts). Deleted, the keyboard goes where the list says.
 export function EmptyTrash({
-  itemIds,
+  entries,
   media,
   onEmptied,
 }: {
-  itemIds: string[];
+  entries: ItemEntry[];
   media: MediaChoice;
   onEmptied: () => void;
 }) {
@@ -300,12 +301,12 @@ export function EmptyTrash({
   return (
     <>
       <button className="danger trash-empty" aria-haspopup="dialog" {...control}>
-        {shownPress(media, itemIds.length, say)}
+        {shownPress(media, entries.length, say)}
       </button>
       {opening !== undefined && (
         <DeleteQuestion
           opening={opening}
-          asked={{ kind: "shown", itemIds, media }}
+          asked={{ kind: "shown", entries, media }}
           onDeleted={() => {
             leave(false);
             onEmptied();

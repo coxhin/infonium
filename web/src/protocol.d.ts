@@ -2805,7 +2805,9 @@ export interface components {
         /** TrashDeletion */
         TrashDeletion: {
             /** Items */
-            items: string[];
+            items: {
+                [key: string]: string;
+            } | string[];
         };
         /** Turn */
         Turn: {
@@ -4329,7 +4331,9 @@ export interface operations {
     };
     delete_item_api_items__item_id__delete: {
         parameters: {
-            query?: never;
+            query?: {
+                trashed?: string | null;
+            };
             header?: never;
             path: {
                 item_id: string;
@@ -4365,6 +4369,15 @@ export interface operations {
             };
             /** @description Conflict */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Failure"];
+                };
+            };
+            /** @description Precondition Failed */
+            412: {
                 headers: {
                     [name: string]: unknown;
                 };
