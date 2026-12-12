@@ -5,6 +5,7 @@ import {
   deleteItem,
   markItem,
   putMarkBack,
+  readEntry,
   requestReason,
   restoreItem,
   trashItem,
@@ -12,7 +13,7 @@ import {
   type MarkKind,
 } from "./client";
 import { itemTitle } from "./entry";
-import type { Words } from "./words";
+import { wordsNow, type Words } from "./words";
 
 // Reading marks and the trash, as the page changes them: each change is asked of the service, told
 // to every part that shows items, so that the lists, the sidebar's counts and the reader follow it
@@ -157,6 +158,7 @@ const NOT_DONE: Words<(reason: string) => string> = {
 // mark (statuses 404 and 409 of api.py).
 const NOT_FOUND = 404;
 const CONFLICT = 409;
+const STALE = 412;
 const GONE: Words = { zh: "它已经永久删除了", en: "it has been deleted for good" };
 const TRASHED_NOW: Words = {
   zh: "它在回收站里，恢复以后才能标记",
@@ -228,6 +230,13 @@ const LEFT_THE_TRASH: Words<(count: number) => string> = {
   en: (count) =>
     `${count === 1 ? "1 item was" : `${count} items were`} no longer in the trash, and not deleted.`,
 };
+const TRASHED_AGAIN: Words<(count: number) => string> = {
+  zh: (count) => `有 ${count} 篇重新移入了回收站，已保留。如要删除，请重新确认。`,
+  en: (count) =>
+    count === 1
+      ? "1 item was moved back to the trash and kept. Confirm again to delete it."
+      : `${count} items were moved back to the trash and kept. Confirm again to delete them.`,
+};
 const SAID_APART: Words = { zh: "", en: " " };
 
 function saidOf(words: Words<(title: string) => string>, title: string): Words {
@@ -272,37 +281,62 @@ export async function restoreFromTrash(entry: ItemEntry): Promise<ItemEntry> {
   return back;
 }
 
-// Deletes an item in the trash for good.
+// Send the service's exact time back. A browser Date would drop the microseconds.
+function trashedAt(entry: ItemEntry): string {
+  if (entry.trash === null) {
+    throw new Error(wordsNow(LEFT_THE_TRASH)(1));
+  }
+  return entry.trash.trashed;
+}
+
+// A later visit to the trash ends this question. Show the entry as it is now, so a fresh
+// question can be asked of it without waiting for the list to refresh.
 export async function deleteForGood(entry: ItemEntry): Promise<void> {
-  await deleteItem(entry.id);
+  try {
+    await deleteItem(entry.id, trashedAt(entry));
+  } catch (error) {
+    if (!(error instanceof Refused && error.status === STALE)) {
+      throw error;
+    }
+    const now = await readEntry(entry.id);
+    tell({ kind: "changed", entry: now });
+    const said = now.trash === null ? LEFT_THE_TRASH : TRASHED_AGAIN;
+    sayNotDone({ zh: said.zh(1), en: said.en(1) });
+    return;
+  }
   tell({ kind: "deleted", itemId: entry.id });
   sayDone(saidOf(DELETED, itemTitle(entry)));
 }
 
 // Deletes for good the items of the trash named, as a question counted them, and no other; those
-// of them that stayed, as an item being read, are answered, and said.
-export async function deleteNamed(itemIds: readonly string[]): Promise<ItemEntry[]> {
-  const stayed = await deleteFromTrash([...itemIds]);
-  tell({ kind: "deletedEach", named: itemIds, stayed });
-  const deleted = itemIds.length - stayed.length;
-  const inTrash = stayed.filter((entry) => entry.trash !== null).length;
-  const left = stayed.length - inTrash;
+// of them that stayed, as an item being read, are said.
+export async function deleteNamed(entries: readonly ItemEntry[]): Promise<void> {
+  const items = Object.fromEntries(entries.map((entry) => [entry.id, trashedAt(entry)]));
+  const named = Object.keys(items);
+  const stayed = await deleteFromTrash(items);
+  tell({ kind: "deletedEach", named, stayed });
+  const deleted = named.length - stayed.length;
   if (stayed.length === 0) {
     sayDone({ zh: DELETED_EACH.zh(deleted), en: DELETED_EACH.en(deleted) });
-    return stayed;
+    return;
   }
+  const left = stayed.filter((entry) => entry.trash === null).length;
+  const again = stayed.filter(
+    (entry) => entry.trash !== null && entry.trash.trashed !== items[entry.id],
+  ).length;
+  const inTrash = stayed.length - left - again;
   const parts: Words[] = [
     ...(deleted > 0
       ? [{ zh: `${DELETED_EACH.zh(deleted)}；`, en: `${DELETED_EACH.en(deleted)}.` }]
       : []),
     ...(inTrash > 0 ? [{ zh: LEFT_IN_TRASH.zh(inTrash), en: LEFT_IN_TRASH.en(inTrash) }] : []),
     ...(left > 0 ? [{ zh: LEFT_THE_TRASH.zh(left), en: LEFT_THE_TRASH.en(left) }] : []),
+    ...(again > 0 ? [{ zh: TRASHED_AGAIN.zh(again), en: TRASHED_AGAIN.en(again) }] : []),
   ];
   sayNotDone({
     zh: parts.map((part) => part.zh).join(SAID_APART.zh),
     en: parts.map((part) => part.en).join(SAID_APART.en),
   });
-  return stayed;
 }
 
 const DAY_MS = 24 * 60 * 60 * 1000;

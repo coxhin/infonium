@@ -4313,13 +4313,27 @@
       "TrashDeletion": {
         "properties": {
           "items": {
-            "items": {
-              "pattern": "^[0-9a-f]{64}$",
-              "type": "string"
-            },
-            "maxItems": 5000,
-            "title": "Items",
-            "type": "array"
+            "anyOf": [
+              {
+                "maxProperties": 5000,
+                "patternProperties": {
+                  "^[0-9a-f]{64}$": {
+                    "format": "date-time",
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              },
+              {
+                "items": {
+                  "pattern": "^[0-9a-f]{64}$",
+                  "type": "string"
+                },
+                "maxItems": 5000,
+                "type": "array"
+              }
+            ],
+            "title": "Items"
           }
         },
         "required": [
@@ -6333,6 +6347,23 @@
               "title": "Item Id",
               "type": "string"
             }
+          },
+          {
+            "in": "query",
+            "name": "trashed",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Trashed"
+            }
           }
         ],
         "responses": {
@@ -6368,6 +6399,16 @@
               }
             },
             "description": "Conflict"
+          },
+          "412": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            },
+            "description": "Precondition Failed"
           },
           "422": {
             "content": {

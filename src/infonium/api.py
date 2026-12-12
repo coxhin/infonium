@@ -68,7 +68,15 @@ from infonium.chat import (
     Turn,
     Unanswered,
 )
-from infonium.deletion import SWEEP_INTERVAL, Deletion, ReadingUnderway, TrashSweeper
+from infonium.deletion import (
+    SWEEP_INTERVAL,
+    Deletion,
+    ReadingUnderway,
+    TrashSweeper,
+    release_pending,
+    source_release,
+    write_release,
+)
 from infonium.digest import (
     ChosenStyle,
     Digest,
@@ -171,6 +179,7 @@ from infonium.marks import (
     Marks,
     NotInTrash,
     ReadingMark,
+    TrashedAgain,
 )
 from infonium.medialook import looked_apart
 from infonium.model_connection import Ending, Pace
@@ -691,9 +700,11 @@ ItemId = Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{64}$")]
 
 
 class TrashDeletion(BaseModel):
-    # The items in the trash to delete for good, by their ids: those the question asked before
-    # it named, and no other.
-    items: list[ItemId] = Field(max_length=MOST_DELETED_AT_ONCE)
+    # Each item the question named and when it was moved there. Earlier clients sent only ids.
+    items: (
+        Annotated[dict[ItemId, AwareDatetime], Field(max_length=MOST_DELETED_AT_ONCE)]
+        | Annotated[list[ItemId], Field(max_length=MOST_DELETED_AT_ONCE)]
+    )
 
 
 class MarkedEntry(BaseModel):
@@ -1113,6 +1124,7 @@ app.add_exception_handler(FolderNameTaken, explained(HTTPStatus.CONFLICT))
 app.add_exception_handler(FollowsSubscription, explained(HTTPStatus.CONFLICT))
 app.add_exception_handler(ItemInTrash, explained(HTTPStatus.CONFLICT))
 app.add_exception_handler(NotInTrash, explained(HTTPStatus.CONFLICT))
+app.add_exception_handler(TrashedAgain, explained(HTTPStatus.PRECONDITION_FAILED))
 app.add_exception_handler(ReadingUnderway, explained(HTTPStatus.CONFLICT))
 app.add_exception_handler(FindingFailed, explained(HTTPStatus.SERVICE_UNAVAILABLE))
 
@@ -1219,8 +1231,8 @@ NOT_ASKED: dict[int | str, dict[str, Any]] = {HTTPStatus.CONFLICT: {"model": Fai
 NOT_HELD: dict[int | str, dict[str, Any]] = {HTTPStatus.CONFLICT: {"model": Failure}}
 # An upload whose reading never succeeded, of which nothing is kept to read again.
 NOTHING_KEPT: dict[int | str, dict[str, Any]] = {HTTPStatus.CONFLICT: {"model": Failure}}
-# A draft of a note that holds its edition or a later one already: the note holds a later
-# writing than the one the draft was written from.
+# A note has a later writing than the one a draft was written from, or an item has been
+# restored and moved to the trash again since the question asking to delete it.
 STALE: dict[int | str, dict[str, Any]] = {HTTPStatus.PRECONDITION_FAILED: {"model": Failure}}
 # An address that cannot be subscribed to: it leads to no feed, or its feed cannot be read.
 NO_FEED: dict[int | str, dict[str, Any]] = {HTTPStatus.BAD_REQUEST: {"model": Failure}}
@@ -1766,16 +1778,17 @@ def restore_item(item_id: str, owner: Owner) -> ItemEntry:
 
 @app.delete(
     "/api/items/{item_id}",
-    responses=NOT_IN_LIBRARY | NOT_DELETABLE,
+    responses=NOT_IN_LIBRARY | NOT_DELETABLE | STALE,
     status_code=HTTPStatus.NO_CONTENT,
 )
-def delete_item(item_id: str, owner: Owner) -> None:
+def delete_item(item_id: str, owner: Owner, trashed: AwareDatetime | None = None) -> None:
     # Deletes an item in the trash for good, with everything the library keeps of it: its
     # documents and their files, digests, translations, highlights, its conversation and its
     # rows in the index. Notes that cite it keep their text; their citations of it say it was
     # deleted. An item not in the trash is refused, and so is one that is being read, or while a
-    # question about it or the library is being answered.
-    deletion().delete(owner, item_id)
+    # question about it or the library is being answered. Given when it was moved there, a
+    # later visit to the trash needs another confirmation.
+    deletion().delete(owner, item_id, trashed)
 
 
 @app.get("/api/trash")
@@ -1797,13 +1810,12 @@ def delete_from_trash(named: TrashDeletion, owner: Owner) -> list[ItemEntry]:
     # is being read, about which a question is being answered, or that is no longer in the trash
     # stays, and an item not named, as one moved to the trash after the question was asked, is
     # left alone. The items named that the library still holds, as they are now.
-    item_ids = list(dict.fromkeys(named.items))
-    deletion().delete_each(owner, item_ids)
+    deletion().delete_each(owner, named.items)
     with library_store().read_transaction(owner) as transaction:
         listed = Library(transaction).seen_items()
         placed = Folders(transaction).placed()
         marked = Marks(transaction).marked()
-    held = set(item_ids)
+    held = set(named.items)
     return [entry_of(seen, placed, marked) for seen in listed if seen.item.id in held]
 
 
@@ -1971,15 +1983,27 @@ def release_source(item_id: str, capture: ArchiveCapture, owner: Owner) -> Respo
         library = Library(transaction)
         item = library.item(item_id)
         document = library.holding(item_id).document
+        release = source_release(owner, document)
+        pending = document.archive_url is not None and release_pending(transaction, release)
     if document.id != capture.document:
         return refusal(HTTPStatus.CONFLICT, "The current revision changed.")
     try:
         raw = archive_address(item.origin, document, capture.address)
-        if document.archive_url is not None:
-            if document.archive_url == capture.address:
-                return Response(status_code=HTTPStatus.NO_CONTENT)
+        if document.archive_url is not None and document.archive_url != capture.address:
             return refusal(HTTPStatus.CONFLICT, "The original already has a verified capture.")
-        verify_capture(raw, document.snapshot, store.snapshot(document.snapshot).stat().st_size)
+        if document.archive_url is not None and document.verified_snapshot == document.snapshot:
+            if not pending:
+                return Response(status_code=HTTPStatus.NO_CONTENT)
+        else:
+            # A legacy capture might have been checked against a previous file. Verify
+            # any remaining bytes, including a file still in use by another item.
+            try:
+                size = store.snapshot(document.snapshot).stat().st_size
+            except FileNotFoundError:
+                if document.archive_url is not None:
+                    return Response(status_code=HTTPStatus.NO_CONTENT)
+                raise
+            verify_capture(raw, document.snapshot, size)
     except OSError:
         return refusal(HTTPStatus.CONFLICT, "The local file could not be checked.")
     except ArchiveRefused as error:
@@ -1987,14 +2011,30 @@ def release_source(item_id: str, capture: ArchiveCapture, owner: Owner) -> Respo
     with intake().quiesced():
         with store.write_transaction(owner) as transaction:
             library = Library(transaction)
+            # The same URL and bytes can belong to a newly added item. The earlier
+            # request to release its original ends with the item it was made for.
+            current_item = library.item(item_id)
             current = library.holding(item_id).document
-            if current.id != document.id or library.item(item_id).origin != item.origin:
+            if (
+                current_item.added != item.added
+                or current_item.origin != item.origin
+                or current.id != document.id
+                or current.snapshot != document.snapshot
+                or (document.archive_url is not None and current.archive_url is None)
+            ):
                 return refusal(HTTPStatus.CONFLICT, "The current revision changed.")
-            if current.archive_url is None:
-                library.record_release(current, capture.address)
-            elif current.archive_url != capture.address:
+            if current.archive_url is not None and current.archive_url != capture.address:
                 return refusal(HTTPStatus.CONFLICT, "The original already has a verified capture.")
-        store.release_files({document.snapshot}, set())
+            if current.archive_url is None or current.verified_snapshot != document.snapshot:
+                library.record_release(
+                    current, capture.address, verified_snapshot=document.snapshot
+                )
+            if not release_pending(transaction, release):
+                write_release(transaction, release)
+        try:
+            deletion().release(release)
+        except OSError:
+            return refusal(HTTPStatus.CONFLICT, "The verified file is awaiting removal.")
     return Response(status_code=HTTPStatus.NO_CONTENT)
 
 

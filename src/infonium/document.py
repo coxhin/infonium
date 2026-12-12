@@ -485,6 +485,8 @@ class Document(BaseModel):
     extractor: str
     snapshot: str
     archive_url: str | None = None
+    # Older archives named a capture without recording which bytes had been verified.
+    verified_snapshot: str | None = Field(default=None, exclude_if=lambda value: value is None)
     media_type: MediaType
     blocks: DocumentBlocks
     speakers: dict[SpeakerId, Speaker] = {}

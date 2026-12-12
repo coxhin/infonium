@@ -543,6 +543,12 @@ function ItemPane({
       replace(() => change.entry);
     } else if (deletesForGood(change, itemId)) {
       moveSpace(readScopeAddress({ kind: "trash" }), "replace");
+    } else if (change.kind === "deletedEach") {
+      // The item left in the trash may have been restored and moved back with a new reading.
+      const kept = change.stayed.find((item) => item.id === itemId);
+      if (kept !== undefined) {
+        replace(() => kept);
+      }
     }
   });
   if (entry.state === "loading") {

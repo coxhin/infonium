@@ -9,7 +9,8 @@ from contextlib import closing
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from threading import Event
-from typing import Any
+from typing import Any, BinaryIO
+from unittest.mock import MagicMock
 from uuid import uuid4
 
 import httpx
@@ -18,9 +19,18 @@ import pytest
 from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 
-from infonium import speech
+from infonium import api, speech
 from infonium.document import HTML_MEDIA_TYPE, Figure, KeptPicture, Paragraph, document_of
-from infonium.library import LIBRARY_FILE, LOCAL_OWNER, Item, LibraryStore, Link, Read, Settled
+from infonium.library import (
+    LIBRARY_FILE,
+    LOCAL_OWNER,
+    Item,
+    Library,
+    LibraryStore,
+    Link,
+    Read,
+    Settled,
+)
 from infonium.recording import AudioTrack
 from infonium.speech import Recogniser
 from infonium.transcript import Transcript, Utterance
@@ -341,6 +351,106 @@ def test_another_owners_revisions_are_not_found_as_if_there_were_none(app: App) 
             f"there: {of_another} against {of_none}"
         )
     assert sum(app.site.hits.values()) == hits, "R5: another owner's asking read an item again"
+
+
+def test_a_link_deleted_before_its_turn_to_read_again_stays_deleted(
+    app: App, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    item = app.read("/reader")
+    path = f"/api/items/{item}"
+    assert app.client.put(f"{path}/trash").status_code == 200
+    intake = api.intake()
+    turn = intake.turn
+    waiting, resume = Event(), Event()
+
+    def wait_once() -> bool:
+        if not waiting.is_set():
+            waiting.set()
+            assert resume.wait(SETTLE_SECONDS)
+        return turn.acquire()
+
+    # Let deletion take the intake's turn before the request to read again can take it.
+    delayed = MagicMock()
+    delayed.__enter__.side_effect = wait_once
+    delayed.__exit__.side_effect = turn.__exit__
+    monkeypatch.setattr(intake, "turn", delayed)
+    with ThreadPoolExecutor() as pool:
+        reading = pool.submit(read_again, app, item)
+        try:
+            assert waiting.wait(SETTLE_SECONDS)
+            assert app.client.delete(path).status_code == 204
+        finally:
+            resume.set()
+        assert reading.result(SETTLE_SECONDS).status_code == 404
+    assert app.client.get(path).status_code == 404
+    assert app.site.hits["/reader"] == 1
+
+
+@pytest.mark.parametrize("replaced", [False, True])
+def test_an_upload_deleted_during_the_copy_for_reading_again(
+    app: App, monkeypatch: pytest.MonkeyPatch, replaced: bool
+) -> None:
+    item = app.upload("first.html", FORMS[0]).json()["id"]
+    settled_read(app, item)
+    path = f"/api/items/{item}"
+    assert app.client.put(f"{path}/trash").status_code == 200
+    store = api.intake().store
+    staged = store.staged
+    copying, resume = Event(), Event()
+
+    def delayed(content: BinaryIO) -> Path:
+        if not copying.is_set():
+            copying.set()
+            assert resume.wait(SETTLE_SECONDS)
+        return staged(content)
+
+    monkeypatch.setattr(store, "staged", delayed)
+    with ThreadPoolExecutor() as pool:
+        reading = pool.submit(read_again, app, item)
+        try:
+            assert copying.wait(SETTLE_SECONDS)
+            assert app.client.delete(path).status_code == 204
+            if replaced:
+                assert app.upload("second.html", FORMS[0]).json()["id"] == item
+                replacement = settled_read(app, item)
+        finally:
+            resume.set()
+        assert reading.result(SETTLE_SECONDS).status_code == 404
+    if replaced:
+        assert app.client.get(path).json() == replacement
+    else:
+        assert app.client.get(path).status_code == 404
+    assert not store.upload(item).exists()
+    assert app.left_in(store.work) == []
+
+
+@pytest.mark.parametrize("failure", ["write", "move"])
+def test_an_upload_refused_another_reading_leaves_no_waiting_file(
+    app: App, monkeypatch: pytest.MonkeyPatch, failure: str
+) -> None:
+    item = app.upload("first.html", FORMS[0]).json()["id"]
+    before = settled_read(app, item)
+    intake = api.intake()
+    waiting = intake.store.upload(item)
+
+    def refused_write(self: Library, given: Item) -> None:
+        assert given.id == item
+        raise OSError("write refused")
+
+    def refused_move(self: Path, target: Path) -> Path:
+        assert target == waiting
+        raise OSError("move refused")
+
+    with monkeypatch.context() as patch:
+        if failure == "write":
+            patch.setattr(Library, "keep_item", refused_write)
+        else:
+            patch.setattr(Path, "replace", refused_move)
+        with pytest.raises(OSError, match=f"{failure} refused"):
+            intake.begin_again(LOCAL_OWNER, item)
+    assert app.client.get(f"/api/items/{item}").json() == before
+    assert not waiting.exists()
+    assert app.left_in(intake.store.work) == []
 
 
 def test_a_reading_asked_for_while_one_is_under_way_starts_nothing_and_answers_that_one(

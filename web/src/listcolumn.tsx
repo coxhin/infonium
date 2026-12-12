@@ -399,7 +399,7 @@ export function ListColumn({
           )}
           {listsItems && inTrash && isRead && listedEntries.length > 0 && (
             <EmptyTrash
-              itemIds={listedEntries.map((entry) => entry.id)}
+              entries={listedEntries}
               media={media}
               onEmptied={() => heading.current?.focus()}
             />
