@@ -110,9 +110,8 @@ DOCUMENT_TABLES = (
 )
 # The tables that hold rows of an item by its id, which go with it, but the item's own.
 ITEM_TABLES = (seen_table, reading_mark_table, trash_table, item_placement_table)
-# The files of each item deleted for good that are still to be released, by their names: written
-# with the deletion of its rows and taken out once they are released. The upload is the copy
-# kept under the item's id, if one waits.
+# Files still to be released, written with the deletion of an item or the verified capture
+# of a source and taken out once released. An upload waits under the item's id.
 release_table = sqlalchemy.Table(
     "file_release",
     metadata,
@@ -145,7 +144,7 @@ class Forgotten(BaseModel):
 
 
 class Release(BaseModel):
-    # The files of an item deleted for good, written down to be released.
+    # The files of an item written down to be released.
     id: str
     owner: str
     item_id: str
@@ -160,14 +159,29 @@ class Doomed(BaseModel):
     trashed: AwareDatetime | None
 
 
-def written_release(transaction: OwnerTransaction, item_id: str, forgotten: Forgotten) -> Release:
-    release = Release(
-        id=uuid4().hex,
-        owner=transaction.owner,
-        item_id=item_id,
-        snapshots=forgotten.snapshots,
-        pictures=forgotten.pictures,
+def source_release(owner: str, document: Document) -> Release:
+    # A retry of the same original resumes one job. Re-adding the same text with different
+    # bytes must leave the previous job intact.
+    return Release(
+        id=f"source-{document.id}-{document.snapshot}",
+        owner=owner,
+        item_id=document.item_id,
+        snapshots={document.snapshot},
+        pictures=set(),
     )
+
+
+def release_pending(transaction: OwnerTransaction, release: Release) -> bool:
+    return transaction.connection.execute(
+        sqlalchemy.select(
+            sqlalchemy.exists().where(
+                release_table.c.owner == transaction.owner, release_table.c.id == release.id
+            )
+        )
+    ).scalar_one()
+
+
+def write_release(transaction: OwnerTransaction, release: Release) -> None:
     transaction.connection.execute(
         sqlalchemy.insert(release_table).values(
             {
@@ -180,7 +194,6 @@ def written_release(transaction: OwnerTransaction, item_id: str, forgotten: Forg
             }
         )
     )
-    return release
 
 
 def releases_left(every_owner: AcrossOwners) -> Sequence[sqlalchemy.Row[str, str, str, str, str]]:
@@ -392,7 +405,14 @@ class Deletion:
                 if is_underway(item.reading):
                     raise ReadingUnderway(READING_UNDERWAY.format(item_id=item_id))
                 forgotten = forget_rows(transaction, item)
-                release = written_release(transaction, item_id, forgotten)
+                release = Release(
+                    id=uuid4().hex,
+                    owner=owner,
+                    item_id=item_id,
+                    snapshots=forgotten.snapshots,
+                    pictures=forgotten.pictures,
+                )
+                write_release(transaction, release)
             self.translator.end_runs(owner, forgotten.documents)
             # The item is deleted: files left by a failure here are released at the next sweep.
             try:
@@ -418,8 +438,7 @@ class Deletion:
             )
 
     def release_left(self) -> None:
-        # The files that deletions written down but did not release, as a failure or a stop left
-        # them; one that fails again is left for the next sweep.
+        # A failure or a stop left these files behind. One that fails again waits another round.
         with self.store.every_owner() as every_owner:
             left = releases_left(every_owner)
         for release_id, owner, item_id, snapshots, pictures in left:
@@ -429,7 +448,7 @@ class Deletion:
                     self.release(release)
             except Exception:
                 logger.exception(
-                    "the files of item %s of %s, deleted for good, are left for the next sweep",
+                    "the files of item %s of %s are left for the next sweep",
                     item_id,
                     owner,
                 )

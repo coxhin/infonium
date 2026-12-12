@@ -1180,24 +1180,23 @@ class LibraryStore:
         kept.parent.mkdir(parents=True, exist_ok=True)
         staged.file.replace(kept)
 
-    def release_arrival(self, arrival: KeptSource) -> None:
-        # A file a reading kept of its source as it arrived goes once the reading has let it
-        # go, unless a document of anyone's, or another reading under way, keeps the same bytes.
-        # Its caller keeps every other change to the files and to what names them waiting
-        # meanwhile.
+    def snapshot_held(self, snapshot: str) -> bool:
+        # A document of anyone's, or a reading under way, keeps these bytes.
         held = sqlalchemy.select(
-            sqlalchemy.exists().where(
-                document_snapshot == arrival.snapshot, document_archive.is_(None)
-            )
-            | sqlalchemy.exists().where(arrival_snapshot == arrival.snapshot)
+            sqlalchemy.exists().where(document_snapshot == snapshot, document_archive.is_(None))
+            | sqlalchemy.exists().where(arrival_snapshot == snapshot)
         )
         with self.engine.begin() as connection:
-            if not connection.execute(held).scalar_one():
-                self.snapshot(arrival.snapshot).unlink()
+            return connection.execute(held).scalar_one()
+
+    def release_arrival(self, arrival: KeptSource) -> None:
+        # A file a reading kept of its source as it arrived goes once no one keeps it.
+        # Its caller holds other changes to files and to what names them until it goes.
+        if not self.snapshot_held(arrival.snapshot):
+            self.snapshot(arrival.snapshot).unlink()
 
     def release_files(self, snapshots: set[str], pictures: set[str]) -> None:
-        # The files of sources and the pictures that the documents of an item deleted for good
-        # named go, but those that a document of anyone's, or a reading under way, names still.
+        # Of the files given, those a document of anyone's or a reading under way names stay.
         # The documents are read once for all the names: a figure's picture is named by it alone.
         # Its caller keeps every other change to the files and to what names them waiting
         # meanwhile.
