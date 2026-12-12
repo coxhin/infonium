@@ -21,7 +21,16 @@ from hypothesis import strategies as st
 
 from infonium import api, speech
 from infonium.document import HTML_MEDIA_TYPE, Figure, KeptPicture, Paragraph, document_of
-from infonium.library import LIBRARY_FILE, LOCAL_OWNER, Item, LibraryStore, Link, Read, Settled
+from infonium.library import (
+    LIBRARY_FILE,
+    LOCAL_OWNER,
+    Item,
+    Library,
+    LibraryStore,
+    Link,
+    Read,
+    Settled,
+)
 from infonium.recording import AudioTrack
 from infonium.speech import Recogniser
 from infonium.transcript import Transcript, Utterance
@@ -413,6 +422,35 @@ def test_an_upload_deleted_during_the_copy_for_reading_again(
         assert app.client.get(path).status_code == 404
     assert not store.upload(item).exists()
     assert app.left_in(store.work) == []
+
+
+@pytest.mark.parametrize("failure", ["write", "move"])
+def test_an_upload_refused_another_reading_leaves_no_waiting_file(
+    app: App, monkeypatch: pytest.MonkeyPatch, failure: str
+) -> None:
+    item = app.upload("first.html", FORMS[0]).json()["id"]
+    before = settled_read(app, item)
+    intake = api.intake()
+    waiting = intake.store.upload(item)
+
+    def refused_write(self: Library, given: Item) -> None:
+        assert given.id == item
+        raise OSError("write refused")
+
+    def refused_move(self: Path, target: Path) -> Path:
+        assert target == waiting
+        raise OSError("move refused")
+
+    with monkeypatch.context() as patch:
+        if failure == "write":
+            patch.setattr(Library, "keep_item", refused_write)
+        else:
+            patch.setattr(Path, "replace", refused_move)
+        with pytest.raises(OSError, match=f"{failure} refused"):
+            intake.begin_again(LOCAL_OWNER, item)
+    assert app.client.get(f"/api/items/{item}").json() == before
+    assert not waiting.exists()
+    assert app.left_in(intake.store.work) == []
 
 
 def test_a_reading_asked_for_while_one_is_under_way_starts_nothing_and_answers_that_one(

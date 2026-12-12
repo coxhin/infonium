@@ -538,8 +538,10 @@ class Intake:
                         return current
                     if current != item or library.kept_source(item_id) != kept:
                         raise missing_item(item_id)
-                    arrived.replace(self.store.upload(item_id))
                     library.keep_item(started)
+                    # A refused write leaves only the staged file to clean up. A failed
+                    # move rolls the change to the reading back with this transaction.
+                    arrived.replace(self.store.upload(item_id))
             finally:
                 arrived.unlink(missing_ok=True)
         self.read_in_background(owner, item_id)
