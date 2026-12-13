@@ -10,6 +10,7 @@ import {
 } from "./client";
 import { reasonOf, useWatched, type Loaded } from "./loading";
 import { preferencesSent, usePreferences } from "./preferences";
+import { translationChanged, useTranslationWindows } from "./translationwindows";
 import { wordsNow, type Words } from "./words";
 
 // How one block's second translation is going.
@@ -17,8 +18,9 @@ export type Again = { state: "underway" } | { state: "failed"; reason: string };
 
 // What a round of watching begins with: reading the translation as it stands; reading it and
 // asking for it where it was never asked for, as a press on the switch does; asking the service
-// to go on with it; or asking it to start again from the first block.
-type Asking = "read" | "ask" | "ensure" | "anew";
+// to go on with it; asking it to start again from the first block; or checking for a change
+// made elsewhere, which only ever reads.
+type Asking = "read" | "ask" | "ensure" | "anew" | "refresh";
 // A translation started again begins an epoch: what was asked of the one before is dropped.
 type Round = { asking: Asking; count: number; epoch: number };
 type OfEpoch<Value> = { epoch: number; values: ReadonlyMap<number, Value> };
@@ -102,6 +104,11 @@ function isUnderway(translation: Translation | null): boolean {
   return translation?.progress.kind === "translating";
 }
 
+function announced(translation: Translation): Translation {
+  translationChanged(translation.document, translation.language.name);
+  return translation;
+}
+
 function sameBlock(first: TranslatedBlock, second: TranslatedBlock): boolean {
   return (
     first.model === second.model &&
@@ -116,11 +123,18 @@ function steadied(
   arrived: TranslatedBlock[],
 ): ReadonlyMap<number, TranslatedBlock> {
   const blocks = new Map<number, TranslatedBlock>();
+  let unchanged = before.size === arrived.length;
   for (const block of arrived) {
     const kept = before.get(block.block_number);
-    blocks.set(block.block_number, kept !== undefined && sameBlock(kept, block) ? kept : block);
+    if (kept !== undefined && sameBlock(kept, block)) {
+      blocks.set(block.block_number, kept);
+    } else {
+      blocks.set(block.block_number, block);
+      unchanged = false;
+    }
   }
-  return blocks;
+  // An unchanged reading on return need not lay out a long PDF again.
+  return unchanged ? before : blocks;
 }
 
 function withValue<Value>(
@@ -151,6 +165,7 @@ function withValue<Value>(
 // translation of that language is read, by the same rules, with none of the other's blocks.
 export function useTranslation(
   itemId: string,
+  documentId: string,
   wanted: boolean,
   model: string | undefined,
   againModel: string | undefined,
@@ -217,25 +232,42 @@ export function useTranslation(
   }
   // What a press asks of the service. A press on the switch reads the translation and asks for
   // it only where it was never asked for: one that stopped goes on only when the reader says so.
-  function pressed(asking: Exclude<Asking, "read">): Promise<Translation> {
+  function ensure(): Promise<Translation> {
+    return ensureTranslation(itemId, modelNow.current).then(announced);
+  }
+  function pressed(asking: Exclude<Asking, "read" | "refresh">): Promise<Translation> {
     switch (asking) {
       case "ask":
         return readTranslation(itemId).then((translation) =>
-          translation.progress.kind === "unasked"
-            ? ensureTranslation(itemId, modelNow.current)
-            : translation,
+          translation.progress.kind === "unasked" ? ensure() : translation,
         );
       case "ensure":
-        return ensureTranslation(itemId, modelNow.current);
+        return ensure();
       case "anew":
-        return translateAnew(itemId, modelNow.current);
+        return translateAnew(itemId, modelNow.current).then(announced);
     }
   }
+  // A notification arriving after a read began may be newer than its answer. The
+  // next read covers all such changes, including when it is the next ordinary poll.
+  const behind = useRef(false);
+  const shownLanguage = kept?.translation.language.name ?? language;
   function load(): Promise<Translation | null> {
+    behind.current = false;
     if (!asked) {
       return Promise.resolve(null);
     }
     const asking = round.asking;
+    if (asking === "refresh") {
+      // A window coming back only reads. Another device may have read the item
+      // anew or changed languages while this reader still shows the previous one.
+      return preferencesSent()
+        .then(() => readTranslation(itemId))
+        .then((translation) =>
+          translation.document === documentId && translation.language.name === shownLanguage
+            ? translation
+            : kept?.translation ?? null,
+        );
+    }
     if (begun.current?.key !== key && asking !== "read") {
       return begin(preferencesSent().then(() => pressed(asking)));
     }
@@ -252,15 +284,47 @@ export function useTranslation(
         const awaited = begun.current;
         return awaited?.key === key && !awaited.answered
           ? awaited.request
-          : begin(ensureTranslation(itemId, modelNow.current));
+          : begin(ensure());
       });
   }
   const watched = useWatched(load, key, isUnderway);
+  function refresh() {
+    setRound((before) =>
+      before === round ? { ...before, asking: "refresh", count: before.count + 1 } : before,
+    );
+  }
+  useTranslationWindows(documentId, shownLanguage, wanted, (changed) => {
+    // A press takes precedence and a translation under way is already watched.
+    const loaded = watched.loaded;
+    if (
+      loaded.state === "loading" ||
+      watched.interrupted ||
+      (loaded.state === "ready" && isUnderway(loaded.value))
+    ) {
+      behind.current ||= changed;
+    } else if (kept !== undefined) {
+      refresh();
+    }
+  });
 
   useEffect(() => {
     const loaded = watched.loaded;
+    if (
+      behind.current &&
+      wanted &&
+      document.visibilityState === "visible" &&
+      (loaded.state === "failed" ||
+        (loaded.state === "ready" && !isUnderway(loaded.value)))
+    ) {
+      refresh();
+    }
     if (loaded.state === "ready" && loaded.value !== null) {
       const translation = loaded.value;
+      // The read after a block was translated again includes it. Keeping its local
+      // copy any longer would hide a later translation from another window.
+      setTranslatedAgain((before) =>
+        before.values.size === 0 ? before : { epoch: before.epoch, values: new Map() },
+      );
       setKept((before) => ({
         translation,
         blocks: steadied(before?.blocks ?? NO_BLOCKS, translation.blocks),
@@ -298,6 +362,9 @@ export function useTranslation(
         .then(() => retranslateBlock(itemId, blockNumber, againModel))
         .then(
           (block) => {
+            if (shownLanguage !== undefined) {
+              translationChanged(documentId, shownLanguage);
+            }
             setTranslatedAgain((before) => withValue(before, epoch, blockNumber, block));
             setAgain((before) => withValue<Again>(before, epoch, blockNumber, undefined));
             // A block translated by itself changes what the translation counts, so it is read
@@ -317,13 +384,13 @@ export function useTranslation(
             ),
         );
     },
-    [itemId, epoch, againModel],
+    [itemId, documentId, shownLanguage, epoch, againModel],
   );
 
   let loaded: Loaded<Translation> | undefined;
   if (!asked) {
     loaded = undefined;
-  } else if (watched.loaded.state === "failed") {
+  } else if (watched.loaded.state === "failed" && (round.asking !== "refresh" || !kept)) {
     loaded = watched.loaded;
   } else if (kept !== undefined) {
     loaded = { state: "ready", value: kept.translation };

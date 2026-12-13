@@ -187,6 +187,7 @@ export function ReadItem({
   const answeringChoice = useModelChoice("answering");
   const translation = useTranslation(
     entry.id,
+    itemDocument.id,
     shown !== undefined && shown.showsTranslation && setting !== "source",
     translationChoice.chosen,
     answeringChoice.chosen,
