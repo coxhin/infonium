@@ -247,8 +247,8 @@ export function useTranslation(
         return translateAnew(itemId, modelNow.current).then(announced);
     }
   }
-  // A notification arriving after a read began may be newer than its answer. The
-  // next read covers all such changes, including when it is the next ordinary poll.
+  // A read begun before a notification or a return to the window may miss a
+  // change. A single later read covers it, including the next ordinary poll.
   const behind = useRef(false);
   const shownLanguage = kept?.translation.language.name ?? language;
   function load(): Promise<Translation | null> {
@@ -260,12 +260,13 @@ export function useTranslation(
     if (asking === "refresh") {
       // A window coming back only reads. Another device may have read the item
       // anew or changed languages while this reader still shows the previous one.
+      // Ignore that answer without restoring blocks since discarded by a restart.
       return preferencesSent()
         .then(() => readTranslation(itemId))
         .then((translation) =>
           translation.document === documentId && translation.language.name === shownLanguage
             ? translation
-            : kept?.translation ?? null,
+            : null,
         );
     }
     if (begun.current?.key !== key && asking !== "read") {
@@ -293,7 +294,7 @@ export function useTranslation(
       before === round ? { ...before, asking: "refresh", count: before.count + 1 } : before,
     );
   }
-  useTranslationWindows(documentId, shownLanguage, wanted, (changed) => {
+  useTranslationWindows(documentId, shownLanguage, wanted, () => {
     // A press takes precedence and a translation under way is already watched.
     const loaded = watched.loaded;
     if (
@@ -301,7 +302,7 @@ export function useTranslation(
       watched.interrupted ||
       (loaded.state === "ready" && isUnderway(loaded.value))
     ) {
-      behind.current ||= changed;
+      behind.current = true;
     } else if (kept !== undefined) {
       refresh();
     }

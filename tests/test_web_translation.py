@@ -6,7 +6,6 @@ from playwright.sync_api import Browser, Page, Route, expect, sync_playwright
 
 from tests.built_app import app_and_service, built_into, listening
 from tests.service import App
-from tests.test_translation_run import wrong_reply
 from tests.translation_standin import (
     asked_for,
     asks_passages,
@@ -36,6 +35,16 @@ def built(tmp_path_factory: pytest.TempPathFactory) -> Path:
     return built_into(tmp_path_factory.mktemp("built"), APP_PORT)
 
 
+def hide_tab(page: Page) -> None:
+    # Headless browsers may keep several pages visible in the same context.
+    page.evaluate(
+        """() => {
+          Object.defineProperty(document, 'visibilityState', {value: 'hidden', configurable: true});
+          document.dispatchEvent(new Event('visibilitychange'));
+        }"""
+    )
+
+
 def translation_requests(page: Page) -> list[str]:
     methods: list[str] = []
     page.on(
@@ -55,9 +64,12 @@ def follows_other_window(browser: Browser, built: Path, app: App) -> None:
     # The reader left at a stopped translation follows the other reader's press without
     # needing focus, then watches it like any other translation under way.
     item = kept(app, long_paragraphs(2)).item_id
-    app.model.reset(wrong_reply("refused"))
+    app.model.reset(
+        translating(lambda passage: "" if passage.text.startswith("Paragraph 0 ") else "已译的段落")
+    )
     asked_for(app, item)
-    assert settled(app, item)["progress"]["kind"] == "stopped"
+    progress = settled(app, item)["progress"]
+    assert progress["kind"] == "stopped" and progress["translated"] == 1
     gate = Event()
     app.model.reset(holding(translating(lambda _: "补齐的译文"), gate, asks_passages))
     with listening(app_and_service(built), APP_PORT) as base:
@@ -80,7 +92,9 @@ def follows_other_window(browser: Browser, built: Path, app: App) -> None:
             gate.set()
             expect(first.locator(FIRST)).to_have_text("补齐的译文")
             expect(other.locator(FIRST)).to_have_text("补齐的译文")
+            expect(first.locator('[data-translation="1"]')).to_have_text("已译的段落")
             assert len(passage_requests(app)) == 1
+            assert not surveys(app)
             assert set(methods) == {"GET"}
 
             # A translation made here for just one block must yield to a later one elsewhere.
@@ -155,7 +169,10 @@ def test_returning_reads_a_change_made_outside_the_browser_once(
 
 @pytest.mark.webkit
 @pytest.mark.enable_socket
-def test_a_change_during_a_slow_read_is_not_missed(app: App, built: Path, webkit: Browser) -> None:
+@pytest.mark.parametrize("elsewhere", ["window", "device"])
+def test_a_change_during_a_slow_read_is_not_missed(
+    app: App, built: Path, webkit: Browser, elsewhere: str
+) -> None:
     item = kept(app, long_paragraphs(1)).item_id
     app.model.reset(translating(lambda _: "开始"))
     original = translated_whole(app, item)
@@ -186,7 +203,14 @@ def test_a_change_during_a_slow_read_is_not_missed(app: App, built: Path, webkit
         first.route(path, lambda route: held.append(route), times=1)
         with first.expect_request(path):
             first.evaluate(RETURNED)
-        translate_one_block(app, other, "后来")
+        if elsewhere == "window":
+            translate_one_block(app, other, "后来")
+        else:
+            hide_tab(first)
+            app.model.reset(translating(lambda _: "后来"))
+            assert app.client.post(block_path(item, 0)).is_success
+            first.evaluate("() => { delete document.visibilityState; }")
+            first.evaluate(RETURNED)
         first.wait_for_timeout(300)
         assert methods == ["GET"]
         held[0].fulfill(json=original)
@@ -225,14 +249,7 @@ def test_a_hidden_tab_waits_for_its_return_to_read_the_first_translation(
             page.goto(f"{base}/#/items/{item}")
             expect(page.locator(".translation-note")).to_contain_text("还没有")
         methods = translation_requests(first)
-        first.evaluate(
-            """() => {
-              Object.defineProperty(document, 'visibilityState', {
-                value: 'hidden', configurable: true
-              });
-              document.dispatchEvent(new Event('visibilitychange'));
-            }"""
-        )
+        hide_tab(first)
         other.get_by_role("button", name="对照", exact=True).click()
         expect(other.locator(FIRST)).to_have_text("第一次翻译")
         assert not methods
@@ -246,3 +263,43 @@ def test_a_hidden_tab_waits_for_its_return_to_read_the_first_translation(
         assert methods == ["GET"]
         assert len(surveys(app)) == len(passage_requests(app)) == 1
         context.close()
+
+
+@pytest.mark.webkit
+@pytest.mark.enable_socket
+def test_a_poll_in_another_language_cannot_restore_a_discarded_translation(
+    app: App, built: Path, webkit: Browser
+) -> None:
+    item = kept(app, long_paragraphs(1)).item_id
+    app.model.reset(translating(lambda _: "旧译"))
+    original = translated_whole(app, item)
+    gate = Event()
+    with listening(app_and_service(built), APP_PORT) as base:
+        page = webkit.new_page(viewport={"width": 1440, "height": 900})
+        page.goto(f"{base}/#/items/{item}")
+        page.get_by_role("button", name="译文", exact=True).click()
+        expect(page.locator(FIRST)).to_have_text("旧译")
+        try:
+            app.model.reset(holding(translating(lambda _: "重译"), gate, asks_passages))
+            assert app.client.post(translation_path(item)).is_success
+            page.evaluate(RETURNED)
+            expect(page.locator(".translation-note progress")).to_be_visible()
+            expect(page.locator(FIRST)).to_have_count(0)
+            # Between two polls a different device chooses another reading language.
+            with page.expect_response(f"**{translation_path(item)}") as poll:
+                assert app.client.patch(
+                    "/api/preferences", json={"reading_language": "English"}
+                ).is_success
+            assert poll.value.json()["language"]["name"] == "English"
+            page.wait_for_timeout(300)
+            expect(page.locator(FIRST)).to_have_count(0)
+            assert app.client.patch(
+                "/api/preferences", json={"reading_language": original["language"]["name"]}
+            ).is_success
+            gate.set()
+            assert settled(app, item)["progress"]["kind"] == "translated"
+            page.evaluate(RETURNED)
+            expect(page.locator(FIRST)).to_have_text("重译")
+        finally:
+            gate.set()
+            page.close()

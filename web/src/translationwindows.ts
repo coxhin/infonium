@@ -18,7 +18,7 @@ export function useTranslationWindows(
   documentId: string,
   language: string | undefined,
   wanted: boolean,
-  refresh: (changed: boolean) => void,
+  refresh: () => void,
 ): void {
   const read = useEffectEvent(refresh);
   useEffect(() => {
@@ -27,7 +27,6 @@ export function useTranslationWindows(
     }
     const own = new AbortController();
     let timer: number | undefined;
-    let changed = false;
     function returned() {
       if (document.visibilityState !== "visible" || timer !== undefined) {
         return;
@@ -36,8 +35,7 @@ export function useTranslationWindows(
       timer = window.setTimeout(() => {
         timer = undefined;
         if (document.visibilityState === "visible" && isSending()) {
-          read(changed);
-          changed = false;
+          read();
         }
       }, RETURN_DELAY_MS);
     }
@@ -45,7 +43,6 @@ export function useTranslationWindows(
       "message",
       (event: MessageEvent) => {
         if (event.data?.documentId === documentId && event.data.language === language) {
-          changed = true;
           returned();
         }
       },
