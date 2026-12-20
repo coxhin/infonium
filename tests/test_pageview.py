@@ -1,0 +1,155 @@
+from pathlib import Path
+from unittest.mock import patch
+
+import pytest
+
+from infonium import browser
+from infonium.document import UnreadableSource
+from infonium.subscriptions import pageview
+from infonium.subscriptions.discovery import PAGE_LIMIT_BYTES
+from infonium.subscriptions.feed import UnreadableFeed
+from infonium.subscriptions.page_feed import PageRule, extract_page
+from tests.feed_server import scripted_server, sent
+
+SITE = "https://example.org/news"
+BROWSER = Path("chrome")
+PAGE = """
+<base href="/posts/">
+<nav><a href="home">Home</a><a href="next">Next</a></nav>
+<section id="science">
+  <h2>科学</h2>
+  <article><header><h3><a href="1">红橙</a></h3></header><a href="1">更多</a></article>
+  <article><h3><a href="2">黄绿</a></h3><p>青蓝紫</p></article>
+</section>
+<ul aria-label="Arts">
+  <li><a href="3">Paintings</a></li>
+  <li><a href="4">Sculpture</a></li>
+  <li><a href="4#more">Duplicate</a></li>
+</ul>
+"""
+
+
+def test_each_sample_previews_its_own_list() -> None:
+    preview = extract_page(SITE, PAGE, dynamic=True)
+    assert [g.label for g in preview.groups] == ["科学", "Arts"]
+    assert preview.rule and preview.rule.dynamic
+    for group in preview.groups:
+        assert group.count == 2
+        for sample in group.items:
+            picked = extract_page(SITE, PAGE, PageRule(item=sample.selector))
+            assert picked.feed
+            assert [(p.title, p.address) for p in picked.feed.postings] == [
+                (item.title, item.address) for item in group.items
+            ]
+            assert sample.address.startswith("https://example.org/posts/")
+
+
+def test_only_article_text_and_web_addresses_are_offered() -> None:
+    html = """
+    <div class="pagination"><a href="next">Next</a></div>
+    <template><a href="fake">Invisible</a></template>
+    <div aria-hidden="true"><a href="also-fake">Invisible</a></div>
+    <a hidden href="fake">Invisible</a>
+    <a href="http://127.1/private">Private</a>
+    <a href="javascript:alert(1)">Run</a>
+    <a href="data:text/html,hello">Data</a>
+    <a href="a"><script>secret()</script>Hello</a>
+    <a href="b" onclick="secret()">World</a>
+    """
+    (group,) = pageview.page_groups(html, SITE)
+    assert [item.title for item in group.items] == ["Hello", "World"]
+    assert "secret" not in group.model_dump_json()
+
+
+def test_samples_are_bounded_and_keep_distinct_totals() -> None:
+    html = "".join(f'<a href="{i}">{i}</a>' for i in range(100))
+    (group,) = pageview.page_groups(html, SITE)
+    assert group.count == 100
+    assert len(group.items) == pageview.SAMPLE_LIMIT
+
+
+@pytest.mark.parametrize("page", [PAGE.replace("article", "aside"), PAGE.replace("h3", "h4")])
+def test_saved_rule_does_not_switch_lists_after_a_redesign(page: str) -> None:
+    with pytest.raises(UnreadableFeed) as failure:
+        extract_page(SITE, page, PageRule(item="#science > article", title="h3"), preview=False)
+    assert failure.value.shared == pageview.PAGE_CHANGED
+
+
+@pytest.mark.parametrize("problem", ["", "broken", "large", "local"])
+def test_rendered_page_is_bounded_and_removed(problem: str) -> None:
+    final = "http://localhost/" if problem == "local" else SITE + "/"
+    folders: list[Path] = []
+
+    def render(url: str, folder: Path, program: Path) -> browser.RenderedPage:
+        assert (url, program) == (SITE, BROWSER)
+        folders.append(folder)
+        data = folder / "rendered"
+        data.write_text(PAGE, encoding="utf-8-sig")
+        if problem == "large":
+            with data.open("ab") as stream:
+                stream.truncate(PAGE_LIMIT_BYTES + 1)
+        return browser.RenderedPage(
+            file=data, address=final, broken_off_by_network=problem == "broken", broken_off=[False]
+        )
+
+    with patch.object(browser, "rendered_page", render):
+        if problem:
+            with pytest.raises(UnreadableFeed):
+                pageview.dynamic_page(SITE, BROWSER)
+        else:
+            assert pageview.dynamic_page(SITE, BROWSER) == (final, PAGE)
+    assert len(folders) == 1 and not folders[0].exists()
+
+
+def test_browser_refusals_keep_machine_details_private() -> None:
+    with patch.object(browser, "rendered_page", side_effect=UnreadableSource("path", "failed")):
+        with pytest.raises(UnreadableFeed) as failure:
+            pageview.dynamic_page(SITE, BROWSER)
+        assert failure.value.shared == "failed"
+
+
+@pytest.mark.chrome
+@pytest.mark.enable_socket
+def test_script_builds_articles_but_its_redirect_cannot_reach_this_machine(chrome: Path) -> None:
+    with scripted_server(0) as server:
+        port = str(server.server_port)
+        address = f"http://listing.test:{port}/"
+        renderer = (*browser.RENDERER[:-1], "tests.page_renderer", port)
+        script = b"""
+        <main></main><script>
+          fetch('/redirect', {mode: 'no-cors'}).catch(() => {
+            document.querySelector('main').innerHTML =
+              '<article><a href="post">Rendered</a></article>' +
+              '<article><a href="next">Second</a></article>';
+          });
+        </script>
+        """
+        server.scripts["/"] = sent(script, "text/html")
+        server.scripts["/redirect"] = sent(
+            b"", "text/plain", 302, (("Location", server.address("/private")),)
+        )
+        assert not pageview.page_groups(script.decode(), address)
+        with patch.object(browser, "RENDERER", renderer):
+            final, html = pageview.dynamic_page(address, chrome)
+        assert "/redirect" in server.heard
+        assert "/private" not in server.heard
+        result = extract_page(final, html, dynamic=True)
+        assert result.feed
+        assert [p.title for p in result.feed.postings] == ["Rendered", "Second"]
+
+
+def test_sections_using_the_same_card_classes_keep_distinct_rules() -> None:
+    html = "".join(
+        f'<section id="{topic}"><h2>{topic}</h2><div class="grid">'
+        f'<div class="row first"><a href="/{topic}/1">First</a></div>'
+        f'<div class="row last"><a href="/{topic}/2">Second</a></div>'
+        "</div></section>"
+        for topic in ("weather", "travel")
+    )
+    groups = pageview.page_groups(html, SITE)
+    assert [g.label for g in groups] == ["weather", "travel"]
+    for group in groups:
+        rule = PageRule(item=group.items[0].selector)
+        preview = extract_page(SITE, html, rule)
+        assert preview.feed
+        assert [p.address for p in preview.feed.postings] == [item.address for item in group.items]

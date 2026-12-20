@@ -2,6 +2,7 @@ import re
 from collections import Counter
 from itertools import islice
 from pathlib import Path
+from subprocess import CalledProcessError
 from tempfile import TemporaryDirectory
 
 from lxml import etree
@@ -11,7 +12,7 @@ from infonium import browser as renderer
 from infonium.document import UnreadableSource
 from infonium.subscriptions.discovery import PAGE_LIMIT_BYTES
 from infonium.subscriptions.feed import UnreadableFeed
-from infonium.subscriptions.page_links import article_link, page_base, page_link
+from infonium.subscriptions.page_links import article_link, page_base, page_link, text_of
 
 PAGE_CHANGED = "the page may have changed; choose the article list again"
 
@@ -38,6 +39,8 @@ def dynamic_page(address: str, browser: Path) -> tuple[str, str]:
             page = renderer.rendered_page(address, Path(work), browser)
         except UnreadableSource as failure:
             raise UnreadableFeed(str(failure), failure.shared) from failure
+        except (CalledProcessError, OSError) as failure:
+            raise UnreadableFeed("the browser could not load the page") from failure
         if page_link(page.address, "") is None:
             raise UnreadableFeed("the browser did not reach a public web address")
         if page.broken_off_by_network:
@@ -81,25 +84,32 @@ def in_list(link: etree._Element) -> bool:
     return True
 
 
-def card_selector(card: etree._Element) -> str:
+def classes(node: etree._Element) -> list[str]:
+    return [word for word in node.get("class", "")[:256].split() if NAME.fullmatch(word)]
+
+
+def card_selector(card: etree._Element, name: str) -> str:
     # Keep the surrounding list's name, not the card's id (often a posting key).
     # Use only names in the feed rule grammar. A malformed class must never add
     # another step to a selector.
     parts = [str(card.tag)]
     if not NAME.fullmatch(parts[0]):
         return ""
+    if name:
+        parts[0] += f".{name}"
     for parent in islice(card.iterancestors(), 5):
         tag = str(parent.tag)
-        if not NAME.fullmatch(tag) or tag in {"body", "html"}:
+        if not NAME.fullmatch(tag) or tag == "html":
             break
         mark = parent.get("id", "")
-        classes = parent.get("class", "")[:256].split()
-        name = next((word for word in classes if NAME.fullmatch(word)), "")
         if NAME.fullmatch(mark):
             parts.append(f"#{mark}")
             break
-        parts.append(f"{tag}.{name}" if name else tag)
-        if name or tag == "main":
+        # Two sections may share a list class. Keep walking to the section's
+        # id, even when the nested list already carries that class.
+        names = classes(parent)
+        parts.append(f"{tag}.{names[0]}" if names and tag != "body" else tag)
+        if tag in {"body", "main"}:
             break
     return " > ".join(reversed(parts))
 
@@ -110,14 +120,18 @@ def list_name(card: etree._Element) -> str:
             return " ".join(name.split())[:80]
         for heading in islice(container, 5):
             if heading.tag in {"h1", "h2", "h3"}:
-                return " ".join("".join(heading.itertext()).split())[:80]
+                return text_of(heading)[:80]
         if container.tag in {"body", "main"}:
             break
     return ""
 
 
-def page_groups(html: str, address: str) -> list[PageGroup]:
-    tree = etree.HTML(html.encode(), parser=etree.HTMLParser(encoding="utf-8"))
+def page_groups(html: str | etree._Element, address: str) -> list[PageGroup]:
+    tree = (
+        etree.HTML(html.encode(), parser=etree.HTMLParser(encoding="utf-8"))
+        if isinstance(html, str)
+        else html
+    )
     if tree is None:
         return []
     base = page_base(tree, address)
@@ -125,8 +139,10 @@ def page_groups(html: str, address: str) -> list[PageGroup]:
     # wrapper usually carries the date and summary alongside the headline.
     links = [link for link in islice(tree.iter("a"), LINK_LIMIT) if in_list(link)]
     paths = [[link, *islice(link.iterancestors(), 6)] for link in links]
-    siblings = Counter(
-        (node.getparent(), node.tag) for node in {node for path in paths for node in path}
+    nodes = {node for path in paths for node in path}
+    siblings = Counter((node.getparent(), node.tag) for node in nodes)
+    shared = Counter(
+        (node.getparent(), node.tag, name) for node in nodes for name in set(classes(node))
     )
     groups: dict[str, PageGroup] = {}
     seen: set[etree._Element] = set()
@@ -140,7 +156,12 @@ def page_groups(html: str, address: str) -> list[PageGroup]:
         if card in seen:
             continue
         seen.add(card)
-        selector = card_selector(card)
+        # A class shared among siblings can separate columns or streams of
+        # different kinds. A unique class would freeze this one posting.
+        name = max(
+            classes(card), key=lambda mark: shared[card.getparent(), card.tag, mark], default=""
+        )
+        selector = card_selector(card, name if shared[card.getparent(), card.tag, name] > 1 else "")
         if not selector or len(selector) > 256:
             continue
         choice = article_link(card, base)
