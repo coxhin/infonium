@@ -19,7 +19,7 @@ import pikepdf
 import pytest
 from pikepdf import Name
 from PIL import Image, ImageDraw, ImageFont
-from playwright.sync_api import Browser, Page, sync_playwright
+from playwright.sync_api import Browser, Page, Route, sync_playwright
 from starlette.exceptions import HTTPException
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
@@ -227,10 +227,12 @@ def answers_heard(served: ASGIApp, answers: list[tuple[str, int]]) -> ASGIApp:
 def draws_the_words(page: Page, base: str, item: str, answers: list[tuple[str, int]]) -> None:
     page.goto(f"{base}/#/items/{item}")
     page.wait_for_function(
-        f"(box) => ({INK})(box) > {RULE_INKED}",
+        f"(box) => ({INK})(box) > {RULE_INKED} || document.querySelector('main .status.failed')",
         arg=[*RULE_BOX, *LETTER],
         timeout=DRAWN_MILLISECONDS,
     )
+    errors = page.locator("main .status.failed").all_inner_texts()
+    assert not errors, errors
     ink = page.evaluate(INK, [*WORDS_BOX, *LETTER])
     files = [(path, status) for path, status in answers if path.startswith(RENDERER_FILES)]
     assert ink >= LEAST_INK, (
@@ -246,8 +248,14 @@ def draws_the_words(page: Page, base: str, item: str, answers: list[tuple[str, i
 
 @pytest.mark.chrome
 @pytest.mark.enable_socket
+@pytest.mark.parametrize("without_to_hex", [False, True], ids=["browser", "without-to-hex"])
 def test_in_chrome_a_pdfs_words_under_a_character_map_it_does_not_hold_are_drawn(
-    app: App, built: Path, chrome: Path, standin_pdf_engine: Callable[..., Path], tmp_path: Path
+    app: App,
+    built: Path,
+    chrome: Path,
+    standin_pdf_engine: Callable[..., Path],
+    tmp_path: Path,
+    without_to_hex: bool,
 ) -> None:
     item = read_chinese_pdf(app, standin_pdf_engine, tmp_path)
     answers: list[tuple[str, int]] = []
@@ -255,7 +263,21 @@ def test_in_chrome_a_pdfs_words_under_a_character_map_it_does_not_hold_are_drawn
     with listening(served, APP_PORT) as base, sync_playwright() as playwright:
         browser = playwright.chromium.launch(executable_path=chrome, chromium_sandbox=True)
         try:
-            draws_the_words(browser.new_page(), base, item, answers)
+            page = browser.new_page()
+            worker = "**/pdf.worker*.mjs"
+            if without_to_hex:
+                # Chrome 139 lacks toHex. The worker reads the file's fingerprint in its own
+                # global scope, where the page's initialisation script has no effect.
+                remove = "delete Uint8Array.prototype.toHex;\n"
+
+                def older_worker(route: Route) -> None:
+                    response = route.fetch()
+                    route.fulfill(response=response, body=remove + response.text())
+
+                page.add_init_script(remove)
+                page.route(worker, older_worker)
+            with page.expect_request(worker):
+                draws_the_words(page, base, item, answers)
         finally:
             browser.close()
 
