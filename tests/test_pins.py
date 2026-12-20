@@ -23,6 +23,7 @@ from infonium.marks import reading_mark_table, trash_table
 from infonium.note import deleted_citation_table, note_passage_table, note_pin_table, note_table
 from infonium.pdf_collection import assessment_table, work_digest_table
 from infonium.pdf_recognition import pending_table
+from infonium.plugin_items import digest_budget, submission
 from infonium.subscriptions.subscription import resumption_table
 from tests.before_marks import entry_before_marks, note_before_deletions
 from tests.library_before_digest_styles import DATA_FOLDER
@@ -464,6 +465,8 @@ def test_a_library_kept_before_pins_opened_twice_is_as_it_was_opened_once(
         assessment_table.name,
         pending_table.name,
         work_digest_table.name,
+        digest_budget.name,
+        submission.name,
     }, f"P5: unexpected tables added to the old library: {sorted(set(once) - set(tables))}"
     assert {table: once[table] for table in tables} == tables, (
         "P5: opening a library kept before pins changed how one of its tables is defined"
@@ -479,6 +482,7 @@ def test_a_library_kept_before_pins_opened_twice_is_as_it_was_opened_once(
         == rows[pending_table.name]
         == []
     )
+    assert rows[digest_budget.name] == rows[submission.name] == []
     again = start_app()
     second = answered_owners(again)
     again.stop()

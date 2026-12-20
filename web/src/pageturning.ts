@@ -74,6 +74,7 @@ export function usePagesZoom(
   viewer: RefObject<HTMLElement | null>,
   inView: boolean,
   onTurned: ((position: PagePosition) => void) | undefined,
+  layout: "source" | "translated" | "paired" | "focus",
 ): number {
   const zoom = useZoom("pages");
   const standing = useRef<PagePosition>(undefined);
@@ -142,10 +143,15 @@ export function usePagesZoom(
         top: place.top + pin.y * place.height - pin.clientY,
       });
       shown.scrollBy({ left: place.left + pin.x * place.width - pin.clientX });
-    } else if (standing.current !== undefined) {
-      turnTo(shown, standing.current);
+    } else {
+      // Going from one page to two changes every page's height. At the very top
+      // leave the gap above the first page intact.
+      const position = standing.current;
+      if (position !== undefined && (position.page > 0 || position.within > 0)) {
+        turnTo(shown, position);
+      }
     }
-  }, [viewer, zoom]);
+  }, [viewer, zoom, layout]);
 
   return zoom;
 }

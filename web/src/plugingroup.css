@@ -1,0 +1,22 @@
+.plugin-review, .plugin-connections {
+  max-width: 37rem;
+  overflow-wrap: anywhere;
+}
+
+.plugin-review h4, .plugin-review p, .plugin-connections p {
+  margin: 0.25rem 0;
+}
+
+.plugin-connections-title {
+  margin-top: 1.5rem;
+}
+
+.plugin-connections {
+  padding: 0;
+  list-style: none;
+}
+
+.plugin-connections li {
+  padding: 0.75rem 0;
+  border-top: 1px solid var(--line);
+}

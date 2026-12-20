@@ -1,8 +1,7 @@
 /* The reader's highlights and a growing selection on the pages of a PDF. A page is light
    whatever the theme, so the colours multiply into its paper: print under them stays as dark
    as it is printed. Above the page they lie under a pointed passage's glow; on a page that
-   shows the translation they lie under it, seen where no area covers the lines or where an
-   area lets the source through. */
+   shows the translation they lie under it, seen where no area covers the lines. */
 
 .page-marks,
 .page-selection {

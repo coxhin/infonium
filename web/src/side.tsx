@@ -12,6 +12,7 @@ import {
 import type { Anchors } from "./client";
 import { ChatPanel, type ScopeKind } from "./chat";
 import { CitingNote, useCiting, type Citing, type Pointer } from "./citing";
+import { ParagraphPanel, useComparisonLayout, useComparisonPanel } from "./comparisonpanel";
 import { DigestPanel } from "./digest";
 import { tookItemOpening, useItemOpening } from "./foundopening";
 import { Announcer } from "./announce";
@@ -167,8 +168,9 @@ export function SidePanel({
   return null;
 }
 
-type Tab = "digest" | "chat" | "notes";
+type Tab = "comparison" | "digest" | "chat" | "notes";
 const TAB_NAMES: Record<Tab, Words> = {
+  comparison: { zh: "对照", en: "Compare" },
   digest: { zh: "摘要", en: "Digest" },
   chat: { zh: "对话", en: "Chat" },
   notes: { zh: "笔记", en: "Notes" },
@@ -244,7 +246,11 @@ export function SideColumn({
   // chosen before.
   const [chosen, setChosen] = useState<Tab>("digest");
   const [chosenScope, setChosenScope] = useState<ScopeKind>("item");
-  const tab: Tab = selected === undefined && ITEM_TABS.has(chosen) ? "chat" : chosen;
+  const panel = useComparisonPanel();
+  const { focus } = useComparisonLayout();
+  const comparing = panel !== undefined && !panel.paired;
+  const available = !comparing && chosen === "comparison" ? "digest" : chosen;
+  const tab: Tab = selected === undefined && ITEM_TABS.has(available) ? "chat" : available;
   // Until the reader shows the selected item, the column points at nothing.
   const seat = seated?.itemId === selected ? seated : undefined;
   const pointing = useCiting(pointer, selected, seat, unshown);
@@ -253,7 +259,7 @@ export function SideColumn({
     seating.lose.current = (reason) => pointing.fail(() => reason);
   });
 
-  // An open item's sheet starts at a handle and three short names. The notebook with no item
+  // An open item's sheet starts at a handle and the names of the available tools. The notebook with no item
   // open keeps the sheet's usual tab bar. The column's desktop fold and the sheet's height are
   // independent.
   const oneColumn = useOneColumn();
@@ -289,6 +295,29 @@ export function SideColumn({
     }
   }
 
+  // Tapping the paper opens this paragraph. Merely receiving another part of
+  // the translation must never take the reader away from a note or a conversation.
+  const request = comparing ? panel.request : undefined;
+  const answered = useRef<object>(undefined);
+  useLayoutEffect(() => {
+    if (request !== undefined && request !== answered.current) {
+      answered.current = request;
+      setChosen("comparison");
+      unfoldAsked();
+    }
+  }, [request]);
+
+  // Changing language while comparing on a phone should give the space back
+  // to the page, without opening a digest that was not requested.
+  useLayoutEffect(() => {
+    if (panel === undefined && chosen === "comparison") {
+      setChosen("digest");
+      if (sheet.stands && sheet.height !== "collapsed") {
+        sheet.to("collapsed");
+      }
+    }
+  }, [panel, chosen]);
+
   // Opens an item at a passage, which is shown once the item's reader is on show.
   function openAt(itemId: string, anchors: Anchors) {
     citing.awaitOpening(anchors, itemId);
@@ -319,6 +348,7 @@ export function SideColumn({
 
   // The notebook asked for from elsewhere comes on show, unfolded.
   useNotebookAsked(() => {
+    focus(false);
     setChosen("notes");
     unfoldAsked();
   });
@@ -400,6 +430,7 @@ export function SideColumn({
       data-preview={preview ? "" : undefined}
       data-sheet={sheet.stands ? sheet.height : undefined}
       data-reader-tools={readerTools ? "" : undefined}
+      data-comparison={comparing ? "" : undefined}
     >
       {edged && <SideEdgeControl preview={preview} />}
       <div ref={inside} className="side-in" id={SIDE_CONTENT_ID} inert={hidden}>
@@ -409,20 +440,22 @@ export function SideColumn({
         <div className="side-head sheet-bar">
           <TabRow
             className="tabs seg"
-            tabs={(Object.keys(TAB_NAMES) as Tab[]).map((name) => ({
-              name,
-              tabId: tabId(name),
-              panelId: panelId(name),
-              label: say(TAB_NAMES[name]),
-              disabled: selected === undefined && ITEM_TABS.has(name),
-            }))}
+            tabs={(Object.keys(TAB_NAMES) as Tab[])
+              .filter((name) => comparing || name !== "comparison")
+              .map((name) => ({
+                name,
+                tabId: tabId(name),
+                panelId: panelId(name),
+                label: say(TAB_NAMES[name]),
+                disabled: selected === undefined && ITEM_TABS.has(name),
+              }))}
             chosen={tab}
             onChoose={setChosen}
             onPress={press}
             expanded={sheet.stands ? sheet.height !== "collapsed" : undefined}
           />
           {tab === "digest" && seat?.contents && <WorkMenu contents={seat.contents} />}
-          {(!readerTools || tab !== "notes") && (
+          {tab !== "comparison" && (!readerTools || tab !== "notes") && (
             <ModelMenu
               choice={answeringChoice}
               label={say(MODEL_WORDS.answering.label)}
@@ -430,6 +463,17 @@ export function SideColumn({
             />
           )}
         </div>
+        {comparing && (
+          <div
+            id={panelId("comparison")}
+            role="tabpanel"
+            aria-labelledby={tabId("comparison")}
+            className="panel"
+            hidden={tab !== "comparison"}
+          >
+            <ParagraphPanel panel={panel} />
+          </div>
+        )}
         <CitingNote citing={citing} />
         <div
           id={panelId("digest")}

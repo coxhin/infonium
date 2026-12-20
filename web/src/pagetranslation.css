@@ -115,8 +115,12 @@
   overflow: hidden;
 }
 
-.page-translation .flow[data-cut]::after {
+.page-translation .flow[data-cut][role="button"]::after {
   content: "…▾";
+}
+
+.page-translation .flow[data-cut]::after,
+.page-translation .cut-mark {
   position: absolute;
   right: 0;
   bottom: 0;
@@ -125,6 +129,18 @@
   line-height: 1.2;
   background: inherit;
   color: var(--page-accent);
+}
+
+.page-translation .cut-mark {
+  z-index: 1;
+  cursor: pointer;
+}
+
+/* A column shown whole can extend past the end of the document, under a
+   phone's tools. Keep its fold button at the head, where it can be reached. */
+.page-translation .cut-mark[aria-expanded="true"] {
+  bottom: 100%;
+  min-width: var(--ctl-h);
 }
 
 /* A flow a press acts on answers the pointer with a faint ring just past its paper, in the
@@ -149,10 +165,7 @@
 /* Pressed or focused, a cut flow is shown whole: it grows below its room, over the page, at a
    size that can be read. A link it holds that takes the keyboard's focus shows it whole too, so
    that the link is seen where the flow's foot would cut it off. */
-.page-translation:not(.revealing)
-  .flow[data-cut]:is([data-open], :focus-visible, :has(:focus-visible)),
-.page-translation.revealing
-  .flow[data-cut]:is(:focus-visible, :has(:focus-visible)):not([data-open]) {
+.page-translation .flow[data-cut]:is([data-open], :focus-visible, :has(:focus-visible)) {
   z-index: 2;
   height: auto !important;
   overflow: visible;
@@ -160,12 +173,8 @@
   outline: 2px solid var(--ring);
 }
 
-.page-translation:not(.revealing, [data-setting])
-  .flow[data-cut]:is([data-open], :focus-visible, :has(:focus-visible))
-  .area,
-.page-translation.revealing:not([data-setting])
-  .flow[data-cut]:is(:focus-visible, :has(:focus-visible)):not([data-open])
-  .area {
+.page-translation:not([data-setting])
+  .flow[data-cut]:is([data-open], :focus-visible, :has(:focus-visible)) .area {
   font-size: max(calc(var(--size) * var(--step)), 12px);
 }
 
@@ -181,23 +190,9 @@
   isolation: isolate;
 }
 
-.page:has(> .page-translation:not(.revealing) .flow[data-cut]:is([data-open], :focus-visible)),
-.page:has(> .page-translation:not(.revealing) .flow[data-cut] :focus-visible),
-.page:has(> .page-translation.revealing .flow[data-cut]:focus-visible:not([data-open])),
-.page:has(> .page-translation.revealing .flow[data-cut]:not([data-open]) :focus-visible) {
+.page:has(> .page-translation .flow[data-cut]:is([data-open], :focus-visible)),
+.page:has(> .page-translation .flow[data-cut] :focus-visible) {
   z-index: 1;
-}
-
-/* Where the source is to be seen under the translation, a flow pressed lets it through. What
-   the flow holds is then unseen, and so takes no press and no focus: a press on a link there
-   lands on the flow and closes it, and a drag there selects the source. Its areas keep their
-   boxes, so its fitting stands. */
-.page-translation.revealing :is(.flow, .paper)[data-open] {
-  opacity: 0;
-}
-
-.page-translation.revealing .flow[data-open] .area {
-  visibility: hidden;
 }
 
 /* A flow's own outline outweighs the shared ring, so a flow draws its ring for the keyboard

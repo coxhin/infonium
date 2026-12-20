@@ -390,6 +390,77 @@
         "title": "Comment",
         "type": "object"
       },
+      "ConnectorItem": {
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "reader_url": {
+            "title": "Reader Url",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "pending",
+              "ready",
+              "failed"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          }
+        },
+        "required": [
+          "id",
+          "status",
+          "title",
+          "reader_url"
+        ],
+        "title": "ConnectorItem",
+        "type": "object"
+      },
+      "ConsentView": {
+        "properties": {
+          "client_id": {
+            "title": "Client Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "scopes": {
+            "items": {
+              "enum": [
+                "items:submit",
+                "items:read",
+                "digests:write"
+              ],
+              "type": "string"
+            },
+            "title": "Scopes",
+            "type": "array"
+          }
+        },
+        "required": [
+          "client_id",
+          "name",
+          "scopes"
+        ],
+        "title": "ConsentView",
+        "type": "object"
+      },
       "Conversation": {
         "properties": {
           "turns": {
@@ -427,6 +498,28 @@
           "instructions"
         ],
         "title": "CustomChoice",
+        "type": "object"
+      },
+      "Decision": {
+        "additionalProperties": false,
+        "properties": {
+          "approve": {
+            "title": "Approve",
+            "type": "boolean"
+          },
+          "user_code": {
+            "maxLength": 20,
+            "minLength": 1,
+            "pattern": "^[a-zA-Z0-9 -]+$",
+            "title": "User Code",
+            "type": "string"
+          }
+        },
+        "required": [
+          "user_code",
+          "approve"
+        ],
+        "title": "Decision",
         "type": "object"
       },
       "Deleted": {
@@ -633,6 +726,23 @@
           "statements"
         ],
         "title": "Drafted",
+        "type": "object"
+      },
+      "Exchange": {
+        "additionalProperties": false,
+        "properties": {
+          "device_code": {
+            "maxLength": 128,
+            "minLength": 1,
+            "pattern": "^[a-zA-Z0-9_-]+$",
+            "title": "Device Code",
+            "type": "string"
+          }
+        },
+        "required": [
+          "device_code"
+        ],
+        "title": "Exchange",
         "type": "object"
       },
       "Expired": {
@@ -1299,6 +1409,54 @@
           "translation"
         ],
         "title": "FoundPassage",
+        "type": "object"
+      },
+      "GrantView": {
+        "properties": {
+          "client_id": {
+            "title": "Client Id",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "expires_at": {
+            "format": "date-time",
+            "title": "Expires At",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "scopes": {
+            "items": {
+              "enum": [
+                "items:submit",
+                "items:read",
+                "digests:write"
+              ],
+              "type": "string"
+            },
+            "title": "Scopes",
+            "type": "array"
+          }
+        },
+        "required": [
+          "client_id",
+          "name",
+          "scopes",
+          "id",
+          "created_at",
+          "expires_at"
+        ],
+        "title": "GrantView",
         "type": "object"
       },
       "HTTPValidationError": {
@@ -2883,6 +3041,80 @@
         "title": "PageRule",
         "type": "object"
       },
+      "Pairing": {
+        "properties": {
+          "device_code": {
+            "title": "Device Code",
+            "type": "string"
+          },
+          "expires_in": {
+            "default": 600,
+            "title": "Expires In",
+            "type": "integer"
+          },
+          "interval": {
+            "default": 5,
+            "title": "Interval",
+            "type": "integer"
+          },
+          "user_code": {
+            "title": "User Code",
+            "type": "string"
+          },
+          "verification_uri": {
+            "default": "/#/settings/plugins",
+            "title": "Verification Uri",
+            "type": "string"
+          }
+        },
+        "required": [
+          "device_code",
+          "user_code"
+        ],
+        "title": "Pairing",
+        "type": "object"
+      },
+      "PairingRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "client_id": {
+            "not": {
+              "pattern": "[^a-z0-9._-]"
+            },
+            "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$",
+            "title": "Client Id",
+            "type": "string"
+          },
+          "client_secret": {
+            "maxLength": 256,
+            "minLength": 32,
+            "pattern": "^[!-~]+$",
+            "title": "Client Secret",
+            "type": "string"
+          },
+          "scopes": {
+            "items": {
+              "enum": [
+                "items:submit",
+                "items:read",
+                "digests:write"
+              ],
+              "type": "string"
+            },
+            "maxItems": 3,
+            "minItems": 1,
+            "title": "Scopes",
+            "type": "array"
+          }
+        },
+        "required": [
+          "client_id",
+          "client_secret",
+          "scopes"
+        ],
+        "title": "PairingRequest",
+        "type": "object"
+      },
       "Paragraph": {
         "properties": {
           "kind": {
@@ -4428,6 +4660,48 @@
         "title": "TimePlace",
         "type": "object"
       },
+      "Token": {
+        "properties": {
+          "access_token": {
+            "title": "Access Token",
+            "type": "string"
+          },
+          "expires_in": {
+            "title": "Expires In",
+            "type": "integer"
+          },
+          "grant_id": {
+            "title": "Grant Id",
+            "type": "string"
+          },
+          "scopes": {
+            "items": {
+              "enum": [
+                "items:submit",
+                "items:read",
+                "digests:write"
+              ],
+              "type": "string"
+            },
+            "title": "Scopes",
+            "type": "array"
+          },
+          "token_type": {
+            "const": "Bearer",
+            "default": "Bearer",
+            "title": "Token Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "grant_id",
+          "access_token",
+          "scopes",
+          "expires_in"
+        ],
+        "title": "Token",
+        "type": "object"
+      },
       "Translated": {
         "properties": {
           "kind": {
@@ -4849,6 +5123,23 @@
         "title": "UsedBy",
         "type": "object"
       },
+      "UserCode": {
+        "additionalProperties": false,
+        "properties": {
+          "user_code": {
+            "maxLength": 20,
+            "minLength": 1,
+            "pattern": "^[a-zA-Z0-9 -]+$",
+            "title": "User Code",
+            "type": "string"
+          }
+        },
+        "required": [
+          "user_code"
+        ],
+        "title": "UserCode",
+        "type": "object"
+      },
       "ValidationError": {
         "properties": {
           "ctx": {
@@ -5027,6 +5318,12 @@
         "title": "WorkDigest",
         "type": "object"
       }
+    },
+    "securitySchemes": {
+      "PluginBearer": {
+        "scheme": "bearer",
+        "type": "http"
+      }
     }
   },
   "info": {
@@ -5104,6 +5401,169 @@
           }
         },
         "summary": "Change Password"
+      }
+    },
+    "/api/account/plugins/decision": {
+      "post": {
+        "operationId": "decide_plugin_api_account_plugins_decision_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Decision"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountRefusal"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Decide Plugin"
+      }
+    },
+    "/api/account/plugins/grants": {
+      "get": {
+        "operationId": "plugin_grants_api_account_plugins_grants_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/GrantView"
+                  },
+                  "title": "Response Plugin Grants Api Account Plugins Grants Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountRefusal"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          }
+        },
+        "summary": "Plugin Grants"
+      }
+    },
+    "/api/account/plugins/grants/{grant_id}": {
+      "delete": {
+        "operationId": "revoke_plugin_api_account_plugins_grants__grant_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "grant_id",
+            "required": true,
+            "schema": {
+              "title": "Grant Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountRefusal"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Revoke Plugin"
+      }
+    },
+    "/api/account/plugins/preview": {
+      "post": {
+        "operationId": "preview_plugin_api_account_plugins_preview_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UserCode"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConsentView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountRefusal"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Preview Plugin"
       }
     },
     "/api/account/welcomed": {
@@ -9836,6 +10296,353 @@
           }
         },
         "summary": "Place"
+      }
+    },
+    "/api/plugins/v1/items": {
+      "post": {
+        "description": "Submit a link using items:submit. Repeated submissions reuse its current reading.",
+        "operationId": "submit_plugin_item_api_plugins_v1_items_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LinkImport"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConnectorItem"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "A valid connector bearer token is required."
+          },
+          "403": {
+            "description": "The grant lacks the required scope or accounts are disabled."
+          },
+          "404": {
+            "description": "The requested item or overview is unavailable to this grant."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "description": "Eight connector imports are pending for this owner. Retry-After gives the delay in seconds."
+          }
+        },
+        "security": [
+          {
+            "PluginBearer": []
+          }
+        ],
+        "summary": "Submit Plugin Item",
+        "tags": [
+          "connector items"
+        ]
+      }
+    },
+    "/api/plugins/v1/items/{item_id}": {
+      "get": {
+        "description": "Read the status and browser link for a submission using items:read.",
+        "operationId": "read_plugin_item_api_plugins_v1_items__item_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "item_id",
+            "required": true,
+            "schema": {
+              "title": "Item Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConnectorItem"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "A valid connector bearer token is required."
+          },
+          "403": {
+            "description": "The grant lacks the required scope or accounts are disabled."
+          },
+          "404": {
+            "description": "The requested item or overview is unavailable to this grant."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "PluginBearer": []
+          }
+        ],
+        "summary": "Read Plugin Item",
+        "tags": [
+          "connector items"
+        ]
+      }
+    },
+    "/api/plugins/v1/items/{item_id}/digest": {
+      "get": {
+        "description": "Read the saved overview of the current revision using items:read.",
+        "operationId": "read_plugin_digest_api_plugins_v1_items__item_id__digest_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "item_id",
+            "required": true,
+            "schema": {
+              "title": "Item Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DigestView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "A valid connector bearer token is required."
+          },
+          "403": {
+            "description": "The grant lacks the required scope or accounts are disabled."
+          },
+          "404": {
+            "description": "The requested item or overview is unavailable to this grant."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "PluginBearer": []
+          }
+        ],
+        "summary": "Read Plugin Digest",
+        "tags": [
+          "connector items"
+        ]
+      },
+      "post": {
+        "description": "Use digests:write to return a saved overview or generate one for this reader.",
+        "operationId": "write_plugin_digest_api_plugins_v1_items__item_id__digest_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "item_id",
+            "required": true,
+            "schema": {
+              "title": "Item Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DigestView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "A valid connector bearer token is required."
+          },
+          "403": {
+            "description": "The grant lacks the required scope or accounts are disabled."
+          },
+          "404": {
+            "description": "The requested item or overview is unavailable to this grant."
+          },
+          "409": {
+            "description": "The item has no readable revision or its revision changed."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "description": "The daily allowance or a concurrent writer limit was reached. Retry-After gives the delay in seconds."
+          },
+          "502": {
+            "description": "The model could not write an overview."
+          }
+        },
+        "security": [
+          {
+            "PluginBearer": []
+          }
+        ],
+        "summary": "Write Plugin Digest",
+        "tags": [
+          "connector items"
+        ]
+      }
+    },
+    "/api/plugins/v1/pairings": {
+      "post": {
+        "operationId": "start_pairing_api_plugins_v1_pairings_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PairingRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Pairing"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Unknown client or incorrect client secret."
+          },
+          "403": {
+            "description": "The client cannot request these scopes or accounts are disabled."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "description": "Too many attempts or pending pairings. Observe Retry-After in seconds."
+          }
+        },
+        "summary": "Start Pairing",
+        "tags": [
+          "connector pairing"
+        ]
+      }
+    },
+    "/api/plugins/v1/token": {
+      "post": {
+        "operationId": "exchange_device_code_api_plugins_v1_token_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Exchange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Token"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "description": "detail is authorization_pending, access_denied or invalid_grant."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountRefusal"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Accounts are disabled."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "description": "Wait at least Retry-After seconds before polling again."
+          }
+        },
+        "summary": "Exchange Device Code",
+        "tags": [
+          "connector pairing"
+        ]
       }
     },
     "/api/preferences": {

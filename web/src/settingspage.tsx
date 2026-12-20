@@ -6,6 +6,7 @@ import { InviteGroup } from "./invitegroup";
 import { nothingPressedYet } from "./keyboarding";
 import { SETTINGS_LINK, settingsLink, type SettingsGroup } from "./links";
 import { LayerBar } from "./phone";
+import { PluginGroup } from "./plugingroup";
 import { PreferenceGroups } from "./preferencegroups";
 import { Sign } from "./signs";
 import { replaceAddress } from "./stepping";
@@ -18,6 +19,7 @@ export const SETTINGS_GROUP_NAMES: Record<SettingsGroup, Words> = {
   reading: { zh: "阅读与翻译", en: "Reading and translation" },
   models: { zh: "模型", en: "Models" },
   account: { zh: "账号", en: "Account" },
+  plugins: { zh: "插件连接", en: "Plugin connections" },
   invites: { zh: "邀请", en: "Invites" },
 };
 
@@ -31,7 +33,7 @@ export function useSettingsGroups(): readonly SettingsGroup[] {
     "interface",
     "reading",
     "models",
-    ...(signedIn ? (["account"] as const) : []),
+    ...(signedIn ? (["account", "plugins"] as const) : []),
     ...(admin ? (["invites"] as const) : []),
   ];
 }
@@ -196,6 +198,9 @@ export function SettingsPage({
           <SettingsPart group="account">
             <AccountGroup account={visitor.account} />
           </SettingsPart>
+        )}
+        {visitor.kind === "signed_in" && shows("plugins") && (
+          <SettingsPart group="plugins"><PluginGroup /></SettingsPart>
         )}
         {visitor.kind === "signed_in" && visitor.account.admin && shows("invites") && (
           <SettingsPart group="invites">

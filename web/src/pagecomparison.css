@@ -1,0 +1,60 @@
+/* Leave saved highlights and the yellow citation glow distinct. Transient
+   comparison uses the paper's blue-green, darker just along the current words.
+   A single opacity on each layer avoids stripes where neighbouring lines meet. */
+.compared-lines,
+.compared-sentence {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  mix-blend-mode: multiply;
+  opacity: 0.08;
+}
+
+.compared-sentence {
+  opacity: 0.21;
+}
+
+.compared-lines > div,
+.compared-sentence > div {
+  position: absolute;
+  background-color: var(--page-accent);
+  border-radius: var(--r-mark);
+}
+
+.compared-lines > div {
+  box-sizing: content-box;
+  margin: -0.1875rem;
+  padding: 0.1875rem;
+  border-radius: var(--r-row);
+}
+
+.compared-sentence > div {
+  transform: scaleY(1.1);
+}
+
+.page-translation .area[data-compared] {
+  border-radius: var(--r-row);
+  background-color: color-mix(in srgb, var(--page-accent) 8%, transparent);
+  box-shadow: 0 0 0 0.1875em color-mix(in srgb, var(--page-accent) 8%, transparent);
+}
+
+.page-translation ::highlight(page-sentence) {
+  background-color: color-mix(in srgb, var(--page-accent) 21%, transparent);
+}
+
+.page-translation .area[role="button"] {
+  cursor: pointer;
+  transition: background-color var(--t1);
+}
+
+@media (hover: hover) {
+  .page-translation .area[role="button"]:hover:not([data-compared]) {
+    background-color: color-mix(in srgb, var(--page-accent) 5%, transparent);
+    border-radius: var(--r-row);
+  }
+}
+
+.page-translation .area[role="button"]:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 1px;
+}

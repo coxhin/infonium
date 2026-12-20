@@ -121,6 +121,30 @@ class Digest(BaseModel):
     sections: list[Section]
 
 
+class DigestView(BaseModel):
+    # A digest of the document an item holds, in the style it was written in; the
+    # instructions are those the reader wrote for a custom one, and none of any other.
+    style: DigestStyle
+    instructions: str | None
+    model: str
+    written: AwareDatetime
+    input_tokens: int
+    output_tokens: int
+    sections: list[Section]
+
+
+def digest_view(digest: Digest) -> DigestView:
+    return DigestView(
+        style=digest.chosen.style,
+        instructions=digest.chosen.instructions,
+        model=digest.model,
+        written=digest.written,
+        input_tokens=digest.input_tokens,
+        output_tokens=digest.output_tokens,
+        sections=digest.sections,
+    )
+
+
 class EarlierSection(BaseModel):
     title: str
     statements: list[Statement]

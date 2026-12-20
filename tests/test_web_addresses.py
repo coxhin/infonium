@@ -46,7 +46,7 @@ SUBSCRIPTION = "0b5c9a51f2f3a3d4e7a1c6b2d9e8f7a6b5c4d3e2f1a0b9c8d7e6f5a4b3c2d1e0
 NOTE = "5f0c2a9e8d7b6c5a4f3e2d1c0b9a8f7e"
 FOLDER = "c0ffee00c0ffee00c0ffee00c0ffee00"
 NOTHING_OPEN: Address = {"page": "read", "place": {"kind": "none"}}
-SETTINGS_GROUPS = ["interface", "reading", "models", "account", "invites"]
+SETTINGS_GROUPS = ["interface", "reading", "models", "account", "plugins", "invites"]
 
 
 def read_place(place: dict[str, Any]) -> Address:

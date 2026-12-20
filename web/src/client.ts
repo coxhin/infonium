@@ -1129,6 +1129,26 @@ export function markWelcomed(): Promise<Account> {
   return settled(reached(api.POST("/api/account/welcomed")));
 }
 
+export function previewPluginConnection(userCode: string) {
+  return settled(reached(api.POST("/api/account/plugins/preview", { body: { user_code: userCode } })));
+}
+
+export function decidePluginConnection(userCode: string, approve: boolean): Promise<void> {
+  return done(reached(api.POST("/api/account/plugins/decision", {
+    body: { user_code: userCode, approve },
+  })));
+}
+
+export function listPluginGrants() {
+  return settled(reached(api.GET("/api/account/plugins/grants")));
+}
+
+export function revokePluginGrant(id: string): Promise<void> {
+  return done(reached(api.DELETE("/api/account/plugins/grants/{grant_id}", {
+    params: { path: { grant_id: id } },
+  })));
+}
+
 export function listInvites(): Promise<ListedInvite[]> {
   return settled(reached(api.GET("/api/invites")));
 }

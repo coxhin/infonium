@@ -48,7 +48,7 @@ export type SubscriptionsScope =
   | { kind: "folder"; folderId: string };
 
 // The groups of the settings page, each of which an address can bring into view.
-export const SETTINGS_GROUPS = ["interface", "reading", "models", "account", "invites"] as const;
+export const SETTINGS_GROUPS = ["interface", "reading", "models", "account", "plugins", "invites"] as const;
 export type SettingsGroup = (typeof SETTINGS_GROUPS)[number];
 
 // Where the reading space stands: nothing open, under the scope it keeps; a scope, with nothing
