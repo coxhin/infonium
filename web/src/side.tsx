@@ -25,6 +25,8 @@ import { isOneColumn, useOneColumn, useWidthPassed } from "./windowwidth";
 import type { Seat, Unshown } from "./seat";
 import { SheetHandle, useSheet, type Sheet } from "./sheet";
 import { SIDE_COLUMN_ID, SIDE_FOLD_CONTROL, useSideFold } from "./sidefold";
+import { useSidePreview } from "./sidepreview";
+import { Sign } from "./signs";
 import { TabRow } from "./tabrow";
 import { useWords, wordsNow, type Words } from "./words";
 import "./side.css";
@@ -176,6 +178,11 @@ const DIGEST_TO_COME: Words = {
   en: "Once a source is open, its digest is shown here.",
 };
 const READING_TOOLS: Words = { zh: "阅读工具", en: "Reading tools" };
+const PIN_COLUMN: Words = { zh: "固定右栏", en: "Pin side column" };
+const PREVIEW_COLUMN: Words = {
+  zh: "悬停查看摘要、对话和笔记，点击固定右栏",
+  en: "Hover to see Digest, Chat and Notes. Click to pin the side column.",
+};
 // The tabs that are about one item, which cannot be chosen while none is open.
 const ITEM_TABS: ReadonlySet<Tab> = new Set(["digest"]);
 
@@ -257,11 +264,13 @@ export function SideColumn({
   const oneColumn = useOneColumn();
   const layers = usePhoneLayers();
   const column = useSideFold();
-  const hidden = column.folded && !oneColumn;
+  const folded = column.folded && !oneColumn;
   const [askedWithNone, setAskedWithNone] = useState(false);
   const readerTools = layers?.layer === 3 && selected !== undefined;
   const showing = selected !== undefined || askedWithNone;
   const sheet = useSheet(oneColumn && showing, ITEM_HEADING, readerTools);
+  const preview = useSidePreview(sheet.own, folded && reading);
+  const hidden = folded && !preview;
   useEffect(() => {
     if (selected !== undefined || sheet.height === "collapsed") {
       setAskedWithNone(false);
@@ -386,10 +395,26 @@ export function SideColumn({
       id={SIDE_COLUMN_ID}
       className="side"
       data-column={column.folded ? "folded" : "unfolded"}
+      data-preview={preview ? "" : undefined}
       data-sheet={sheet.stands ? sheet.height : undefined}
       data-reader-tools={readerTools ? "" : undefined}
     >
-      <div ref={inside} className="side-in" inert={hidden}>
+      {folded && (
+        <button
+          className="side-edge"
+          title={say(preview ? PIN_COLUMN : PREVIEW_COLUMN)}
+          aria-label={say(PIN_COLUMN)}
+          aria-expanded={preview}
+          aria-controls="side-content"
+          onClick={() => {
+            document.querySelector<HTMLElement>(SIDE_FOLD_CONTROL)?.focus({ preventScroll: true });
+            column.toggle();
+          }}
+        >
+          <Sign of={preview ? "pin" : "back"} />
+        </button>
+      )}
+      <div ref={inside} className="side-in" id="side-content" inert={hidden}>
         {sheet.stands && (
           <SheetHandle sheet={sheet} label={readerTools ? say(READING_TOOLS) : undefined} />
         )}

@@ -88,6 +88,7 @@ export const TO_PAGE = {
   putBack: "put-back",
   stood: "stood",
   unselect: "unselect",
+  watchPointer: "watch-pointer",
   moved: "moved",
 } as const;
 export type StateChange = { kind: typeof TO_PAGE.state; number: number } & Partial<PageState>;
@@ -98,6 +99,7 @@ export type ToPage =
   | { kind: typeof TO_PAGE.putBack }
   | { kind: typeof TO_PAGE.stood }
   | { kind: typeof TO_PAGE.unselect }
+  | { kind: typeof TO_PAGE.watchPointer }
   | { kind: typeof TO_PAGE.moved };
 
 // What the page tells the reader: that it shows what a change asked for; that the passage of an
@@ -110,6 +112,7 @@ export const TO_READER = {
   selected: "selected",
   unselected: "unselected",
   pressed: "pressed",
+  entered: "entered",
   input: "input",
   standing: "standing",
   unfollowed: "unfollowed",
@@ -121,6 +124,7 @@ export type ToReader =
   | { kind: typeof TO_READER.selected; spans: BlockSpan[]; end: Box }
   | { kind: typeof TO_READER.unselected }
   | { kind: typeof TO_READER.pressed; highlight: string }
+  | { kind: typeof TO_READER.entered }
   | { kind: typeof TO_READER.input; input: ReaderInput }
   | { kind: typeof TO_READER.standing; held: boolean }
   | { kind: typeof TO_READER.unfollowed }
@@ -186,6 +190,7 @@ export function toldByPage(data: unknown): ToReader | undefined {
   }
   switch (data.kind) {
     case TO_READER.unselected:
+    case TO_READER.entered:
     case TO_READER.unfollowed:
     case TO_READER.left:
       return { kind: data.kind };
@@ -259,6 +264,7 @@ export function toldByReader(data: unknown): ToPage | undefined {
     case TO_PAGE.putBack:
     case TO_PAGE.stood:
     case TO_PAGE.unselect:
+    case TO_PAGE.watchPointer:
     case TO_PAGE.moved:
       return { kind: data.kind };
     default:

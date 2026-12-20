@@ -9,11 +9,70 @@
    that takes the keyboard as it unfolds would scroll it sideways to show itself. What is heard and
    not seen is placed by the column, or it would stand past its edge, where the page would be a
    little wider for it. In one column it is a sheet instead (sheet.css). */
+.side-edge {
+  display: none;
+}
+
 @media (width > 64rem) {
   .space > .side {
     position: relative;
     overflow: clip;
     background: var(--ruled-ground);
+  }
+}
+
+/* The edge has its own place beside the reader's scroll bar. Only the column itself
+   widens on hover, over the reader, leaving the grid and the passage in view still. */
+@media (width > 64rem) and (any-hover: hover) {
+  .app {
+    --side-edge: 1.5rem;
+  }
+
+  .space > .side {
+    justify-self: end;
+    width: var(--w-panel);
+    transition: width var(--t3) var(--ease);
+  }
+
+  .space > .side[data-column="folded"] {
+    width: var(--side-edge);
+    z-index: 6;
+    transition: width var(--t2) var(--ease), box-shadow var(--t2);
+  }
+
+  .space > .side[data-preview] {
+    width: calc(var(--w-panel) + var(--side-edge));
+    box-shadow: var(--shadow-drawer);
+  }
+
+  .side-in[inert] {
+    visibility: hidden;
+    transition: visibility var(--t2);
+  }
+
+  .side-edge {
+    display: grid;
+    place-items: center;
+    position: absolute;
+    z-index: 1;
+    inset: 0 0 0 auto;
+    width: var(--side-edge);
+    padding: 0;
+    border: 0;
+    border-left: 1px solid var(--line);
+    border-radius: 0;
+    color: var(--ink-3);
+    background: var(--surface-2);
+    outline-offset: -2px;
+  }
+
+  .side-edge:is(:hover, :focus-visible) {
+    background: var(--surface);
+    color: var(--accent-ink);
+  }
+
+  .side-edge:active {
+    transform: none;
   }
 }
 

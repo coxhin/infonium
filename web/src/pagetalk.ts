@@ -1,7 +1,7 @@
 import { cellTexts, cutAtMarks } from "./blocktext";
 import type { Anchors, Block, TranslatedBlock } from "./client";
 import { bringReaderToTop, roomInFrame } from "./frameroom";
-import { heardInFrame, READER_INPUT } from "./hearing";
+import { heardInFrame, inFrames, READER_INPUT, WATCH_FRAME_POINTER } from "./hearing";
 import type { Marking, Selected } from "./marking";
 import {
   ANSWER,
@@ -191,6 +191,15 @@ export class PageTalk {
     for (const kind of READER_INPUT) {
       addEventListener(kind, this.inApp, heard);
     }
+    inFrames.addEventListener(
+      WATCH_FRAME_POINTER,
+      () => {
+        if (this.wanted?.onShow) {
+          this.post({ kind: TO_PAGE.watchPointer });
+        }
+      },
+      { signal },
+    );
     if (this.frame !== null) {
       this.frameSized.observe(this.frame);
     }
@@ -442,6 +451,9 @@ export class PageTalk {
         }
         break;
       }
+      case TO_READER.entered:
+        heardInFrame("pointerenter");
+        break;
       case TO_READER.input:
         heardInFrame(told.input);
         break;

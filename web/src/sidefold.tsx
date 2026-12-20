@@ -12,8 +12,8 @@ import { Sign } from "./signs";
 import { isRoomBeside, useRoomBeside } from "./windowwidth";
 import { useWords, type Words } from "./words";
 
-// The column beside the reader folds to nothing and back in the wide layout. In one column it is a
-// drawer, whose own folding is another matter (side.tsx).
+// On a computer the folded column can be previewed over the reader (sidepreview.ts).
+// In one column it is a drawer, whose own folding is another matter (side.tsx).
 export const SIDE_COLUMN_ID = "side-column";
 export const SIDE_FOLD_CONTROL = ".side-fold";
 const UNFOLD: Words = { zh: "展开右栏", en: "Expand side column" };

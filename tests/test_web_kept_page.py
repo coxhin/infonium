@@ -13,6 +13,7 @@ from playwright.sync_api import (
     Page,
     Route,
     ViewportSize,
+    expect,
     sync_playwright,
 )
 from playwright.sync_api import TimeoutError as PlaywrightTimeout
@@ -328,6 +329,31 @@ def test_in_safaris_engine_each_press_of_the_fold_turns_from_the_last_however_sl
     item = app.read_page("kept-article", ARTICLE_PAGE.encode())
     with listening(app_and_service(built), APP_PORT) as base:
         each_press_turns_the_folding_from_the_last(webkit, base, item)
+
+
+@pytest.mark.chrome
+@pytest.mark.enable_socket
+def test_in_chrome_returning_to_the_kept_page_closes_the_side_preview(
+    app: App, built: Path, chrome: Path
+) -> None:
+    # The frame can receive the pointer without a pointerleave in the outer document.
+    item = app.read_page("kept-article", ARTICLE_PAGE.encode())
+    with listening(app_and_service(built), APP_PORT) as base, chrome_browser(chrome) as browser:
+        page = browser.new_page(viewport={"width": 1100, "height": 800})
+        opened_original(page, base, item)
+        frame = kept_frame(page)
+        frame.evaluate("scrollTo(0, 540)")
+        place = "[scrollY, innerWidth, innerHeight]"
+        before = frame.evaluate(place)
+        assert before[0] > 0
+        edge = page.locator(".side-edge")
+        for _ in range(2):
+            edge.hover()
+            expect(page.locator("aside.side")).to_have_css("width", "408px")
+            assert frame.evaluate(place) == before
+            page.mouse.move(500, 400, steps=10)
+            expect(page.locator("aside.side")).to_have_css("width", "24px")
+            assert frame.evaluate(place) == before
 
 
 def lets_go_of_a_selection_of_more_stretches_than_blocks(

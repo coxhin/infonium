@@ -1,5 +1,5 @@
 /* The sidebar, folded to a rail or unfolded to a column of its own; the list column; the reader;
-   and the column beside the reader, which folds to nothing (--beside). Folding and unfolding the
+   and the column beside the reader, which folds to its edge with a mouse. Folding and unfolding the
    first or the last changes its width over a while, eased and never sprung: a column that bounces
    shakes the text beside it. The three panes right of the sidebar are the reading space's, and
    another space stands over all three (spaces.css). */
@@ -16,7 +16,7 @@
 }
 
 .app:has(> .space > .side[data-column="folded"]) {
-  --beside: 0px;
+  --beside: var(--side-edge, 0px);
 }
 
 .app > :where(:not(.space)),

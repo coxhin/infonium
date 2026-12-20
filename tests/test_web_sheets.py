@@ -3,6 +3,7 @@ from typing import Any
 
 import pytest
 from playwright.sync_api import (
+    Browser,
     FloatRect,
     Locator,
     Page,
@@ -19,9 +20,9 @@ from tests.test_notes import note_draft, notes, written
 from tests.test_preferences import changed
 from tests.translation_standin import translated_whole, translating
 
-# The sheets of one column in a browser (docs/reference.md, "The phone's sheets"): the app, built
-# as it is served, against the service with its stand-ins, in WebKit as an iPhone 15 Pro. The column
-# beside the reader is a sheet at the window's foot: dragging its handle opens it at half height,
+# The reader's side column, over the source on hover and as a sheet on a phone. The app is
+# built as it is served, against the service with its stand-ins. In WebKit simulating an iPhone
+# 15 Pro the sheet sits at the foot of the window. Dragging its handle opens it at half height,
 # another drag takes it to full height and another collapses it to its handle, and a
 # citation pressed in the digest at full height brings it down to half, the passage glowing in view
 # above it. Changing the language after scrolling away keeps the reader where they moved. A row's
@@ -121,6 +122,112 @@ def drag(page: Page, from_y: float, to_y: float) -> None:
         page.mouse.move(x, from_y + (to_y - from_y) * step / 12)
         page.wait_for_timeout(16)
     page.mouse.up()
+
+
+def previews_the_side_column(page: Page, base: str, item: str) -> None:
+    page.goto(f"{base}/#/items/{item}")
+    side = page.locator("aside.side")
+    edge = side.locator(".side-edge")
+    control = page.locator(".side-fold")
+    line = page.locator("main p[data-block]", has_text="Paragraph 15 of")
+    line.wait_for()
+    control.click()
+    expect(side).to_have_css("width", "24px")
+    expect(side.get_by_role("tab")).to_have_count(0)
+    page.wait_for_function("() => !document.querySelector('.app').getAnimations().length")
+    line.evaluate("line => line.scrollIntoView({block: 'center'})")
+    before = box(line)
+    reader = box(page.locator("main"))
+
+    def away() -> None:
+        page.mouse.move(before["x"], before["y"])
+
+    def preview() -> None:
+        edge.hover()
+        expect(edge).to_have_attribute("aria-expanded", "true")
+        expect(side).to_have_css("width", "408px")
+
+    # Crossing the edge does nothing. Even a full preview leaves the reader where it was.
+    edge.hover()
+    away()
+    page.wait_for_timeout(350)
+    expect(edge).to_have_attribute("aria-expanded", "false")
+    preview()
+    assert box(line) == before and box(page.locator("main")) == reader
+    expect(side.get_by_role("tab")).to_have_text(["摘要", "对话", "笔记"])
+    side.get_by_role("tab", name="对话").click()
+    away()
+    expect(edge).to_have_attribute("aria-expanded", "false")
+    expect(side.get_by_role("tab")).to_have_count(0)
+    assert box(line) == before
+
+    # The focus of a field or a menu keeps the column in reach even off the edge.
+    preview()
+    question = side.locator(".composer:visible textarea")
+    question.fill("还没有问完")
+    away()
+    page.wait_for_timeout(400)
+    expect(question).to_be_focused()
+    expect(edge).to_have_attribute("aria-expanded", "true")
+    line.click()
+    expect(edge).to_have_attribute("aria-expanded", "false")
+    preview()
+    expect(question).to_have_value("还没有问完")
+    side.locator(".model-choice").click()
+    away()
+    page.wait_for_timeout(400)
+    expect(edge).to_have_attribute("aria-expanded", "true")
+    page.keyboard.press("Escape")
+    expect(page.get_by_role("menu")).to_have_count(0)
+    expect(edge).to_have_attribute("aria-expanded", "true")
+    page.keyboard.press("Escape")
+    expect(edge).to_have_attribute("aria-expanded", "false")
+    expect(control).to_be_focused()
+
+    edge.focus()
+    expect(edge).to_have_attribute("aria-expanded", "true")
+    page.keyboard.press("Tab")
+    expect(side.get_by_role("tab", name="对话")).to_be_focused()
+    control.focus()
+    expect(edge).to_have_attribute("aria-expanded", "false")
+    page.reload()
+    expect(edge).to_have_attribute("aria-expanded", "false")
+    preview()
+    edge.click()
+    away()
+    expect(side).to_have_attribute("data-column", "unfolded")
+    expect(side).to_have_css("width", "384px")
+    page.reload()
+    expect(control).to_have_attribute("aria-expanded", "true")
+    control.click()
+    preview()
+    page.set_viewport_size({"width": 390, "height": 844})
+    expect(edge).to_have_count(0)
+    expect(side).to_have_attribute("data-sheet", "collapsed")
+
+
+@pytest.mark.chrome
+@pytest.mark.enable_socket
+def test_in_chrome_the_folded_column_opens_over_the_reader(
+    app: App, built: Path, chrome: Path
+) -> None:
+    item, _ = read_essay(app)
+    with listening(app_and_service(built), APP_PORT) as base, sync_playwright() as playwright:
+        browser = playwright.chromium.launch(executable_path=chrome, chromium_sandbox=True)
+        try:
+            previews_the_side_column(browser.new_page(), base, item)
+        finally:
+            browser.close()
+
+
+@pytest.mark.webkit
+@pytest.mark.enable_socket
+def test_in_safaris_engine_the_folded_column_opens_over_the_reader(
+    app: App, built: Path, webkit: Browser
+) -> None:
+    item, _ = read_essay(app)
+    with listening(app_and_service(built), APP_PORT) as base:
+        previews_the_side_column(webkit.new_page(reduced_motion="reduce"), base, item)
 
 
 def opens_and_moves_the_sheet(page: Page, base: str, item: str) -> None:

@@ -56,7 +56,11 @@ The look is `POST /api/look`, and what an article's site or a recording's list k
 
 A column beside the reader holds three tabs: the digest (摘要), a chat (对话), and a notebook (笔记). The keyboard enters the row of tabs on the tab chosen; there ← and → choose the tab before and after it, round from either end, and Home and End the first and the last, passing over 摘要 while no source is open. The citations of a digest are numbered from 1 through the whole digest, and those of an answer through the answer, in the order their passages are first cited; a passage cited again keeps its number. Beside the tabs stands the model that writes a digest, answers a question and translates one block again (↻); a press on it opens the choice, 摘要和对话的模型, among the same models as 翻译模型 below. A digest that is kept stays when another model is chosen, until it is written again (重新生成).
 
-In a wide window the press at the end of the reader's bar folds the column and unfolds it (收起右栏, 展开右栏), and the browser remembers which; until you choose, it is folded in a window narrower than 1200 pixels. Folded, it goes on working, and what opens something in it, as a highlight pressed or 批注, unfolds it. While the keyboard is in it, as in a question half asked, a window made narrower or wider leaves it open. In one column, at 1024 pixels wide and narrower, the column is a sheet at the window's foot instead ([The phone's sheets](#the-phones-sheets)).
+In a wide window the button at the end of the reader's bar folds the column and unfolds it (收起右栏, 展开右栏). The browser remembers your choice. Until you choose, the column starts folded in a window narrower than 1200 pixels.
+
+With a mouse, **hover over the narrow strip at the right edge** of the folded column to see the tools over the source. The text and pages stay in place. Move away to hide the tools again. You can also Tab to the strip and into the tools. The column stays open while you type, use a menu or move through it with the keyboard. Escape dismisses the preview. Click the strip or press Enter on it to **pin the side column** (固定右栏) beside the source.
+
+The column keeps working while folded. Opening a highlight or choosing 批注 unfolds it. While the keyboard is in it, as in a question half asked, a window made narrower or wider leaves it open. In one column, at 1024 pixels wide and narrower, the column is a sheet at the window's foot instead ([The phone's sheets](#the-phones-sheets)).
 
 ### Digests
 

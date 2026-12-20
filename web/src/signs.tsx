@@ -53,6 +53,7 @@ const DRAWINGS = {
   ),
   // The way into what a row of the phone's first layer leads to.
   onward: <path d="M6.25 3.75 10.5 8l-4.25 4.25" />,
+  pin: <path d="M5 2.5h6M6 2.5v4l-2 2V10h8V8.5l-2-2v-4M8 10v3.5" />,
   panel: (
     <>
       <rect x="2.5" y="3.5" width="11" height="9" rx="1.5" />

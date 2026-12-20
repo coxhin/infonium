@@ -24,6 +24,7 @@
 		putBack: "put-back",
 		stood: "stood",
 		unselect: "unselect",
+		watchPointer: "watch-pointer",
 		moved: "moved"
 	};
 	var TO_READER = {
@@ -32,6 +33,7 @@
 		selected: "selected",
 		unselected: "unselected",
 		pressed: "pressed",
+		entered: "entered",
 		input: "input",
 		standing: "standing",
 		unfollowed: "unfollowed",
@@ -77,6 +79,7 @@
 			case TO_PAGE.putBack:
 			case TO_PAGE.stood:
 			case TO_PAGE.unselect:
+			case TO_PAGE.watchPointer:
 			case TO_PAGE.moved: return { kind: data.kind };
 			default: return;
 		}
@@ -1938,6 +1941,9 @@ a, a * {
 			case TO_PAGE.unselect:
 				shown?.selection.clear();
 				break;
+			case TO_PAGE.watchPointer:
+				page.addEventListener("pointermove", entered);
+				break;
 			case TO_PAGE.moved:
 				shown?.following.leave();
 				break;
@@ -1945,6 +1951,12 @@ a, a * {
 		}
 	}
 	guardLinks(page, () => state.app?.origin);
+	function entered(event) {
+		if (event.pointerType === "mouse") {
+			page.removeEventListener("pointermove", entered);
+			tell({ kind: TO_READER.entered });
+		}
+	}
 	var toldAt = /* @__PURE__ */ new Map();
 	for (const kind of READER_INPUT) page.addEventListener(kind, (event) => {
 		stopKeeping();

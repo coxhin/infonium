@@ -462,6 +462,9 @@ function heard(data: unknown): void {
     case TO_PAGE.unselect:
       shown?.selection.clear();
       break;
+    case TO_PAGE.watchPointer:
+      page.addEventListener("pointermove", entered);
+      break;
     case TO_PAGE.moved:
       shown?.following.leave();
       break;
@@ -471,6 +474,15 @@ function heard(data: unknown): void {
 }
 
 guardLinks(page, () => state.app?.origin);
+
+// Crossing between processes can miss both pointerleave on the parent and pointerenter
+// here on a second visit. Report just the first move after the reader asks.
+function entered(event: PointerEvent): void {
+  if (event.pointerType === "mouse") {
+    page.removeEventListener("pointermove", entered);
+    tell({ kind: TO_READER.entered });
+  }
+}
 
 // The reader's input in the page ends the keeping of the reader's place and the following of a
 // passage, and is told the reader, who hears it as input in its own window.

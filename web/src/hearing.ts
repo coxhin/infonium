@@ -6,9 +6,12 @@ export type ReaderInput = (typeof READER_INPUT)[number];
 // The window is told nothing of what happens in the frame of a kept page, whose page has an origin
 // of its own: its agent tells the reader of the reader's input there (pagetalk.ts), which tells it
 // here, as an event of the same kind.
-const inFrames = /* @__PURE__ */ new EventTarget();
+export const inFrames = /* @__PURE__ */ new EventTarget();
+// Ask a visible kept page to report the next mouse movement there once. It need
+// not send a stream of events while the reader is working inside the frame.
+export const WATCH_FRAME_POINTER = "watchpointer";
 
-export function heardInFrame(input: ReaderInput): void {
+export function heardInFrame(input: ReaderInput | "pointerenter"): void {
   inFrames.dispatchEvent(new Event(input));
 }
 
