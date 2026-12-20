@@ -108,6 +108,28 @@
   margin-left: auto;
 }
 
+/* Compare adds a fourth tab. Leave room for both the digest scope and the
+   model inside the column, clear of the button along its outer edge. */
+@media (width > 64rem) {
+  .side[data-comparison]:lang(en) .side-head {
+    gap: 0.25rem;
+    padding-inline: 0.625rem;
+  }
+
+  .side[data-comparison]:lang(en) .tabs {
+    font-size: var(--fs-s);
+  }
+
+  .side[data-comparison]:lang(en) .tabs > button {
+    padding-inline: 0.25rem;
+  }
+}
+
+.side[data-comparison] .side-head > .model-choice {
+  gap: 0.25rem;
+  padding-inline: 0.25rem;
+}
+
 /* Under a finger the tabs leave more room at the sides of their words, wider targets. */
 @media (pointer: coarse) {
   .side .tabs > button {
@@ -335,6 +357,17 @@
 
   .side[data-reader-tools][data-comparison] .tabs:lang(en) {
     font-size: var(--fs-s);
+  }
+
+  @media (max-width: 23rem) {
+    .side[data-reader-tools][data-comparison] .side-head:has(.digest-scope) {
+      padding-inline: 0.375rem;
+    }
+
+    .side[data-reader-tools][data-comparison] .side-head > .model-choice {
+      gap: 0.125rem;
+      padding-inline: 0.125rem;
+    }
   }
 
   .side[data-reader-tools] .citation:not(.asking) {

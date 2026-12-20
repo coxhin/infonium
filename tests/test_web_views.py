@@ -921,7 +921,7 @@ MIDDLE_SOURCE = "operators across the continent closed more than a dozen overnig
 
 @pytest.fixture
 def bilingual_pdf(app: App, standin_pdf_engine: Callable[..., Path]) -> str:
-    item = read_pdf(app, standin_pdf_engine)
+    item = read_as_one_pdf(app, standin_pdf_engine)
     app.model.reset(
         translating(
             lambda part: (
@@ -1095,6 +1095,14 @@ def checks_one_paragraph(page: Page, base: str, item: str, phone: bool) -> None:
     expect(target).to_have_attribute("data-compared", "")
     expect(lit.first).to_be_visible()
     assert "铁路公司" in page.evaluate(words)
+    # The preceding paragraph has three sentences and a dozen short lines
+    # in the stand-in translation. Moving there clears both sentence overlays.
+    uncertain = pair.locator('[data-block-translated="25"]').first
+    uncertain.hover(position={"x": 10, "y": 8})
+    expect(uncertain).to_have_attribute("data-compared", "")
+    expect(wash.first).to_be_visible()
+    expect(lit).to_have_count(0)
+    assert not page.evaluate(words)
     page.mouse.move(5, 5)
     expect(pair.locator("[data-compared]")).to_have_count(0)
     assert not page.evaluate(words)
@@ -1275,3 +1283,62 @@ def test_pairing_pdf_pages_after_a_resize_redraws_released_pages(
             }""",
                 arg=pair.element_handle(),
             )
+
+
+@pytest.mark.webkit
+@pytest.mark.enable_socket
+@pytest.mark.parametrize(("width", "language"), [(1600, "en"), (320, "en"), (320, "zh")])
+def test_pdf_comparison_leaves_room_for_both_digest_controls(
+    app: App,
+    standin_pdf_engine: Callable[..., Path],
+    built: Path,
+    webkit: Browser,
+    width: int,
+    language: str,
+) -> None:
+    changed(app, {"interface_language": language, "auto_pdf_works": False})
+    item = read_pdf(app, standin_pdf_engine)
+    document = app.client.get(f"/api/items/{item}/document").json()["id"]
+    app.model.reset(lambda _: Reply(pieces=[json.dumps({"works": WORKS})]))
+    app.client.post(f"/api/documents/{document}/collection").raise_for_status()
+    app.model.reset(translating())
+    translated_whole(app, item)
+    phone = width <= 1024
+    mode = "Both" if language == "en" else "对照"
+    with listening(app_and_service(built), APP_PORT) as base:
+        page = webkit.new_page(
+            viewport={"width": width, "height": 568 if phone else 900},
+            has_touch=phone,
+            is_mobile=phone,
+            reduced_motion="reduce",
+        )
+        try:
+            page.goto(f"{base}/#/items/{item}")
+            page.locator(".pdf-contents").wait_for()
+            if phone:
+                page.locator(".reading-head .display-control").tap()
+                dialog = page.get_by_role("dialog")
+                dialog.get_by_role("button", name=mode, exact=True).tap()
+                page.keyboard.press("Escape")
+                expect(dialog).to_be_hidden()
+                page.locator("#side-tab-digest").tap()
+                settled(page, "half")
+            else:
+                choose_pdf_language(page, mode, False)
+            page.locator("#side-tab-comparison").wait_for()
+            page.locator(".pdf-contents").click()
+            page.get_by_role("menuitemradio", name="Night train").click()
+            expect(page.locator(".digest-scope")).to_have_accessible_name(re.compile("Night train"))
+            # The folded column's edge can cover a button that still reports as visible.
+            model = page.locator(".side-head .model-choice")
+            expect(model).to_be_visible()
+            assert model.locator("span").evaluate("el => el.clientWidth") >= 24, (
+                "the four tabs and the digest scope squeezed out the model's name"
+            )
+            model.click(timeout=3000)
+            expect(model).to_have_attribute("aria-expanded", "true")
+            page.keyboard.press("Escape")
+            page.locator(".digest-scope").click()
+            expect(page.get_by_role("menuitemradio", name="Survey")).to_be_visible()
+        finally:
+            page.close()
