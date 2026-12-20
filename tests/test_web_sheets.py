@@ -1,3 +1,4 @@
+import time
 from pathlib import Path
 from typing import Any
 
@@ -130,6 +131,33 @@ def drag(page: Page, from_y: float, to_y: float) -> None:
         page.mouse.move(x, from_y + (to_y - from_y) * step / 12)
         page.wait_for_timeout(16)
     page.mouse.up()
+
+
+@pytest.mark.webkit
+@pytest.mark.enable_socket
+def test_the_side_preview_waits_for_the_mouse_to_rest_and_to_stay_away(
+    app: App, built: Path, webkit: Browser
+) -> None:
+    item, _ = read_essay(app)
+    with listening(app_and_service(built), APP_PORT) as base:
+        page = webkit.new_page(viewport={"width": 1100, "height": 800}, reduced_motion="reduce")
+        page.clock.install()
+        page.goto(f"{base}/#/items/{item}")
+        edge = page.locator(".side-edge")
+        expect(edge).to_have_attribute("aria-expanded", "false")
+        # Stop the clock once the reader is up. Even on a busy machine we can now look one
+        # millisecond before each change, and again when it is due.
+        page.clock.pause_at(time.time() + 60)
+        page.mouse.move(1090, 400)
+        page.clock.run_for(249)
+        expect(edge).to_have_attribute("aria-expanded", "false")
+        page.clock.run_for(1)
+        expect(edge).to_have_attribute("aria-expanded", "true")
+        page.mouse.move(500, 400)
+        page.clock.run_for(259)
+        expect(edge).to_have_attribute("aria-expanded", "true")
+        page.clock.run_for(1)
+        expect(edge).to_have_attribute("aria-expanded", "false")
 
 
 def previews_the_side_column(page: Page, base: str, item: str) -> None:
