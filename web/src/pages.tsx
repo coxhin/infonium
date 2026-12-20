@@ -18,9 +18,12 @@ import {
 } from "react";
 import { percent } from "./areas";
 import type { PagePlace } from "./client";
+import { useComparisonLayout } from "./comparisonpanel";
 import { OPENING_ORIGINAL } from "./commonwords";
 import { whenIdle } from "./idle";
 import { reasonOf, type Loaded } from "./loading";
+import type { Paragraph } from "./comparisontext";
+import { ComparedLines, PageComparison } from "./pagecomparison";
 import type { PageText } from "./pagelines";
 import {
   MarksLayer,
@@ -174,9 +177,9 @@ function useFile(source: string): Loaded<PDFDocumentProxy> {
   return file;
 }
 
-// How a page's translation is shown: over the page alone, over the page and the source beside
-// it, or over the page with each flow letting the source through when pressed.
-export type Overlay = { texts: PageTexts; paired: boolean; revealing: boolean };
+// The translation is laid over the page. Where there is room, 对照 adds a second page
+// beside it. PageComparison handles checking an individual paragraph in the space available.
+export type Overlay = { texts: PageTexts; paired: boolean };
 
 // The reader's highlights as the pages draw them: on each page, and by the blocks they run
 // through, for the areas of a translation; and how a selection is made, where one can be.
@@ -440,15 +443,15 @@ function Page({
   // The source beside the translated page is the same drawing, copied.
   useEffect(() => {
     const beside = copy.current;
-    if (paired && drawn !== undefined && beside !== null) {
-      // A page can leave view as the pair opens. Its drawing is released before drawn clears.
-      if (drawn.canvas.width === 0 || drawn.canvas.height === 0) {
-        return;
-      }
-      beside.width = drawn.canvas.width;
-      beside.height = drawn.canvas.height;
-      beside.getContext("2d")?.drawImage(drawn.canvas, 0, 0);
+    const source = drawn?.canvas;
+    // A resize can pair the pages just as a distant page gives up its canvas.
+    // The new drawing will be copied when that page comes back into view.
+    if (!paired || !beside || !source || source.width === 0 || source.height === 0) {
+      return;
     }
+    beside.width = source.width;
+    beside.height = source.height;
+    beside.getContext("2d")?.drawImage(source, 0, 0);
   }, [paired, drawn]);
 
   // The lines of the page are read off its drawing when it arrives; the highlights are drawn
@@ -484,6 +487,7 @@ function Page({
         {paired && (
           <MarksLayer marks={marks} text={text} page={number} drawings={drawings} under={false} />
         )}
+        {paired && near && <ComparedLines text={text} page={number} />}
         {paired && <SelectionLayer drawing={drawing} page={number} under={false} />}
         <Boxes boxes={boxes} under={false} />
         {paired && <LinksLayer links={links} under={false} onPlace={onPlace} />}
@@ -506,6 +510,7 @@ function Page({
           drawings={drawings}
           under={translated}
         />
+        {near && !translated && <ComparedLines text={text} page={number} />}
         <SelectionLayer drawing={drawing} page={number} under={translated} />
         {failure !== undefined && (
           <p className="status failed">
@@ -519,7 +524,6 @@ function Page({
             texts={overlay.texts}
             shape={shape}
             drawn={drawn}
-            revealing={overlay.revealing}
             settledWidth={settledWidth}
             pointed={boxes}
             onMarked={onMarked}
@@ -550,7 +554,7 @@ function Pages({
   glow,
   inView,
   overlays,
-  pairing,
+  comparison,
   marks,
   opening,
   onTurned,
@@ -563,7 +567,7 @@ function Pages({
   glow: Glow | undefined;
   inView: boolean;
   overlays: Map<number, PageTexts> | undefined;
-  pairing: boolean;
+  comparison: ReadonlyMap<number, Paragraph> | undefined;
   marks: PageMarks;
   opening: PagePosition | undefined;
   onTurned: ((position: PagePosition) => void) | undefined;
@@ -573,11 +577,18 @@ function Pages({
   const viewer = useRef<HTMLDivElement>(null);
   const [drawing] = useState(() => new SelectionDrawing());
   usePageSelecting(viewer, drawing, marks.selecting, inView);
-  useTranslatedGlow(viewer, glow, inView);
+  const { focused, original } = useComparisonLayout();
   // A link that leads to a place of the document turns the pages there, with a way back.
   const goingBack = useGoingBack(viewer);
   useLinkPresses(viewer, goingBack.follow);
-  const zoom = usePagesZoom(viewer, inView, onTurned);
+  const [wide, setWide] = useState(false);
+  const paired = comparison !== undefined && (wide || focused);
+  const pagesShown = comparison !== undefined && !paired && original ? undefined : overlays;
+  useTranslatedGlow(viewer, glow, inView && pagesShown !== undefined);
+  const layout = paired
+    ? focused ? "focus" : "paired"
+    : pagesShown === undefined ? "source" : "translated";
+  const zoom = usePagesZoom(viewer, inView, onTurned, layout);
   // Pages made narrower or wider keep their place by how far down which page it is.
   useStandingTold(inView, () => {
     const pages = viewer.current;
@@ -587,20 +598,25 @@ function Pages({
       : { putBack: () => turnTo(pages, position), holds: () => false };
   });
   const [shapes, setShapes] = useState<number[]>();
-  const [wide, setWide] = useState(false);
-  // The outline turned to under the translation before the area that holds its line was set:
-  // the area is turned to when it comes.
   const bring = workOpening ? bringToStart : bringToMiddle;
-  const awaited = useRef<Element>(undefined);
+  // The translation may arrive after the jump. Follow it only while the outline
+  // is still where the jump left it.
+  const awaited = useRef<{ box: Element; top: number }>(undefined);
   const marked = useCallback((area: HTMLElement) => {
-    const box = awaited.current;
-    if (
-      box !== undefined &&
-      box.isConnected &&
-      area.closest(PAGE_CLASS_SELECTOR) === box.closest(PAGE_CLASS_SELECTOR)
-    ) {
+    const waiting = awaited.current;
+    if (waiting === undefined) {
+      return;
+    }
+    const { box, top } = waiting;
+    if (area.closest(PAGE_CLASS_SELECTOR) === box.closest(PAGE_CLASS_SELECTOR)) {
       awaited.current = undefined;
-      bring(area);
+      if (
+        box.isConnected &&
+        box.checkVisibility() &&
+        Math.abs(box.getBoundingClientRect().top - top) < 1
+      ) {
+        bring(area);
+      }
     }
   }, [bring]);
 
@@ -655,7 +671,7 @@ function Pages({
   // The boxes of the source page kept beside each page for 对照 stand in the page while it is
   // hidden, so what is turned to is the first outline on show; where it lies under the
   // translation, the area that holds the translation of its line, wherever that stands in its
-  // flow.
+  // flow. A change of layout alone preserves the reader's place, even after a citation.
   useEffect(() => {
     if (shapes !== undefined) {
       const box = [...(viewer.current?.querySelectorAll(`.${BOX_CLASS}`) ?? [])].find((each) =>
@@ -665,10 +681,11 @@ function Pages({
       const over = under
         ? (box.closest(PAGE_CLASS_SELECTOR)?.querySelector(CITED_AREA) ?? undefined)
         : undefined;
-      awaited.current = under && over === undefined ? box : undefined;
       bring(over ?? box);
+      awaited.current =
+        under && over === undefined ? { box, top: box.getBoundingClientRect().top } : undefined;
     }
-  }, [pointed, inView, shapes, pairing, wide, bring]);
+  }, [pointed, inView, shapes, bring]);
 
   const pages = (
     <div
@@ -693,12 +710,11 @@ function Pages({
           onPlace={goingBack.follow}
           onLinks={onLinks}
           overlay={
-            overlays === undefined
+            pagesShown === undefined
               ? undefined
               : {
-                  texts: overlays.get(number) ?? NO_TEXTS,
-                  paired: pairing && wide,
-                  revealing: pairing && !wide,
+                  texts: pagesShown.get(number) ?? NO_TEXTS,
+                  paired,
                 }
           }
         />
@@ -707,7 +723,15 @@ function Pages({
   );
   return (
     <>
-      {pages}
+      <PageComparison
+        viewer={viewer}
+        text={marks.text}
+        paragraphs={inView ? comparison : undefined}
+        paired={paired}
+        pointed={pointed}
+      >
+        {pages}
+      </PageComparison>
       <GoingBack going={goingBack} />
     </>
   );
@@ -716,7 +740,7 @@ function Pages({
 // Shows a PDF page by page, turns to the boxes that were pointed at and makes the passage glow
 // there, draws the reader's highlights, lets the reader select by dragging over the lines, and
 // sets a translation over the pages where one is given, by page; with the source beside each
-// page, or under each flow, where pairing is asked for. A link of a page leads where it leads,
+// page, or available by paragraph, where pairing is asked for. A link of a page leads where it leads,
 // with a way back from a place of the document. It opens at the position given, if one is,
 // and tells where the reader stands as they scroll, if asked to; it tells the links of each
 // page as they are read, and how many pages there are, if asked to. The reader is drawn again
@@ -729,7 +753,7 @@ export const PageViewer = memo(function PageViewer({
   glow,
   inView,
   overlays,
-  pairing,
+  comparison,
   marks,
   opening,
   onTurned,
@@ -743,7 +767,7 @@ export const PageViewer = memo(function PageViewer({
   glow: Glow | undefined;
   inView: boolean;
   overlays: Map<number, PageTexts> | undefined;
-  pairing: boolean;
+  comparison: ReadonlyMap<number, Paragraph> | undefined;
   marks: PageMarks;
   opening: PagePosition | undefined;
   onTurned: ((position: PagePosition) => void) | undefined;
@@ -769,7 +793,7 @@ export const PageViewer = memo(function PageViewer({
           glow={glow}
           inView={inView}
           overlays={overlays}
-          pairing={pairing}
+          comparison={comparison}
           marks={marks}
           opening={opening}
           onTurned={onTurned}

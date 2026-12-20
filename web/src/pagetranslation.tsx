@@ -43,14 +43,12 @@ const NO_AREAS: ReadonlySet<string> = new Set();
 // The translation set over one drawn page, as flows, in the face of its language
 // (pagetranslation.css), which the fitting measures in. The colours and what is blank are read
 // from the drawing; the flows are fitted when the page is drawn, when a block of the page arrives,
-// when the fonts arrive and when the page's width has changed. Where the source is to be seen
-// under the translation, a flow pressed shows it.
+// when the fonts arrive and when the page's width has changed. A cut flow can be opened in full.
 export function PageTranslation({
   page,
   texts,
   shape,
   drawn,
-  revealing,
   settledWidth,
   pointed,
   onMarked,
@@ -61,7 +59,6 @@ export function PageTranslation({
   texts: PageTexts;
   shape: number;
   drawn: Drawn;
-  revealing: boolean;
   // The page's width as it last settled: a change of it sets the page again.
   settledWidth: number;
   // The lines of the page a passage pointed at runs through.
@@ -163,7 +160,7 @@ export function PageTranslation({
   return (
     <div
       ref={root}
-      className={revealing ? "page-translation revealing" : "page-translation"}
+      className="page-translation"
       lang={texts.lang}
       data-leading={
         shownLeading !== undefined && flows.length > 0 ? shownLeading.toFixed(2) : undefined
@@ -183,7 +180,6 @@ export function PageTranslation({
           shape={shape}
           spacing={body.spacing}
           colours={colours}
-          revealing={revealing}
           cited={cited}
           markedBlocks={markedBlocks}
           drawing={drawing}

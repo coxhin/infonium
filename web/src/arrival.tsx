@@ -49,7 +49,7 @@ export function ArrivedPages({
         glow={undefined}
         inView
         overlays={undefined}
-        pairing={false}
+        comparison={undefined}
         marks={marks}
         opening={opening}
         onTurned={turned}
