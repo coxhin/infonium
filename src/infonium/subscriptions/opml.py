@@ -5,11 +5,13 @@ from pydantic import BaseModel
 
 from infonium.folder import FolderName, folder_table, subscription_placement_table
 from infonium.library import OwnerTransaction
+from infonium.subscriptions.page_feed import PageRule
 from infonium.subscriptions.subscription import FeedAddress, Subscription, subscription_table
 
 
 class OpmlFeed(BaseModel):
     address: FeedAddress
+    page: PageRule | None = None
     group: FolderName | None = None
 
 
@@ -44,7 +46,11 @@ def export_opml(transaction: OwnerTransaction) -> bytes:
                 groups[name] = ET.SubElement(body, "outline", text=name)
             parent = groups[name]
         entry = ET.SubElement(parent, "outline", type="rss", text=feed.title or feed.feed)
-        entry.set("xmlUrl", feed.feed)
+        if feed.page is not None:
+            entry.set("xmlUrl", feed.address)
+            entry.set("infoniumPage", feed.page.model_dump_json())
+        else:
+            entry.set("xmlUrl", feed.feed)
         if feed.site:
             entry.set("htmlUrl", feed.site)
     xml: bytes = ET.tostring(root, encoding="UTF-8", xml_declaration=True)

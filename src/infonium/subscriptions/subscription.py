@@ -2,12 +2,12 @@ import re
 from collections.abc import Mapping
 from datetime import UTC, datetime, timedelta
 from enum import StrEnum
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Literal, Self
 from urllib.parse import urlsplit
 
 import idna
 import sqlalchemy
-from pydantic import AwareDatetime, BaseModel, Field, StrictBool, StringConstraints
+from pydantic import AwareDatetime, BaseModel, Field, StrictBool, StringConstraints, model_validator
 from sqlalchemy.dialects import sqlite
 
 from infonium.announcement import Announcement
@@ -45,6 +45,8 @@ from infonium.subscriptions.feed import (
     UnreadableFeed,
 )
 from infonium.subscriptions.fetcher import Validators
+from infonium.subscriptions.page_feed import PageRule, legacy_page
+from infonium.subscriptions.page_links import page_link
 
 # The most postings one poll admits to the library by itself, the newest ones; the others it
 # finds are listed, for the reader to admit. A feed that renames all its postings at once
@@ -122,6 +124,7 @@ class SubscriptionDraft(BaseModel):
     # subscription follows its feed in the way given, and is placed in the folder given, none
     # being its reader's own; one the reader has already stays as it is.
     address: FeedAddress
+    page: PageRule | None = None
     admit: Annotated[int, Field(ge=0, le=MOST_ADMITTED_A_POLL)] = ADMITTED_AT_FIRST
     way: Way = Way.READS
     folder: str | None = None
@@ -284,6 +287,15 @@ class Subscription(BaseModel):
     follows: Follows
     poll: Poll
     validators: Validators
+    page: PageRule | None = None
+
+    @model_validator(mode="after")
+    def read_old_page(self) -> Self:
+        # Keep the address the old id derives from in feed. The first write
+        # persists the page rule without touching placements or posting numbers.
+        if self.page is None and (old := legacy_page(self.feed)):
+            self.address, self.page = old
+        return self
 
 
 class CountedSubscription(BaseModel):
@@ -552,6 +564,21 @@ class Subscriptions:
         ).scalars()
         return [Subscription.model_validate_json(body) for body in bodies]
 
+    def page_at(self, address: str) -> Subscription | None:
+        site = page_link(address, "")
+        if not site:
+            return None
+        bodies = self.connection.execute(
+            sqlalchemy.select(subscription_table.c.body).where(
+                subscription_table.c.owner == self.owner
+            )
+        ).scalars()
+        for body in bodies:
+            subscription = Subscription.model_validate_json(body)
+            if subscription.page is not None and subscription.address == site:
+                return subscription
+        return None
+
     def holds_address(self, address: str) -> bool:
         # An OPML file may name the original address or the resolved feed, even while its
         # publisher is unavailable. The latter determines the subscription's id.
@@ -724,7 +751,9 @@ class Subscriptions:
             posting_table.c.subscription_id == subscription_id,
         ]
 
-    def list_feed(self, subscription_id: str, feed: Feed, awaited: int, since: datetime) -> int:
+    def list_feed(
+        self, subscription_id: str, feed: Feed, awaited: int, since: datetime, *, page: bool = False
+    ) -> int:
         # The feed's postings that the subscription does not list yet are listed, the newest of
         # them, as many as are awaited, waiting to be admitted from the time given; how many
         # they are. One whose address the library holds an item of is listed as that item. A
@@ -733,12 +762,25 @@ class Subscriptions:
         known = set(
             self.connection.execute(sqlalchemy.select(posting_table.c.key).where(*listed)).scalars()
         )
+        if page:
+            # Older RSSHub entries may have a GUID unrelated to the article URL.
+            # Never rewrite them: their keys, read status and item links survive.
+            address = sqlalchemy.func.json_extract(
+                posting_table.c.body, field_path((ListedPosting, "posting"), (Posting, "address"))
+            )
+            known.update(
+                self.connection.execute(sqlalchemy.select(address).where(*listed)).scalars()
+            )
         highest = self.connection.execute(
             sqlalchemy.select(
                 sqlalchemy.func.coalesce(sqlalchemy.func.max(posting_table.c.number), 0)
             ).where(*listed)
         ).scalar_one()
-        new = [posting for posting in first_of_each_key(feed) if posting.key not in known]
+        new = [
+            posting
+            for posting in first_of_each_key(feed)
+            if posting.key not in known and (not page or posting.address not in known)
+        ]
         if new:
             # The item each new posting would be, by its address, and which of those the
             # library holds: a posting of something the reader has already is that item.
