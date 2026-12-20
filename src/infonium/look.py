@@ -609,7 +609,7 @@ class Looker:
         feed = preview.feed
         postings = first_of_each_key(feed) if feed else []
         with self.store.read_transaction(owner) as transaction:
-            held = Subscriptions(transaction).page_at(address)
+            held = Subscriptions(transaction).page_at(address, preview.rule)
         return PageLook(
             address=address,
             name=feed.title if feed else shown_host(address),
@@ -652,7 +652,7 @@ class Looker:
         with self.store.read_transaction(owner) as transaction:
             subscriptions = Subscriptions(transaction)
             if page is not None:
-                held = subscriptions.page_at(page[0])
+                held = subscriptions.page_at(*page)
             else:
                 held = next(iter(subscriptions.sought(item_identity(owner, route))), None)
         return FollowableLook(

@@ -67,6 +67,18 @@ export function pageReason(reason: string, say: Say): string {
   if (reason === "the rendered page is too large") {
     return say({ zh: "浏览器加载后的网页超过了 5 MiB。", en: "The rendered page exceeds 5 MiB." });
   }
+  if (reason === "this list is already followed on another subscription") {
+    return say({
+      zh: "已订阅这个文章列表。请选择其他列表。",
+      en: "You already follow this article list. Choose a different list.",
+    });
+  }
+  if (reason === "this page has several lists; choose an existing list") {
+    return say({
+      zh: "这个网页已有多个订阅。请在订阅设置中选择要调整的列表。",
+      en: "You follow several lists on this page. Choose one to edit in subscription settings.",
+    });
+  }
   if (reason === "the subscription has changed or is being checked; try again") {
     return say({
       zh: "订阅已更改或正在检查，请稍后重新预览。",

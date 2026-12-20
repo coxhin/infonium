@@ -211,6 +211,7 @@ def test_a_saved_list_excludes_pagination_and_consecutive_hidden_items() -> None
     <li><a href="a">First</a></li><li><a href="b">Second</a></li></ul>
     """
     nav = """
+    <ul style="color:red; display: none !important"><li><a href="never">Hidden</a></li></ul>
     <ul class="pagination"><li><a href="prev">Previous</a></li></ul>
     <ul role="navigation"><li><a href="next">Next</a></li></ul>
     """
@@ -234,3 +235,29 @@ def test_order_of_shared_css_classes_does_not_split_a_list() -> None:
     result = extract_page(SITE, html)
     assert result.rule and result.feed and len(result.feed.postings) == 2
     assert len(result.groups) == 1 and result.groups[0].count == 2
+
+
+def test_overlapping_list_samples_cover_the_actual_selector() -> None:
+    html = """
+    <main><article class="post"><a href="a">One</a></article>
+    <article class="post"><a href="b">Two</a></article>
+    <article><a href="c">Three</a></article></main>
+    """
+    preview = extract_page(SITE, html)
+    assert sorted(group.count for group in preview.groups) == [2, 3]
+    for group in preview.groups:
+        rule = PageRule(item=group.items[0].selector, picked=True)
+        picked = extract_page(SITE, html, rule, preview=False)
+        assert picked.feed
+        assert [item.address for item in group.items] == [p.address for p in picked.feed.postings]
+
+
+def test_escaped_links_compare_by_byte_without_decoding_path_separators() -> None:
+    html = """
+    <ul><li><a href="/%e9%a6%96">First</a></li><li><a href="/首">Also first</a></li>
+    <li><a href="/a%2fb">Escaped</a></li><li><a href="/a/b">Path</a></li></ul>
+    """
+    preview = extract_page(SITE, html)
+    assert preview.feed and preview.groups[0].count == 3
+    assert [p.title for p in preview.feed.postings] == ["First", "Escaped", "Path"]
+    assert preview.feed.postings[0].address.endswith("/%e9%a6%96")

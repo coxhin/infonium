@@ -455,3 +455,91 @@ def test_an_interrupted_page_check_can_wait_for_a_slot_after_restart(
         assert viewed(magazine, sid)["poll"] == {"kind": "underway", "failures": 2}
     at = feeds.clock.advance(timedelta(minutes=1))
     assert polled(magazine, sid, at)["poll"]["kind"] == "settled"
+
+
+def test_restoring_a_rule_after_editing_the_imported_list(magazine: App) -> None:
+    endpoint = SUBSCRIPTIONS + "/opml"
+    data = {"address": PAGE, "page": {"item": "article"}, "group": "News"}
+    assert magazine.client.post(endpoint, json=data).json() is True
+    (first,) = listed(magazine)
+    path = f"{SUBSCRIPTIONS}/{first['id']}/page"
+    edited = magazine.client.put(path, json={"item": "li"}).json()
+    assert edited["id"] == first["id"] and edited["page"]["item"] == "li"
+    assert magazine.client.post(endpoint, json=data).json() is True
+    assert magazine.client.post(endpoint, json=data).json() is False
+    restored = {s["page"]["item"]: s for s in listed(magazine)}
+    assert restored["li"] == edited
+    assert restored["article"]["id"] != edited["id"]
+    assert restored["article"]["folder"] == first["folder"]
+
+
+def test_a_manual_check_on_a_paused_page_waits_for_a_free_browser(
+    magazine: App, feeds: FeedStandin
+) -> None:
+    data = {"address": PAGE, "page": {"item": "article", "dynamic": True}, "admit": 0}
+    sid = magazine.client.post(SUBSCRIPTIONS, json=data).json()["id"]
+    assert magazine.client.put(f"{SUBSCRIPTIONS}/{sid}/paused", json={"paused": True}).is_success
+    feeds.clock.advance(timedelta(seconds=1))
+    with program.BROWSER_SLOTS, program.BROWSER_SLOTS:
+        poll_by_hand(magazine, sid)
+        waited_for(
+            lambda: bool(api.poller().interrupted),
+            bool,
+            "slot reservation",
+        )
+        assert viewed(magazine, sid)["poll"]["kind"] == "underway"
+    at = feeds.clock.advance(timedelta(seconds=30))
+    checked = polled(magazine, sid, at)
+    assert checked["poll"]["kind"] == "settled" and checked["follows"] == "paused"
+    feeds.clock.advance(timedelta(days=1))
+    api.poller().begin_due_polls()
+    assert viewed(magazine, sid) == checked
+
+
+@pytest.mark.parametrize("encoded_first", [True, False])
+def test_equivalent_page_addresses_and_old_routes_share_one_id(
+    magazine: App, encoded_first: bool
+) -> None:
+    encoded, plain = page_address("%e7%ac%ac"), page_address("第")
+    first, other = (encoded, plain) if encoded_first else (plain, encoded)
+    rule = {"item": "article"}
+    data = {"address": first, "page": rule, "admit": 0}
+    saved = magazine.client.post(SUBSCRIPTIONS, json=data).json()
+    assert magazine.client.post(LOOK, json={"address": other}).json()["subscribed"] == saved["id"]
+    target = other.replace("%", "%25").replace("/", "%2F")
+    route = f"rsshub://rsshub/transform/html/{target}/item=article"
+    again = magazine.client.post(SUBSCRIPTIONS, json={"address": route, "admit": 0}).json()
+    assert again["id"] == saved["id"]
+    restored = magazine.client.post(SUBSCRIPTIONS + "/opml", json={"address": other, "page": rule})
+    assert restored.json() is False
+    assert listed(magazine) == [saved]
+
+
+def test_preview_and_add_pick_the_matching_list_and_edits_cannot_duplicate_it(
+    magazine: App,
+) -> None:
+    for tag in ["article", "li"]:
+        backup = {"address": PAGE, "page": {"item": tag}}
+        assert magazine.client.post(SUBSCRIPTIONS + "/opml", json=backup).json() is True
+    before = listed(magazine)
+    for item in before:
+        sid = item["id"]
+        rule = item["page"]
+        look = magazine.client.post(LOOK, json={"address": PAGE, "rule": rule}).json()
+        assert look["subscribed"] == sid
+        data = {"address": PAGE, "page": rule, "admit": 0}
+        assert magazine.client.post(SUBSCRIPTIONS, json=data).json()["id"] == sid
+        route = ROUTE.replace("=article", "=" + rule["item"])
+        assert (
+            magazine.client.post("/api/look", json={"address": route}).json()["subscribed"] == sid
+        )
+    conflict = magazine.client.put(
+        f"{SUBSCRIPTIONS}/{before[0]['id']}/page", json=before[1]["page"]
+    )
+    assert conflict.status_code == 400 and "already" in conflict.text
+    unknown = {"item": "#talks > li"}
+    preview = magazine.client.post(LOOK, json={"address": PAGE, "rule": unknown}).json()
+    assert preview["subscribed"] is None
+    ambiguous = magazine.client.post(SUBSCRIPTIONS, json={"address": PAGE, "page": unknown})
+    assert ambiguous.status_code == 400
+    assert listed(magazine) == before

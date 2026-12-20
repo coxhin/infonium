@@ -46,7 +46,7 @@ from infonium.subscriptions.feed import (
 )
 from infonium.subscriptions.fetcher import Validators
 from infonium.subscriptions.page_feed import LEGACY, PageRule, legacy_page
-from infonium.subscriptions.page_links import page_link
+from infonium.subscriptions.page_links import link_key, page_link
 
 # The most postings one poll admits to the library by itself, the newest ones; the others it
 # finds are listed, for the reader to admit. A feed that renames all its postings at once
@@ -565,29 +565,38 @@ class Subscriptions:
         return [Subscription.model_validate_json(body) for body in bodies]
 
     def page_at(self, address: str, rule: PageRule | None = None) -> Subscription | None:
+        matches = self.matching_pages(address, rule)
+        return matches[0] if len(matches) == 1 else None
+
+    def matching_pages(
+        self, address: str, rule: PageRule | None, *, exact: bool = False
+    ) -> list[Subscription]:
         # Adding follows one list per page. Restoring OPML must also distinguish
         # older subscriptions to different lists on the same page.
         site = page_link(address, "")
         if not site:
-            return None
+            return []
+        key = link_key(site)
         body_column = subscription_table.c.body
         stored = sqlalchemy.func.json_extract(body_column, field_path((Subscription, "address")))
         feed = sqlalchemy.func.json_extract(body_column, field_path((Subscription, "feed")))
         bodies = self.connection.execute(
             sqlalchemy.select(body_column).where(
                 subscription_table.c.owner == self.owner,
-                (stored == site) | feed.startswith(LEGACY),
+                # Select old rows with either case of an escaped byte, then
+                # compare case-sensitive paths and queries below.
+                (stored.collate("NOCASE") == site) | feed.startswith(LEGACY),
             )
         ).scalars()
+        other: list[Subscription] = []
         for body in bodies:
             subscription = Subscription.model_validate_json(body)
-            if (
-                subscription.page is not None
-                and subscription.address == site
-                and (rule is None or subscription.page == rule)
-            ):
-                return subscription
-        return None
+            if subscription.page is not None and link_key(subscription.address) == key:
+                if subscription.page == rule:
+                    return [subscription]
+                if not exact:
+                    other.append(subscription)
+        return other
 
     def holds_address(self, address: str) -> bool:
         # An OPML file may name the original address or the resolved feed, even while its
@@ -786,7 +795,7 @@ class Subscriptions:
             # Compare both sides in the spelling used by the page extractor.
             # RSS can keep a fragment, a default port or an unescaped path.
             previous = self.connection.execute(sqlalchemy.select(address).where(*listed)).scalars()
-            known.update(page_link(url, "") or url for url in previous)
+            known.update(link_key(page_link(url, "") or url) for url in previous)
         highest = self.connection.execute(
             sqlalchemy.select(
                 sqlalchemy.func.coalesce(sqlalchemy.func.max(posting_table.c.number), 0)
@@ -795,7 +804,7 @@ class Subscriptions:
         new = [
             posting
             for posting in first_of_each_key(feed)
-            if posting.key not in known and (not page or posting.address not in known)
+            if posting.key not in known and (not page or link_key(posting.address) not in known)
         ]
         if new:
             # The item each new posting would be, by its address, and which of those the

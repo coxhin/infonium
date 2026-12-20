@@ -1,3 +1,4 @@
+import re
 from ipaddress import ip_address
 
 from lxml import etree
@@ -6,6 +7,14 @@ from infonium import egress
 from infonium.htmlpage import SHOWN_TEXT
 from infonium.subscriptions.feed import ADDRESS_CHARACTERS, NOT_IN_XML, web_addresses
 from infonium.subscriptions.route_hosts import parsed
+
+ESCAPED_BYTE = re.compile(r"%[0-9a-fA-F]{2}")
+
+
+def link_key(address: str) -> str:
+    # Compare equivalent escapes without changing the URL sent to a site.
+    # In particular an escaped slash must stay distinct from a path separator.
+    return ESCAPED_BYTE.sub(lambda match: match[0].upper(), address)
 
 
 def page_link(address: str, base: str) -> str | None:

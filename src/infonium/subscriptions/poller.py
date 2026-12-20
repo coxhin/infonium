@@ -287,9 +287,13 @@ class Poller:
             subscriptions = Subscriptions(transaction)
             for subscription in polled(subscriptions, begun):
                 due = self.clock() + min(self.interval, timedelta(seconds=30))
-                if isinstance(begun.previous, PollUnderway):
-                    # After a restart only the interrupted poll is on disk.
-                    # Leave it recoverable until the watch can resume it.
+                if (
+                    isinstance(begun.previous, PollUnderway)
+                    or subscription.follows is Follows.PAUSED
+                ):
+                    # An interrupted poll has no earlier result on disk. A
+                    # paused feed has no scheduled check to take the place
+                    # of a manual one. Keep either request under way.
                     self.interrupted.append((due, begun))
                 else:
                     later = begun.previous.model_copy(update={"due": due})
@@ -411,7 +415,7 @@ class Poller:
             if old:
                 address, page = old
             if page is not None:
-                if subscriptions.page_at(subscribed_address(address), page) is not None:
+                if subscriptions.matching_pages(subscribed_address(address), page, exact=True):
                     return False
             elif subscriptions.holds_address(address):
                 return False
@@ -454,16 +458,24 @@ class Poller:
         with self.turn, self.store.write_transaction(owner) as transaction:
             subscriptions = Subscriptions(transaction)
             if rule is not None:
-                existing = subscriptions.page_at(discovered.address, rule if restoring else None)
-                if existing is not None:
-                    return subscriptions.counted(existing.id), False
+                matches = subscriptions.matching_pages(discovered.address, rule, exact=restoring)
+                if len(matches) > 1:
+                    raise UnreadableFeed("this page has several lists; choose an existing list")
+                if matches:
+                    return subscriptions.counted(matches[0].id), False
                 # A regular feed can share this URL. A backup can also contain
                 # several distinct old lists at the URL, and in any order.
                 identity = "page:" + discovered.address
                 if restoring:
                     identity += "\n" + rule.model_dump_json()
                 subscription_id = item_identity(owner, identity)
-            added = not subscriptions.sought(subscription_id)
+                # Editing an imported rule leaves the original ID attached to
+                # its history. An older backup may still need that first rule.
+                copy = 0
+                while subscriptions.sought(subscription_id):
+                    copy += 1
+                    subscription_id = item_identity(owner, f"{identity}\n{copy}")
+            added = rule is not None or not subscriptions.sought(subscription_id)
             if added:
                 now = self.clock()
                 subscriptions.keep(
@@ -508,6 +520,10 @@ class Poller:
                 or isinstance(current.poll, PollUnderway)
             ):
                 raise UnreadableFeed("the subscription has changed or is being checked; try again")
+            if current.page != rule and subscriptions.matching_pages(
+                current.address, rule, exact=True
+            ):
+                raise UnreadableFeed("this list is already followed on another subscription")
             now = self.clock()
             # Editing the list can expose a whole archive. List those entries
             # without queuing them for automatic reading.

@@ -7,13 +7,14 @@ from tempfile import TemporaryDirectory
 from threading import Event
 
 from lxml import etree
+from lxml.cssselect import CSSSelector
 from pydantic import BaseModel
 
 from infonium import browser as renderer
 from infonium.document import UnreadableSource
 from infonium.subscriptions.discovery import PAGE_LIMIT_BYTES
 from infonium.subscriptions.feed import UnreadableFeed
-from infonium.subscriptions.page_links import article_link, page_base, page_link, text_of
+from infonium.subscriptions.page_links import article_link, link_key, page_base, page_link, text_of
 
 PAGE_CHANGED = "the page may have changed; choose the article list again"
 
@@ -63,10 +64,14 @@ def check_page_matches(matched: int, usable: int) -> None:
 LINK_LIMIT = 3000
 GROUP_LIMIT = 12
 SAMPLE_LIMIT = 5
+MOST_POSTINGS = 500
 NAME = re.compile(r"[a-zA-Z_][a-zA-Z0-9_-]{0,47}")
 CARDS = {"article", "li", "tr"}
 OUTSIDE = {"nav", "footer", "aside", "template", "noscript", "script", "style"}
 MENU = re.compile(r"(?:^|[-_ ])(?:menu|nav|pagination|breadcrumbs?|pager)(?:$|[-_ ])", re.I)
+
+
+DISPLAY_NONE = re.compile(r"(?:^|;)\s*display\s*:\s*none\s*(?:!\s*important\s*)?(?:;|$)", re.I)
 
 
 def clean_list(tree: etree._Element, *, picked: bool) -> None:
@@ -79,6 +84,8 @@ def clean_list(tree: etree._Element, *, picked: bool) -> None:
             return True
         if not picked:
             return False
+        if DISPLAY_NONE.search(node.get("style", "")):
+            return True
         # An article's own header often holds its headline.
         if node.tag == "header" and not any(p.tag == "article" for p in node.iterancestors()):
             return True
@@ -154,6 +161,7 @@ def page_groups(html: str | etree._Element, address: str) -> list[PageGroup]:
     shared = Counter(
         (node.getparent(), node.tag, name) for node in nodes for name in set(classes(node))
     )
+    site = link_key(address)
     groups: dict[str, PageGroup] = {}
     seen: set[etree._Element] = set()
     addresses: dict[str, set[str]] = {}
@@ -178,9 +186,10 @@ def page_groups(html: str | etree._Element, address: str) -> list[PageGroup]:
         if choice is None:
             continue
         title, target = choice
-        if target == address or target in addresses.setdefault(selector, set()):
+        key = link_key(target)
+        if key == site or key in addresses.setdefault(selector, set()):
             continue
-        addresses[selector].add(target)
+        addresses[selector].add(key)
         if selector not in groups:
             groups[selector] = PageGroup(label=list_name(card), items=[], count=0)
             scores[selector] = (
@@ -199,4 +208,30 @@ def page_groups(html: str | etree._Element, address: str) -> list[PageGroup]:
         typical = sum(min(30, len(item.title)) for item in group.items) / len(group.items)
         return group.count > 1, scores[selector] + typical + min(10, group.count)
 
-    return [groups[key] for key in sorted(groups, key=rank, reverse=True)[:GROUP_LIMIT]]
+    # A plain selector can include cards which also have their own, more
+    # specific candidate. Count and sample the actual selection, bounded to
+    # the few suggestions shown and the number of articles a check keeps.
+    suggestions = []
+    for written in sorted(groups, key=rank, reverse=True)[:GROUP_LIMIT]:
+        selected = CSSSelector(written, translator="html")(tree)
+        matches = PageGroup(label=groups[written].label, items=[], count=0)
+        targets = {site}
+        for item in selected:
+            choice = article_link(item, base)
+            if choice is None:
+                continue
+            title, target = choice
+            key = link_key(target)
+            if key in targets:
+                continue
+            targets.add(key)
+            matches.count += 1
+            if matches.count <= SAMPLE_LIMIT:
+                matches.items.append(
+                    PageChoice(title=title[:180], address=target, selector=written)
+                )
+            if matches.count >= MOST_POSTINGS:
+                break
+        if matches.count:
+            suggestions.append(matches)
+    return suggestions

@@ -232,6 +232,7 @@ def test_migrating_a_route_normalises_only_the_comparison(
     app = subscribing_app
     held = page_posting(app, "already")
     links = [held.address + "#body", BLOG + "第一篇", "https://SITE.test:443/blog/one"]
+    links.extend([BLOG + "%e9%a6%96", BLOG + "次"])
     items = "".join(
         f'<item><title>Old</title><guid isPermaLink="false">key-{i}</guid>'
         f"<link>{link}</link></item>"
@@ -243,6 +244,7 @@ def test_migrating_a_route_normalises_only_the_comparison(
     item_id = first["admission"]["item"]["id"]
     assert app.client.put(f"/api/items/{item_id}/seen").is_success
     before = every_posting(app, sid)
+    links[-2:] = [BLOG + "首", BLOG + "%e6%ac%a1"]
     html = "".join(article(link, "Same") for link in links)
     monkeypatch.setattr(
         program, "preview_page", lambda site, rule, **kw: extract_page(site, html, rule)

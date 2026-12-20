@@ -25,7 +25,14 @@ from infonium.subscriptions.feed import (
     moment_of,
 )
 from infonium.subscriptions.fetcher import Allowance, Limit, Validators, answer_within, ends_in
-from infonium.subscriptions.page_links import article_link, first, page_base, page_link, text_of
+from infonium.subscriptions.page_links import (
+    article_link,
+    first,
+    link_key,
+    page_base,
+    page_link,
+    text_of,
+)
 
 # Only simple selectors joined by descendant and child combinators, or the card itself.
 # Reject anything else before calling cssselect, including pseudo-classes and escapes.
@@ -41,7 +48,6 @@ FIELDS = {
     "itemPubDate": "date",
 }
 Selector = Annotated[str, StringConstraints(strip_whitespace=True, max_length=256)]
-MOST_POSTINGS = 500
 
 
 class PageRule(BaseModel):
@@ -160,7 +166,7 @@ class Fields:
         if ("title" in self.fields and heading is None) or ("link" in self.fields and link is None):
             return None
         article = article_link(item, base, title=heading, link=link)
-        if article is None or article[1] == address:
+        if article is None or link_key(article[1]) == link_key(address):
             return None
         title, target = article
         date = self.find(item, "date", first(item, ("time",)))
@@ -210,8 +216,8 @@ def extract_page(
     for item in items:
         posting = fields.posting(item, base, site)
         if posting:
-            distinct.setdefault(posting.address, posting)
-            if len(distinct) >= MOST_POSTINGS:
+            distinct.setdefault(link_key(posting.address), posting)
+            if len(distinct) >= pageview.MOST_POSTINGS:
                 break
     if automatic and len(distinct) < 2:
         return PagePreview(rule=None, feed=None, groups=groups)
