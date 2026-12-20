@@ -189,6 +189,30 @@ def kept_frame(page: Page) -> Frame:
 
 @pytest.mark.chrome
 @pytest.mark.enable_socket
+def test_in_chrome_page_down_scrolls_the_kept_page_when_the_frame_takes_the_press(
+    app: App, built: Path, chrome: Path
+) -> None:
+    item = app.read_page("kept-article", ARTICLE_PAGE.encode())
+    with listening(app_and_service(built), APP_PORT) as base, chrome_browser(chrome) as browser:
+        page = browser.new_page(viewport={"width": 1400, "height": 800})
+        opened_original(page, base, item)
+        frame = kept_frame(page)
+        box = page.locator("iframe.webpage-frame").bounding_box()
+        assert box is not None
+        heading = frame.locator("h1")
+        expect(heading).to_be_in_viewport()
+        # Just as the page appears, Chrome can send a press in its middle to the iframe
+        # element. Its border gets the same press reliably, even after the page has settled.
+        page.mouse.click(box["x"] + box["width"] / 2, box["y"] + 0.5)
+        page.keyboard.press("PageDown")
+        assert frame.evaluate("document.hasFocus()"), "the frame took the key from its page"
+        expect(heading).not_to_be_in_viewport()
+        page.keyboard.press("PageUp")
+        expect(heading).to_be_in_viewport()
+
+
+@pytest.mark.chrome
+@pytest.mark.enable_socket
 @pytest.mark.parametrize("source", ["touch", "mouse"])
 def test_in_chrome_a_pinch_zooms_the_kept_page_inside_its_frame(
     app: App, built: Path, chrome: Path, source: Literal["touch", "mouse"]

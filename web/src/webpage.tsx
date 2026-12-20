@@ -367,6 +367,15 @@ export function WebpageView({
         // Nothing of the frame is drawn until the page in it has shown what it is asked
         // (pagetalk.ts), which sets the frame's visibility.
         style={{ height }}
+        // Just after the frame appears, Chrome can send the press to the iframe element
+        // and take focus straight back from the page. Give the page the keyboard for
+        // native scrolling. Presses delivered inside the page never reach this handler.
+        onMouseDown={(event) => {
+          if (event.button === 0) {
+            event.preventDefault();
+            event.currentTarget.focus({ preventScroll: true });
+          }
+        }}
         onLoad={() =>
           talk.loaded(() =>
             askedAgain.current ? setFailure(wordsNow(UNREACHED)) : askAgain(),
