@@ -9,11 +9,11 @@ from functools import cached_property, partial
 from pathlib import Path, PurePosixPath
 from tempfile import TemporaryDirectory
 from threading import Lock
-from urllib.parse import urlsplit
+from urllib.parse import urldefrag, urlsplit
 
 import filetype
 import httpx
-from pydantic import BaseModel
+from pydantic import BaseModel, HttpUrl
 
 from infonium import (
     browser,
@@ -59,7 +59,6 @@ from infonium.document import (
 )
 from infonium.flashes import FlashQueue
 from infonium.library import (
-    FIRST_READING,
     FirstUnderway,
     Item,
     KeptSource,
@@ -119,6 +118,13 @@ logger = logging.getLogger(__name__)
 class NothingToReadAgain(Exception):
     # An upload is in the library, but no file of it is, since no reading of it succeeded.
     pass
+
+
+class LinkImport(BaseModel):
+    url: HttpUrl
+
+    def origin(self) -> Link:
+        return Link(url=urldefrag(str(self.url)).url)
 
 
 class Source(BaseModel):
@@ -611,15 +617,7 @@ class Intake:
 
     def started(self, owner: str, item_id: str, origin: Origin) -> Item:
         with self.store.library(owner) as library:
-            earlier = library.sought(item_id)
-            item = Item(
-                id=item_id,
-                origin=origin,
-                added=earlier[0].added if earlier else datetime.now(UTC),
-                reading=reading_started(earlier[0].reading) if earlier else FIRST_READING,
-            )
-            library.keep_item(item)
-        return item
+            return library.start_item(item_id, origin)
 
     def resume(self) -> None:
         # What the service's last stopping left: work in progress goes, readings that were

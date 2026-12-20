@@ -55,6 +55,7 @@ make dev
 
 ## Documentation
 
+- [Build an HTTP connector](docs/plugins.md) with the v1 manifest and a user-authorised API.
 - [docs/reference.md](docs/reference.md): what each view and control does, the programs infonium needs, its settings, how it works, its measured limits, and how to run the tests.
 - [`engines/`](engines): the speech recogniser, the speaker engine, the embedding engine and RSSHub, each with a README on starting it.
 

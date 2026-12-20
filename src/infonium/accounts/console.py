@@ -10,6 +10,7 @@ import sqlalchemy
 from pydantic import ValidationError
 from pydantic_settings import SettingsError
 
+from infonium import plugin_manifest
 from infonium.accounts.account import Account, AccountStore
 from infonium.accounts.invite import (
     DEFAULT_DAYS,
@@ -154,12 +155,14 @@ Command = Callable[[AccountStore, argparse.Namespace], None]
 def command_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog=PROGRAM,
-        description=(
-            "The admin's commands for infonium's accounts, which work while the service runs."
-            " The library is the one INFONIUM_DATA_DIR names, as for the service."
-        ),
+        description="Manage the accounts in INFONIUM_DATA_DIR or check a connector manifest.",
     )
     commands = parser.add_subparsers(required=True, metavar="COMMAND")
+    plugin = commands.add_parser("plugin", help="check a plugin package")
+    checks = plugin.add_subparsers(required=True, metavar="PLUGIN_COMMAND")
+    check = checks.add_parser("check", help="validate a connector manifest")
+    check.add_argument("path", type=Path, help="package directory or manifest file")
+    check.set_defaults(check_plugin=True)
     account = commands.add_parser("account", help="add, list and reset accounts")
     accounts = account.add_subparsers(required=True, metavar="ACCOUNT_COMMAND")
     add = accounts.add_parser(
@@ -236,6 +239,9 @@ def opened_store(directory: Path) -> AccountStore:
 
 def main() -> None:
     arguments = command_parser().parse_args()
+    if getattr(arguments, "check_plugin", False):
+        plugin_manifest.check(arguments.path)
+        return
     run: Command = arguments.run
     try:
         with closing(opened_store(Settings().data_dir)) as store:

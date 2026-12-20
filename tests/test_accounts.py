@@ -19,7 +19,7 @@ from argon2 import PasswordHasher
 from fastapi.testclient import TestClient
 from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
 
-from infonium import api
+from infonium import api, plugin_auth
 from infonium.accounts import console
 from infonium.accounts.account import (
     MOST_PASSWORD_CHARACTERS,
@@ -177,7 +177,7 @@ def last_used(served: Served, token: str, at: datetime) -> None:
         )
 
 
-def test_every_route_but_three_and_a_kept_page_needs_a_session_and_none_is_open_to_other_sites(
+def test_every_route_requires_its_own_credentials_and_refuses_other_sites(
     served: Served,
 ) -> None:
     browser = served.browser()
@@ -193,6 +193,9 @@ def test_every_route_but_three_and_a_kept_page_needs_a_session_and_none_is_open_
     )
     for method, path in routes:
         answer = browser.request(method, PATH_PARAMETER.sub("1", path))
+        if (method, path) in plugin_auth.RESOURCE_SCOPES:
+            assert answer.status_code == HTTPStatus.UNAUTHORIZED
+            continue
         closed = is_refused(answer, HTTPStatus.UNAUTHORIZED, RefusalKind.NOT_SIGNED_IN)
         # A kept page is opened by the pass in its address alone.
         by_pass = path == api.PAGE_PATH and method in api.PAGE_METHODS

@@ -1,0 +1,13 @@
+{
+  "protocol_version": 1,
+  "kind": "connector",
+  "id": "example-connector",
+  "name": "Example reader",
+  "version": "1.0.0",
+  "client_id": "example-reader",
+  "scopes": [
+    "items:submit",
+    "items:read",
+    "digests:write"
+  ]
+}

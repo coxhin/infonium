@@ -2,7 +2,15 @@ from pathlib import Path
 from typing import Annotated
 
 import httpx
-from pydantic import AfterValidator, PositiveInt, SecretStr
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    ConfigDict,
+    Field,
+    NonNegativeInt,
+    PositiveInt,
+    SecretStr,
+)
 from pydantic_core import PydanticCustomError
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -10,6 +18,7 @@ from infonium.document import WEB_SCHEMES
 from infonium.language_model import GlmReasoning, WireApi
 from infonium.languages import language_by_name_or_tag
 from infonium.pagepass import WebOrigin
+from infonium.plugin_manifest import ClientId, ClientName, PluginScope
 
 NO_INSTANCE = "no_rsshub_instance"
 NOT_AN_INSTANCE = (
@@ -30,6 +39,14 @@ def instance_address(given: str) -> str:
     return given
 
 
+class PluginClient(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: ClientName
+    scopes: Annotated[frozenset[PluginScope], Field(min_length=1)]
+    secret_sha256: Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
+
+
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="INFONIUM_")
 
@@ -42,6 +59,9 @@ class Settings(BaseSettings):
     # Whether infonium serves several people, each signed in to an account of their own: off,
     # it serves one person without signing in, and every request is the owner local's.
     accounts: bool = False
+    plugin_clients: dict[ClientId, PluginClient] = {}
+    # Connector overview attempts per owner and UTC day. Reading a saved digest costs none.
+    plugin_digests_per_day: NonNegativeInt = 24
     model: str = "gpt-6.1-terra"
     wire_api: WireApi = WireApi.CHAT_COMPLETIONS
     # The reading language of an owner who has not chosen one, by its name or its tag; the
