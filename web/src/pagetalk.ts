@@ -452,7 +452,14 @@ export class PageTalk {
         break;
       }
       case TO_READER.entered:
-        heardInFrame("pointerenter");
+        if (this.wanted?.onShow) {
+          heardInFrame("pointerenter");
+        }
+        break;
+      case TO_READER.dismissPreview:
+        if (this.wanted?.onShow && this.frame !== null && this.frame === document.activeElement) {
+          heardInFrame("dismisspreview");
+        }
         break;
       case TO_READER.input:
         heardInFrame(told.input);

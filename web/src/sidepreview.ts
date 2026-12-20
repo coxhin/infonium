@@ -1,12 +1,11 @@
 import { useLayoutEffect, useState, type RefObject } from "react";
-import { inFrames, WATCH_FRAME_POINTER } from "./hearing";
-import { openedFrom } from "./menu";
+import { dismissesPreview, inFrames, WATCH_FRAME_POINTER } from "./hearing";
+import { onPresses, openedFrom } from "./menu";
 
 // A pointer on its way past the edge need not open the column. A short excursion outside
 // the preview, as on the way to a menu, should not put it away either.
 const OPEN_MS = 180;
 const CLOSE_MS = 260;
-const COMPOSING_KEY_CODE = 229;
 
 function holdsKeyboard(column: HTMLElement): boolean {
   const active = document.activeElement;
@@ -93,27 +92,37 @@ export function useSidePreview(own: RefObject<HTMLElement | null>, enabled: bool
         leave();
       }
     };
+    const dismiss = () => {
+      clearTimeout(timer);
+      setOpen(false);
+    };
     const keyed = (event: KeyboardEvent) => {
       if (
-        event.key === "Escape" &&
-        !event.defaultPrevented &&
-        !event.isComposing &&
-        event.keyCode !== COMPOSING_KEY_CODE &&
+        dismissesPreview(event) &&
         column.hasAttribute("data-preview") &&
         !(event.target instanceof Element && event.target.closest(".popup, .confirm"))
       ) {
         event.preventDefault();
-        clearTimeout(timer);
-        setOpen(false);
+        dismiss();
       }
     };
 
     // Chrome can deliver the crossing only to the kept page. On the way back the
     // column may see a move without an enter, even when the pointer is on its edge.
     edge.addEventListener("pointerenter", arrive, { signal });
+    // When a popup closes over the column, the mouse re-enters without moving.
+    column.addEventListener("pointerenter", arrive, { signal });
     column.addEventListener("pointermove", arrive, { signal });
     column.addEventListener("pointerleave", away, { signal });
-    inFrames.addEventListener("pointerenter", away, { signal });
+    inFrames.addEventListener(
+      "pointerenter",
+      () => {
+        dragging = false;
+        away();
+      },
+      { signal },
+    );
+    inFrames.addEventListener("dismisspreview", dismiss, { signal });
     column.addEventListener("pointerdown", press, { signal });
     document.addEventListener("pointerup", letGo, { signal });
     document.addEventListener("pointercancel", letGo, { signal });
@@ -121,7 +130,15 @@ export function useSidePreview(own: RefObject<HTMLElement | null>, enabled: bool
     edge.addEventListener("focus", focus, { signal });
     document.addEventListener("focusout", blur, { signal });
     document.addEventListener("keydown", keyed, { signal });
+    // WebKit can remove a popup on an outside press without a focusout. Check
+    // again after the press, once the menu has let go of the keyboard.
+    const stopPresses = onPresses(() => {
+      if (!over && column.hasAttribute("data-preview")) {
+        leave();
+      }
+    });
     return () => {
+      stopPresses();
       hearing.abort();
       clearTimeout(timer);
     };

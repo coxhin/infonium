@@ -1,4 +1,4 @@
-import { READER_INPUT, type ReaderInput } from "../hearing";
+import { dismissesPreview, READER_INPUT, type ReaderInput } from "../hearing";
 import {
   ANY_ORIGIN,
   HELLO,
@@ -464,6 +464,7 @@ function heard(data: unknown): void {
       break;
     case TO_PAGE.watchPointer:
       page.addEventListener("pointermove", entered);
+      page.addEventListener("pointerup", entered);
       break;
     case TO_PAGE.moved:
       shown?.following.leave();
@@ -476,13 +477,22 @@ function heard(data: unknown): void {
 guardLinks(page, () => state.app?.origin);
 
 // Crossing between processes can miss both pointerleave on the parent and pointerenter
-// here on a second visit. Report just the first move after the reader asks.
+// here on a second visit. A drag from the column can also end here, so wait until
+// the buttons are up and report the release even if the mouse then stays still.
 function entered(event: PointerEvent): void {
-  if (event.pointerType === "mouse") {
+  if (event.pointerType === "mouse" && !event.buttons) {
     page.removeEventListener("pointermove", entered);
+    page.removeEventListener("pointerup", entered);
     tell({ kind: TO_READER.entered });
   }
 }
+
+// The reader can dismiss a preview while the page has focus, without seeing the keys typed.
+page.addEventListener("keydown", (event) => {
+  if (dismissesPreview(event)) {
+    tell({ kind: TO_READER.dismissPreview });
+  }
+});
 
 // The reader's input in the page ends the keeping of the reader's place and the following of a
 // passage, and is told the reader, who hears it as input in its own window.

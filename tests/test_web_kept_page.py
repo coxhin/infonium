@@ -331,15 +331,10 @@ def test_in_safaris_engine_each_press_of_the_fold_turns_from_the_last_however_sl
         each_press_turns_the_folding_from_the_last(webkit, base, item)
 
 
-@pytest.mark.chrome
-@pytest.mark.enable_socket
-def test_in_chrome_returning_to_the_kept_page_closes_the_side_preview(
-    app: App, built: Path, chrome: Path
-) -> None:
+def closes_the_side_preview_over_the_kept_page(browser: Browser, base: str, item: str) -> None:
     # The frame can receive the pointer without a pointerleave in the outer document.
-    item = app.read_page("kept-article", ARTICLE_PAGE.encode())
-    with listening(app_and_service(built), APP_PORT) as base, chrome_browser(chrome) as browser:
-        page = browser.new_page(viewport={"width": 1100, "height": 800})
+    page = browser.new_page(viewport={"width": 1100, "height": 800})
+    try:
         opened_original(page, base, item)
         frame = kept_frame(page)
         frame.evaluate("scrollTo(0, 540)")
@@ -347,13 +342,62 @@ def test_in_chrome_returning_to_the_kept_page_closes_the_side_preview(
         before = frame.evaluate(place)
         assert before[0] > 0
         edge = page.locator(".side-edge")
+        side = page.locator("aside.side")
         for _ in range(2):
             edge.hover()
-            expect(page.locator("aside.side")).to_have_css("width", "408px")
+            expect(side).to_have_css("width", "408px")
             assert frame.evaluate(place) == before
             page.mouse.move(500, 400, steps=10)
-            expect(page.locator("aside.side")).to_have_css("width", "24px")
+            expect(side).to_have_css("width", "24px")
             assert frame.evaluate(place) == before
+
+        # A drag stays in the column's care until the button is released in the frame.
+        edge.hover()
+        expect(side).to_have_css("width", "408px")
+        side.get_by_role("tab", name="对话").hover()
+        page.mouse.down()
+        page.mouse.move(510, 370, steps=10)
+        page.wait_for_timeout(400)
+        expect(edge).to_have_attribute("aria-expanded", "true")
+        page.mouse.up()
+        expect(side).to_have_css("width", "24px")
+
+        # Hover leaves the keyboard in the frame. Escape belongs to the input method
+        # while composing, and can dismiss the preview afterwards.
+        page.mouse.click(510, 370)
+        expect(page.locator("iframe.webpage-frame")).to_be_focused()
+        edge.hover()
+        expect(side).to_have_css("width", "408px")
+        frame.evaluate("""document.dispatchEvent(new KeyboardEvent("keydown", {
+          key: "Escape", isComposing: true, bubbles: true
+        }))""")
+        page.wait_for_timeout(HEARD_MILLISECONDS)
+        expect(edge).to_have_attribute("aria-expanded", "true")
+        page.keyboard.press("Escape")
+        expect(side).to_have_css("width", "24px")
+        assert frame.evaluate(place) == before
+    finally:
+        page.close()
+
+
+@pytest.mark.chrome
+@pytest.mark.enable_socket
+def test_in_chrome_returning_to_the_kept_page_closes_the_side_preview(
+    app: App, built: Path, chrome: Path
+) -> None:
+    item = app.read_page("kept-article", ARTICLE_PAGE.encode())
+    with listening(app_and_service(built), APP_PORT) as base, chrome_browser(chrome) as browser:
+        closes_the_side_preview_over_the_kept_page(browser, base, item)
+
+
+@pytest.mark.webkit
+@pytest.mark.enable_socket
+def test_in_safaris_engine_returning_to_the_kept_page_closes_the_side_preview(
+    app: App, built: Path, webkit: Browser
+) -> None:
+    item = app.read_page("kept-article", ARTICLE_PAGE.encode())
+    with listening(app_and_service(built), APP_PORT) as base:
+        closes_the_side_preview_over_the_kept_page(webkit, base, item)
 
 
 def lets_go_of_a_selection_of_more_stretches_than_blocks(

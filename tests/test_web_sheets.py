@@ -192,6 +192,23 @@ def previews_the_side_column(page: Page, base: str, item: str) -> None:
     expect(edge).to_have_attribute("aria-expanded", "false")
     page.reload()
     expect(edge).to_have_attribute("aria-expanded", "false")
+    # Choosing a note removes the menu under a stationary mouse. It is back over
+    # the column, and the editor must still be there when the reader reaches it.
+    preview()
+    side.get_by_role("tab", name="笔记").click()
+    side.get_by_role("button", name="换一篇笔记来记").click()
+    page.get_by_role("menu").get_by_text(NOTE_TITLE, exact=True).click()
+    editor = side.locator(".note-text")
+    editor.wait_for()
+    page.wait_for_timeout(400)
+    expect(editor).to_be_visible()
+    side.locator(".model-choice").click()
+    away()
+    page.wait_for_timeout(400)
+    expect(edge).to_have_attribute("aria-expanded", "true")
+    line.click()
+    expect(edge).to_have_attribute("aria-expanded", "false")
+
     preview()
     edge.click()
     away()

@@ -79,8 +79,8 @@ export const STATE_PARTS: readonly StatePart[] = [
 // What the reader tells the page: a change of what it shows, each change by a number of its own;
 // a pinch over the frame that the browser delivered to the reader;
 // to take where the reader stands, to put them back there, and that the keeping is over; to let go
-// of the selection; and that the reader has moved in the app, which ends the following of a
-// passage.
+// of the selection; to report the mouse back on the page; and that the reader has moved
+// in the app, which ends the following of a passage.
 export const TO_PAGE = {
   state: "state",
   zoom: "zoom",
@@ -104,8 +104,9 @@ export type ToPage =
 
 // What the page tells the reader: that it shows what a change asked for; that the passage of an
 // act of pointing has no place in it; a selection handed over, with where it ends, or that it is
-// gone; a press on a highlight; the reader's input in it; whether it holds where the reader stands;
-// that it no longer follows a passage; and that it is being left for another document.
+// gone; a press on a highlight; the mouse back on the page or a request to dismiss a preview;
+// the reader's input in it; whether it holds where the reader stands; that it no longer follows
+// a passage; and that it is being left for another document.
 export const TO_READER = {
   shown: "shown",
   lost: "lost",
@@ -113,6 +114,7 @@ export const TO_READER = {
   unselected: "unselected",
   pressed: "pressed",
   entered: "entered",
+  dismissPreview: "dismiss-preview",
   input: "input",
   standing: "standing",
   unfollowed: "unfollowed",
@@ -125,6 +127,7 @@ export type ToReader =
   | { kind: typeof TO_READER.unselected }
   | { kind: typeof TO_READER.pressed; highlight: string }
   | { kind: typeof TO_READER.entered }
+  | { kind: typeof TO_READER.dismissPreview }
   | { kind: typeof TO_READER.input; input: ReaderInput }
   | { kind: typeof TO_READER.standing; held: boolean }
   | { kind: typeof TO_READER.unfollowed }
@@ -191,6 +194,7 @@ export function toldByPage(data: unknown): ToReader | undefined {
   switch (data.kind) {
     case TO_READER.unselected:
     case TO_READER.entered:
+    case TO_READER.dismissPreview:
     case TO_READER.unfollowed:
     case TO_READER.left:
       return { kind: data.kind };

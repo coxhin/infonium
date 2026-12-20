@@ -7,6 +7,10 @@
 		"keydown",
 		"pointerdown"
 	];
+	var COMPOSING_KEY_CODE = 229;
+	function dismissesPreview(event) {
+		return event.key === "Escape" && !event.defaultPrevented && !event.isComposing && event.keyCode !== COMPOSING_KEY_CODE;
+	}
 	// src/pagemessages.ts
 	var HELLO = "infonium-page-hello";
 	var STATE_PARTS = [
@@ -34,6 +38,7 @@
 		unselected: "unselected",
 		pressed: "pressed",
 		entered: "entered",
+		dismissPreview: "dismiss-preview",
 		input: "input",
 		standing: "standing",
 		unfollowed: "unfollowed",
@@ -1943,6 +1948,7 @@ a, a * {
 				break;
 			case TO_PAGE.watchPointer:
 				page.addEventListener("pointermove", entered);
+				page.addEventListener("pointerup", entered);
 				break;
 			case TO_PAGE.moved:
 				shown?.following.leave();
@@ -1952,11 +1958,15 @@ a, a * {
 	}
 	guardLinks(page, () => state.app?.origin);
 	function entered(event) {
-		if (event.pointerType === "mouse") {
+		if (event.pointerType === "mouse" && !event.buttons) {
 			page.removeEventListener("pointermove", entered);
+			page.removeEventListener("pointerup", entered);
 			tell({ kind: TO_READER.entered });
 		}
 	}
+	page.addEventListener("keydown", (event) => {
+		if (dismissesPreview(event)) tell({ kind: TO_READER.dismissPreview });
+	});
 	var toldAt = /* @__PURE__ */ new Map();
 	for (const kind of READER_INPUT) page.addEventListener(kind, (event) => {
 		stopKeeping();
