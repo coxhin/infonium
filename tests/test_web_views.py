@@ -1,4 +1,5 @@
 import json
+import re
 import threading
 from collections.abc import Callable, Iterator
 from pathlib import Path
@@ -779,6 +780,62 @@ def test_a_pdfs_page_stands_beside_its_translation_where_both_can_be_read(
                 expect(pairs).to_have_count(0)
         finally:
             browser.close()
+
+
+@pytest.mark.webkit
+@pytest.mark.enable_socket
+def test_a_pdf_page_leaving_view_as_the_translation_moves_beside_it(
+    app: App, built: Path, webkit: Browser, standin_pdf_engine: Callable[..., Path]
+) -> None:
+    item = read_as_one_pdf(app, standin_pdf_engine)
+    app.model.reset(translating())
+    translated_whole(app, item)
+    with listening(app_and_service(built), APP_PORT) as base:
+        page = webkit.new_page(viewport=WINDOW, reduced_motion="reduce")
+        try:
+            # Keep the third page near until the resize that makes room for two pages.
+            # Deliver both changes together, then let scrolling bring the page back.
+            page.add_init_script("""
+                let leave;
+                window.IntersectionObserver = class extends IntersectionObserver {
+                    constructor(report, options) {
+                        super(report, options);
+                        this.report = report;
+                    }
+                    observe(target) {
+                        if (!target.matches('.page[data-page="2"]')) return super.observe(target);
+                        this.report([{isIntersecting: true}]);
+                        leave = () => {
+                            this.report([{isIntersecting: false}]);
+                            window.resume = () => super.observe(target);
+                            leave = undefined;
+                        };
+                    }
+                };
+                window.ResizeObserver = class extends ResizeObserver {
+                    constructor(report) {
+                        super((entries, observer) => {
+                            if (entries.some(e => e.target.matches('.pages') &&
+                                e.contentRect.width >= 1186)) leave?.();
+                            report(entries, observer);
+                        });
+                    }
+                };
+            """)
+            page.goto(f"{base}/#/items/{item}")
+            page.locator("main .page:not([hidden]) canvas").first.wait_for()
+            page.get_by_role("button", name="对照", exact=True).first.click()
+            third = page.locator('.page[data-page="2"][data-translated]')
+            third.locator(".page-translation").wait_for(state="attached")
+            page.set_viewport_size({"width": 2200, "height": 900})
+            copy = page.locator('.page-pair[data-paired] .page[data-page="2"]:first-child canvas')
+            expect(copy).to_have_attribute("width", "0")
+            third.scroll_into_view_if_needed()
+            page.evaluate("window.resume()")
+            expect(copy).to_have_attribute("width", re.compile(r"^[1-9]"))
+            third.locator(".page-translation").wait_for(state="attached")
+        finally:
+            page.close()
 
 
 @pytest.mark.chrome

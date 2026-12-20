@@ -103,10 +103,10 @@ export function useSidePreview(own: RefObject<HTMLElement | null>, enabled: bool
       leave();
     };
 
-    // Tab opens the preview as it comes to the edge. Handed the keyboard as the tools are put
-    // away, or come back to with the window, the edge opens nothing.
-    const tabbed = ({ key }: KeyboardEvent) => {
-      if (key === "Tab") {
+    // Open on arrival so the next Tab can reach the tools, even on auto-repeat.
+    // Releasing Tab after Escape must leave the preview closed.
+    const tabbed = ({ target }: FocusEvent) => {
+      if (target === edge) {
         clearTimeout(timer);
         setOpen(true);
       }
@@ -119,6 +119,12 @@ export function useSidePreview(own: RefObject<HTMLElement | null>, enabled: bool
       }
     };
     const keyed = (event: KeyboardEvent) => {
+      if (event.key === "Tab" && !event.defaultPrevented) {
+        // Only the focus move made by this keydown counts. Tab may also leave the
+        // document, in which case returning to the window should open nothing.
+        document.addEventListener("focusin", tabbed, { once: true, signal });
+        setTimeout(() => document.removeEventListener("focusin", tabbed), 0);
+      }
       if (
         dismissesPreview(event) &&
         previewing() &&
@@ -148,7 +154,6 @@ export function useSidePreview(own: RefObject<HTMLElement | null>, enabled: bool
     document.addEventListener("pointerup", letGo, { signal });
     document.addEventListener("pointercancel", letGo, { signal });
     window.addEventListener("blur", letGo, { signal });
-    edge.addEventListener("keyup", tabbed, { signal });
     document.addEventListener("focusout", blur, { signal });
     document.addEventListener("keydown", keyed, { signal });
     // WebKit can remove a popup on an outside press without a focusout. Check

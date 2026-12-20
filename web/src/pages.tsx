@@ -437,6 +437,10 @@ function Page({
   useEffect(() => {
     const beside = copy.current;
     if (paired && drawn !== undefined && beside !== null) {
+      // A page can leave view as the pair opens. Its drawing is released before drawn clears.
+      if (drawn.canvas.width === 0 || drawn.canvas.height === 0) {
+        return;
+      }
       beside.width = drawn.canvas.width;
       beside.height = drawn.canvas.height;
       beside.getContext("2d")?.drawImage(drawn.canvas, 0, 0);
