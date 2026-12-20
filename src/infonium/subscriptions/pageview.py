@@ -95,7 +95,7 @@ def clean_list(tree: etree._Element, *, picked: bool) -> None:
             or bool(MENU.search(node.get("class", "")[:200]))
         )
 
-    for node in [node for node in tree.iter() if excluded(node)]:
+    for node in [node for node in tree.iter(etree.Element) if excluded(node)]:
         node.clear(keep_tail=True)
 
 

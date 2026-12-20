@@ -64,6 +64,21 @@ def test_only_article_text_and_web_addresses_are_offered() -> None:
     assert "secret" not in group.model_dump_json()
 
 
+def test_comments_leave_article_lists_and_title_text_intact() -> None:
+    html = """
+    <main><!--$-->
+      <article><a href="/one"></a><h3>First<!-- --> story</h3></article>
+      <!-- <article><a href="/draft">Draft</a></article> -->
+      <article><a href="/two"></a><h3>Second story</h3></article>
+    <!--/$--></main>
+    """
+    preview = extract_page(SITE, html)
+    assert preview.rule and preview.feed
+    assert [p.title for p in preview.feed.postings] == ["First story", "Second story"]
+    for rule in (preview.rule, PageRule(item="article", title="h3", link="a")):
+        assert extract_page(SITE, html, rule, preview=False).feed == preview.feed
+
+
 def test_samples_are_bounded_and_keep_distinct_totals() -> None:
     html = "".join(f'<a href="{i}">{i}</a>' for i in range(100))
     (group,) = pageview.page_groups(html, SITE)
