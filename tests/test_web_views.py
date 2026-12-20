@@ -32,8 +32,13 @@ pytestmark = pytest.mark.usefixtures("pdf_flash")
 # the line 原件 says in place of a PDF's pages or a web page, while it opens and where it cannot be
 # opened, stands in from the window's edges, as the reader's other notes do, and so does the line
 # said in place of the pages a PDF read for the first time shows, where they cannot be opened.
+# In 对照 a PDF's page stands beside its translation from the same window widths on whether or not
+# the column beside the reader has an edge of its own.
 APP_PORT = 9862
 WINDOW = ViewportSize(width=1600, height=1000)
+# The narrowest windows with room for a PDF's page beside its translation, by how the column beside
+# the reader stands, the sidebar unfolded.
+NARROWEST_PAIRS = {"folded": 1722, "unfolded": 2106}
 # An iPhone 15 Pro's window.
 PHONE = ViewportSize(width=393, height=852)
 # How long a view takes to come on show and settle, its frame or its pages laid out.
@@ -745,6 +750,35 @@ def test_a_phones_pdf_contents_leave_the_digest_in_place(
     app: App, built: Path, webkit: Browser, standin_pdf_engine: Callable[..., Path]
 ) -> None:
     delayed_pdf_works(app, built, webkit, standin_pdf_engine, True, False)
+
+
+@pytest.mark.chrome
+@pytest.mark.enable_socket
+def test_a_pdfs_page_stands_beside_its_translation_where_both_can_be_read(
+    app: App, built: Path, chrome: Path, standin_pdf_engine: Callable[..., Path]
+) -> None:
+    item = read_as_one_pdf(app, standin_pdf_engine)
+    app.model.reset(translating())
+    translated_whole(app, item)
+    with listening(app_and_service(built), APP_PORT) as base, sync_playwright() as playwright:
+        browser = playwright.chromium.launch(executable_path=chrome, chromium_sandbox=True)
+        try:
+            page = browser.new_page(viewport={"width": 1920, "height": 1000})
+            page.goto(f"{base}/#/items/{item}")
+            page.locator("main .page:not([hidden]) canvas").first.wait_for()
+            page.get_by_role("button", name="对照", exact=True).first.click()
+            pairs = page.locator(".page-pair[data-paired]")
+            side = page.locator("aside.side")
+            for column, narrowest in NARROWEST_PAIRS.items():
+                if side.get_attribute("data-column") != column:
+                    page.locator(".side-edge").click()
+                expect(side).to_have_attribute("data-column", column)
+                page.set_viewport_size({"width": narrowest, "height": 1000})
+                expect(pairs).not_to_have_count(0)
+                page.set_viewport_size({"width": narrowest - 1, "height": 1000})
+                expect(pairs).to_have_count(0)
+        finally:
+            browser.close()
 
 
 @pytest.mark.chrome

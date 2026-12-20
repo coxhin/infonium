@@ -527,10 +527,10 @@ function Page({
   );
 }
 
-// Two pages stand side by side only where each can be read: a page 600 px wide sets the 10 pt
-// body text of a letter page, 612 points across, at 9.8 px, about the smallest a reader reads
+// Two pages stand side by side only where each can be read: a page 588 px wide sets the 10 pt
+// body text of a letter page, 612 points across, at 9.6 px, about the smallest a reader reads
 // without leaning in. The pair holds two such pages and the gap between them.
-const READABLE_PAGE_WIDTH = 600;
+const READABLE_PAGE_WIDTH = 588;
 const PAIR_GAP = 10;
 const PAIRED_WIDTH = 2 * READABLE_PAGE_WIDTH + PAIR_GAP;
 const NO_TEXTS: PageTexts = NO_PAGE_TEXTS;
