@@ -45,7 +45,7 @@ from infonium.subscriptions.feed import (
     UnreadableFeed,
 )
 from infonium.subscriptions.fetcher import Validators
-from infonium.subscriptions.page_feed import PageRule, legacy_page
+from infonium.subscriptions.page_feed import LEGACY, PageRule, legacy_page
 from infonium.subscriptions.page_links import page_link
 
 # The most postings one poll admits to the library by itself, the newest ones; the others it
@@ -568,9 +568,13 @@ class Subscriptions:
         site = page_link(address, "")
         if not site:
             return None
+        body_column = subscription_table.c.body
+        stored = sqlalchemy.func.json_extract(body_column, field_path((Subscription, "address")))
+        feed = sqlalchemy.func.json_extract(body_column, field_path((Subscription, "feed")))
         bodies = self.connection.execute(
-            sqlalchemy.select(subscription_table.c.body).where(
-                subscription_table.c.owner == self.owner
+            sqlalchemy.select(body_column).where(
+                subscription_table.c.owner == self.owner,
+                (stored == site) | feed.startswith(LEGACY),
             )
         ).scalars()
         for body in bodies:
@@ -590,7 +594,12 @@ class Subscriptions:
                 sqlalchemy.exists().where(
                     subscription_table.c.owner == self.owner,
                     (subscription_table.c.id == item_identity(self.owner, address))
-                    | (original == address),
+                    | (
+                        (original == address)
+                        & sqlalchemy.func.json_extract(
+                            subscription_table.c.body, field_path((Subscription, "page"))
+                        ).is_(None)
+                    ),
                 )
             )
         ).scalar_one()

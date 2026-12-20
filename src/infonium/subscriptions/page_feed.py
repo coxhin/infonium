@@ -59,10 +59,14 @@ class PagePreview(BaseModel):
     groups: list[pageview.PageGroup]
 
 
-def selector(written: str) -> CSSSelector:
+def check_selector(written: str) -> None:
     parts = re.split(r"\s*>\s*|\s+", written)
     if len(parts) > 8 or not all(part and PART.fullmatch(part) for part in parts):
         raise UnreadableFeed(SELECTOR_ERROR)
+
+
+def selector(written: str) -> CSSSelector:
+    check_selector(written)
     return CSSSelector(written, translator="html")
 
 
@@ -83,7 +87,7 @@ def legacy_page(feed: str) -> tuple[str, PageRule] | None:
     try:
         rule = PageRule.model_validate(fields)
         for value in fields.values():
-            selector(value)
+            check_selector(value)
     except (ValidationError, UnreadableFeed):
         return None
     return address, rule
@@ -166,7 +170,7 @@ def extract_page(
         if hidden.get("hidden") is not None or hidden.get("aria-hidden") == "true":
             hidden.clear(keep_tail=True)
     base = page_base(tree, site)
-    groups = pageview.page_groups(html, site) if preview or rule is None else []
+    groups = pageview.page_groups(tree, site) if preview or rule is None else []
     # Only repeated lists can be proposed automatically. The chosen selector is
     # frozen in the subscription so a later redesign cannot silently switch lists.
     automatic = rule is None

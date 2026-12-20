@@ -26,7 +26,7 @@ from infonium.subscriptions import program
 from infonium.subscriptions.discovery import Discovered, RoutesAsked
 from infonium.subscriptions.feed import UnreadableFeed
 from infonium.subscriptions.fetcher import Changed, Fetched, Unchanged, Validators
-from infonium.subscriptions.page_feed import PageRule
+from infonium.subscriptions.page_feed import PageRule, legacy_page
 from infonium.subscriptions.page_links import page_link
 from infonium.subscriptions.subscription import (
     MOST_ADMITTED_A_POLL,
@@ -381,8 +381,14 @@ class Poller:
         self, owner: str, address: str, group: str | None, page: PageRule | None = None
     ) -> bool:
         # Existing subscriptions keep their settings, including when discovery is offline.
+        if page is None and (old := legacy_page(address)):
+            address, page = old
         with self.store.read_transaction(owner) as transaction:
-            if Subscriptions(transaction).holds_address(address):
+            subscriptions = Subscriptions(transaction)
+            if page is not None:
+                if subscriptions.page_at(address) is not None:
+                    return False
+            elif subscriptions.holds_address(address):
                 return False
         _, added = self.keep_feed(
             owner,
