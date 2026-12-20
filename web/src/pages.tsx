@@ -5,6 +5,7 @@ import type {
   RenderTask,
 } from "pdfjs-dist";
 import workerSource from "pdfjs-dist/build/pdf.worker.min.mjs?url";
+import legacyWorkerSource from "pdfjs-dist/legacy/build/pdf.worker.min.mjs?url";
 import {
   memo,
   useCallback,
@@ -65,13 +66,16 @@ let renderer: Promise<typeof import("pdfjs-dist")> | undefined;
 
 export function fetchRenderer(): Promise<typeof import("pdfjs-dist")> {
   if (renderer === undefined) {
+    // The worker uses toHex for every file's fingerprint. Where it is missing, as in
+    // Chrome 139, use pdf.js's matching compatibility builds in both contexts.
+    const legacy = !("toHex" in Uint8Array.prototype);
     // The import stands alone, as KaTeX's does in formula.tsx, where it must: pdf.js needs no
     // stylesheet, but one it came to need would be fetched by a wrapper around the import and
     // what is chained on it, and a failure there would pass by the handlers below.
-    const module = import("pdfjs-dist");
+    const module = legacy ? import("pdfjs-dist/legacy/build/pdf.mjs") : import("pdfjs-dist");
     renderer = module.then(
       (pdfjs) => {
-        pdfjs.GlobalWorkerOptions.workerSrc = workerSource;
+        pdfjs.GlobalWorkerOptions.workerSrc = legacy ? legacyWorkerSource : workerSource;
         return pdfjs;
       },
       (error: unknown) => {
