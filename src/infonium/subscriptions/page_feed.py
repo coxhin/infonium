@@ -161,7 +161,7 @@ def extract_page(
     tree = etree.HTML(html.encode(), parser=etree.HTMLParser(encoding="utf-8"))
     if tree is None:
         raise UnreadableFeed("the page has no HTML")
-    etree.strip_elements(tree, "template", "noscript", keep_tail=True)
+    etree.strip_elements(tree, "template", "noscript", with_tail=False)
     for hidden in tree.iterdescendants():
         if hidden.get("hidden") is not None or hidden.get("aria-hidden") == "true":
             hidden.clear(keep_tail=True)

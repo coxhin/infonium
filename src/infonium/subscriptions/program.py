@@ -6,7 +6,7 @@ import traceback
 from enum import StrEnum
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from threading import Event, Thread
+from threading import BoundedSemaphore, Event, Thread
 from typing import Annotated, Literal
 from urllib.parse import quote, quote_plus
 
@@ -21,6 +21,7 @@ from infonium.document import (
     Tagged,
     error_text,
 )
+from infonium.subscriptions import pageview
 from infonium.subscriptions.discovery import (
     Discovered,
     RoutesAsked,
@@ -34,6 +35,8 @@ from infonium.subscriptions.discovery import (
 )
 from infonium.subscriptions.feed import UnreadableFeed
 from infonium.subscriptions.fetcher import Fetched, Validators, fetched_feed, shown, unreached
+from infonium.subscriptions.page_feed import PagePreview, PageRule, extract_page, static_page
+from infonium.subscriptions.page_links import page_link
 
 # The fetcher of feeds that infonium has built in: a program of the kind a plugin's fetcher is,
 # run once for each operation, its command and its answer in JSON. It polls a feed, or finds
@@ -84,6 +87,7 @@ UNANSWERED = "the fetcher of {source} ended without an answer, with status {stat
 class OperationKind(StrEnum):
     POLL = "poll"
     DISCOVERY = "discovery"
+    PAGE = "page"
 
 
 class Poll(Tagged):
@@ -105,13 +109,22 @@ class Discovery(Tagged):
     routes: RoutesAsked = RoutesAsked.NAMING_NO_HOST
 
 
-Operation = Annotated[Poll | Discovery, Field(discriminator="kind")]
+class Page(Tagged):
+    kind: Literal[OperationKind.PAGE] = OperationKind.PAGE
+    address: str
+    rule: PageRule | None
+    rendered: str | None
+    preview: bool
+
+
+Operation = Annotated[Poll | Discovery | Page, Field(discriminator="kind")]
 OPERATION = TypeAdapter(Operation)
 
 
 class AnswerKind(StrEnum):
     POLLED = "polled"
     FOUND = "found"
+    PREVIEWED = "previewed"
     REFUSED = "refused"
 
 
@@ -125,6 +138,11 @@ class Found(Tagged):
     discovered: Discovered
 
 
+class Previewed(Tagged):
+    kind: Literal[AnswerKind.PREVIEWED] = AnswerKind.PREVIEWED
+    page: PagePreview
+
+
 class Refused(Tagged):
     # Why the operation ended without its result, in the words the admin is told, and in those
     # any other reader is told.
@@ -133,9 +151,12 @@ class Refused(Tagged):
     shared: str
 
 
-FetcherAnswer = Annotated[Polled | Found | Refused, Field(discriminator="kind")]
+FetcherAnswer = Annotated[Polled | Found | Previewed | Refused, Field(discriminator="kind")]
 FETCHER_ANSWER = TypeAdapter(FetcherAnswer)
 # What the service takes as the answer to each operation.
+PAGE_ANSWER = TypeAdapter(Annotated[Previewed | Refused, Field(discriminator="kind")])
+PAGE_SLOTS = BoundedSemaphore(6)
+BROWSER_SLOTS = BoundedSemaphore(2)
 POLL_ANSWER = TypeAdapter(Annotated[Polled | Refused, Field(discriminator="kind")])
 DISCOVERY_ANSWER = TypeAdapter(Annotated[Found | Refused, Field(discriminator="kind")])
 
@@ -148,6 +169,11 @@ def nothing_left() -> None:
 
 def carried_out(operation: Operation, key: str | None) -> FetcherAnswer:
     match operation:
+        case Page(address=address, rendered=rendered, rule=rule, preview=preview):
+            site, html = static_page(address) if rendered is None else (address, rendered)
+            return Previewed(
+                page=extract_page(site, html, rule, dynamic=rendered is not None, preview=preview)
+            )
         case Poll(address=address, validators=validators, rsshub=rsshub) if is_route(address):
             fetched = polled_route(address, validators, rsshub, key, operation.routes)
             return Polled(fetched=fetched)
@@ -207,6 +233,8 @@ def told_shared(operation: Operation, ending: Exception) -> str:
     # as no more than that.
     match ending:
         case UnreadableFeed():
+            if isinstance(operation, Page):
+                return ending.shared
             instance = rsshub_instance(operation.rsshub, operation.address, operation.routes)
             return without_instance(ending.shared, instance, operation.address)
         case httpx.HTTPError() | httpx.InvalidURL() | egress.NotPublicAddress():
@@ -276,6 +304,40 @@ def answered_apart[Answer](
             return answers.validate_json((folder / ANSWER_FILE).read_bytes())
         except (OSError, ValidationError) as failure:
             raise UnreadableFeed(refusal(operation, unanswered)) from failure
+
+
+def preview_page(
+    address: str,
+    rule: PageRule | None = None,
+    *,
+    browser: Path | None = None,
+    dynamic: bool = False,
+    given_up: Event | None = None,
+    preview: bool = True,
+) -> PagePreview:
+    site = page_link(address, "")
+    if not site:
+        raise UnreadableFeed("give a public web address")
+    rendered = None
+    # The renderer runs under its own confinement before the parser applies its
+    # lower memory ceiling. No page operation receives the RSSHub key.
+    render = rule.dynamic if rule is not None else dynamic
+    if render:
+        if browser is None:
+            raise UnreadableFeed("a browser is needed to read this page")
+        with BROWSER_SLOTS:
+            if given_up is not None and given_up.is_set():
+                raise UnreadableFeed("page preview cancelled")
+            site, rendered = pageview.dynamic_page(site, browser)
+    with PAGE_SLOTS:
+        if given_up is not None and given_up.is_set():
+            raise UnreadableFeed("page preview cancelled")
+        operation = Page(address=site, rule=rule, rendered=rendered, preview=preview)
+        match answered_apart(operation, PAGE_ANSWER, None, given_up=given_up):
+            case Previewed(page=page):
+                return page
+            case Refused(reason=reason, shared=shared):
+                raise UnreadableFeed(reason, shared)
 
 
 def polled_apart(

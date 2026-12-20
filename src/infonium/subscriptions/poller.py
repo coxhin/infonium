@@ -3,6 +3,7 @@ from collections.abc import Callable, Iterator
 from concurrent.futures import Future, ThreadPoolExecutor
 from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from threading import Event, Lock
 from typing import Protocol
 
@@ -21,9 +22,12 @@ from infonium.library import (
 )
 from infonium.marks import Marks
 from infonium.reasons import failure_reason, kept_reason
+from infonium.subscriptions import program
 from infonium.subscriptions.discovery import Discovered, RoutesAsked
 from infonium.subscriptions.feed import UnreadableFeed
 from infonium.subscriptions.fetcher import Changed, Fetched, Unchanged, Validators
+from infonium.subscriptions.page_feed import PageRule
+from infonium.subscriptions.page_links import page_link
 from infonium.subscriptions.subscription import (
     MOST_ADMITTED_A_POLL,
     Admitted,
@@ -123,8 +127,10 @@ class Poller:
         clock: Callable[[], datetime],
         interval: timedelta,
         watch: timedelta,
+        browser: Path | None = None,
     ) -> None:
         self.store = store
+        self.browser = browser
         self.intake = intake
         self.discovered = discovered
         self.fetched = fetched
@@ -232,6 +238,12 @@ class Poller:
         begun = BegunPoll(owner=owner, subscription_id=subscription.id, added=subscription.added)
         self.pool.submit(self.poll, begun).add_done_callback(self.record_end)
 
+    def read_page(self, address: str, rule: PageRule) -> Changed:
+        page = program.preview_page(address, rule, browser=self.browser, preview=False)
+        if page.feed is None:
+            raise UnreadableFeed("no articles found on the page")
+        return Changed(feed=page.feed, validators=Validators())
+
     def poll(self, begun: BegunPoll) -> None:
         # The feed is asked for from where the fetcher stopped, unless the subscription was
         # removed before the poll had its turn. A poll whose feed cannot be fetched keeps that
@@ -245,10 +257,14 @@ class Poller:
             asked = polled(Subscriptions(transaction), begun)
         for subscription in asked:
             try:
-                fetched = self.fetched(
-                    subscription.feed,
-                    subscription.validators,
-                    routes=routes_asked_by(begun.owner),
+                fetched = (
+                    self.read_page(subscription.address, subscription.page)
+                    if subscription.page is not None
+                    else self.fetched(
+                        subscription.feed,
+                        subscription.validators,
+                        routes=routes_asked_by(begun.owner),
+                    )
                 )
             except Exception as failure:
                 self.keep_failure(begun, failure)
@@ -273,7 +289,9 @@ class Poller:
                         admitted = (
                             MOST_ADMITTED_A_POLL if subscription.follows is Follows.READS else 0
                         )
-                        found = subscriptions.list_feed(subscription.id, feed, admitted, at)
+                        found = subscriptions.list_feed(
+                            subscription.id, feed, admitted, at, page=subscription.page is not None
+                        )
                         following = subscription.model_copy(
                             update={
                                 "title": feed.title,
@@ -359,32 +377,51 @@ class Poller:
         counted, _ = self.keep_feed(owner, draft)
         return counted
 
-    def import_feed(self, owner: str, address: str, group: str | None) -> bool:
+    def import_feed(
+        self, owner: str, address: str, group: str | None, page: PageRule | None = None
+    ) -> bool:
         # Existing subscriptions keep their settings, including when discovery is offline.
         with self.store.read_transaction(owner) as transaction:
             if Subscriptions(transaction).holds_address(address):
                 return False
-        _, added = self.keep_feed(owner, SubscriptionDraft(address=address, admit=0), group)
+        _, added = self.keep_feed(
+            owner,
+            SubscriptionDraft(
+                address=address, admit=0, page=page, way=Way.LISTS if page else Way.READS
+            ),
+            group,
+        )
         return added
 
     def keep_feed(
         self, owner: str, draft: SubscriptionDraft, group: str | None = None
     ) -> tuple[CountedSubscription, bool]:
-        discovered = self.discovered(
-            subscribed_address(draft.address), self.rsshub, routes=routes_asked_by(owner)
-        )
+        address = subscribed_address(draft.address)
+        if draft.page is None:
+            discovered = self.discovered(address, self.rsshub, routes=routes_asked_by(owner))
+        else:
+            site = page_link(address, "")
+            if not site:
+                raise UnreadableFeed("give a public web address")
+            discovered = Discovered(address=site, fetched=self.read_page(site, draft.page))
         feed = discovered.fetched.feed
         # The id follows from the owner and the feed's address, as an item's does from its own.
         subscription_id = item_identity(owner, discovered.address)
         with self.turn, self.store.write_transaction(owner) as transaction:
             subscriptions = Subscriptions(transaction)
+            if draft.page is not None:
+                if existing := subscriptions.page_at(discovered.address):
+                    return subscriptions.counted(existing.id), False
+                # A feed and an article list can share a URL (content negotiation).
+                subscription_id = item_identity(owner, "page:" + discovered.address)
             added = not subscriptions.sought(subscription_id)
             if added:
                 now = self.clock()
                 subscriptions.keep(
                     Subscription(
                         id=subscription_id,
-                        address=draft.address,
+                        address=draft.address if draft.page is None else discovered.address,
+                        page=draft.page,
                         feed=discovered.address,
                         title=feed.title,
                         site=feed.site,
@@ -406,6 +443,39 @@ class Poller:
                 if folder is not None:
                     folders.place(Placing(folder=folder, subscriptions=[subscription_id]))
             return subscriptions.counted(subscription_id), added
+
+    def change_page(self, owner: str, subscription_id: str, rule: PageRule) -> CountedSubscription:
+        with self.store.read_transaction(owner) as transaction:
+            before = Subscriptions(transaction).subscription(subscription_id)
+        if before.page is None:
+            raise UnreadableFeed("this subscription does not follow a web page")
+        feed = self.read_page(before.address, rule).feed
+        with self.turn, self.store.write_transaction(owner) as transaction:
+            subscriptions = Subscriptions(transaction)
+            current = subscriptions.subscription(subscription_id)
+            if (
+                current.added != before.added
+                or current.page != before.page
+                or isinstance(current.poll, PollUnderway)
+            ):
+                raise UnreadableFeed("the subscription has changed or is being checked; try again")
+            now = self.clock()
+            # Editing the list can expose a whole archive. List those entries
+            # without queuing them for automatic reading.
+            found = subscriptions.list_feed(subscription_id, feed, 0, now, page=True)
+            settled = PollSettled(at=now, found=found, due=now + self.interval)
+            subscriptions.keep(
+                current.model_copy(
+                    update={
+                        "page": rule,
+                        "title": feed.title,
+                        "site": feed.site,
+                        "poll": settled,
+                        "validators": Validators(),
+                    }
+                )
+            )
+            return subscriptions.counted(subscription_id)
 
     def poll_now(self, owner: str, subscription_id: str) -> CountedSubscription:
         # A poll begins now, whenever the next was due and though the subscription be paused,
