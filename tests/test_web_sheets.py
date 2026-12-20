@@ -155,7 +155,26 @@ def previews_the_side_column(page: Page, base: str, item: str) -> None:
     preview()
     assert box(line) == before and box(page.locator("main")) == reader
     expect(side.get_by_role("tab")).to_have_text(["摘要", "对话", "笔记"])
-    side.get_by_role("tab", name="对话").click()
+    # A drag can leave the preview and come back. Where the mouse stops on
+    # release decides whether the column stays, even without another move.
+    chat = side.get_by_role("tab", name="对话")
+    chat.hover()
+    page.mouse.down()
+    away()
+    page.wait_for_timeout(400)
+    expect(edge).to_have_attribute("aria-expanded", "true")
+    side.hover()
+    page.mouse.up()
+    page.wait_for_timeout(400)
+    expect(edge).to_have_attribute("aria-expanded", "true")
+    chat.hover()
+    page.mouse.down()
+    away()
+    page.mouse.up()
+    expect(edge).to_have_attribute("aria-expanded", "false")
+
+    preview()
+    chat.click()
     away()
     expect(edge).to_have_attribute("aria-expanded", "false")
     expect(side.get_by_role("tab")).to_have_count(0)

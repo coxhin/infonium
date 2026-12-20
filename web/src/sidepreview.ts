@@ -37,13 +37,18 @@ export function useSidePreview(own: RefObject<HTMLElement | null>, enabled: bool
     let timer: ReturnType<typeof setTimeout> | undefined;
     let over = false;
     let dragging = false;
-    const show = () => {
+    const previewing = () => column.hasAttribute("data-preview");
+
+    const dismiss = () => {
       clearTimeout(timer);
-      setOpen(true);
+      setOpen(false);
     };
-    const leave = () => {
+    const closeSoon = () => {
+      if (over || dragging) {
+        return;
+      }
       clearTimeout(timer);
-      if (!over && !dragging) {
+      if (previewing()) {
         timer = setTimeout(() => {
           if (!holdsKeyboard(column)) {
             setOpen(false);
@@ -51,26 +56,28 @@ export function useSidePreview(own: RefObject<HTMLElement | null>, enabled: bool
         }, CLOSE_MS);
       }
     };
+
+    // A drag cannot open the preview. Once open, follow the mouse across the
+    // whole column, even on the way back during a drag.
+    const canOpen = ({ buttons, target }: PointerEvent) =>
+      !buttons && target instanceof Node && edge.contains(target);
     const arrive = (event: PointerEvent) => {
-      if (over || event.pointerType !== "mouse" || event.buttons) {
+      if (over || event.pointerType !== "mouse") {
         return;
       }
-      // While the column slides shut, crossing the part still on screen should
-      // not reopen it. Only the strip at the edge starts another preview.
-      if (
-        !column.hasAttribute("data-preview") &&
-        !(event.target instanceof Node && edge.contains(event.target))
-      ) {
+      if (previewing()) {
+        clearTimeout(timer);
+      } else if (canOpen(event)) {
+        timer = setTimeout(() => setOpen(true), OPEN_MS);
+      } else {
         return;
       }
       over = true;
       inFrames.dispatchEvent(new Event(WATCH_FRAME_POINTER));
-      clearTimeout(timer);
-      timer = setTimeout(show, OPEN_MS);
     };
-    const away = () => {
+    const leave = () => {
       over = false;
-      leave();
+      closeSoon();
     };
     const press = () => {
       dragging = true;
@@ -79,27 +86,30 @@ export function useSidePreview(own: RefObject<HTMLElement | null>, enabled: bool
     const letGo = () => {
       if (dragging) {
         dragging = false;
-        leave();
+        closeSoon();
       }
     };
+    const returnedToPage = () => {
+      // A kept page reports the mouse there only once the buttons are up.
+      dragging = false;
+      leave();
+    };
+
     const focus = () => {
       if (edge.matches(":focus-visible")) {
-        show();
+        clearTimeout(timer);
+        setOpen(true);
       }
     };
     const blur = (event: FocusEvent) => {
       if (event.target instanceof Element && column.contains(openedFrom(event.target))) {
-        leave();
+        closeSoon();
       }
-    };
-    const dismiss = () => {
-      clearTimeout(timer);
-      setOpen(false);
     };
     const keyed = (event: KeyboardEvent) => {
       if (
         dismissesPreview(event) &&
-        column.hasAttribute("data-preview") &&
+        previewing() &&
         !(event.target instanceof Element && event.target.closest(".popup, .confirm"))
       ) {
         event.preventDefault();
@@ -113,15 +123,8 @@ export function useSidePreview(own: RefObject<HTMLElement | null>, enabled: bool
     // When a popup closes over the column, the mouse re-enters without moving.
     column.addEventListener("pointerenter", arrive, { signal });
     column.addEventListener("pointermove", arrive, { signal });
-    column.addEventListener("pointerleave", away, { signal });
-    inFrames.addEventListener(
-      "pointerenter",
-      () => {
-        dragging = false;
-        away();
-      },
-      { signal },
-    );
+    column.addEventListener("pointerleave", leave, { signal });
+    inFrames.addEventListener("pointerenter", returnedToPage, { signal });
     inFrames.addEventListener("dismisspreview", dismiss, { signal });
     column.addEventListener("pointerdown", press, { signal });
     document.addEventListener("pointerup", letGo, { signal });
@@ -132,11 +135,7 @@ export function useSidePreview(own: RefObject<HTMLElement | null>, enabled: bool
     document.addEventListener("keydown", keyed, { signal });
     // WebKit can remove a popup on an outside press without a focusout. Check
     // again after the press, once the menu has let go of the keyboard.
-    const stopPresses = onPresses(() => {
-      if (!over && column.hasAttribute("data-preview")) {
-        leave();
-      }
-    });
+    const stopPresses = onPresses(closeSoon);
     return () => {
       stopPresses();
       hearing.abort();
