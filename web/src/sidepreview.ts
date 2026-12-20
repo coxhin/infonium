@@ -111,6 +111,26 @@ export function useSidePreview(own: RefObject<HTMLElement | null>, enabled: bool
         setOpen(true);
       }
     };
+    // Watch just the focus move made by this navigation. Tab may leave the document.
+    const watchArrival = () => {
+      document.addEventListener("focusin", tabbed, { once: true, signal });
+      setTimeout(() => document.removeEventListener("focusin", tabbed), 0);
+    };
+    // Tab out of a kept page sends no keydown here. The window regains focus on
+    // the body just before the browser moves it to the next control. Switching
+    // back to a window with the edge already focused is not such a move.
+    const inPage = () => document.activeElement?.matches("iframe.webpage-frame");
+    let fromPage = inPage();
+    const leftWindow = () => {
+      fromPage = inPage();
+      letGo();
+    };
+    const enteredWindow = () => {
+      if (fromPage && document.activeElement === document.body) {
+        watchArrival();
+      }
+      fromPage = false;
+    };
     // Gone from the edge into the tools, or back, the keyboard has not left the column.
     const blur = ({ target, relatedTarget }: FocusEvent) => {
       const stays = relatedTarget instanceof Node && column.contains(relatedTarget);
@@ -120,10 +140,7 @@ export function useSidePreview(own: RefObject<HTMLElement | null>, enabled: bool
     };
     const keyed = (event: KeyboardEvent) => {
       if (event.key === "Tab" && !event.defaultPrevented) {
-        // Only the focus move made by this keydown counts. Tab may also leave the
-        // document, in which case returning to the window should open nothing.
-        document.addEventListener("focusin", tabbed, { once: true, signal });
-        setTimeout(() => document.removeEventListener("focusin", tabbed), 0);
+        watchArrival();
       }
       if (
         dismissesPreview(event) &&
@@ -153,7 +170,8 @@ export function useSidePreview(own: RefObject<HTMLElement | null>, enabled: bool
     column.addEventListener("pointerdown", press, { signal });
     document.addEventListener("pointerup", letGo, { signal });
     document.addEventListener("pointercancel", letGo, { signal });
-    window.addEventListener("blur", letGo, { signal });
+    window.addEventListener("blur", leftWindow, { signal });
+    window.addEventListener("focus", enteredWindow, { signal });
     document.addEventListener("focusout", blur, { signal });
     document.addEventListener("keydown", keyed, { signal });
     // WebKit can remove a popup on an outside press without a focusout. Check

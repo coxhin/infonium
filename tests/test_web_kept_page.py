@@ -394,6 +394,18 @@ def closes_the_side_preview_over_the_kept_page(browser: Browser, base: str, item
         page.keyboard.press("Escape")
         expect(side).to_have_css("width", "24px")
         assert frame.evaluate(place) == before
+
+        # The key is pressed in the frame, but the next press goes to the tools.
+        page.mouse.move(510, 370)
+        page.keyboard.down("Tab")
+        expect(edge).to_be_focused()
+        expect(edge).to_have_attribute("aria-expanded", "true")
+        page.keyboard.up("Tab")
+        page.keyboard.press("Tab")
+        expect(side.get_by_role("tab", selected=True)).to_be_focused()
+        page.keyboard.press("Escape")
+        expect(edge).to_be_focused()
+        expect(side).to_have_css("width", "24px")
     finally:
         page.close()
 
