@@ -4,7 +4,7 @@ from contextlib import suppress
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from threading import Thread
+from threading import Event, Thread
 from typing import ClassVar
 from unittest.mock import Mock, patch
 
@@ -299,7 +299,10 @@ def test_no_attempt_begins_that_the_time_left_cannot_hold(scripted: list[Attempt
 def test_a_completed_rendering_reaches_the_caller_as_reported(
     report: browser.CompletedRendering, content: bytes
 ) -> None:
-    def reported_rendering(url: str, work: Path, program: str) -> browser.RenderingReport:
+    def reported_rendering(
+        url: str, work: Path, program: str, given_up: Event | None
+    ) -> browser.RenderingReport:
+        assert given_up is None
         (work / browser.RENDERED_FILE).write_bytes(content)
         return browser.RENDERING_REPORT.validate_json(browser.RENDERING_REPORT.dump_json(report))
 
@@ -318,7 +321,10 @@ def test_a_completed_rendering_reaches_the_caller_as_reported(
 
 @given(reason=one_lines)
 def test_an_aborted_rendering_reaches_the_caller_with_its_reason(reason: str) -> None:
-    def reported_rendering(url: str, work: Path, program: str) -> browser.RenderingReport:
+    def reported_rendering(
+        url: str, work: Path, program: str, given_up: Event | None
+    ) -> browser.RenderingReport:
+        assert given_up is None
         return browser.AbortedRendering(reason=reason, shared=reason)
 
     with (

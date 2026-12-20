@@ -565,7 +565,13 @@ def folder_sizes(folder: Path) -> Iterator[int | None]:
         yield held
 
 
-def watch_rendering(url: str, renderer: lineage.HeldProgram, work: Path, temporary: Path) -> None:
+def watch_rendering(
+    url: str,
+    renderer: lineage.HeldProgram,
+    work: Path,
+    temporary: Path,
+    given_up: Event | None = None,
+) -> None:
     # Waits until the renderer has reported or ended; a rendering that takes longer than its
     # limit, or holds more than its bounds, is ended there. The browser keeps the memory its
     # processes share in files under its temporary folder, removed as soon as they are made,
@@ -574,6 +580,10 @@ def watch_rendering(url: str, renderer: lineage.HeldProgram, work: Path, tempora
     began = next_look = time.monotonic()
     sizes, folder = folder_sizes(work), 0
     while not (work / RENDERING_REPORT_FILE).exists() and not renderer.has_ended():
+        # Cancelling here unwinds HeldProgram, ending the entire browser tree
+        # before either temporary folder is removed.
+        if given_up is not None and given_up.is_set():
+            raise UnreadableSource("page preview cancelled")
         if time.monotonic() - began > RENDERING_LIMIT_SECONDS:
             raise UnreadableSource(OVERDUE_SOURCE.format(source=url))
         processes = renderer.look()
@@ -588,7 +598,9 @@ def watch_rendering(url: str, renderer: lineage.HeldProgram, work: Path, tempora
         time.sleep(max(0.0, next_look - time.monotonic()))
 
 
-def reported_rendering(url: str, work: Path, program: str) -> RenderingReport:
+def reported_rendering(
+    url: str, work: Path, program: str, given_up: Event | None = None
+) -> RenderingReport:
     # The rendering of a page as the renderer reports it. Whatever the renderer started is
     # ended with it, and gone, before this returns or raises.
     deadline = time.monotonic() + RENDERING_LIMIT_SECONDS - REPORTING_SECONDS
@@ -601,14 +613,18 @@ def reported_rendering(url: str, work: Path, program: str) -> RenderingReport:
             TEMPORARY_FOLDER_VARIABLE: temporary,
         }
         with lineage.HeldProgram(command, RENDERER_TAKES, given) as renderer:
-            watch_rendering(url, renderer, work, Path(temporary))
+            watch_rendering(url, renderer, work, Path(temporary), given_up)
     # A renderer that ended before it reported has met a fault of its own.
     if not (work / RENDERING_REPORT_FILE).exists():
         raise subprocess.CalledProcessError(renderer.status(), command)
     return RENDERING_REPORT.validate_json((work / RENDERING_REPORT_FILE).read_bytes())
 
 
-def rendered_page(url: str, directory: Path, browser: Path) -> RenderedPage:
+def rendered_page(
+    url: str, directory: Path, browser: Path, given_up: Event | None = None
+) -> RenderedPage:
+    if given_up is not None and given_up.is_set():
+        raise UnreadableSource("page preview cancelled")
     if not url.startswith(WEB_SCHEMES):
         raise UnreadableSource(f"infonium renders only web pages, and {url} is not one")
     program = shutil.which(browser)
@@ -617,7 +633,7 @@ def rendered_page(url: str, directory: Path, browser: Path) -> RenderedPage:
         raise UnreadableSource(f"the browser {browser} was not found", unopened)
     file = directory / RENDERED_FILE
     with TemporaryDirectory(dir=directory) as work:
-        match reported_rendering(url, Path(work), program):
+        match reported_rendering(url, Path(work), program, given_up):
             case CompletedRendering() as completed:
                 (Path(work) / RENDERED_FILE).replace(file)
             case AbortedRendering(reason=reason, shared=shared):

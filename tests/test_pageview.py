@@ -1,15 +1,18 @@
+import time
 from pathlib import Path
+from threading import Event
 from unittest.mock import patch
 
+import psutil
 import pytest
 
-from infonium import browser
+from infonium import browser, lineage
 from infonium.document import UnreadableSource
 from infonium.subscriptions import pageview
 from infonium.subscriptions.discovery import PAGE_LIMIT_BYTES
 from infonium.subscriptions.feed import UnreadableFeed
 from infonium.subscriptions.page_feed import PageRule, extract_page
-from tests.feed_server import scripted_server, sent
+from tests.feed_server import ScriptedHandler, scripted_server, sent
 
 SITE = "https://example.org/news"
 BROWSER = Path("chrome")
@@ -80,7 +83,9 @@ def test_rendered_page_is_bounded_and_removed(problem: str) -> None:
     final = "http://localhost/" if problem == "local" else SITE + "/"
     folders: list[Path] = []
 
-    def render(url: str, folder: Path, program: Path) -> browser.RenderedPage:
+    def render(
+        url: str, folder: Path, program: Path, given_up: Event | None
+    ) -> browser.RenderedPage:
         assert (url, program) == (SITE, BROWSER)
         folders.append(folder)
         data = folder / "rendered"
@@ -153,3 +158,48 @@ def test_sections_using_the_same_card_classes_keep_distinct_rules() -> None:
         preview = extract_page(SITE, html, rule)
         assert preview.feed
         assert [p.address for p in preview.feed.postings] == [item.address for item in group.items]
+
+
+def test_cancelled_preview_does_not_start_a_browser() -> None:
+    cancelled = Event()
+    cancelled.set()
+    with patch.object(browser, "reported_rendering") as render:
+        with pytest.raises(UnreadableFeed, match="cancelled"):
+            pageview.dynamic_page(SITE, BROWSER, cancelled)
+        render.assert_not_called()
+
+
+@pytest.mark.chrome
+@pytest.mark.enable_socket
+def test_closing_a_preview_ends_the_browser_and_its_children(chrome: Path) -> None:
+    cancelled = Event()
+    finished = Event()
+    processes: list[psutil.Process] = []
+    stopped: list[float] = []
+
+    def waiting(handler: ScriptedHandler) -> None:
+        # Keep the document pending until the renderer is gone. Only a cancellation
+        # can end the preview promptly.
+        for process in psutil.Process().children():
+            if "tests.page_renderer" in process.cmdline():
+                processes.append(process)
+                processes.extend(process.children(recursive=True))
+        stopped.append(time.monotonic())
+        cancelled.set()
+        finished.wait(10)
+
+    with scripted_server(0) as server:
+        port = str(server.server_port)
+        renderer = (*browser.RENDERER[:-1], "tests.page_renderer", port)
+        server.scripts["/"] = waiting
+        try:
+            with (
+                patch.object(browser, "RENDERER", renderer),
+                pytest.raises(UnreadableFeed, match="cancelled"),
+            ):
+                pageview.dynamic_page(f"http://listing.test:{port}/", chrome, cancelled)
+            assert time.monotonic() - stopped[0] < 5
+            assert len(processes) > 1
+            assert not any(lineage.is_alive(process) for process in processes)
+        finally:
+            finished.set()

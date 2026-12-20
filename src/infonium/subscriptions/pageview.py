@@ -4,6 +4,7 @@ from itertools import islice
 from pathlib import Path
 from subprocess import CalledProcessError
 from tempfile import TemporaryDirectory
+from threading import Event
 
 from lxml import etree
 from pydantic import BaseModel
@@ -29,14 +30,14 @@ class PageGroup(BaseModel):
     count: int
 
 
-def dynamic_page(address: str, browser: Path) -> tuple[str, str]:
+def dynamic_page(address: str, browser: Path, given_up: Event | None = None) -> tuple[str, str]:
     # Run before the feed parser sets its own data limit. The renderer checks its
     # confinement on every launch and bounds time, memory, disk and the resulting DOM.
     if page_link(address, "") is None:
         raise UnreadableFeed("give a public web address")
     with TemporaryDirectory() as work:
         try:
-            page = renderer.rendered_page(address, Path(work), browser)
+            page = renderer.rendered_page(address, Path(work), browser, given_up)
         except UnreadableSource as failure:
             raise UnreadableFeed(str(failure), failure.shared) from failure
         except (CalledProcessError, OSError) as failure:
