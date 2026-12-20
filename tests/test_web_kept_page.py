@@ -351,6 +351,24 @@ def closes_the_side_preview_over_the_kept_page(browser: Browser, base: str, item
             expect(side).to_have_css("width", "24px")
             assert frame.evaluate(place) == before
 
+        # Pinned, the page read for a while, and folded by a press on its edge, the column waits
+        # for the mouse's next visit, though only the frame may hear the mouse leave the edge.
+        edge.click()
+        expect(side).to_have_attribute("data-column", "unfolded")
+        page.mouse.move(500, 400, steps=10)
+        page.wait_for_timeout(HEARD_MILLISECONDS)
+        edge.click()
+        expect(side).to_have_attribute("data-column", "folded")
+        page.wait_for_timeout(400)
+        expect(edge).to_have_attribute("aria-expanded", "false")
+        page.mouse.move(500, 400, steps=10)
+        page.wait_for_timeout(HEARD_MILLISECONDS)
+        edge.hover()
+        expect(side).to_have_css("width", "408px")
+        page.mouse.move(500, 400, steps=10)
+        expect(side).to_have_css("width", "24px")
+        frame.evaluate("scrollTo(0, 540)")
+
         # A drag stays in the column's care until the button is released in the frame.
         edge.hover()
         expect(side).to_have_css("width", "408px")

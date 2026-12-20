@@ -1,10 +1,10 @@
 /* The sidebar, folded to a rail or unfolded to a column of its own; the list column; the reader;
-   and the column beside the reader, which folds to its edge with a mouse. Folding and unfolding the
-   first or the last changes its width over a while, eased and never sprung: a column that bounces
-   shakes the text beside it. The three panes right of the sidebar are the reading space's, and
-   another space stands over all three (spaces.css). */
+   and the column beside the reader, which folds to its edge or, where it has none (side.css), out
+   of sight. Folding and unfolding the first or the last changes its width over a while, eased and
+   never sprung: a column that bounces shakes the text beside it. The three panes right of the
+   sidebar are the reading space's, and another space stands over all three (spaces.css). */
 .app {
-  --beside: var(--w-panel);
+  --beside: calc(var(--w-panel) + var(--side-edge, 0px));
   display: grid;
   grid-template-columns: var(--w-rail) var(--w-list) minmax(0, 1fr) var(--beside);
   height: 100vh;

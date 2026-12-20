@@ -48,3 +48,8 @@ export const useRoomBeside = widthHook(ROOM_BESIDE);
 export function isRoomBeside(): boolean {
   return matchMedia(ROOM_BESIDE).matches;
 }
+
+// Whether the column beside the reader has an edge to point at and press, as the stylesheet tells
+// it (side.css): in the wide layout, where there is a mouse or a trackpad. Under fingers alone a
+// press in the reader's bar folds the column instead (sidefold.tsx).
+export const useSideEdge = widthHook("(width > 64rem) and (any-hover: hover)");

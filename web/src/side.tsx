@@ -21,12 +21,12 @@ import { NotebookPanel, useNotebookAsked } from "./notebook";
 import { tookTurn, useTurn } from "./notes";
 import { WorkMenu, type Contents } from "./pdfworks";
 import { usePhoneLayers } from "./phone";
-import { isOneColumn, useOneColumn, useWidthPassed } from "./windowwidth";
+import { isOneColumn, useOneColumn, useSideEdge, useWidthPassed } from "./windowwidth";
 import type { Seat, Unshown } from "./seat";
 import { SheetHandle, useSheet, type Sheet } from "./sheet";
-import { SIDE_COLUMN_ID, SIDE_FOLD_CONTROL, useSideFold } from "./sidefold";
+import { keyboardToReader } from "./scrolling";
+import { SIDE_CONTENT_ID, SIDE_FOLD_CONTROL, SideEdgeControl, useSideFold } from "./sidefold";
 import { useSidePreview } from "./sidepreview";
-import { Sign } from "./signs";
 import { TabRow } from "./tabrow";
 import { useWords, wordsNow, type Words } from "./words";
 import "./side.css";
@@ -178,11 +178,6 @@ const DIGEST_TO_COME: Words = {
   en: "Once a source is open, its digest is shown here.",
 };
 const READING_TOOLS: Words = { zh: "阅读工具", en: "Reading tools" };
-const PIN_COLUMN: Words = { zh: "固定右栏", en: "Pin side column" };
-const PREVIEW_COLUMN: Words = {
-  zh: "悬停查看摘要、对话和笔记，点击固定右栏",
-  en: "Hover to see Digest, Chat and Notes. Click to pin the side column.",
-};
 // The tabs that are about one item, which cannot be chosen while none is open.
 const ITEM_TABS: ReadonlySet<Tab> = new Set(["digest"]);
 
@@ -269,7 +264,8 @@ export function SideColumn({
   const readerTools = layers?.layer === 3 && selected !== undefined;
   const showing = selected !== undefined || askedWithNone;
   const sheet = useSheet(oneColumn && showing, ITEM_HEADING, readerTools);
-  const preview = useSidePreview(sheet.own, folded && reading);
+  const edged = useSideEdge();
+  const preview = useSidePreview(sheet.own, edged && folded && reading);
   const hidden = folded && !preview;
   useEffect(() => {
     if (selected !== undefined || sheet.height === "collapsed") {
@@ -370,11 +366,18 @@ export function SideColumn({
     }
   });
 
-  // Folded with the keyboard in it, as by a finger on the press, which takes no keyboard, it hands it
-  // to the press that unfolds it.
+  // Put away with the keyboard in it, as by Escape, or by a finger on the press, which takes no
+  // keyboard, it hands it to the press that unfolds it. Where the mouse alone pressed something in
+  // it, as a tab in the preview, the keys go back to scrolling the reader.
   useLayoutEffect(() => {
-    if (hidden && inside.current?.contains(document.activeElement)) {
-      document.querySelector<HTMLElement>(SIDE_FOLD_CONTROL)?.focus();
+    const held = document.activeElement;
+    if (!hidden || held === null || !inside.current?.contains(held)) {
+      return;
+    }
+    if (held.matches(":focus-visible")) {
+      document.querySelector<HTMLElement>(SIDE_FOLD_CONTROL)?.focus({ preventScroll: true });
+    } else {
+      keyboardToReader();
     }
   }, [hidden]);
 
@@ -392,29 +395,14 @@ export function SideColumn({
   return (
     <aside
       ref={sheet.own}
-      id={SIDE_COLUMN_ID}
       className="side"
       data-column={column.folded ? "folded" : "unfolded"}
       data-preview={preview ? "" : undefined}
       data-sheet={sheet.stands ? sheet.height : undefined}
       data-reader-tools={readerTools ? "" : undefined}
     >
-      {folded && (
-        <button
-          className="side-edge"
-          title={say(preview ? PIN_COLUMN : PREVIEW_COLUMN)}
-          aria-label={say(PIN_COLUMN)}
-          aria-expanded={preview}
-          aria-controls="side-content"
-          onClick={() => {
-            document.querySelector<HTMLElement>(SIDE_FOLD_CONTROL)?.focus({ preventScroll: true });
-            column.toggle();
-          }}
-        >
-          <Sign of={preview ? "pin" : "back"} />
-        </button>
-      )}
-      <div ref={inside} className="side-in" id="side-content" inert={hidden}>
+      {edged && <SideEdgeControl preview={preview} />}
+      <div ref={inside} className="side-in" id={SIDE_CONTENT_ID} inert={hidden}>
         {sheet.stands && (
           <SheetHandle sheet={sheet} label={readerTools ? say(READING_TOOLS) : undefined} />
         )}

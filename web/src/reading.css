@@ -11,6 +11,12 @@
   }
 }
 
+/* The reader is given the keyboard for the keys that scroll it (scrolling.ts), which a ring around
+   all that is read would not say. */
+main:focus-visible {
+  outline: none;
+}
+
 /* What a browser scrolls to by itself, as what takes the keyboard, words it finds, the end of a
    selection made longer by keys and the next page, it puts clear of what covers the head and the
    foot of what scrolls: of the reader, or in one column of the window, where the reader's head and

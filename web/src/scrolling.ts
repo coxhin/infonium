@@ -119,6 +119,30 @@ export function setRoomAside(scroller: HTMLElement, aside: boolean): void {
     : "";
 }
 
+// Gives the reader the keyboard, for the keys that scroll to scroll what is read, unless something
+// in it holds it. The reader can be focused only as long as it is: a press on the text leaves the
+// keyboard with the page itself, as ever.
+export function keyboardToReader(): void {
+  const reader = document.querySelector<HTMLElement>(READER);
+  if (reader === null || reader.contains(document.activeElement)) {
+    return;
+  }
+  reader.tabIndex = -1;
+  reader.focus({ preventScroll: true });
+  const own = new AbortController();
+  reader.addEventListener(
+    "blur",
+    () => {
+      // It keeps the keyboard while the reader is in another window.
+      if (document.activeElement !== reader) {
+        reader.removeAttribute("tabindex");
+        own.abort();
+      }
+    },
+    { signal: own.signal },
+  );
+}
+
 // Scrolls what is around an element of the reader, if there is one, so that it stands in the middle
 // of what the reader shows of it uncovered or, taller than that, at the start of it. The room is set
 // aside for this scroll wherever the keyboard is, as on a citation pressed in the column that covers

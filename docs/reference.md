@@ -56,9 +56,11 @@ The look is `POST /api/look`, and what an article's site or a recording's list k
 
 A column beside the reader holds three tabs: the digest (摘要), a chat (对话), and a notebook (笔记). The keyboard enters the row of tabs on the tab chosen; there ← and → choose the tab before and after it, round from either end, and Home and End the first and the last, passing over 摘要 while no source is open. The citations of a digest are numbered from 1 through the whole digest, and those of an answer through the answer, in the order their passages are first cited; a passage cited again keeps its number. Beside the tabs stands the model that writes a digest, answers a question and translates one block again (↻); a press on it opens the choice, 摘要和对话的模型, among the same models as 翻译模型 below. A digest that is kept stays when another model is chosen, until it is written again (重新生成).
 
-In a wide window the button at the end of the reader's bar folds the column and unfolds it (收起右栏, 展开右栏). The browser remembers your choice. Until you choose, the column starts folded in a window narrower than 1200 pixels.
+In a wide window the column has a narrow strip along its right edge. **Click the strip** to fold the column (收起右栏), and click it again to pin the column beside the source (固定右栏). The browser remembers your choice. Until you choose, the column starts folded in a window narrower than 1200 pixels.
 
-With a mouse, **hover over the narrow strip at the right edge** of the folded column to see the tools over the source. The text and pages stay in place. Move away to hide the tools again. You can also Tab to the strip and into the tools. The column stays open while you type, use a menu or move through it with the keyboard. Escape dismisses the preview. Click the strip or press Enter on it to **pin the side column** (固定右栏) beside the source.
+While the column is folded, **hover over the strip** to see the tools over the source. The text and pages stay in place. Move away to hide the tools again. The preview stays open while you type, use a menu or move through it with the keyboard, and Escape dismisses it. If you pin it while typing a question, you can go on typing. Otherwise the arrow and page keys go on scrolling the source after a click on the strip. You can also Tab to the strip and into the tools, and press Enter on the strip to pin or fold the column.
+
+A touch screen without a mouse or trackpad has no strip. There the button at the end of the reader's bar folds the column and unfolds it in a wide window (收起右栏, 展开右栏).
 
 The column keeps working while folded. Opening a highlight or choosing 批注 unfolds it. While the keyboard is in it, as in a question half asked, a window made narrower or wider leaves it open. In one column, at 1024 pixels wide and narrower, the column is a sheet at the window's foot instead ([The phone's sheets](#the-phones-sheets)).
 
@@ -423,7 +425,7 @@ The English of the controls this reference names:
 | 摘要, 对话, 笔记 (the side column's tabs) | Digest, Chat, Notes |
 | 面板高度：收起、半高、全高 (the sheet's handle) | Panel height: collapsed, half height, full height |
 | 取消 (an action sheet's) | Cancel |
-| 收起右栏, 展开右栏 | Collapse side column, Expand side column |
+| 收起右栏, 固定右栏, 展开右栏 | Collapse side column, Pin side column, Expand side column |
 | 摘要和对话的模型 | Model for digests and chat |
 | ＋ 风格, 生成, 重新生成, 重写, 修改要求 | + Style, Write, Write again, Rewrite, Change instructions |
 | 整个库 (the chat's scope) | Whole library |

@@ -8,16 +8,33 @@ import {
 } from "react";
 import { keepingStanding } from "./placekeeping";
 import { useRememberedSideFolding } from "./remembered";
+import { keyboardToReader } from "./scrolling";
 import { Sign } from "./signs";
 import { isRoomBeside, useRoomBeside } from "./windowwidth";
 import { useWords, type Words } from "./words";
 
 // On a computer the folded column can be previewed over the reader (sidepreview.ts).
 // In one column it is a drawer, whose own folding is another matter (side.tsx).
-export const SIDE_COLUMN_ID = "side-column";
+export const SIDE_CONTENT_ID = "side-content";
+// What folds the column and unfolds it, whichever of the two below the window has.
 export const SIDE_FOLD_CONTROL = ".side-fold";
 const UNFOLD: Words = { zh: "展开右栏", en: "Expand side column" };
 const FOLD: Words = { zh: "收起右栏", en: "Collapse side column" };
+const PIN: Words = { zh: "固定右栏", en: "Pin side column" };
+const PREVIEW: Words = {
+  zh: "悬停查看摘要、对话和笔记，点击固定右栏",
+  en: "Hover to see Digest, Chat and Notes. Click to pin the side column.",
+};
+// The keys that scroll. Pressed on the column's edge they scroll the reader, whose edge it is;
+// Space presses the edge.
+const SCROLL_KEYS: ReadonlySet<string> = new Set([
+  "ArrowUp",
+  "ArrowDown",
+  "PageUp",
+  "PageDown",
+  "Home",
+  "End",
+]);
 
 export type SideFold = {
   folded: boolean;
@@ -79,7 +96,38 @@ export function SideFoldProvider({ children }: { children: ReactNode }) {
   return <SideFoldContext value={fold}>{children}</SideFoldContext>;
 }
 
-// The press in the reader's bar that folds the column and unfolds it.
+// The column's own edge, with a mouse at hand (useSideEdge). Pointed at, it previews the folded
+// column; pressed anywhere along it, it pins the column beside the reader, and folds it again from
+// the same spot. The mouse takes the keyboard to neither: a question half typed in the preview is
+// typed on once that is pinned, and otherwise the keys that scroll go on scrolling the reader.
+export function SideEdgeControl({ preview }: { preview: boolean }) {
+  const say = useWords();
+  const { folded, toggle } = useSideFold();
+  const name = say(folded ? PIN : FOLD);
+  return (
+    <button
+      className="side-fold side-edge"
+      aria-label={name}
+      aria-expanded={!folded || preview}
+      aria-controls={SIDE_CONTENT_ID}
+      title={folded && !preview ? say(PREVIEW) : name}
+      onMouseDown={(event) => event.preventDefault()}
+      onKeyDown={({ key }) => SCROLL_KEYS.has(key) && keyboardToReader()}
+      onClick={({ currentTarget }) => {
+        // The keyboard may stay on the edge, and in the tools as they are pinned.
+        const stays = folded ? currentTarget.parentElement : currentTarget;
+        if (!stays?.contains(document.activeElement)) {
+          keyboardToReader();
+        }
+        toggle();
+      }}
+    >
+      <Sign of={preview ? "pin" : "panel"} />
+    </button>
+  );
+}
+
+// The press in the reader's bar that folds the column and unfolds it, where its edge is not shown.
 export function SideFoldControl() {
   const say = useWords();
   const { folded, toggle } = useSideFold();
@@ -89,7 +137,7 @@ export function SideFoldControl() {
       className="side-fold icon"
       aria-label={name}
       aria-expanded={!folded}
-      aria-controls={SIDE_COLUMN_ID}
+      aria-controls={SIDE_CONTENT_ID}
       title={name}
       onClick={toggle}
     >

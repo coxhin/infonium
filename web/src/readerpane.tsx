@@ -3,7 +3,7 @@ import { LayerBack, usePhoneLayers } from "./phone";
 import { setRoomAside } from "./scrolling";
 import { SideFoldControl } from "./sidefold";
 import { StatusLine } from "./statusline";
-import { useOneColumn } from "./windowwidth";
+import { useOneColumn, useSideEdge } from "./windowwidth";
 import "./reading.css";
 
 // How much of what scrolls the reader's head and its foot cover, in pixels, as the stylesheets read
@@ -79,9 +79,10 @@ function usePagesUncovered(pane: RefObject<HTMLElement | null>, oneColumn: boole
 
 // The reader: its bar, and with it what stands at the head of the pane while what is read scrolls
 // under it; what is read; and the status line, held at the pane's foot, where it stands under a
-// short text too. At the end of the bar the column beside the reader is folded and unfolded,
-// whatever the reader shows. The phone's sticky head holds the way back to the list beside the
-// other controls, and the player of a recording. Notices below it can scroll with the source.
+// short text too. At the end of the bar, whatever the reader shows, the column beside the reader is
+// folded and unfolded where it has no edge to press. The phone's sticky head holds the way back to
+// the list beside the other controls, and the player of a recording. Notices below it can scroll
+// with the source.
 export function ReaderPane({
   bar,
   told,
@@ -100,6 +101,7 @@ export function ReaderPane({
   children: ReactNode;
 }) {
   const oneColumn = useOneColumn();
+  const edged = useSideEdge();
   const phone = usePhoneLayers() !== undefined;
   const pane = useRef<HTMLElement>(null);
   const head = useRef<HTMLDivElement>(null);
@@ -135,7 +137,7 @@ export function ReaderPane({
           <div className={phone ? "reading-bar reading-bar-phone" : "reading-bar"}>
             {phone && <LayerBack to="list" />}
             {bar}
-            {!oneColumn && <SideFoldControl />}
+            {!oneColumn && !edged && <SideFoldControl />}
           </div>
           {!phone && standing}
           {!phone && underBar}

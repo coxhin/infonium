@@ -2,14 +2,16 @@ import { useLayoutEffect, useState, type RefObject } from "react";
 import { dismissesPreview, inFrames, WATCH_FRAME_POINTER } from "./hearing";
 import { onPresses, openedFrom } from "./menu";
 
-// A pointer on its way past the edge need not open the column. A short excursion outside
-// the preview, as on the way to a menu, should not put it away either.
-const OPEN_MS = 180;
+// A pointer on its way past the edge, or to a press on it, need not open the column. A short
+// excursion outside the preview, as on the way to a menu, should not put it away either.
+const OPEN_MS = 250;
 const CLOSE_MS = 260;
 
-function holdsKeyboard(column: HTMLElement): boolean {
+// Whether the keyboard is in use in the tools the preview shows, which holds them open. On the edge
+// it is not: Enter or Escape may have left it there long before the mouse comes by.
+function holdsKeyboard(tools: Element): boolean {
   const active = document.activeElement;
-  if (!active || !column.contains(openedFrom(active))) {
+  if (!active || !tools.contains(openedFrom(active))) {
     return false;
   }
   // A popup lives outside the column. A button clicked with the mouse can still hold
@@ -27,7 +29,8 @@ export function useSidePreview(own: RefObject<HTMLElement | null>, enabled: bool
   useLayoutEffect(() => {
     const column = own.current;
     const edge = column?.querySelector<HTMLButtonElement>(".side-edge");
-    if (!enabled || !column || !edge) {
+    const tools = column?.querySelector(".side-in");
+    if (!enabled || !column || !edge || !tools) {
       setOpen(false);
       return;
     }
@@ -50,7 +53,7 @@ export function useSidePreview(own: RefObject<HTMLElement | null>, enabled: bool
       clearTimeout(timer);
       if (previewing()) {
         timer = setTimeout(() => {
-          if (!holdsKeyboard(column)) {
+          if (!holdsKeyboard(tools)) {
             setOpen(false);
           }
         }, CLOSE_MS);
@@ -61,19 +64,24 @@ export function useSidePreview(own: RefObject<HTMLElement | null>, enabled: bool
     // whole column, even on the way back during a drag.
     const canOpen = ({ buttons, target }: PointerEvent) =>
       !buttons && target instanceof Node && edge.contains(target);
-    const arrive = (event: PointerEvent) => {
-      if (over || event.pointerType !== "mouse") {
-        return;
-      }
-      if (previewing()) {
-        clearTimeout(timer);
-      } else if (canOpen(event)) {
-        timer = setTimeout(() => setOpen(true), OPEN_MS);
-      } else {
-        return;
-      }
+    const stayOver = () => {
       over = true;
       inFrames.dispatchEvent(new Event(WATCH_FRAME_POINTER));
+    };
+    const arrive = (event: PointerEvent) => {
+      if (event.pointerType !== "mouse" || (!previewing() && !canOpen(event))) {
+        return;
+      }
+      clearTimeout(timer);
+      if (!previewing()) {
+        timer = setTimeout(() => setOpen(true), OPEN_MS);
+      }
+      stayOver();
+    };
+    const move = (event: PointerEvent) => {
+      if (!over) {
+        arrive(event);
+      }
     };
     const leave = () => {
       over = false;
@@ -95,14 +103,18 @@ export function useSidePreview(own: RefObject<HTMLElement | null>, enabled: bool
       leave();
     };
 
-    const focus = () => {
-      if (edge.matches(":focus-visible")) {
+    // Tab opens the preview as it comes to the edge. Handed the keyboard as the tools are put
+    // away, or come back to with the window, the edge opens nothing.
+    const tabbed = ({ key }: KeyboardEvent) => {
+      if (key === "Tab") {
         clearTimeout(timer);
         setOpen(true);
       }
     };
-    const blur = (event: FocusEvent) => {
-      if (event.target instanceof Element && column.contains(openedFrom(event.target))) {
+    // Gone from the edge into the tools, or back, the keyboard has not left the column.
+    const blur = ({ target, relatedTarget }: FocusEvent) => {
+      const stays = relatedTarget instanceof Node && column.contains(relatedTarget);
+      if (!stays && target instanceof Element && column.contains(openedFrom(target))) {
         closeSoon();
       }
     };
@@ -117,12 +129,18 @@ export function useSidePreview(own: RefObject<HTMLElement | null>, enabled: bool
       }
     };
 
+    // Folded by a press on its edge, the column has the mouse on it still. It opens on the
+    // mouse's next visit, not over the text the reader has just made room for.
+    if (column.matches(":hover")) {
+      stayOver();
+    }
+
     // Chrome can deliver the crossing only to the kept page. On the way back the
     // column may see a move without an enter, even when the pointer is on its edge.
     edge.addEventListener("pointerenter", arrive, { signal });
     // When a popup closes over the column, the mouse re-enters without moving.
     column.addEventListener("pointerenter", arrive, { signal });
-    column.addEventListener("pointermove", arrive, { signal });
+    column.addEventListener("pointermove", move, { signal });
     column.addEventListener("pointerleave", leave, { signal });
     inFrames.addEventListener("pointerenter", returnedToPage, { signal });
     inFrames.addEventListener("dismisspreview", dismiss, { signal });
@@ -130,7 +148,7 @@ export function useSidePreview(own: RefObject<HTMLElement | null>, enabled: bool
     document.addEventListener("pointerup", letGo, { signal });
     document.addEventListener("pointercancel", letGo, { signal });
     window.addEventListener("blur", letGo, { signal });
-    edge.addEventListener("focus", focus, { signal });
+    edge.addEventListener("keyup", tabbed, { signal });
     document.addEventListener("focusout", blur, { signal });
     document.addEventListener("keydown", keyed, { signal });
     // WebKit can remove a popup on an outside press without a focusout. Check
