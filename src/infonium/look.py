@@ -5,7 +5,7 @@ from collections.abc import Callable, Iterator
 from datetime import date, datetime
 from email.message import Message
 from enum import StrEnum
-from pathlib import PurePosixPath
+from pathlib import Path, PurePosixPath
 from threading import Event, Lock, Thread
 from typing import Annotated, Literal, Protocol
 from urllib.parse import parse_qs, unquote, urlsplit
@@ -41,7 +41,10 @@ from infonium.subscriptions.discovery import (
     is_route,
     named_by_address,
 )
-from infonium.subscriptions.feed import Posting
+from infonium.subscriptions.feed import Posting, UnreadableFeed
+from infonium.subscriptions.page_feed import PageRule
+from infonium.subscriptions.pageview import PageGroup
+from infonium.subscriptions.program import preview_page
 from infonium.subscriptions.subscription import (
     Subscriptions,
     Way,
@@ -153,6 +156,22 @@ class LatestEntry(BaseModel):
     title: str
     address: str
     published: datetime | None
+
+
+class PageEntry(LatestEntry):
+    summary: str
+
+
+class PageLook(BaseModel):
+    # Only a few examples and the proposed rule cross into the reader. The site's
+    # HTML and the rest of the extracted feed stay out of the preview.
+    address: str
+    name: str
+    rule: PageRule | None
+    entries: list[PageEntry]
+    count: int
+    groups: list[PageGroup]
+    subscribed: str | None
 
 
 class FollowableLook(Tagged):
@@ -565,6 +584,49 @@ class Looker:
             return UntoldLook(address=None, reason=kept_reason(failure, owner), site_unknown=False)
         finally:
             turn.let_go()
+
+    def page(
+        self,
+        owner: str,
+        asked: str,
+        rule: PageRule | None,
+        dynamic: bool,
+        browser: Path,
+        given_up: Event,
+    ) -> PageLook:
+        # A page preview shares the owner's allowance with ordinary looks. No
+        # database transaction stays open across the fetch or the browser run.
+        address = subscribed_address(asked.strip())
+        turn = self.turns.taken(owner)
+        if turn is None:
+            raise UnreadableFeed(BUSY.format(source=address))
+        try:
+            preview = preview_page(
+                address, rule, browser=browser, dynamic=dynamic, given_up=given_up
+            )
+        finally:
+            turn.let_go()
+        feed = preview.feed
+        postings = first_of_each_key(feed) if feed else []
+        with self.store.read_transaction(owner) as transaction:
+            held = Subscriptions(transaction).page_at(address)
+        return PageLook(
+            address=address,
+            name=feed.title if feed else shown_host(address),
+            rule=preview.rule,
+            entries=[
+                PageEntry(
+                    title=entry.title,
+                    address=entry.address,
+                    published=entry.published,
+                    summary=entry.description[:LEAD_CHARACTERS],
+                )
+                for entry in postings[:LATEST_ENTRIES]
+            ],
+            count=len(postings),
+            groups=preview.groups,
+            subscribed=held.id if held else None,
+        )
 
     def followable(self, owner: str, address: str, ends: float, given_up: Event) -> FollowableLook:
         discovered = self.discovered(

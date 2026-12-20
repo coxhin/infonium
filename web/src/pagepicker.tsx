@@ -1,11 +1,6 @@
+import type { PageLook } from "./client";
 import { useWords, type Words } from "./words";
 import "./pagepicker.css";
-
-type PageGroup = {
-  label: string;
-  count: number;
-  items: { title: string; address: string; selector: string }[];
-};
 
 const CHOOSE: Words = {
   zh: "点选列表或其中一篇文章，预览同类条目。",
@@ -28,7 +23,7 @@ export function PagePicker({
   disabled,
   selected,
 }: {
-  groups: PageGroup[];
+  groups: PageLook["groups"];
   onPick: (selector: string) => void;
   disabled?: boolean;
   selected?: string;

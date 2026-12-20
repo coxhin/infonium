@@ -113,7 +113,7 @@ def test_explicit_rule_is_never_replaced_by_a_guess() -> None:
 
 def test_dynamic_snapshot_is_extracted_apart(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
-        pageview, "dynamic_page", lambda address, browser: (BLOG, article("new", "New"))
+        pageview, "dynamic_page", lambda address, browser, given_up: (BLOG, article("new", "New"))
     )
     preview = program.preview_page(
         BLOG, PageRule(item="article", dynamic=True), browser=Path("chrome")

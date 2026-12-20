@@ -2538,6 +2538,16 @@
               }
             ],
             "title": "Group"
+          },
+          "page": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PageRule"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -2581,6 +2591,184 @@
           "placed"
         ],
         "title": "PageBlocks",
+        "type": "object"
+      },
+      "PageChoice": {
+        "properties": {
+          "address": {
+            "title": "Address",
+            "type": "string"
+          },
+          "selector": {
+            "title": "Selector",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "address",
+          "selector"
+        ],
+        "title": "PageChoice",
+        "type": "object"
+      },
+      "PageEntry": {
+        "properties": {
+          "address": {
+            "title": "Address",
+            "type": "string"
+          },
+          "published": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Published"
+          },
+          "summary": {
+            "title": "Summary",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "address",
+          "published",
+          "summary"
+        ],
+        "title": "PageEntry",
+        "type": "object"
+      },
+      "PageGroup": {
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/PageChoice"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "label",
+          "items",
+          "count"
+        ],
+        "title": "PageGroup",
+        "type": "object"
+      },
+      "PageLook": {
+        "properties": {
+          "address": {
+            "title": "Address",
+            "type": "string"
+          },
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "entries": {
+            "items": {
+              "$ref": "#/components/schemas/PageEntry"
+            },
+            "title": "Entries",
+            "type": "array"
+          },
+          "groups": {
+            "items": {
+              "$ref": "#/components/schemas/PageGroup"
+            },
+            "title": "Groups",
+            "type": "array"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "rule": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PageRule"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "subscribed": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Subscribed"
+          }
+        },
+        "required": [
+          "address",
+          "name",
+          "rule",
+          "entries",
+          "count",
+          "groups",
+          "subscribed"
+        ],
+        "title": "PageLook",
+        "type": "object"
+      },
+      "PageLookAsked": {
+        "properties": {
+          "address": {
+            "description": "A web address, with or without its scheme, an address written for a feed (feed:), or a route of RSSHub (rsshub://)",
+            "maxLength": 2000,
+            "minLength": 1,
+            "title": "Address",
+            "type": "string"
+          },
+          "dynamic": {
+            "default": false,
+            "title": "Dynamic",
+            "type": "boolean"
+          },
+          "rule": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PageRule"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "address"
+        ],
+        "title": "PageLookAsked",
         "type": "object"
       },
       "PagePlace": {
@@ -2649,6 +2837,50 @@
           "height"
         ],
         "title": "PagePlace",
+        "type": "object"
+      },
+      "PageRule": {
+        "additionalProperties": false,
+        "properties": {
+          "date": {
+            "default": "",
+            "maxLength": 256,
+            "title": "Date",
+            "type": "string"
+          },
+          "dynamic": {
+            "default": false,
+            "title": "Dynamic",
+            "type": "boolean"
+          },
+          "item": {
+            "maxLength": 256,
+            "title": "Item",
+            "type": "string"
+          },
+          "link": {
+            "default": "",
+            "maxLength": 256,
+            "title": "Link",
+            "type": "string"
+          },
+          "summary": {
+            "default": "",
+            "maxLength": 256,
+            "title": "Summary",
+            "type": "string"
+          },
+          "title": {
+            "default": "",
+            "maxLength": 256,
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "item"
+        ],
+        "title": "PageRule",
         "type": "object"
       },
       "Paragraph": {
@@ -3936,6 +4168,16 @@
             ],
             "title": "Folder"
           },
+          "page": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PageRule"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "way": {
             "$ref": "#/components/schemas/Way",
             "default": "reads"
@@ -3979,6 +4221,16 @@
           "id": {
             "title": "Id",
             "type": "string"
+          },
+          "page": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PageRule"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "poll": {
             "discriminator": {
@@ -9024,6 +9276,64 @@
         "summary": "Look At Following"
       }
     },
+    "/api/look/page": {
+      "post": {
+        "operationId": "look_at_page_api_look_page_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PageLookAsked"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PageLook"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountRefusal"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Look At Page"
+      }
+    },
     "/api/marked/{mark}": {
       "get": {
         "operationId": "list_marked_api_marked__mark__get",
@@ -10265,6 +10575,95 @@
           }
         },
         "summary": "Choose Follows"
+      }
+    },
+    "/api/subscriptions/{subscription_id}/page": {
+      "put": {
+        "operationId": "choose_page_rule_api_subscriptions__subscription_id__page_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "subscription_id",
+            "required": true,
+            "schema": {
+              "title": "Subscription Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PageRule"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SubscriptionView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountRefusal"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Choose Page Rule"
       }
     },
     "/api/subscriptions/{subscription_id}/paused": {

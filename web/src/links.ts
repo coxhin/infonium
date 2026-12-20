@@ -7,6 +7,23 @@ import type { Selection } from "./sidebarselection";
 // in lowercase hexadecimal, which no word of an address is: an item's and a subscription's are 64
 // digits long, a note's and a folder's 32, and any length is read.
 
+// What an address entered is read as, where it names no scheme, as the service reads it.
+const WEB_SCHEMES = ["http:", "https:"];
+const ASSUMED_SCHEME = "https://";
+const NAMED_SCHEME = /^[a-z][a-z0-9+.-]*:/i;
+
+// The web address an address entered reads as, where it is one: one without a scheme is read
+// over HTTPS, as the service reads it.
+export function webAddress(entered: string): string | null {
+  const named = NAMED_SCHEME.test(entered) ? entered : `${ASSUMED_SCHEME}${entered}`;
+  try {
+    const parsed = new URL(named);
+    return WEB_SCHEMES.includes(parsed.protocol) && parsed.hostname !== "" ? named : null;
+  } catch {
+    return null;
+  }
+}
+
 // The spaces, each of which fills the window right of the sidebar.
 export type Space = "read" | "notes" | "subscriptions";
 export const SPACES: readonly Space[] = ["read", "notes", "subscriptions"];

@@ -3,6 +3,7 @@ import { seeSubscription, type Subscription } from "./client";
 import { ListViewSwitch } from "./flashview";
 import { subscriptionLink } from "./links";
 import { MenuItem, Popup, useToggled } from "./menu";
+import { pageReason } from "./pagefeed";
 import { usePress, type Press } from "./pressing";
 import type { ListView } from "./remembered";
 import { CHECK_NOW, CHECKING, Refusal } from "./subscriptioncontrols";
@@ -162,7 +163,7 @@ function CheckLine({ subscription, now }: { subscription: Subscription; now: Dat
   const due = <Moment at={poll.due} told={toldAhead(poll.due, now, say)} />;
   return (
     <p className="poll-line failed">
-      {say(LAST_FAILED)(at, poll.reason, poll.failures)}
+      {say(LAST_FAILED)(at, pageReason(poll.reason, say), poll.failures)}
       {say(NEXT_RETRY)(due)} {managed}
     </p>
   );

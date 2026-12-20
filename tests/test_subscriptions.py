@@ -1034,6 +1034,9 @@ def test_a_poll_of_a_removed_subscription_keeps_nothing_in_one_subscribed_anew(
 # below holds the table to the service's routes.
 SUBSCRIPTION_OPERATIONS: dict[str, Callable[[App, str], httpx2.Response]] = {
     "reading it": lambda app, found: app.client.get(subscription_path(found)),
+    "changing the page rule": lambda app, found: app.client.put(
+        f"{subscription_path(found)}/page", json={"item": "article"}
+    ),
     "setting how it follows": lambda app, found: app.client.put(
         f"{subscription_path(found)}/follows", json={"follows": "paused"}
     ),
@@ -1173,7 +1176,7 @@ class ClockOfTheTestFailed(Exception):
 
 
 def stopped_answers(app: App, owner: str, feed: str, kept: str) -> dict[str, httpx2.Response]:
-    # The twelve operations on subscriptions as the owner given asks them, those on an id both
+    # The operations on subscriptions as the owner given asks them, those on an id both
     # of the subscription kept and of none.
     with as_owner(owner):
         answers: dict[str, httpx2.Response] = {
@@ -1211,7 +1214,11 @@ def test_a_schedule_that_stopped_on_a_fault_is_told_by_every_operation_on_subscr
         if operation == "polling it by hand":
             polled(app, kept, at)
     for operation, response in before.items():
-        expected = HTTPStatus.NO_CONTENT if operation == "unsubscribing" else HTTPStatus.OK
+        # The test feed is RSS. Only a page subscription can accept a page rule.
+        expected = {
+            "unsubscribing": HTTPStatus.NO_CONTENT,
+            "changing the page rule": HTTPStatus.BAD_REQUEST,
+        }.get(operation, HTTPStatus.OK)
         assert response.status_code == expected, (
             f"S18: before the schedule stopped, {operation} was answered "
             f"{response.status_code}: {response.text[:200]}"
@@ -1232,9 +1239,9 @@ def test_a_schedule_that_stopped_on_a_fault_is_told_by_every_operation_on_subscr
     details: set[str] = set()
     for owner in (LOCAL_OWNER, new_owner()):
         after = stopped_answers(app, owner, later_feed, kept)
-        # The list and subscribing, and the ten operations on one subscription, each asked of
+        # The list and subscribing, and the operations on one subscription, each asked of
         # the subscription kept and of none.
-        assert len(after) == 22, "the operations judged are not the twelve on subscriptions"
+        assert len(after) == 2 + 2 * len(SUBSCRIPTION_OPERATIONS)
         for operation, response in after.items():
             assert response.status_code == HTTPStatus.SERVICE_UNAVAILABLE, (
                 f"S18: once the schedule stopped on a fault, {operation} was answered "

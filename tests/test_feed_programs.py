@@ -269,6 +269,28 @@ def test_apart_a_poll_or_a_discovery_ends_as_in_the_services_process(
     )
 
 
+def test_page_checks_in_the_fetcher_judge_each_redirect(server: ScriptedServer) -> None:
+    address = f"http://listing.test:{PORT}/"
+    server.scripts["/"] = moved("/news")
+    server.scripts["/news"] = sent(
+        b'<main><article><a href="one">First</a></article>'
+        b'<article><a href="two">Second</a></article></main>',
+        "text/html",
+    )
+    preview = program.preview_page(address)
+    assert preview.rule and preview.feed
+    assert [item.address for item in preview.feed.postings] == [address + "one", address + "two"]
+    assert_left_nothing("page preview")
+    with scripted_server(0) as private:
+        server.scripts["/news"] = moved(private.address("/private"))
+        refused_apart(
+            lambda: program.preview_page(address, preview.rule, preview=False),
+            "saved page rule redirected off the public internet",
+        )
+        assert server.heard == ["/", "/news", "/", "/news"]
+        assert private.heard == []
+
+
 # Answers that give no feed, each scripted on the server at /feed.xml.
 GARBAGE = random.Random(9146).randbytes(64 * 1024)
 REFUSED_ANSWERS: dict[str, Callable[[ScriptedServer], None]] = {

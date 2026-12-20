@@ -20,6 +20,9 @@ Connect = Callable[[str, int, float], socket.socket]
 
 def loopback_sites_judged(judged: Connect) -> Connect:
     def connection(host: str, port: int, limit: float) -> socket.socket:
+        # Page subscriptions also reject literal local addresses before fetching.
+        if host == "listing.test" and port == PORT:
+            return socket.create_connection((HOST, port), limit)
         if host == HOST and port in SITE_PORTS:
             return socket.create_connection((host, port), limit)
         return judged(host, port, limit)

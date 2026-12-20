@@ -787,6 +787,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/look/page": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Look At Page */
+        post: operations["look_at_page_api_look_page_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/marked/{mark}": {
         parameters: {
             query?: never;
@@ -1010,6 +1027,23 @@ export interface paths {
         get?: never;
         /** Choose Follows */
         put: operations["choose_follows_api_subscriptions__subscription_id__follows_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/subscriptions/{subscription_id}/page": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Choose Page Rule */
+        put: operations["choose_page_rule_api_subscriptions__subscription_id__page_put"];
         post?: never;
         delete?: never;
         options?: never;
@@ -2111,6 +2145,7 @@ export interface components {
             address: string;
             /** Group */
             group?: string | null;
+            page?: components["schemas"]["PageRule"] | null;
         };
         /** PageBlocks */
         PageBlocks: {
@@ -2134,6 +2169,65 @@ export interface components {
              * @description The numbers of the blocks that the page shows in elements of their own: for a block that is not a table, the element that carries the block attribute; for a table, every cell of its text that says something, each in an element that carries the cell attribute. A block not listed has no element of its own in the page; a figure never has, since the words that describe a picture are not shown in a page.
              */
             placed: number[];
+        };
+        /** PageChoice */
+        PageChoice: {
+            /** Address */
+            address: string;
+            /** Selector */
+            selector: string;
+            /** Title */
+            title: string;
+        };
+        /** PageEntry */
+        PageEntry: {
+            /** Address */
+            address: string;
+            /** Published */
+            published: string | null;
+            /** Summary */
+            summary: string;
+            /** Title */
+            title: string;
+        };
+        /** PageGroup */
+        PageGroup: {
+            /** Count */
+            count: number;
+            /** Items */
+            items: components["schemas"]["PageChoice"][];
+            /** Label */
+            label: string;
+        };
+        /** PageLook */
+        PageLook: {
+            /** Address */
+            address: string;
+            /** Count */
+            count: number;
+            /** Entries */
+            entries: components["schemas"]["PageEntry"][];
+            /** Groups */
+            groups: components["schemas"]["PageGroup"][];
+            /** Name */
+            name: string;
+            rule: components["schemas"]["PageRule"] | null;
+            /** Subscribed */
+            subscribed: string | null;
+        };
+        /** PageLookAsked */
+        PageLookAsked: {
+            /**
+             * Address
+             * @description A web address, with or without its scheme, an address written for a feed (feed:), or a route of RSSHub (rsshub://)
+             */
+            address: string;
+            /**
+             * Dynamic
+             * @default false
+             */
+            dynamic: boolean;
+            rule?: components["schemas"]["PageRule"] | null;
         };
         /** PagePlace */
         PagePlace: {
@@ -2177,6 +2271,36 @@ export interface components {
              * @description A distance across or down a page, as a part of its size.
              */
             width: number;
+        };
+        /** PageRule */
+        PageRule: {
+            /**
+             * Date
+             * @default
+             */
+            date: string;
+            /**
+             * Dynamic
+             * @default false
+             */
+            dynamic: boolean;
+            /** Item */
+            item: string;
+            /**
+             * Link
+             * @default
+             */
+            link: string;
+            /**
+             * Summary
+             * @default
+             */
+            summary: string;
+            /**
+             * Title
+             * @default
+             */
+            title: string;
         };
         /** Paragraph */
         Paragraph: {
@@ -2657,6 +2781,7 @@ export interface components {
             admit: number;
             /** Folder */
             folder?: string | null;
+            page?: components["schemas"]["PageRule"] | null;
             /** @default reads */
             way: components["schemas"]["Way"];
         };
@@ -2676,6 +2801,7 @@ export interface components {
             follows: components["schemas"]["Follows"];
             /** Id */
             id: string;
+            page?: components["schemas"]["PageRule"] | null;
             /** Poll */
             poll: components["schemas"]["PollUnderway"] | components["schemas"]["PollSettled"] | components["schemas"]["PollFailed"];
             /** Postings */
@@ -6261,6 +6387,57 @@ export interface operations {
             };
         };
     };
+    look_at_page_api_look_page_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PageLookAsked"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PageLook"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Failure"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountRefusal"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_marked_api_marked__mark__get: {
         parameters: {
             query?: never;
@@ -7286,6 +7463,77 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SubscriptionView"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountRefusal"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Failure"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Failure"];
+                };
+            };
+        };
+    };
+    choose_page_rule_api_subscriptions__subscription_id__page_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                subscription_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PageRule"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SubscriptionView"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Failure"];
                 };
             };
             /** @description Unauthorized */

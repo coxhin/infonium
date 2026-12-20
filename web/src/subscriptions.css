@@ -1,5 +1,21 @@
 /* Subscribing to an address, and one subscription selected in the reading space: its head, how its
    checks stand, and its postings, whose rows are laid out as an item of the list of items is. */
+.subscribe-options {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.875rem;
+}
+
+.page-missing {
+  color: var(--ink-2);
+  font-size: var(--fs-s);
+  overflow-wrap: anywhere;
+}
+
+.page-missing summary {
+  cursor: pointer;
+}
+
 .subscribe .status:empty {
   margin: 0;
 }

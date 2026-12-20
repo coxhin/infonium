@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from "react";
-import { exportOpml, importOpmlFeed, Refused, requestReason } from "./client";
+import { exportOpml, importOpmlFeed, Refused, requestReason, type PageRule } from "./client";
 import { useWords, type Say } from "./words";
 
-type Entry = { address: string; folder: string | null; title: string };
+type Entry = { address: string; folder: string | null; title: string; rule: string | null };
 const LIMIT = 8 * 1024 * 1024;
 
 // DOMParser takes a string. Read the XML declaration while the bytes still carry
@@ -77,13 +77,33 @@ function entries(xml: string, say: Say): Entry[] {
     const title = node.getAttribute("text")?.trim() || node.getAttribute("title")?.trim() || "";
     const address = node.getAttribute("xmlUrl");
     if (address !== null || /^(rss|atom)$/i.test(node.getAttribute("type") ?? "")) {
-      found.push({ address: address?.trim() ?? "", title, folder });
+      found.push({
+        address: address?.trim() ?? "",
+        title,
+        folder,
+        rule: node.getAttribute("infoniumPage"),
+      });
       descend(node, folder);
     } else {
       descend(node, folder ?? (title || null));
     }
   }
   return found;
+}
+
+// Decode each rule when its turn comes so that a malformed one fails only its own entry.
+// The service validates every selector and address just as it does on a new subscription.
+function pageRule(value: string | null, say: Say): PageRule | undefined {
+  if (value === null) return undefined;
+  try {
+    const rule: unknown = JSON.parse(value);
+    if (rule && typeof rule === "object" && "item" in rule && typeof rule.item === "string") {
+      return rule as PageRule;
+    }
+  } catch {
+    // Give the same reason for malformed JSON and a missing article selector.
+  }
+  throw new Error(say({ zh: "网页订阅规则无效。", en: "Invalid page subscription rule." }));
 }
 
 function download(blob: Blob) {
@@ -149,7 +169,7 @@ export function Opml({ changed }: { changed: () => void }) {
         try {
           if (!feed.address) throw new Error(say({ zh: "缺少订阅地址", en: "Missing feed address" }));
           attempted = true;
-          if (await importOpmlFeed(feed.address, feed.folder)) added++;
+          if (await importOpmlFeed(feed.address, feed.folder, pageRule(feed.rule, say))) added++;
           else existing++;
         } catch (error) {
           if (error instanceof Refused && error.status === 401) throw error;

@@ -11,7 +11,7 @@ infonium is a self-hosted app for keeping up with web articles, PDFs, podcasts a
 
 You follow more than you can read: papers, blogs, news, podcasts and talks, much of it in another language. infonium runs on a machine of yours, and you read through it in a browser, on a computer or a phone. Its interface is in Chinese or English, chosen on the settings page.
 
-1. Your subscriptions to blogs, news sites, podcasts and YouTube channels bring new posts into the library by themselves, and the sidebar counts what is new. Anything else you paste as a link or upload as a file.
+1. Your subscriptions to blogs, news sites, podcasts and YouTube channels bring new posts into the library by themselves, and the sidebar counts what is new. If a site has no feed, [preview its list of articles](docs/reference.md#page-subscriptions) and subscribe to the page. Anything else you paste as a link or upload as a file.
 2. You open a new source and choose a digest style: 快讯 or Flash (one to three sentences) to decide whether it deserves your time, 论文精读 or Paper close reading (problem, method, results, limits) for a paper, 章节速览 or Sections at a glance (section by section) for a long talk, or instructions of your own.
 3. You check a statement by clicking its citation, which opens the cited sentence in the article, the lines on the PDF page, or the moment in the recording.
 4. You read closely in your language: an article is translated in its own layout, a PDF on its own pages, a recording line by line as it plays, with the original beside it if you want.
@@ -39,7 +39,7 @@ The language model receives the text of each source it digests, translates or an
 
 The speech recogniser (Whisper large-v3) and the embedding engine (Granite Embedding 97M) start in Docker from [`engines/speech`](engines/speech/README.md) and [`engines/embedding`](engines/embedding/README.md). Both are reached through an OpenAI-compatible API, so a hosted service can stand in for either. Without the embedding engine, the library is searched by words alone. The speaker engine (NVIDIA's Nemotron-3-Diarization) is installed into [`engines/speakers`](engines/speakers/README.md) with two commands; without it, a transcript does not say who speaks.
 
-Some sources need one more program: [MinerU](https://github.com/opendatalab/MinerU) 3.4.2, that version exactly, for PDFs; FFmpeg for recordings; Google Chrome for pages that scripts build; and [RSSHub](engines/rsshub/README.md), in Docker, for sites without a feed. [docs/reference.md](docs/reference.md#programs-it-needs) says how to install each one and how infonium finds it.
+PDFs need [MinerU](https://github.com/opendatalab/MinerU) 3.4.2, that version exactly. Recordings need FFmpeg, pages that scripts build need Google Chrome, and `rsshub://` routes need [RSSHub](engines/rsshub/README.md) in Docker. A subscription to a static web page needs none of these. [docs/reference.md](docs/reference.md#programs-it-needs) says how to install each one and how infonium finds it.
 
 ## Quick start
 

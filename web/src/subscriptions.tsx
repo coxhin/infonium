@@ -1,5 +1,7 @@
 import { useId, useState, type FormEvent } from "react";
-import { subscribe, type Subscription } from "./client";
+import { Refused, requestReason, subscribe, type PageRule, type Subscription } from "./client";
+import { subscriptionLink, webAddress } from "./links";
+import { PageFeed, pageReason } from "./pagefeed";
 import { usePress } from "./pressing";
 import { useWords, type Say, type Words } from "./words";
 import "./heard.css";
@@ -33,8 +35,8 @@ const FINDING: Words = {
   en: "Finding and reading the feed. This may take half a minute…",
 };
 const WHAT_FOR: Words = {
-  zh: "订阅一个博客、新闻网站、播客或 YouTube 频道后，infonium 会定时检查它，把新的文章和节目读进文库。没有订阅源的网站，可以通过 RSSHub 的路由订阅。",
-  en: "Subscribe to a blog, a news site, a podcast or a YouTube channel, and infonium checks it regularly and reads its new articles and episodes into the library. A site without a feed can be subscribed to through a route of RSSHub.",
+  zh: "订阅一个博客、新闻网站、播客或 YouTube 频道后，infonium 会定时检查它，把新的文章和节目读进文库。没有订阅源的网站也可以从网页选择文章。",
+  en: "Subscribe to a blog, a news site, a podcast or a YouTube channel, and infonium checks it regularly and reads its new articles and episodes into the library. For sites without feeds, you can choose articles from the page.",
 };
 
 // A word on how a subscription stands, where a reader must know it.
@@ -68,73 +70,148 @@ export function SubscribeForm({
   const [address, setAddress] = kept ?? own;
   const [admitted, setAdmitted] = useState(ADMITTED_AT_FIRST);
   const { press, ask } = usePress();
+  const [page, setPage] = useState(false);
+  const [missing, setMissing] = useState("");
+  const [refusedAt, setRefusedAt] = useState("");
   const fieldId = useId();
   const hintId = useId();
   const asking = press.state === "asking";
 
-  function submit(event: FormEvent) {
-    event.preventDefault();
+  const web = webAddress(address.trim()) !== null;
+
+  function follow(rule?: PageRule) {
+    setRefusedAt(address);
     ask(
-      () => subscribe(address, admitted),
+      async () => {
+        try {
+          return await subscribe(address, admitted, "reads", null, rule);
+        } catch (error) {
+          if (web && !rule && error instanceof Refused && error.status === 400) {
+            setMissing(requestReason(error));
+            setPage(true);
+            return null;
+          }
+          throw error;
+        }
+      },
       (subscription) => {
+        if (!subscription) return;
         setAddress("");
+        setPage(false);
         onSubscribed(subscription);
       },
     );
   }
 
+  function submit(event: FormEvent) {
+    event.preventDefault();
+    if (!asking && !page) follow();
+  }
+
   return (
-    <form className="subscribe" onSubmit={submit}>
-      <label className="heard" htmlFor={fieldId}>
-        {say(ADDRESS)}
-      </label>
-      <div className="subscribe-row">
-        <input
-          id={fieldId}
-          type="text"
-          inputMode="url"
-          autoComplete="off"
-          spellCheck={false}
-          required
-          autoFocus
-          readOnly={asking}
-          placeholder={say(PASTE_ADDRESS)}
-          aria-describedby={hintId}
-          value={address}
-          onChange={(event) => setAddress(event.target.value)}
+    <div className="subscribe-options">
+      <form className="subscribe" onSubmit={submit}>
+        <label className="heard" htmlFor={fieldId}>
+          {say(ADDRESS)}
+        </label>
+        <div className="subscribe-row">
+          <input
+            id={fieldId}
+            type="text"
+            inputMode="url"
+            autoComplete="off"
+            spellCheck={false}
+            required
+            autoFocus
+            readOnly={asking}
+            placeholder={say(PASTE_ADDRESS)}
+            aria-describedby={hintId}
+            value={address}
+            onChange={(event) => {
+              setAddress(event.target.value);
+              setPage(false);
+              setMissing("");
+              setRefusedAt("");
+            }}
+          />
+          {page ? (
+            <button
+              type="button"
+              disabled={asking}
+              onClick={() => {
+                setPage(false);
+                setMissing("");
+                setRefusedAt("");
+              }}
+            >
+              {say({ zh: "返回", en: "Back" })}
+            </button>
+          ) : (
+            <button className="primary" aria-disabled={asking}>
+              {say(asking ? SUBSCRIBING : SUBSCRIBE)}
+            </button>
+          )}
+        </div>
+        <p id={hintId} className="hint">
+          {say(TAKES)}
+        </p>
+        <label className="admitted">
+          {say(ADMITTED_BEFORE)}
+          <select
+            value={admitted}
+            disabled={asking}
+            onChange={(event) => setAdmitted(Number(event.target.value))}
+          >
+            {ADMITTED_CHOICES.map((count) => (
+              <option key={count} value={count}>
+                {count}
+              </option>
+            ))}
+          </select>
+          {say(ADMITTED_AFTER)(admitted)}
+        </label>
+        {/* Stays in the page while it says nothing, so that what it comes to say is read out. */}
+        <p className="status" role="status">
+          {asking && say(page ? SUBSCRIBING : FINDING)}
+        </p>
+        {web && !page && (
+          <button type="button" className="quiet" disabled={asking} onClick={() => setPage(true)}>
+            {say({ zh: "从网页选择文章", en: "Choose articles from the page" })}
+          </button>
+        )}
+      </form>
+      {page && missing && (
+        <details className="page-missing">
+          <summary>
+            {say({ zh: "未找到可用的订阅源，查看原因", en: "No feed found. Show details" })}
+          </summary>
+          <p>{missing}</p>
+        </details>
+      )}
+      {page && web && (
+        <PageFeed
+          key={address}
+          address={address}
+          busy={asking}
+          actions={(look, rule) => look.subscribed === null ? (
+            <div className="page-buttons">
+              <button type="button" className="primary" disabled={asking} onClick={() => follow(rule)}>
+                {say({ zh: "订阅这个网页", en: "Subscribe to this page" })}
+              </button>
+            </div>
+          ) : (
+            <a href={subscriptionLink(look.subscribed)}>
+              {say({ zh: "已订阅，打开订阅", en: "Already subscribed. Open feed" })}
+            </a>
+          )}
         />
-        <button className="primary" aria-disabled={asking}>
-          {say(asking ? SUBSCRIBING : SUBSCRIBE)}
-        </button>
-      </div>
-      <p id={hintId} className="hint">
-        {say(TAKES)}
-      </p>
-      <label className="admitted">
-        {say(ADMITTED_BEFORE)}
-        <select
-          value={admitted}
-          disabled={asking}
-          onChange={(event) => setAdmitted(Number(event.target.value))}
-        >
-          {ADMITTED_CHOICES.map((count) => (
-            <option key={count} value={count}>
-              {count}
-            </option>
-          ))}
-        </select>
-        {say(ADMITTED_AFTER)(admitted)}
-      </label>
-      {/* Stays in the page while it says nothing, so that what it comes to say is read out. */}
-      <p className="status" role="status">
-        {asking && say(FINDING)}
-      </p>
-      {press.state === "refused" && (
+      )}
+      {press.state === "refused" && refusedAt === address && (
         <p className="status failed" role="alert">
-          {press.reason}
+          {page ? pageReason(press.reason, say) : press.reason}
         </p>
       )}
-    </form>
+    </div>
   );
 }
 

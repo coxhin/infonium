@@ -169,7 +169,7 @@ from infonium.library_conversation import (
     library_shelf,
     library_turns,
 )
-from infonium.look import FollowingLook, Look, Looker
+from infonium.look import FollowingLook, Look, Looker, PageLook
 from infonium.marks import (
     InTrash,
     ItemInTrash,
@@ -223,6 +223,7 @@ from infonium.speakers.namer import AwaitedNames, Namer
 from infonium.speech import Recogniser
 from infonium.subscriptions.feed import ADDRESS_CHARACTERS, UnreadableFeed
 from infonium.subscriptions.opml import OpmlFeed, export_opml
+from infonium.subscriptions.page_feed import PageRule
 from infonium.subscriptions.poller import Poller, ScheduleStopped
 from infonium.subscriptions.program import discovered_apart, polled_apart
 from infonium.subscriptions.subscription import (
@@ -445,6 +446,7 @@ def poller() -> Poller:
         clock=partial(datetime.now, UTC),
         interval=timedelta(minutes=settings.poll_minutes),
         watch=timedelta(seconds=WATCH_SECONDS),
+        browser=settings.browser,
     )
 
 
@@ -844,6 +846,12 @@ class LookAsked(BaseModel):
     ]
 
 
+class PageLookAsked(LookAsked):
+    # With no rule, find a list of articles in the static or rendered page.
+    rule: PageRule | None = None
+    dynamic: StrictBool = False
+
+
 class PreferencesChange(BaseModel):
     # The preferences a change names, each to the value it gives, the others as they were; one
     # given as null is unchosen, and follows its default again. A preference it does not know
@@ -1069,6 +1077,7 @@ class SubscriptionView(BaseModel):
         ),
     ]
     poll: Poll
+    page: PageRule | None = Field(default=None, exclude_if=lambda rule: rule is None)
     postings: int
     unseen: int
     folder: str | None
@@ -1579,6 +1588,7 @@ def subscription_view(counted: CountedSubscription, placed: Placed) -> Subscript
         follows=subscription.follows,
         resumes=counted.resumes,
         poll=subscription.poll,
+        page=subscription.page,
         postings=counted.postings,
         unseen=counted.unseen,
         # A subscription removed since the placements were read has no placement either.
@@ -1718,6 +1728,16 @@ def look_at_following(
     # kept of it.
     response.headers[CACHING] = NOT_KEPT
     return looker().following(owner, asked.address, given_up)
+
+
+@app.post("/api/look/page", responses=NO_FEED)
+def look_at_page(
+    asked: PageLookAsked, owner: Owner, given_up: LookGivenUp, response: Response
+) -> PageLook:
+    response.headers[CACHING] = NOT_KEPT
+    return looker().page(
+        owner, asked.address, asked.rule, asked.dynamic, settings.browser, given_up
+    )
 
 
 @app.post("/api/items/upload", responses=NAMELESS)
@@ -2791,7 +2811,7 @@ def download_subscriptions(owner: Owner) -> OpmlResponse:
 @subscriptions.post("/api/subscriptions/opml", responses=NO_FEED)
 def import_subscription(entry: OpmlFeed, owner: Owner) -> bool:
     # True only for the request that added this feed.
-    return poller().import_feed(owner, entry.address, entry.group)
+    return poller().import_feed(owner, entry.address, entry.group, page=entry.page)
 
 
 @subscriptions.get("/api/subscriptions/{subscription_id}", responses=NOT_IN_LIBRARY)
@@ -2800,6 +2820,13 @@ def read_subscription(subscription_id: str, owner: Owner) -> SubscriptionView:
         counted = Subscriptions(transaction).counted(subscription_id)
         placed = Folders(transaction).placed()
     return subscription_view(counted, placed)
+
+
+@subscriptions.put("/api/subscriptions/{subscription_id}/page", responses=NO_FEED | NOT_IN_LIBRARY)
+def choose_page_rule(subscription_id: str, rule: PageRule, owner: Owner) -> SubscriptionView:
+    # Recheck the new rule before replacing the old one. The subscription and
+    # everything the reader has already read from it keep their identities.
+    return subscription_view(poller().change_page(owner, subscription_id, rule), placed_now(owner))
 
 
 @subscriptions.put("/api/subscriptions/{subscription_id}/follows", responses=NOT_IN_LIBRARY)

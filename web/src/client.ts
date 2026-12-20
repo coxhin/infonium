@@ -48,6 +48,8 @@ export type Note = Schemas["NoteView"];
 export type NoteDraft = Schemas["NoteDraft"];
 export type LinkedPassage = Schemas["LinkedPassage"];
 export type Subscription = Schemas["SubscriptionView"];
+export type PageLook = Schemas["PageLook"];
+export type PageRule = NonNullable<PageLook["rule"]>;
 export type Follows = Schemas["Follows"];
 export type Way = Schemas["Way"];
 export type Poll = Subscription["poll"];
@@ -388,6 +390,15 @@ export function lookAt(address: string, signal: AbortSignal): Promise<Look> {
 // site keeps one; for a recording, its list, show or channel. Given up as a look is.
 export function lookForFollowing(address: string, signal: AbortSignal): Promise<FollowingLook> {
   return settled(api.POST("/api/look/following", { body: { address }, signal }));
+}
+
+export function lookAtPage(
+  address: string,
+  rule: PageRule | null,
+  dynamic: boolean,
+  signal: AbortSignal,
+): Promise<PageLook> {
+  return settled(api.POST("/api/look/page", { body: { address, rule, dynamic }, signal }));
 }
 
 export function readDocument(itemId: string): Promise<ItemDocument> {
@@ -934,16 +945,30 @@ export function subscribe(
   admit: number,
   way: Way = "reads",
   folder: string | null = null,
+  page?: PageRule,
 ): Promise<Subscription> {
-  return settled(api.POST("/api/subscriptions", { body: { address, admit, way, folder } }));
+  return settled(api.POST("/api/subscriptions", { body: { address, admit, way, folder, page } }));
 }
 
 export function exportOpml(): Promise<Blob> {
   return settled(api.GET("/api/subscriptions/opml", { parseAs: "blob" }));
 }
 
-export function importOpmlFeed(address: string, group: string | null): Promise<boolean> {
-  return settled(api.POST("/api/subscriptions/opml", { body: { address, group } }));
+export function importOpmlFeed(
+  address: string,
+  group: string | null,
+  page?: PageRule,
+): Promise<boolean> {
+  return settled(api.POST("/api/subscriptions/opml", { body: { address, group, page } }));
+}
+
+export function changePageRule(subscriptionId: string, rule: PageRule): Promise<Subscription> {
+  return settled(
+    api.PUT("/api/subscriptions/{subscription_id}/page", {
+      params: { path: { subscription_id: subscriptionId } },
+      body: rule,
+    }),
+  );
 }
 
 export function readSubscription(subscriptionId: string): Promise<Subscription> {

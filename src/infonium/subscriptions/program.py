@@ -333,6 +333,8 @@ def preview_page(
     site = page_link(address, "")
     if not site:
         raise UnreadableFeed("give a public web address")
+    if rule is not None:
+        rule.check_selectors()
     rendered = None
     # The renderer runs under its own confinement before the parser applies its
     # lower memory ceiling. No page operation receives the RSSHub key.
@@ -341,7 +343,7 @@ def preview_page(
         if browser is None:
             raise UnreadableFeed("a browser is needed to read this page")
         with available(BROWSER_SLOTS, given_up):
-            site, rendered = pageview.dynamic_page(site, browser)
+            site, rendered = pageview.dynamic_page(site, browser, given_up)
     with available(PAGE_SLOTS, given_up):
         operation = Page(address=site, rule=rule, rendered=rendered, preview=preview)
         match answered_apart(operation, PAGE_ANSWER, None, given_up=given_up):

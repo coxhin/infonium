@@ -1,16 +1,18 @@
 import { useEffect, useId, useState, type ReactNode, type RefObject } from "react";
 import {
+  changePageRule,
   pollSubscription,
   type Folder,
   type ItemEntry,
   type Subscription,
   type Way,
 } from "./client";
-import { RETRY } from "./commonwords";
+import { CANCEL, RETRY, SAVING } from "./commonwords";
 import type { Placer } from "./folders";
 import { Interruption } from "./interruption";
 import { addressLink, readScopeAddress } from "./links";
 import { openingAt, type Opening } from "./menu";
+import { PageFeed, pageReason } from "./pagefeed";
 import { LayerBar, usePhoneLayers } from "./phone";
 import { PlaceMenu } from "./placemenu";
 import { PostingList } from "./postinglist";
@@ -148,9 +150,78 @@ function CheckStatus({ subscription, now }: { subscription: Subscription; now: D
         {counts}
       </p>
       {poll.kind === "failed" ? (
-        <p className="panel-poll failed">{say(WHY_FAILED)(poll.reason, poll.failures, due)}</p>
+        <p className="panel-poll failed">{say(WHY_FAILED)(pageReason(poll.reason, say), poll.failures, due)}</p>
       ) : (
         !paused && <p className="panel-poll">{say(NEXT_CHECK)(due)}</p>
+      )}
+    </>
+  );
+}
+
+// Saving an edited rule checks it once more. Keep the old list visible until
+// the server has accepted the replacement, including when that check fails.
+function PageSettings({
+  subscription,
+  onSaved,
+}: {
+  subscription: Subscription;
+  onSaved: (saved: Subscription) => void;
+}) {
+  const say = useWords();
+  const [editing, setEditing] = useState(false);
+  const { press, ask } = usePress();
+  if (!subscription.page) return null;
+  const saving = press.state === "asking";
+  return (
+    <>
+      <div className="panel-setting">
+        <span className="setting-name">{say({ zh: "网页订阅", en: "Page feed" })}</span>
+        <button
+          type="button"
+          aria-expanded={editing}
+          disabled={saving}
+          onClick={() => setEditing(!editing)}
+        >
+          {editing ? say(CANCEL) : say({ zh: "调整文章列表", en: "Edit article list" })}
+        </button>
+      </div>
+      {editing && (
+        <>
+          <PageFeed
+            address={subscription.address}
+            initial={subscription.page}
+            busy={saving}
+            actions={(_, rule) => (
+              <>
+                <p className="setting-hint">
+                  {say({
+                    zh: "保留原有条目。这次新找到的文章只列出，以后按更新方式处理。",
+                    en: "Existing items stay. New matches are only listed this time. Future checks use your update preference.",
+                  })}
+                </p>
+                <div className="page-buttons">
+                  <button
+                    type="button"
+                    className="primary"
+                    disabled={saving || subscription.poll.kind === "underway"}
+                    onClick={() => ask(
+                      () => changePageRule(subscription.id, rule),
+                      (saved) => {
+                        setEditing(false);
+                        onSaved(saved);
+                      },
+                    )}
+                  >
+                    {saving ? say(SAVING) : say({ zh: "保存规则", en: "Save rule" })}
+                  </button>
+                </div>
+              </>
+            )}
+          />
+          {press.state === "refused" && (
+            <p className="status failed" role="alert">{pageReason(press.reason, say)}</p>
+          )}
+        </>
       )}
     </>
   );
@@ -387,6 +458,15 @@ export function SubscriptionPanel({
             <Chevron />
           </button>
         </div>
+        <PageSettings
+          key={subscription.id}
+          subscription={subscription}
+          onSaved={(saved) => {
+            answered(saved);
+            state.readNow();
+            onChanged();
+          }}
+        />
       </div>
       <section className="panel-entries" aria-labelledby={entriesId}>
         <div className="entries-head">

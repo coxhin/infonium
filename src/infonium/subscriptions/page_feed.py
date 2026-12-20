@@ -6,7 +6,7 @@ from urllib.parse import parse_qsl, unquote
 
 from lxml import etree
 from lxml.cssselect import CSSSelector
-from pydantic import BaseModel, ConfigDict, StringConstraints, ValidationError
+from pydantic import BaseModel, ConfigDict, StrictBool, StringConstraints, ValidationError
 
 from infonium.announcement import ANNOUNCED_CHARACTERS
 from infonium.document import error_status
@@ -50,7 +50,13 @@ class PageRule(BaseModel):
     link: Selector = ""
     date: Selector = ""
     summary: Selector = ""
-    dynamic: bool = False
+    dynamic: StrictBool = False
+
+    def check_selectors(self) -> None:
+        check_selector(self.item)
+        for value in (self.title, self.link, self.date, self.summary):
+            if value and value != ":scope":
+                check_selector(value)
 
 
 class PagePreview(BaseModel):
@@ -61,7 +67,11 @@ class PagePreview(BaseModel):
 
 def check_selector(written: str) -> None:
     parts = re.split(r"\s*>\s*|\s+", written)
-    if len(parts) > 8 or not all(part and PART.fullmatch(part) for part in parts):
+    if (
+        not written.isascii()
+        or len(parts) > 8
+        or not all(part and PART.fullmatch(part) for part in parts)
+    ):
         raise UnreadableFeed(SELECTOR_ERROR)
 
 
@@ -86,8 +96,7 @@ def legacy_page(feed: str) -> tuple[str, PageRule] | None:
         fields[FIELDS[key]] = value
     try:
         rule = PageRule.model_validate(fields)
-        for value in fields.values():
-            check_selector(value)
+        rule.check_selectors()
     except (ValidationError, UnreadableFeed):
         return None
     return address, rule

@@ -287,7 +287,7 @@ class Subscription(BaseModel):
     follows: Follows
     poll: Poll
     validators: Validators
-    page: PageRule | None = None
+    page: PageRule | None = Field(default=None, exclude_if=lambda rule: rule is None)
 
     @model_validator(mode="after")
     def read_old_page(self) -> Self:

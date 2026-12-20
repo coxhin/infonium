@@ -1,0 +1,114 @@
+/* A list preview fits both the add dialog and the narrower subscription settings. */
+.page-feed {
+  flex: none;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.75rem;
+  min-width: 0;
+  padding-top: 0.875rem;
+  border-top: 1px solid var(--line);
+  font-size: var(--fs-s);
+  line-height: 1.5;
+  color: var(--ink-2);
+  overflow-wrap: anywhere;
+}
+
+.page-feed p,
+.page-feed .status {
+  margin: 0;
+}
+
+.page-offer {
+  justify-self: start;
+  align-self: flex-start;
+}
+
+.page-tools,
+.page-buttons,
+.page-render,
+.page-count {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.375rem;
+}
+
+.page-tools strong,
+.page-count strong {
+  margin-right: auto;
+  color: var(--ink);
+}
+
+.page-tools button[aria-expanded="true"] {
+  border-color: var(--accent);
+  color: var(--accent-ink);
+}
+
+.page-buttons {
+  justify-content: flex-end;
+}
+
+.page-render {
+  cursor: pointer;
+}
+
+.page-render input {
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+.page-fields {
+  display: grid;
+  gap: 0.5rem;
+}
+
+.page-fields label {
+  display: grid;
+  grid-template-columns: 4rem minmax(0, 1fr);
+  gap: 0.375rem;
+  align-items: center;
+}
+
+.page-fields input {
+  min-width: 0;
+  font-family: var(--font-mono);
+}
+
+.page-sample {
+  padding: 0.75rem 0.875rem;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-radius: var(--r-pop);
+}
+
+.page-sample ol {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.page-sample li {
+  border-top: 1px solid var(--line);
+  padding-top: 0.5rem;
+  margin-top: 0.5rem;
+}
+
+.page-sample a {
+  color: var(--ink);
+  text-underline-offset: 0.15em;
+}
+
+.page-sample time {
+  margin-left: 0.5rem;
+  color: var(--ink-3);
+  white-space: nowrap;
+}
+
+.page-sample li p {
+  display: -webkit-box;
+  margin-top: 0.125rem;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+}

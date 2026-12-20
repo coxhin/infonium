@@ -28,6 +28,7 @@ import {
   type ItemEntry,
   type LatestEntry,
   type Look,
+  type PageRule,
   type Subscription,
   type Way,
 } from "./client";
@@ -35,10 +36,11 @@ import { CANCEL, RETRY } from "./commonwords";
 import { isBeingRead } from "./entry";
 import { FolderGone } from "./folders";
 import { Interruption } from "./interruption";
-import { addressLink, itemLink, readScopeAddress } from "./links";
+import { addressLink, itemLink, readScopeAddress, webAddress } from "./links";
 import { useWatched } from "./loading";
 import { ArticlePreview, FilePreview, FollowablePreview, SiteFollowing } from "./lookcards";
 import { tabbedInDialog } from "./menu";
+import { PageFeed, pageReason } from "./pagefeed";
 import { fetchRenderer } from "./pages";
 import { Sign } from "./signs";
 import { landAfterAdding } from "./spacelanding";
@@ -129,10 +131,6 @@ const LOOK_AFTER_TYPING_MS = 700;
 const NONE_ADMITTED = 0;
 // What the service answers a subscription into a folder that is no longer there.
 const NOT_FOUND = 404;
-// What an address entered is read as, where it names no scheme, as the service reads it.
-const WEB_SCHEMES = ["http:", "https:"];
-const ASSUMED_SCHEME = "https://";
-const NAMED_SCHEME = /^[a-z][a-z0-9+.-]*:/i;
 // What a drag carries: files, or an address dragged from a page or another tab.
 const FILES = "Files";
 const ADDRESS_LIST = "text/uri-list";
@@ -219,18 +217,6 @@ function droppedAddress(event: DragEvent): string {
     .split(/\r?\n/)
     .find((line) => line.trim() !== "" && !line.startsWith("#"));
   return (listed ?? event.dataTransfer.getData(PLAIN_TEXT)).trim();
-}
-
-// The web address an address entered reads as, where it is one: one without a scheme is read
-// over HTTPS, as the service reads it.
-function webAddress(entered: string): string | null {
-  const named = NAMED_SCHEME.test(entered) ? entered : `${ASSUMED_SCHEME}${entered}`;
-  try {
-    const parsed = new URL(named);
-    return WEB_SCHEMES.includes(parsed.protocol) && parsed.hostname !== "" ? named : null;
-  } catch {
-    return null;
-  }
 }
 
 function isLongFile(file: File): boolean {
@@ -673,7 +659,7 @@ export function AddPanel({
   // Subscribes to the feed found, in the folder and the way chosen as it was pressed, all in one
   // request, which the service carries out whatever the panel does meanwhile; the window lands on
   // the subscription unless the panel was left. A folder gone meanwhile is said by its name.
-  async function follow(followable: FollowableLook) {
+  async function follow(address: string, page?: PageRule) {
     const mine = round.current;
     const chosen = { folder, way };
     const folderName =
@@ -685,10 +671,11 @@ export function AddPanel({
     let made: Subscription;
     try {
       made = await subscribe(
-        followable.address,
+        address,
         chosen.way === DEFAULT_WAY ? ADMITTED_AT_FIRST : NONE_ADMITTED,
         chosen.way,
         chosen.folder?.id ?? null,
+        page,
       );
     } catch (error) {
       if (mine === round.current) {
@@ -696,7 +683,7 @@ export function AddPanel({
           chosen.folder !== null && error instanceof Refused && error.status === NOT_FOUND
             ? new FolderGone(folderName).message
             : requestReason(error);
-        setAdding({ state: "failed", offer: FOLLOW, reason });
+        setAdding({ state: "failed", offer: FOLLOW, reason: page ? pageReason(reason, say) : reason });
       }
       return;
     }
@@ -817,7 +804,7 @@ export function AddPanel({
   function followPress(followable: FollowableLook, primary: boolean): ReactNode {
     const held = followable.subscribed;
     if (held === null || taken.has(FOLLOW)) {
-      return offerPress(FOLLOW, SUBSCRIBE, () => void follow(followable), primary);
+      return offerPress(FOLLOW, SUBSCRIBE, () => void follow(followable.address), primary);
     }
     const was: Taken = { kind: "subscription", subscriptionId: held };
     return <TakenMark taken={was} onOpen={() => openTaken(was)} />;
@@ -880,8 +867,46 @@ export function AddPanel({
     }
   }
 
-  // The feed found for the page looked at, under the page, or that it is looked for.
-  function siteFollowing(): ReactNode {
+  // Try a list only once ordinary discovery has finished. An address still being
+  // typed must never offer a subscription made from the preceding address.
+  function pageList(address: string): ReactNode {
+    if (looked.state === "none" || text.trim() !== looked.address) return null;
+    const takenAlready = taken.get(FOLLOW);
+    if (takenAlready) {
+      return <TakenMark taken={takenAlready} onOpen={() => openTaken(takenAlready)} />;
+    }
+    return (
+      <PageFeed
+        key={address}
+        address={address}
+        busy={busy}
+        suggest
+        actions={(preview, rule) => {
+          if (preview.subscribed !== null) {
+            const was = { kind: "subscription", subscriptionId: preview.subscribed } as const;
+            return <TakenMark taken={was} onOpen={() => openTaken(was)} />;
+          }
+          return (
+            <>
+              <FollowChoices
+                folders={browsing.placer.folders}
+                folder={folder}
+                way={way}
+                busy={busy}
+                onFolder={setFolder}
+                onWay={setWay}
+              />
+              <div className="page-buttons">
+                {offerPress(FOLLOW, SUBSCRIBE, () => void follow(preview.address, rule), true)}
+              </div>
+            </>
+          );
+        }}
+      />
+    );
+  }
+
+  function siteFollowing(page?: string | null): ReactNode {
     switch (seeking.state) {
       case "seeking":
         return <Waiting>{say(SEEKING)}</Waiting>;
@@ -893,7 +918,7 @@ export function AddPanel({
           />
         );
       default:
-        return null;
+        return page ? pageList(page) : null;
     }
   }
 
@@ -904,7 +929,7 @@ export function AddPanel({
           <>
             <ArticlePreview look={look} />
             <div className="add-actions">{pagePress(look.address, READ_THIS)}</div>
-            {siteFollowing()}
+            {siteFollowing(look.address)}
           </>
         );
       case "pdf":
@@ -960,7 +985,7 @@ export function AddPanel({
               </button>
               {look.address !== null && pagePress(look.address, READ_ANYWAY)}
             </div>
-            {siteFollowing()}
+            {siteFollowing(look.address)}
           </>
         );
     }
