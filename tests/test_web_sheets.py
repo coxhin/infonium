@@ -350,6 +350,27 @@ def keeps_the_keys_for_the_reader(page: Page, base: str, item: str) -> None:
     expect(edge).to_have_attribute("aria-expanded", "false")
     scrolls("Space", "once the mouse had left a tab chosen in the preview")
 
+    # Pin directly from a tab, then from the button Escape returned to after a menu.
+    page.set_viewport_size({"width": 1170, "height": 810})
+    preview()
+    chat.click()
+    edge.click()
+    expect(side).to_have_attribute("data-column", "unfolded")
+    page.wait_for_timeout(PREVIEW_MS)
+    scrolls("ArrowDown", "after pinning from the chat tab")
+    edge.click()
+
+    preview()
+    side.locator(".model-choice").click()
+    page.keyboard.press("Escape")
+    expect(page.get_by_role("menu")).to_have_count(0)
+    expect(edge).to_have_attribute("aria-expanded", "true")
+    edge.click()
+    expect(side).to_have_attribute("data-column", "unfolded")
+    page.wait_for_timeout(PREVIEW_MS)
+    scrolls("PageDown", "after pinning from the model choice")
+    edge.click()
+
     preview()
     question.fill("half a quest")
     question.press("End")
@@ -366,6 +387,17 @@ def keeps_the_keys_for_the_reader(page: Page, base: str, item: str) -> None:
     page.keyboard.press("Escape")
     expect(edge).to_be_focused()
     scrolls("PageDown", "from the edge, which Escape handed the keyboard to")
+
+    preview()
+    side.get_by_role("tab", name="笔记").click()
+    side.get_by_role("button", name="换一篇笔记来记").click()
+    page.get_by_role("menu").get_by_text(NOTE_TITLE, exact=True).click()
+    editor = side.locator(".note-text")
+    editor.click()
+    expect(editor).to_be_focused()
+    edge.click()
+    expect(side).to_have_attribute("data-column", "unfolded")
+    expect(editor).to_be_focused()
 
 
 @pytest.mark.chrome

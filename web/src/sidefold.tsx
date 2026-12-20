@@ -114,9 +114,12 @@ export function SideEdgeControl({ preview }: { preview: boolean }) {
       onMouseDown={(event) => event.preventDefault()}
       onKeyDown={({ key }) => SCROLL_KEYS.has(key) && keyboardToReader()}
       onClick={({ currentTarget }) => {
-        // The keyboard may stay on the edge, and in the tools as they are pinned.
-        const stays = folded ? currentTarget.parentElement : currentTarget;
-        if (!stays?.contains(document.activeElement)) {
+        // Keep an edit (including composition) alive when pinning. A tab or menu button
+        // left focused in the preview would take the reader's scrolling keys.
+        const active = document.activeElement;
+        const editing =
+          folded && active?.matches(":read-write") && currentTarget.parentElement?.contains(active);
+        if (active !== currentTarget && !editing) {
           keyboardToReader();
         }
         toggle();
