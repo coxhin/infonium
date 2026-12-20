@@ -108,6 +108,28 @@
   margin-left: auto;
 }
 
+/* Compare adds a fourth tab. Leave room for both the digest scope and the
+   model inside the column, clear of the button along its outer edge. */
+@media (width > 64rem) {
+  .side[data-comparison]:lang(en) .side-head {
+    gap: 0.25rem;
+    padding-inline: 0.625rem;
+  }
+
+  .side[data-comparison]:lang(en) .tabs {
+    font-size: var(--fs-s);
+  }
+
+  .side[data-comparison]:lang(en) .tabs > button {
+    padding-inline: 0.25rem;
+  }
+}
+
+.side[data-comparison] .side-head > .model-choice {
+  gap: 0.25rem;
+  padding-inline: 0.25rem;
+}
+
 /* Under a finger the tabs leave more room at the sides of their words, wider targets. */
 @media (pointer: coarse) {
   .side .tabs > button {
@@ -212,7 +234,7 @@
     position: absolute;
   }
 
-  /* The same three tabs travel from the centre of the foot into the open sheet. Only
+  /* The same tabs travel from the centre of the foot into the open sheet. Only
      their thumb moves when changing tools. Neither the article nor its tools scale. */
   .side[data-reader-tools][data-sheet] {
     --sheet-bar: var(--reader-tools-bar);
@@ -323,6 +345,29 @@
     height: 0.15625rem;
     background: var(--ink-3);
     border-radius: 50%;
+  }
+
+  .side[data-reader-tools][data-comparison] .tabs {
+    width: 13rem;
+  }
+
+  .side[data-reader-tools][data-comparison][data-sheet="collapsed"]:not([data-dragging]) .tabs {
+    --names-width: 12rem;
+  }
+
+  .side[data-reader-tools][data-comparison] .tabs:lang(en) {
+    font-size: var(--fs-s);
+  }
+
+  @media (max-width: 23rem) {
+    .side[data-reader-tools][data-comparison] .side-head:has(.digest-scope) {
+      padding-inline: 0.375rem;
+    }
+
+    .side[data-reader-tools][data-comparison] .side-head > .model-choice {
+      gap: 0.125rem;
+      padding-inline: 0.125rem;
+    }
   }
 
   .side[data-reader-tools] .citation:not(.asking) {

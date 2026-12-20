@@ -14,6 +14,7 @@ import { leadingRatioOf, type Setting } from "./fitting";
 import { acrossWidth, cqw } from "./flowlengths";
 import { edgesOf, type Flow } from "./flows";
 import type { Colours } from "./pagedrawing";
+import { Comparing } from "./pagecomparison";
 import { useSelectedBlock, type MarkState, type SelectionDrawing } from "./pagemarking";
 import { useWords, type Words } from "./words";
 
@@ -22,9 +23,11 @@ import { useWords, type Words } from "./words";
 
 // How long a press waits, in milliseconds, to be told from the first of a double press.
 const DOUBLE_PRESS = 250;
+const EXPAND: Words = { zh: "展开译文", en: "Show the full translation" };
+const COLLAPSE: Words = { zh: "收起译文", en: "Collapse the translation" };
 const REVEALING: Words = {
-  zh: "按下看这几段的原文",
-  en: "Press to see these paragraphs in the source",
+  zh: "查看这段的原文",
+  en: "Show this paragraph in the source",
 };
 
 // Whether a block's translation comes onto the pages in the drawing its areas are first drawn
@@ -33,6 +36,31 @@ const REVEALING: Words = {
 // once. Areas drawn as their page comes near, or as their view comes back, come in with their
 // page, as the page's own print does.
 export const Arriving = createContext<(blockNumber: number) => boolean>(() => false);
+
+// A drag that selects words ends in a click too, and a double press begins with one.
+function useSinglePress(act: () => void) {
+  const turning = useRef<number>(undefined);
+  useEffect(() => () => window.clearTimeout(turning.current), []);
+  return (event: MouseEvent<HTMLElement>) => {
+    event.stopPropagation();
+    const anchor = event.currentTarget;
+    window.clearTimeout(turning.current);
+    if (event.detail > 1) {
+      return;
+    }
+    turning.current = window.setTimeout(() => {
+      const selection = getSelection();
+      const selects =
+        selection !== null &&
+        !selection.isCollapsed &&
+        selection.containsNode(anchor, true) &&
+        selection.toString().trim() !== "";
+      if (!selects && anchor.isConnected && anchor.matches('[role="button"]')) {
+        act();
+      }
+    }, DOUBLE_PRESS);
+  };
+}
 
 // One area of a flow: it begins at its own left side and runs to the flow's right, after the
 // gap its room leaves above it and the shares of spare room the gap takes. Its text is set at
@@ -63,6 +91,9 @@ function TranslatedArea({
   marked: MarkState | undefined;
   drawing: SelectionDrawing;
 }) {
+  const say = useWords();
+  const { check, match } = useContext(Comparing);
+  const compared = match?.number === text.blockNumber;
   const selected = useSelectedBlock(drawing, text.blockNumber);
   const arrives = useContext(Arriving);
   const arriving = useComingIn(TRANSLATION_ARRIVING);
@@ -98,20 +129,37 @@ function TranslatedArea({
       data-mark={marked}
       style={style}
       data-block-translated={text.blockNumber}
+      data-piece={text.key}
       data-kind={text.kind}
+      data-compared={compared ? "" : undefined}
+      role={check ? "button" : undefined}
+      tabIndex={check ? 0 : undefined}
+      title={check ? say(REVEALING) : undefined}
+      aria-current={check && compared ? "true" : undefined}
+      aria-controls={check ? "side-panel-comparison" : undefined}
+      onKeyDown={
+        check
+          ? (event) => {
+              if (event.key === "Enter" || event.key === " ") {
+                event.stopPropagation();
+                event.preventDefault();
+                check({ number: text.blockNumber });
+              }
+            }
+          : undefined
+      }
       data-ragged={ragged ? "" : undefined}
       data-cited={cited ? "" : undefined}
     >
       {text.marker !== undefined && <span className="marker">{text.marker}</span>}
-      <MarkedText text={piece.text} marks={piece.marks} />
+      <span className="area-text"><MarkedText text={piece.text} marks={piece.marks} /></span>
     </div>
   );
 }
 
 // A flow of areas set as one run of text over the paper of its room. Pressing a cut flow or
-// focusing it shows its text whole; where the source is to be seen under the translation,
-// pressing it shows the source under all its areas until it is pressed again. Whether it is
-// open is its page's to keep, by its areas.
+// focusing it shows its text whole. The original of one paragraph can be
+// checked independently of the others, without disturbing the fitting.
 export function TranslatedFlow({
   flow,
   setting,
@@ -122,7 +170,6 @@ export function TranslatedFlow({
   shape,
   spacing,
   colours,
-  revealing,
   cited,
   markedBlocks,
   drawing,
@@ -138,35 +185,11 @@ export function TranslatedFlow({
   shape: number;
   spacing: number;
   colours: ReadonlyMap<string, Colours>;
-  revealing: boolean;
   cited: string | undefined;
   markedBlocks: ReadonlyMap<number, MarkState>;
   drawing: SelectionDrawing;
 }) {
-  const say = useWords();
-  const element = useRef<HTMLDivElement>(null);
-  // A press turns the flow once it is plain that it selected nothing: a drag that selects its
-  // text ends in a click too, and a double click begins with one.
-  const turning = useRef<number>(undefined);
-  useEffect(() => () => window.clearTimeout(turning.current), []);
-  const pressed = (event: MouseEvent) => {
-    window.clearTimeout(turning.current);
-    if (event.detail > 1) {
-      return;
-    }
-    turning.current = window.setTimeout(() => {
-      const selection = getSelection();
-      const selects =
-        selection !== null &&
-        !selection.isCollapsed &&
-        element.current !== null &&
-        selection.containsNode(element.current, true) &&
-        selection.toString().trim() !== "";
-      if (!selects) {
-        onTurn(flow);
-      }
-    }, DOUBLE_PRESS);
-  };
+  const pressed = useSinglePress(() => onTurn(flow));
   const { room } = flow;
   const paper = colours.get(flow.key)?.paper;
   const place: Box = flow.vertical
@@ -191,11 +214,14 @@ export function TranslatedFlow({
     "--step": setting.step,
     "--share": cqw(acrossWidth(flow, setting.share, shape)),
   } as CSSProperties;
-  const pressable = setting.cut || revealing;
+  // In single-page comparison each paragraph has its own press. Give the cut
+  // mark its own button too, so the reader can still expand and fold the column.
+  const say = useWords();
+  const { check } = useContext(Comparing);
+  const pressable = setting.cut && !check;
   return (
     <>
       <div
-        ref={element}
         className={flow.vertical ? "flow vertical" : "flow"}
         style={style}
         data-leading={setting.leading.toFixed(2)}
@@ -206,7 +232,6 @@ export function TranslatedFlow({
         tabIndex={pressable ? 0 : undefined}
         role={pressable ? "button" : undefined}
         aria-pressed={pressable ? open : undefined}
-        aria-label={revealing ? say(REVEALING) : undefined}
         onClick={pressable ? pressed : undefined}
         onKeyDown={
           pressable
@@ -229,6 +254,16 @@ export function TranslatedFlow({
           });
         }}
       >
+        {setting.cut && check && (
+          <button
+            className="cut-mark"
+            aria-label={say(open ? COLLAPSE : EXPAND)}
+            aria-expanded={open}
+            onClick={() => onTurn(flow)}
+          >
+            {open ? "▴" : "…▾"}
+          </button>
+        )}
         {flow.texts.map((text, index) => (
           <TranslatedArea
             key={text.key}
@@ -250,7 +285,6 @@ export function TranslatedFlow({
           key={index}
           className="paper"
           aria-hidden
-          data-open={open ? "" : undefined}
           style={paperStyle(tail) as CSSProperties}
         />
       ))}

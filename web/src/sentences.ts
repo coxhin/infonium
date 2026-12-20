@@ -134,11 +134,27 @@ const BEADS: { source: number; translation: number; cost: number }[] = [
 // its translation in their texts differ, as a rule, by a few hundredths.
 const SHARE_WEIGHT = 400;
 
+// For live comparison, try splitting a long sentence into three. A two-for-two
+// step would hide whether the boundary between the sentences lines up at all.
+const COMPARISON_BEADS = [
+  ...BEADS.filter((bead) => bead.source !== 2 || bead.translation !== 2),
+  { source: 1, translation: 3, cost: 4.6 },
+  { source: 3, translation: 1, cost: 4.6 },
+];
+// Leave the paragraph lit if another boundary is almost as plausible. One
+// point is the cost of a five percentage point difference in paragraph share.
+const MINIMUM_LEAD = SHARE_WEIGHT * 0.05 ** 2;
+
 // Which sentences of a translation stand for which of its source: the cheapest way of pairing
 // them in their order (Gale and Church's), where a pairing costs as much as its sentences' shares
 // of their texts differ, and more as it is rarer. The result gives, for each source sentence,
 // the translation sentences that stand for it with the others of its pairing.
-function paired(source: Stretch[], translation: Stretch[]): [number, number][] {
+function paired(
+  source: Stretch[],
+  translation: Stretch[],
+  comparing = false,
+): [number, number][] {
+  const beads = comparing ? COMPARISON_BEADS : BEADS;
   const sourceTotal = source.reduce((sum, sentence) => sum + lengthOf(sentence), 0) || 1;
   const translationTotal = translation.reduce((sum, sentence) => sum + lengthOf(sentence), 0) || 1;
   const rows = source.length + 1;
@@ -152,7 +168,7 @@ function paired(source: Stretch[], translation: Stretch[]): [number, number][] {
       if (here === Infinity) {
         continue;
       }
-      BEADS.forEach((bead, way) => {
+      beads.forEach((bead, way) => {
         const toI = i + bead.source;
         const toJ = j + bead.translation;
         if (toI >= rows || toJ >= columns) {
@@ -164,9 +180,16 @@ function paired(source: Stretch[], translation: Stretch[]): [number, number][] {
           translation.slice(j, toJ).reduce((sum, sentence) => sum + lengthOf(sentence), 0) /
           translationTotal;
         const cost = here + bead.cost + SHARE_WEIGHT * (sourceShare - translationShare) ** 2;
-        if (cost < (costs[toI * columns + toJ] ?? Infinity)) {
-          costs[toI * columns + toJ] = cost;
-          ways[toI * columns + toJ] = way;
+        const to = toI * columns + toJ;
+        const best = costs[to] ?? Infinity;
+        if (cost < best) {
+          costs[to] = cost;
+          ways[to] = way;
+        }
+        if (comparing && Math.abs(cost - best) < MINIMUM_LEAD) {
+          // Keep the cost for later steps. Only a path that actually uses
+          // this ambiguous boundary loses its sentence highlights.
+          ways[to] = -1;
         }
       });
     }
@@ -178,9 +201,20 @@ function paired(source: Stretch[], translation: Stretch[]): [number, number][] {
   let j = translation.length;
   while (i > 0 || j > 0) {
     const way = ways[i * columns + j] ?? -1;
-    const bead = BEADS[way];
+    const bead = beads[way];
     if (bead === undefined) {
-      break;
+      return [];
+    }
+    // A missing sentence can shift every match that follows. Likewise a
+    // split and a join in one paragraph can leave the counts deceptively equal.
+    if (
+      comparing &&
+      (bead.source === 0 ||
+        bead.translation === 0 ||
+        (bead.source > 1 && source.length <= translation.length) ||
+        (bead.translation > 1 && translation.length <= source.length))
+    ) {
+      return [];
     }
     for (let k = i - bead.source; k < i; k += 1) {
       pairs[k] = [j - bead.translation, j - 1];
@@ -240,4 +274,71 @@ export function sourceStretch(source: string, translation: string, stretch: Stre
   const first = covered[0];
   const last = covered.at(-1);
   return first === undefined || last === undefined ? whole : { start: first.start, end: last.end };
+}
+
+// Hovering over either language should light exactly the same pair. Keep joined or
+// split sentences together. Where a sentence has no partner, or a passage is too long
+// to align interactively, the reader can still compare the whole paragraph.
+export type SentencePair = { source: Stretch; translation: Stretch };
+
+// A lone capital can be an article or a pronoun. Several distinct ones can
+// distinguish otherwise similar sentences about lines A and B or groups X and Y.
+const LABELS = /\b[A-Z]\b/g;
+
+export function sentencePairs(source: string, translation: string): SentencePair[] {
+  const left = sentencesOf(source);
+  const right = sentencesOf(translation);
+  if (
+    Math.max(left.length, right.length) > 3 * Math.min(left.length, right.length) ||
+    left.length === 0 ||
+    left.length * right.length > 10000
+  ) {
+    return [];
+  }
+  const matches = paired(left, right, true);
+  if (matches.length === 0) {
+    return [];
+  }
+  const result: SentencePair[] = [];
+  matches.forEach(([first, last], index) => {
+    const sentence = left[index];
+    const start = right[first]?.start;
+    const end = right[last]?.end;
+    if (sentence === undefined || start === undefined || end === undefined || first > last) {
+      return;
+    }
+    const previous = result.at(-1);
+    if (previous?.translation.start === start) {
+      previous.source.end = sentence.end;
+    } else {
+      result.push({ source: { ...sentence }, translation: { start, end } });
+    }
+  });
+  // A large relative difference matters for short sentences too. Check the
+  // whole paragraph before showing any of its pairs, in either direction.
+  const original = [...source];
+  const translated = [...translation];
+  const checkDigits = /\d/.test(source) && /\d/.test(translation);
+  const checkLabels =
+    new Set(source.match(LABELS)).size > 1 || new Set(translation.match(LABELS)).size > 1;
+  for (const pair of result) {
+    const a = lengthOf(pair.source) / original.length;
+    const b = lengthOf(pair.translation) / translated.length;
+    if (Math.max(a, b) > 1.75 * Math.min(a, b) || Math.abs(a - b) > 0.15) {
+      return [];
+    }
+    // Do not light a sentence that begins in the middle of a punctuation
+    // cluster, or whose figures or labels would put it elsewhere.
+    const from = original.slice(pair.source.start, pair.source.end).join("");
+    const to = translated.slice(pair.translation.start, pair.translation.end).join("");
+    if (
+      UNSPACED_ENDS.has(from[0] ?? "") ||
+      UNSPACED_ENDS.has(to[0] ?? "") ||
+      (checkDigits && from.match(/\d+/g)?.join(" ") !== to.match(/\d+/g)?.join(" ")) ||
+      (checkLabels && from.match(LABELS)?.join(" ") !== to.match(LABELS)?.join(" "))
+    ) {
+      return [];
+    }
+  }
+  return result;
 }
