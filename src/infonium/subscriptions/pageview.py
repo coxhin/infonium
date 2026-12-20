@@ -69,24 +69,31 @@ OUTSIDE = {"nav", "footer", "aside", "template", "noscript", "script", "style"}
 MENU = re.compile(r"(?:^|[-_ ])(?:menu|nav|pagination|breadcrumbs?|pager)(?:$|[-_ ])", re.I)
 
 
-def in_list(link: etree._Element) -> bool:
-    # Headers in articles often hold the headline. Skip a site's masthead only.
-    article = any(node.tag == "article" for node in link.iterancestors())
-    for node in (link, *link.iterancestors()):
-        if (
-            node.tag in OUTSIDE
-            or (node.tag == "header" and not article)
-            or node.get("role") in {"navigation", "menu"}
-            or "hidden" in node.attrib
-            or node.get("aria-hidden") == "true"
-            or MENU.search(node.get("class", "")[:200])
-        ):
+def clean_list(tree: etree._Element, *, picked: bool) -> None:
+    # Remove whole subtrees before choosing links, including links in a menu
+    # inside a card. Never mutate the iterator while looking for hidden siblings.
+    def excluded(node: etree._Element) -> bool:
+        if node.tag in {"template", "noscript"} or "hidden" in node.attrib:
+            return True
+        if node.get("aria-hidden", "").lower() == "true":
+            return True
+        if not picked:
             return False
-    return True
+        # An article's own header often holds its headline.
+        if node.tag == "header" and not any(p.tag == "article" for p in node.iterancestors()):
+            return True
+        return (
+            node.tag in OUTSIDE
+            or node.get("role", "").lower() in {"navigation", "menu"}
+            or bool(MENU.search(node.get("class", "")[:200]))
+        )
+
+    for node in [node for node in tree.iter() if excluded(node)]:
+        node.clear(keep_tail=True)
 
 
 def classes(node: etree._Element) -> list[str]:
-    return [word for word in node.get("class", "")[:256].split() if NAME.fullmatch(word)]
+    return sorted(word for word in node.get("class", "")[:256].split() if NAME.fullmatch(word))
 
 
 def card_selector(card: etree._Element, name: str) -> str:
@@ -135,10 +142,12 @@ def page_groups(html: str | etree._Element, address: str) -> list[PageGroup]:
     )
     if tree is None:
         return []
+    if isinstance(html, str):
+        clean_list(tree, picked=True)
     base = page_base(tree, address)
     # Count only siblings with a link. In unmarked lists the closest repeated
     # wrapper usually carries the date and summary alongside the headline.
-    links = [link for link in islice(tree.iter("a"), LINK_LIMIT) if in_list(link)]
+    links = islice(tree.iter("a"), LINK_LIMIT)
     paths = [[link, *islice(link.iterancestors(), 6)] for link in links]
     nodes = {node for path in paths for node in path}
     siblings = Counter((node.getparent(), node.tag) for node in nodes)

@@ -2514,6 +2514,11 @@ export interface components {
              */
             link: string;
             /**
+             * Picked
+             * @default false
+             */
+            picked: boolean;
+            /**
              * Summary
              * @default
              */

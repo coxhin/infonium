@@ -7,9 +7,10 @@ from xml.etree import ElementTree
 import pytest
 
 from infonium import api
-from infonium.library import LOCAL_OWNER
+from infonium.library import LOCAL_OWNER, item_identity
 from infonium.subscriptions import pageview, program
-from infonium.subscriptions.feed import Feed, UnreadableFeed
+from infonium.subscriptions.feed import Feed, UnreadableFeed, read_feed
+from infonium.subscriptions.fetcher import Validators
 from infonium.subscriptions.page_feed import (
     PagePreview,
     PageRule,
@@ -18,7 +19,14 @@ from infonium.subscriptions.page_feed import (
     static_page,
 )
 from infonium.subscriptions.page_links import page_link
-from infonium.subscriptions.subscription import SubscriptionDraft, Subscriptions, Way
+from infonium.subscriptions.subscription import (
+    Follows,
+    PollSettled,
+    Subscription,
+    SubscriptionDraft,
+    Subscriptions,
+    Way,
+)
 from tests.feed_sites import FeedSites, answered, kind_of, moved
 from tests.feed_standin import FeedStandin
 from tests.service import App, new_owner
@@ -28,7 +36,7 @@ from tests.subscribing import (
     page_posting,
     poll_by_hand,
     polled,
-    subscribed,
+    viewed,
 )
 
 BLOG = "https://site.test/blog/"
@@ -125,13 +133,35 @@ def test_dynamic_snapshot_is_extracted_apart(monkeypatch: pytest.MonkeyPatch) ->
         program.preview_page(BLOG, given_up=stopped)
 
 
+def keep_old_route(app: App, feeds: FeedStandin, feed: Feed, admit: int = 0) -> str:
+    # Seed the bytes an older release stored. New subscriptions must never need
+    # to ask RSSHub to convert a page for which we understand the rule.
+    now = feeds.clock()
+    sid = item_identity(LOCAL_OWNER, ROUTE)
+    legacy = Subscription(
+        id=sid,
+        address=ROUTE,
+        feed=ROUTE,
+        title=feed.title,
+        site=BLOG,
+        added=now,
+        follows=Follows.READS,
+        poll=PollSettled(at=now, found=len(feed.postings), due=now + feeds.interval),
+        validators=Validators(),
+    ).model_copy(update={"address": ROUTE, "page": None})
+    with app.store.write_transaction(LOCAL_OWNER) as transaction:
+        subscriptions = Subscriptions(transaction)
+        subscriptions.keep(legacy)
+        subscriptions.list_feed(sid, feed, admit, now)
+    return sid
+
+
 def test_old_route_keeps_history_and_can_change_rules(
     start_app: Callable[..., App], feeds: FeedStandin, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     app = start_app(poller=feeds.poller)
     old = page_posting(app, "kept")
-    feeds.serve(ROUTE, Feed(title="Old", site=BLOG, postings=[old]))
-    subscription_id = subscribed(app, ROUTE, 1)["id"]
+    subscription_id = keep_old_route(app, feeds, Feed(title="Old", site=BLOG, postings=[old]), 1)
     (admitted,) = admissions_ended(app, subscription_id)
     item_id = admitted["admission"]["item"]["id"]
     assert app.client.put(f"/api/items/{item_id}/seen").status_code == 200
@@ -194,3 +224,66 @@ def test_page_import_and_native_feed_at_the_same_address_remain_distinct(
         assert len(subscriptions.every_counted()) == 2
         page = subscriptions.page_at(BLOG)
         assert page is not None and page.page == RULE
+
+
+def test_migrating_a_route_normalises_only_the_comparison(
+    subscribing_app: App, feeds: FeedStandin, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    app = subscribing_app
+    held = page_posting(app, "already")
+    links = [held.address + "#body", BLOG + "第一篇", "https://SITE.test:443/blog/one"]
+    items = "".join(
+        f'<item><title>Old</title><guid isPermaLink="false">key-{i}</guid>'
+        f"<link>{link}</link></item>"
+        for i, link in enumerate(links)
+    )
+    rss = f'<rss version="2.0"><channel><title>Old</title>{items}</channel></rss>'
+    sid = keep_old_route(app, feeds, read_feed(rss.encode(), "application/rss+xml", BLOG), 1)
+    first = admissions_ended(app, sid)[0]
+    item_id = first["admission"]["item"]["id"]
+    assert app.client.put(f"/api/items/{item_id}/seen").is_success
+    before = every_posting(app, sid)
+    html = "".join(article(link, "Same") for link in links)
+    monkeypatch.setattr(
+        program, "preview_page", lambda site, rule, **kw: extract_page(site, html, rule)
+    )
+    for _ in range(2):
+        at = feeds.clock.advance(timedelta(seconds=1))
+        poll_by_hand(app, sid)
+        assert polled(app, sid, at)["poll"]["found"] == 0
+        assert every_posting(app, sid) == before
+        assert viewed(app, sid)["unseen"] == 0
+
+
+@pytest.mark.parametrize(
+    ("encoding", "meta", "mime"),
+    [
+        ("gbk", '<meta charset="gbk">', "text/html"),
+        (
+            "gbk",
+            '<meta http-equiv="Content-Type" content="text/html; charset=gb2312">',
+            "text/html",
+        ),
+        ("utf-8", '<meta charset="utf-8">', "text/html"),
+        ("utf-8", '<meta charset="gbk">', "text/html; charset=utf-8"),
+        ("utf-8-sig", '<meta charset="gbk">', "text/html"),
+    ],
+)
+def test_page_character_set_preserves_article_addresses(
+    feed_sites: FeedSites, encoding: str, meta: str, mime: str
+) -> None:
+    html = f"<!doctype html><html><head>{meta}<title>新闻</title></head><body>"
+    html += article("第一篇", "山川") + article("two", "河流") + "</body></html>"
+    feed_sites.serve(BLOG, answered(html.encode(encoding), kind_of(mime)))
+    site, source = static_page(BLOG)
+    found = extract_page(site, source).feed
+    assert found and found.title == "新闻"
+    assert found.postings[0].title == "山川"
+    assert found.postings[0].address == BLOG + "%E7%AC%AC%E4%B8%80%E7%AF%87"
+
+
+def test_page_text_is_safe_after_resolving_html_character_references() -> None:
+    html = '<title>News&#1;desk</title><article><a href="one" aria-label="A&#2;B"></a></article>'
+    result = extract_page(BLOG, html, PageRule(item="article"))
+    assert result.feed and result.feed.title == "News desk"
+    assert result.feed.postings[0].title == "A B"

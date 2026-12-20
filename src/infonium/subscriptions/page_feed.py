@@ -19,6 +19,7 @@ from infonium.subscriptions.feed import (
     Posting,
     UnreadableFeed,
     cut,
+    declared_charset,
     decoded,
     is_page,
     moment_of,
@@ -51,6 +52,7 @@ class PageRule(BaseModel):
     date: Selector = ""
     summary: Selector = ""
     dynamic: StrictBool = False
+    picked: StrictBool = False
 
     def check_selectors(self) -> None:
         check_selector(self.item)
@@ -102,6 +104,20 @@ def legacy_page(feed: str) -> tuple[str, PageRule] | None:
     return address, rule
 
 
+def html_charset(content: bytes) -> str:
+    # Inspect the head as single-byte text so that markup and ASCII encoding
+    # names survive even when the page cannot yet be read as UTF-8.
+    tree = etree.HTML(content[:4096], parser=etree.HTMLParser(encoding="iso-8859-1"))
+    if tree is not None:
+        for meta in tree.iter("meta"):
+            name = meta.get("charset", "").strip()
+            if not name and meta.get("http-equiv", "").lower() == "content-type":
+                name = next(iter(declared_charset(meta.get("content", ""))), "")
+            if name and name.isascii() and len(name) <= 64:
+                return name
+    return ""
+
+
 def static_page(address: str) -> tuple[str, str]:
     allowance = Allowance(MOST_REQUESTS, ends_in(PAGE_LIMIT_SECONDS))
     limit = Limit(most_bytes=PAGE_LIMIT_BYTES, most_seconds=PAGE_LIMIT_SECONDS)
@@ -110,7 +126,9 @@ def static_page(address: str) -> tuple[str, str]:
         raise UnreadableFeed(error_status(answer.address, answer.status))
     if not is_page(answer.content, answer.declared):
         raise UnreadableFeed("the address did not return an HTML page")
-    return answer.address, decoded(answer.content, answer.declared)
+    return answer.address, decoded(
+        answer.content, answer.declared, fallback=html_charset(answer.content)
+    )
 
 
 class Fields:
@@ -174,12 +192,10 @@ def extract_page(
     tree = etree.HTML(html.encode(), parser=etree.HTMLParser(encoding="utf-8"))
     if tree is None:
         raise UnreadableFeed("the page has no HTML")
-    etree.strip_elements(tree, "template", "noscript", with_tail=False)
-    for hidden in tree.iterdescendants():
-        if hidden.get("hidden") is not None or hidden.get("aria-hidden") == "true":
-            hidden.clear(keep_tail=True)
+    picked = rule is None or rule.picked
+    pageview.clean_list(tree, picked=picked)
     base = page_base(tree, site)
-    groups = pageview.page_groups(tree, site) if preview or rule is None else []
+    groups = pageview.page_groups(tree, site) if picked and (preview or rule is None) else []
     # Only repeated lists can be proposed automatically. The chosen selector is
     # frozen in the subscription so a later redesign cannot silently switch lists.
     automatic = rule is None
@@ -187,7 +203,7 @@ def extract_page(
         group = next((g for g in groups if g.count >= 2 and g.items), None)
         if group is None:
             return PagePreview(rule=None, feed=None, groups=groups)
-        rule = PageRule(item=group.items[0].selector, dynamic=dynamic)
+        rule = PageRule(item=group.items[0].selector, dynamic=dynamic, picked=True)
     items = selector(rule.item)(tree)
     fields = Fields(rule)
     distinct: dict[str, Posting] = {}
@@ -202,4 +218,9 @@ def extract_page(
     pageview.check_page_matches(len(items), len(distinct))
     title = text_of(tree.find(".//title")) or text_of(tree.find(".//h1")) or site
     feed = Feed(title=cut(title, TITLE_CHARACTERS), site=site, postings=list(distinct.values()))
+    if preview and not picked:
+        # A hand-written rule may explicitly include a menu. Show other
+        # candidate lists only after reading that rule from the intact page.
+        pageview.clean_list(tree, picked=True)
+        groups = pageview.page_groups(tree, site)
     return PagePreview(rule=rule, feed=feed, groups=groups)

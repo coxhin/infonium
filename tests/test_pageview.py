@@ -39,7 +39,7 @@ def test_each_sample_previews_its_own_list() -> None:
     for group in preview.groups:
         assert group.count == 2
         for sample in group.items:
-            picked = extract_page(SITE, PAGE, PageRule(item=sample.selector))
+            picked = extract_page(SITE, PAGE, PageRule(item=sample.selector, picked=True))
             assert picked.feed
             assert [(p.title, p.address) for p in picked.feed.postings] == [
                 (item.title, item.address) for item in group.items
@@ -154,7 +154,7 @@ def test_sections_using_the_same_card_classes_keep_distinct_rules() -> None:
     groups = pageview.page_groups(html, SITE)
     assert [g.label for g in groups] == ["weather", "travel"]
     for group in groups:
-        rule = PageRule(item=group.items[0].selector)
+        rule = PageRule(item=group.items[0].selector, picked=True)
         preview = extract_page(SITE, html, rule)
         assert preview.feed
         assert [p.address for p in preview.feed.postings] == [item.address for item in group.items]
@@ -203,3 +203,34 @@ def test_closing_a_preview_ends_the_browser_and_its_children(chrome: Path) -> No
             assert not any(lineage.is_alive(process) for process in processes)
         finally:
             finished.set()
+
+
+def test_a_saved_list_excludes_pagination_and_consecutive_hidden_items() -> None:
+    articles = """
+    <ul><li hidden><a href="one">Hidden</a></li><li hidden><a href="two">Hidden</a></li>
+    <li><a href="a">First</a></li><li><a href="b">Second</a></li></ul>
+    """
+    nav = """
+    <ul class="pagination"><li><a href="prev">Previous</a></li></ul>
+    <ul role="navigation"><li><a href="next">Next</a></li></ul>
+    """
+    html = f"<main>{articles}{nav}</main>"
+    auto = extract_page(SITE, html)
+    assert auto.rule and auto.feed
+    assert [item.title for item in auto.groups[0].items] == ["First", "Second"]
+    for result in (auto, extract_page(SITE, html, auto.rule, preview=False)):
+        assert result.feed and [item.title for item in result.feed.postings] == ["First", "Second"]
+    with pytest.raises(UnreadableFeed, match="changed"):
+        extract_page(SITE, f"<main>{nav}</main>", auto.rule, preview=False)
+    manual = extract_page(SITE, html, PageRule(item="ul.pagination > li"))
+    assert manual.feed and manual.feed.postings[0].title == "Previous"
+
+
+def test_order_of_shared_css_classes_does_not_split_a_list() -> None:
+    html = """
+    <ul><li class="entry report"><a href="one">One</a></li>
+    <li class="report entry"><a href="two">Two</a></li></ul>
+    """
+    result = extract_page(SITE, html)
+    assert result.rule and result.feed and len(result.feed.postings) == 2
+    assert len(result.groups) == 1 and result.groups[0].count == 2

@@ -232,9 +232,11 @@ function subscriptionAddress(subscriptionId: string): string {
 // What of a look can still be added: the page, the feed found for it, the feed looked at and each
 // of its latest entries; a feed subscribed to already is no longer offered. An address that could
 // not be looked at is still offered to read, where it is a web address.
-function offersOf(looked: Looked, seeking: Seeking): string[] {
+function offersOf(looked: Looked, seeking: Seeking, pageOffer?: PageRule): string[] {
   const found =
-    seeking.state === "found" && seeking.followable.subscribed === null ? [FOLLOW] : [];
+    pageOffer || (seeking.state === "found" && seeking.followable.subscribed === null)
+      ? [FOLLOW]
+      : [];
   if (looked.state === "unlooked") {
     return webAddress(looked.address) === null ? found : [PAGE, ...found];
   }
@@ -405,6 +407,7 @@ export function AddPanel({
   const [text, setText] = useState("");
   const [looked, setLooked] = useState<Looked>(NOTHING_LOOKED);
   const [seeking, setSeeking] = useState<Seeking>(NOT_SEEKING);
+  const [pageOffer, setPageOffer] = useState<PageRule>();
   const [file, setFile] = useState<GivenFile>();
   const [adding, setAdding] = useState<Adding>(IDLE);
   const [taken, setTaken] = useState(NOTHING_TAKEN);
@@ -419,8 +422,8 @@ export function AddPanel({
   const looking = useRef<AbortController>(undefined);
   const typing = useRef<ReturnType<typeof setTimeout>>(undefined);
   const pasted = useRef(false);
-  const latest = useRef({ browsing, onImported, onChanged });
-  latest.current = { browsing, onImported, onChanged };
+  const latest = useRef({ browsing, onImported, onChanged, pageOffer });
+  latest.current = { browsing, onImported, onChanged, pageOffer };
   const busy = adding.state === "asking" || adding.state === "reading";
 
   useEffect(() => {
@@ -481,6 +484,7 @@ export function AddPanel({
     looking.current = undefined;
     round.current += 1;
     setSeeking(NOT_SEEKING);
+    setPageOffer(undefined);
     setFile(undefined);
     setAdding(IDLE);
     setTaken(NOTHING_TAKEN);
@@ -505,7 +509,8 @@ export function AddPanel({
   // keyboard lands on what was added once the window is at it.
   function closeLanded(nowTaken: ReadonlyMap<string, Taken>, landed: Taken["kind"]) {
     landedOn.current = landed;
-    close(offersOf(looked, seeking).some((offer) => !nowTaken.has(offer)));
+    const offers = offersOf(looked, seeking, latest.current.pageOffer);
+    close(offers.some((offer) => !nowTaken.has(offer)));
   }
 
   function seek(page: string, mine: number, signal: AbortSignal) {
@@ -880,6 +885,8 @@ export function AddPanel({
         key={address}
         address={address}
         busy={busy}
+        initial={pageOffer}
+        onOffer={setPageOffer}
         suggest
         actions={(preview, rule) => {
           if (preview.subscribed !== null) {

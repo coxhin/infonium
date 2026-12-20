@@ -1,20 +1,37 @@
+import json
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
+from datetime import timedelta
 from pathlib import Path
-from threading import Event
+from threading import Barrier, Event
 from xml.etree import ElementTree
 
 import pytest
 from playwright.sync_api import Browser, Page, sync_playwright
 
 from infonium import api
+from infonium.library import LOCAL_OWNER
 from infonium.look import Looker
 from infonium.medialook import looked_apart
 from infonium.subscriptions import pageview, program
 from infonium.subscriptions.discovery import Discovered, RoutesAsked
+from infonium.subscriptions.feed import Feed
+from infonium.subscriptions.subscription import PollUnderway, Subscriptions
 from tests.built_app import app_and_service, built_into, listening
 from tests.feed_standin import FeedStandin
-from tests.service import App, as_owner, new_owner
-from tests.subscribing import every_posting, listed, page_address, waited_for
+from tests.notebook import instant
+from tests.service import FILLER, App, as_owner, new_owner
+from tests.subscribing import (
+    every_posting,
+    listed,
+    page_address,
+    poll_by_hand,
+    polled,
+    served_feed,
+    subscribed,
+    viewed,
+    waited_for,
+)
 
 APP_PORT = 9098
 PAGE = page_address("magazine")
@@ -239,3 +256,202 @@ def test_page_list_fits_a_phone_in_webkit(magazine: App, built: Path, webkit: Br
         feed.locator(".primary").click()
         page.locator(".panel-head h2", has_text="Field notes").wait_for()
         assert listed(magazine)[0]["postings"] == 2
+
+
+ROUTE = "rsshub://rsshub/transform/html/" + PAGE.replace("/", "%2F") + "/item=article"
+
+
+@pytest.mark.parametrize("first", ["page", "route", "discovered", "concurrent"])
+def test_one_page_through_different_subscription_paths(
+    magazine: App, feeds: FeedStandin, first: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    feeds.serve(ROUTE, Feed(title="Route", site=PAGE, postings=[]))
+    alias = page_address("alias")
+    feeds.lead(alias, ROUTE)
+    drafts: dict[str, dict[str, object]] = {
+        "page": {"address": PAGE, "page": {"item": "article"}},
+        "route": {"address": ROUTE},
+        "discovered": {"address": alias},
+    }
+
+    def add(source: str) -> str:
+        made = magazine.client.post(SUBSCRIPTIONS, json={**drafts[source], "admit": 0})
+        assert made.is_success, made.text
+        return str(made.json()["id"])
+
+    if first == "concurrent":
+        both = Barrier(2, timeout=5)
+
+        def together(address: str) -> tuple[str, str]:
+            both.wait()
+            return address, magazine.site.pages["magazine"].decode()
+
+        with monkeypatch.context() as patch, ThreadPoolExecutor(max_workers=2) as pool:
+            patch.setattr(program, "static_page", together)
+            ids = list(pool.map(add, ["page", "route"]))
+    else:
+        ids = [add(first)]
+    for endpoint, asked in [("/api/look", ROUTE), ("/api/look/following", alias)]:
+        look = magazine.client.post(endpoint, json={"address": asked}).json()
+        assert look["address"] == ROUTE and look["subscribed"] == ids[0]
+        assert look["name"] == "Field notes" and len(look["entries"]) == 2
+    ids.extend(add(source) for source in drafts)
+    assert len(set(ids)) == 1
+    (saved,) = listed(magazine)
+    assert saved["page"]["item"] == "article" and saved["postings"] == 2
+    assert magazine.client.post(LOOK, json={"address": PAGE}).json()["subscribed"] == saved["id"]
+
+
+def test_different_lists_of_a_legacy_page_survive_opml(magazine: App) -> None:
+    endpoint = SUBSCRIPTIONS + "/opml"
+    for name, route in [("News", ROUTE), ("Events", ROUTE.replace("=article", "=li"))]:
+        assert magazine.client.post(endpoint, json={"address": route, "group": name}).json() is True
+    xml = magazine.client.get(endpoint).content
+    groups = ElementTree.fromstring(xml).findall("./body/outline")
+    assert len(groups) == 2
+    with as_owner(new_owner()):
+        for expected in [True, False]:
+            for group in groups:
+                entry = group[0]
+                data = {
+                    "address": entry.attrib["xmlUrl"],
+                    "group": group.attrib["text"],
+                    "page": json.loads(entry.attrib["infoniumPage"]),
+                }
+                assert magazine.client.post(endpoint, json=data).json() is expected
+        saved = listed(magazine)
+        assert {s["page"]["item"] for s in saved} == {"article", "li"}
+        assert len({s["folder"] for s in saved}) == 2
+        assert all(s["postings"] == 2 and s["follows"] == "lists" for s in saved)
+
+
+def test_export_also_cleans_titles_stored_before_xml_filtering(
+    magazine: App, feeds: FeedStandin
+) -> None:
+    subscribed(magazine, served_feed(feeds, "plain", [], title="Plain"), admit=0)
+    data = {"address": PAGE, "page": {"item": "article"}, "admit": 0}
+    sid = magazine.client.post(SUBSCRIPTIONS, json=data).json()["id"]
+    with magazine.store.write_transaction(LOCAL_OWNER) as transaction:
+        subscriptions = Subscriptions(transaction)
+        kept = subscriptions.subscription(sid)
+        subscriptions.keep(kept.model_copy(update={"title": "News\x01desk"}))
+    root = ElementTree.fromstring(magazine.client.get(SUBSCRIPTIONS + "/opml").content)
+    entries = root.findall("./body/outline")
+    assert {e.attrib["text"] for e in entries} == {"News desk", "Plain"}
+    assert len([e for e in entries if "infoniumPage" in e.attrib]) == 1
+
+
+@pytest.mark.parametrize("failed", [False, True])
+def test_busy_renderer_defers_the_check_without_a_new_site_failure(
+    magazine: App, feeds: FeedStandin, failed: bool
+) -> None:
+    rule = {"item": "article", "dynamic": True}
+    data = {"address": PAGE, "page": rule, "admit": 0}
+    sid = magazine.client.post(SUBSCRIPTIONS, json=data).json()["id"]
+    if failed:
+        magazine.site.pages["magazine"] = b"<p>No matches</p>"
+        at = feeds.clock.advance(timedelta(seconds=1))
+        poll_by_hand(magazine, sid)
+        assert polled(magazine, sid, at)["poll"]["failures"] == 1
+        magazine.site.pages["magazine"] = HTML
+    last = viewed(magazine, sid)["poll"]
+    at = feeds.clock.advance(timedelta(seconds=2))
+    with program.BROWSER_SLOTS, program.BROWSER_SLOTS:
+        poll_by_hand(magazine, sid)
+        later = waited_for(
+            lambda: viewed(magazine, sid)["poll"],
+            lambda p: p["kind"] != "underway",
+            "deferred check",
+        )
+        assert {**later, "due": last["due"]} == last
+        assert at < instant(later["due"]) <= at + timedelta(minutes=1)
+    retry = feeds.clock.advance(instant(later["due"]) - at)
+    assert polled(magazine, sid, retry)["poll"]["kind"] == "settled"
+
+
+@pytest.mark.chrome
+@pytest.mark.enable_socket
+def test_read_then_subscribe_preserves_the_choice(magazine: App, built: Path, chrome: Path) -> None:
+    magazine.site.pages["magazine"] = HTML.replace(b"</main>", FILLER.encode() + b"</main>")
+    with listening(app_and_service(built), APP_PORT) as base, sync_playwright() as playwright:
+        browser = playwright.chromium.launch(executable_path=chrome, chromium_sandbox=True)
+        try:
+            page = browser.new_page(viewport={"width": 1440, "height": 900})
+            page.goto(f"{base}/#/subscriptions")
+            page.locator(".rail-add").click()
+            panel = page.locator("dialog.add-panel")
+            field = panel.locator(".add-field input")
+            field.fill(PAGE)
+            field.press("Enter")
+            panel.locator(".page-sample a").first.wait_for()
+            panel.locator(".page-tools button").first.click()
+            panel.locator(".page-picker button", has_text="Spring talk").click()
+            panel.locator(".page-sample a", has_text="Autumn talk").wait_for()
+            panel.locator(".page-render input").check()
+            panel.locator(".page-sample a", has_text="Autumn talk").wait_for()
+            panel.locator(".add-actions button.primary").click()
+            panel.wait_for(state="hidden")
+            page.locator(".rail-add").click()
+            assert field.input_value() == PAGE
+            panel.locator(".page-sample a", has_text="Autumn talk").wait_for()
+            assert panel.locator(".page-render input").is_checked()
+            panel.locator(".page-feed .add-choices .seg button").last.click()
+            panel.locator(".page-feed .primary").click()
+            page.wait_for_url("**/#/read/subscriptions/*")
+            (made,) = listed(magazine)
+            assert made["page"]["item"] == "#talks > li" and made["page"]["dynamic"]
+            assert made["page"]["picked"]
+            page.locator(".rail-add").click()
+            assert field.input_value() == ""
+        finally:
+            browser.close()
+
+
+def test_picked_list_and_background_checks_skip_the_same_navigation(
+    magazine: App, feeds: FeedStandin
+) -> None:
+    stories = b"""
+    <section><ul><li><a href="/a">First</a></li><li><a href="/b">Second</a></li></ul></section>
+    """
+    menu = b"""
+    <section role="navigation"><ul>
+      <li><a href="/previous">Previous</a></li><li><a href="/next">Next</a></li>
+    </ul></section>
+    """
+    magazine.site.pages["magazine"] = b"<main>" + stories + menu + b"</main>"
+    preview = magazine.client.post(LOOK, json={"address": PAGE}).json()
+    (group,) = preview["groups"]
+    expected = {entry["address"] for entry in group["items"]}
+    assert group["count"] == len(expected) == 2
+    rule = {"item": group["items"][0]["selector"], "picked": True}
+    picked = magazine.client.post(LOOK, json={"address": PAGE, "rule": rule}).json()
+    assert {entry["address"] for entry in picked["entries"]} == expected
+    data = {"address": PAGE, "page": picked["rule"], "admit": 0}
+    sid = magazine.client.post(SUBSCRIPTIONS, json=data).json()["id"]
+    before = every_posting(magazine, sid)
+    assert {p["address"] for p in before} == expected
+    for articles, state in [(stories, "settled"), (b"", "failed")]:
+        magazine.site.pages["magazine"] = b"<main>" + articles + menu + b"</main>"
+        at = feeds.clock.advance(timedelta(seconds=1))
+        poll_by_hand(magazine, sid)
+        assert polled(magazine, sid, at)["poll"]["kind"] == state
+        assert every_posting(magazine, sid) == before
+
+
+def test_an_interrupted_page_check_can_wait_for_a_slot_after_restart(
+    magazine: App, feeds: FeedStandin
+) -> None:
+    data = {"address": PAGE, "page": {"item": "article", "dynamic": True}, "admit": 0}
+    sid = magazine.client.post(SUBSCRIPTIONS, json=data).json()["id"]
+    poller = api.poller()
+    with magazine.store.write_transaction(LOCAL_OWNER) as transaction:
+        subscriptions = Subscriptions(transaction)
+        held = subscriptions.subscription(sid)
+        cut_off = held.model_copy(update={"poll": PollUnderway(failures=2)})
+        subscriptions.keep(cut_off)
+    with program.BROWSER_SLOTS, program.BROWSER_SLOTS:
+        poller.poll_in_background(LOCAL_OWNER, cut_off)
+        waited_for(lambda: bool(poller.interrupted), bool, "retry after restart")
+        assert viewed(magazine, sid)["poll"] == {"kind": "underway", "failures": 2}
+    at = feeds.clock.advance(timedelta(minutes=1))
+    assert polled(magazine, sid, at)["poll"]["kind"] == "settled"

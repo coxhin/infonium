@@ -3022,6 +3022,11 @@
             "title": "Link",
             "type": "string"
           },
+          "picked": {
+            "default": false,
+            "title": "Picked",
+            "type": "boolean"
+          },
           "summary": {
             "default": "",
             "maxLength": 256,

@@ -4,7 +4,7 @@ from lxml import etree
 
 from infonium import egress
 from infonium.htmlpage import SHOWN_TEXT
-from infonium.subscriptions.feed import ADDRESS_CHARACTERS, web_addresses
+from infonium.subscriptions.feed import ADDRESS_CHARACTERS, NOT_IN_XML, web_addresses
 from infonium.subscriptions.route_hosts import parsed
 
 
@@ -44,8 +44,12 @@ def page_base(tree: etree._Element, address: str) -> str:
 def text_of(node: etree._Element | None) -> str:
     if node is None:
         return ""
-    text = " ".join("".join(SHOWN_TEXT(node)).split())
-    return text or node.get("aria-label", "").strip() or node.get("title", "").strip()
+    # Character references are expanded by the HTML parser. Their values
+    # must be safe for XML even when the original bytes were already clean.
+    for value in ("".join(SHOWN_TEXT(node)), node.get("aria-label", ""), node.get("title", "")):
+        if text := " ".join(NOT_IN_XML.sub(" ", value).split()):
+            return text
+    return ""
 
 
 def first(node: etree._Element, tags: tuple[str, ...]) -> etree._Element | None:

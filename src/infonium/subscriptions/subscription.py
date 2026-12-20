@@ -564,7 +564,9 @@ class Subscriptions:
         ).scalars()
         return [Subscription.model_validate_json(body) for body in bodies]
 
-    def page_at(self, address: str) -> Subscription | None:
+    def page_at(self, address: str, rule: PageRule | None = None) -> Subscription | None:
+        # Adding follows one list per page. Restoring OPML must also distinguish
+        # older subscriptions to different lists on the same page.
         site = page_link(address, "")
         if not site:
             return None
@@ -579,7 +581,11 @@ class Subscriptions:
         ).scalars()
         for body in bodies:
             subscription = Subscription.model_validate_json(body)
-            if subscription.page is not None and subscription.address == site:
+            if (
+                subscription.page is not None
+                and subscription.address == site
+                and (rule is None or subscription.page == rule)
+            ):
                 return subscription
         return None
 
@@ -777,9 +783,10 @@ class Subscriptions:
             address = sqlalchemy.func.json_extract(
                 posting_table.c.body, field_path((ListedPosting, "posting"), (Posting, "address"))
             )
-            known.update(
-                self.connection.execute(sqlalchemy.select(address).where(*listed)).scalars()
-            )
+            # Compare both sides in the spelling used by the page extractor.
+            # RSS can keep a fragment, a default port or an unescaped path.
+            previous = self.connection.execute(sqlalchemy.select(address).where(*listed)).scalars()
+            known.update(page_link(url, "") or url for url in previous)
         highest = self.connection.execute(
             sqlalchemy.select(
                 sqlalchemy.func.coalesce(sqlalchemy.func.max(posting_table.c.number), 0)

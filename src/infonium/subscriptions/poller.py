@@ -35,6 +35,7 @@ from infonium.subscriptions.subscription import (
     CountedSubscription,
     Deleted,
     Follows,
+    Poll,
     PollSettled,
     PollUnderway,
     ShownPosting,
@@ -99,6 +100,7 @@ class BegunPoll(BaseModel):
     owner: str
     subscription_id: str
     added: AwareDatetime
+    previous: Poll
 
 
 def polled(subscriptions: Subscriptions, begun: BegunPoll) -> list[Subscription]:
@@ -147,6 +149,7 @@ class Poller:
         # it, and no callback of a future takes it.
         self.turn = Lock()
         self.stopped = Event()
+        self.interrupted: list[tuple[datetime, BegunPoll]] = []
         # The faults the schedule stopped on; every operation on subscriptions is refused with
         # the first.
         self.faults: list[ScheduleFault] = []
@@ -224,6 +227,9 @@ class Poller:
         with self.turn:
             with self.store.every_owner() as every_owner:
                 due = due_subscriptions(every_owner, self.clock())
+            while self.interrupted and self.interrupted[0][0] <= self.clock():
+                _, begun = self.interrupted.pop(0)
+                self.pool.submit(self.poll, begun).add_done_callback(self.record_end)
             for owned in due:
                 self.begin_poll(owned.owner, owned.subscription)
 
@@ -235,14 +241,13 @@ class Poller:
         self.poll_in_background(owner, subscription)
 
     def poll_in_background(self, owner: str, subscription: Subscription) -> None:
-        begun = BegunPoll(owner=owner, subscription_id=subscription.id, added=subscription.added)
+        begun = BegunPoll(
+            owner=owner,
+            subscription_id=subscription.id,
+            added=subscription.added,
+            previous=subscription.poll,
+        )
         self.pool.submit(self.poll, begun).add_done_callback(self.record_end)
-
-    def read_page(self, address: str, rule: PageRule) -> Changed:
-        page = program.preview_page(address, rule, browser=self.browser, preview=False)
-        if page.feed is None:
-            raise UnreadableFeed("no articles found on the page")
-        return Changed(feed=page.feed, validators=Validators())
 
     def poll(self, begun: BegunPoll) -> None:
         # The feed is asked for from where the fetcher stopped, unless the subscription was
@@ -258,7 +263,7 @@ class Poller:
         for subscription in asked:
             try:
                 fetched = (
-                    self.read_page(subscription.address, subscription.page)
+                    program.read_page(subscription.address, subscription.page, browser=self.browser)
                     if subscription.page is not None
                     else self.fetched(
                         subscription.feed,
@@ -266,12 +271,29 @@ class Poller:
                         routes=routes_asked_by(begun.owner),
                     )
                 )
+            except program.PageBusy:
+                self.defer(begun)
             except Exception as failure:
                 self.keep_failure(begun, failure)
             else:
                 self.settle(begun, fetched)
         if not asked:
             logger.info("subscription %s was removed before its poll began", begun.subscription_id)
+
+    def defer(self, begun: BegunPoll) -> None:
+        # Local contention must not count against the site or occupy a polling
+        # thread while it waits. Keep even a previous failure and its reason.
+        with self.turn, self.store.transaction(begun.owner) as transaction:
+            subscriptions = Subscriptions(transaction)
+            for subscription in polled(subscriptions, begun):
+                due = self.clock() + min(self.interval, timedelta(seconds=30))
+                if isinstance(begun.previous, PollUnderway):
+                    # After a restart only the interrupted poll is on disk.
+                    # Leave it recoverable until the watch can resume it.
+                    self.interrupted.append((due, begun))
+                else:
+                    later = begun.previous.model_copy(update={"due": due})
+                    subscriptions.keep(subscription.model_copy(update={"poll": later}))
 
     def settle(self, begun: BegunPoll, fetched: Fetched) -> None:
         # What is new in the feed is listed, and where the subscription reads its feed the
@@ -381,12 +403,15 @@ class Poller:
         self, owner: str, address: str, group: str | None, page: PageRule | None = None
     ) -> bool:
         # Existing subscriptions keep their settings, including when discovery is offline.
-        if page is None and (old := legacy_page(address)):
-            address, page = old
+        old = legacy_page(address) if page is None else None
         with self.store.read_transaction(owner) as transaction:
             subscriptions = Subscriptions(transaction)
+            if old and subscriptions.sought(item_identity(owner, address)):
+                return False
+            if old:
+                address, page = old
             if page is not None:
-                if subscriptions.page_at(address) is not None:
+                if subscriptions.page_at(subscribed_address(address), page) is not None:
                     return False
             elif subscriptions.holds_address(address):
                 return False
@@ -396,43 +421,61 @@ class Poller:
                 address=address, admit=0, page=page, way=Way.LISTS if page else Way.READS
             ),
             group,
+            restoring=True,
         )
         return added
 
     def keep_feed(
-        self, owner: str, draft: SubscriptionDraft, group: str | None = None
+        self,
+        owner: str,
+        draft: SubscriptionDraft,
+        group: str | None = None,
+        *,
+        restoring: bool = False,
     ) -> tuple[CountedSubscription, bool]:
         address = subscribed_address(draft.address)
-        if draft.page is None:
+        # Recognise a supported route before discovery, and again if discovery
+        # resolved an alias. All paths then share the same transactional check.
+        page = (address, draft.page) if draft.page else legacy_page(address)
+        if page is None:
             discovered = self.discovered(address, self.rsshub, routes=routes_asked_by(owner))
-        else:
-            site = page_link(address, "")
+            page = legacy_page(discovered.address)
+        if page is not None:
+            site = page_link(page[0], "")
             if not site:
                 raise UnreadableFeed("give a public web address")
-            discovered = Discovered(address=site, fetched=self.read_page(site, draft.page))
+            discovered = Discovered(
+                address=site, fetched=program.read_page(site, page[1], browser=self.browser)
+            )
+        rule = page[1] if page else None
         feed = discovered.fetched.feed
         # The id follows from the owner and the feed's address, as an item's does from its own.
         subscription_id = item_identity(owner, discovered.address)
         with self.turn, self.store.write_transaction(owner) as transaction:
             subscriptions = Subscriptions(transaction)
-            if draft.page is not None:
-                if existing := subscriptions.page_at(discovered.address):
+            if rule is not None:
+                existing = subscriptions.page_at(discovered.address, rule if restoring else None)
+                if existing is not None:
                     return subscriptions.counted(existing.id), False
-                # A feed and an article list can share a URL (content negotiation).
-                subscription_id = item_identity(owner, "page:" + discovered.address)
+                # A regular feed can share this URL. A backup can also contain
+                # several distinct old lists at the URL, and in any order.
+                identity = "page:" + discovered.address
+                if restoring:
+                    identity += "\n" + rule.model_dump_json()
+                subscription_id = item_identity(owner, identity)
             added = not subscriptions.sought(subscription_id)
             if added:
                 now = self.clock()
                 subscriptions.keep(
                     Subscription(
                         id=subscription_id,
-                        address=draft.address if draft.page is None else discovered.address,
-                        page=draft.page,
+                        address=draft.address if rule is None else discovered.address,
+                        page=rule,
                         feed=discovered.address,
                         title=feed.title,
                         site=feed.site,
                         added=now,
-                        follows=Follows(draft.way),
+                        follows=Follows.LISTS if restoring and rule else Follows(draft.way),
                         poll=PollSettled(
                             at=now, found=len(first_of_each_key(feed)), due=now + self.interval
                         ),
@@ -455,7 +498,7 @@ class Poller:
             before = Subscriptions(transaction).subscription(subscription_id)
         if before.page is None:
             raise UnreadableFeed("this subscription does not follow a web page")
-        feed = self.read_page(before.address, rule).feed
+        feed = program.read_page(before.address, rule, browser=self.browser).feed
         with self.turn, self.store.write_transaction(owner) as transaction:
             subscriptions = Subscriptions(transaction)
             current = subscriptions.subscription(subscription_id)

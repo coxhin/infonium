@@ -399,9 +399,9 @@ def declared_charset(declared: str) -> list[str]:
     return [charset] if charset else []
 
 
-def decoded(content: bytes, declared: str) -> str:
+def decoded(content: bytes, declared: str, *, fallback: str = "") -> str:
     # The text of a feed, in the encoding its byte order mark names, else the one its XML
-    # declaration names, else the charset of the kind it was declared as, else UTF-8. A name
+    # declaration names, then its HTTP charset, any HTML fallback and finally UTF-8. A name
     # that Python knows no text encoding by names none. Bytes that the encoding cannot read
     # become replacement characters, and leave the rest of the feed readable.
     marked = [codec for mark, codec in BYTE_ORDER_MARKS if content.startswith(mark)][:1]
@@ -410,6 +410,7 @@ def decoded(content: bytes, declared: str) -> str:
         *marked,
         *([in_declaration[1].decode()] if in_declaration else []),
         *declared_charset(declared),
+        *([fallback] if fallback else []),
     ]
     for encoding in named:
         try:

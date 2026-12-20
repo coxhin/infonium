@@ -36,7 +36,14 @@ from infonium.subscriptions.discovery import (
     without_instance,
 )
 from infonium.subscriptions.feed import UnreadableFeed
-from infonium.subscriptions.fetcher import Fetched, Validators, fetched_feed, shown, unreached
+from infonium.subscriptions.fetcher import (
+    Changed,
+    Fetched,
+    Validators,
+    fetched_feed,
+    shown,
+    unreached,
+)
 from infonium.subscriptions.page_feed import PagePreview, PageRule, extract_page, static_page
 from infonium.subscriptions.page_links import page_link
 
@@ -308,11 +315,16 @@ def answered_apart[Answer](
             raise UnreadableFeed(refusal(operation, unanswered)) from failure
 
 
+class PageBusy(UnreadableFeed):
+    # No request to the site failed. The poller can try again soon.
+    pass
+
+
 @contextmanager
 def available(slots: BoundedSemaphore, given_up: Event | None) -> Iterator[None]:
     # Keep the server's worker threads available to ordinary reading requests.
     if not slots.acquire(timeout=0.25):
-        raise UnreadableFeed("too many pages are being checked; try again shortly")
+        raise PageBusy("too many pages are being checked; try again shortly")
     try:
         if given_up is not None and given_up.is_set():
             raise UnreadableFeed("page preview cancelled")
@@ -329,6 +341,7 @@ def preview_page(
     dynamic: bool = False,
     given_up: Event | None = None,
     preview: bool = True,
+    limit: float = math.inf,
 ) -> PagePreview:
     site = page_link(address, "")
     if not site:
@@ -346,11 +359,27 @@ def preview_page(
             site, rendered = pageview.dynamic_page(site, browser, given_up)
     with available(PAGE_SLOTS, given_up):
         operation = Page(address=site, rule=rule, rendered=rendered, preview=preview)
-        match answered_apart(operation, PAGE_ANSWER, None, given_up=given_up):
+        match answered_apart(operation, PAGE_ANSWER, None, limit=limit, given_up=given_up):
             case Previewed(page=page):
                 return page
             case Refused(reason=reason, shared=shared):
                 raise UnreadableFeed(reason, shared)
+
+
+def read_page(
+    address: str,
+    rule: PageRule,
+    *,
+    browser: Path | None = None,
+    limit: float = math.inf,
+    given_up: Event | None = None,
+) -> Changed:
+    page = preview_page(
+        address, rule, browser=browser, preview=False, limit=limit, given_up=given_up
+    )
+    if page.feed is None:
+        raise UnreadableFeed("no articles found on the page")
+    return Changed(feed=page.feed, validators=Validators())
 
 
 def polled_apart(

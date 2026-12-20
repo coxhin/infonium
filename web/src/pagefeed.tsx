@@ -104,7 +104,7 @@ function examples(look: PageLook, now: Date, say: Say) {
 }
 
 function forItem(item: string, dynamic: boolean): PageRule {
-  return { item, dynamic, title: "", link: "", date: "", summary: "" };
+  return { item, dynamic, picked: false, title: "", link: "", date: "", summary: "" };
 }
 
 type Query = { rule: PageRule | null; dynamic: boolean };
@@ -117,12 +117,14 @@ export function PageFeed({
   address,
   initial,
   suggest = false,
+  onOffer,
   busy,
   actions,
 }: {
   address: string;
   initial?: PageRule;
   suggest?: boolean;
+  onOffer?: (rule: PageRule | undefined) => void;
   busy: boolean;
   actions: (look: PageLook, rule: PageRule) => ReactNode;
 }) {
@@ -131,7 +133,7 @@ export function PageFeed({
   const [query, setQuery] = useState<Query>({ rule: initial ?? null, dynamic: !!initial?.dynamic });
   const [answer, setAnswer] = useState<Answer>();
   const [tool, setTool] = useState<Tool>();
-  const [expanded, setExpanded] = useState(!suggest);
+  const [expanded, setExpanded] = useState(!suggest || !!initial);
   const [edited, setEdited] = useState<PageRule>();
   const { dynamic } = query;
   const look = answer && "look" in answer ? answer.look : undefined;
@@ -144,14 +146,19 @@ export function PageFeed({
     const controller = new AbortController();
     const { signal } = controller;
     lookAtPage(address, query.rule, query.dynamic, signal).then(
-      (look) => !signal.aborted && setAnswer({ look }),
+      (look) => {
+        if (signal.aborted) return;
+        setAnswer({ look });
+        onOffer?.(look.subscribed === null ? look.rule ?? undefined : undefined);
+      },
       (failed: unknown) => !signal.aborted && setAnswer({ error: requestReason(failed) }),
     );
     return () => controller.abort();
-  }, [address, query]);
+  }, [address, query, onOffer]);
 
   function preview(rule: PageRule | null, render = dynamic) {
     setEdited(undefined);
+    onOffer?.(undefined);
     setAnswer(undefined);
     setExpanded(true);
     setQuery({ rule, dynamic: render });
@@ -174,7 +181,7 @@ export function PageFeed({
   return (
     <section className="page-feed" aria-label={say(PAGE_FEED)}>
       <div className="page-tools">
-        <strong>{say(initial ? ARTICLE_LIST : PAGE_FEED)}</strong>
+        <strong>{say(initial && !suggest ? ARTICLE_LIST : PAGE_FEED)}</strong>
         <button
           type="button"
           disabled={disabled}
@@ -221,7 +228,7 @@ export function PageFeed({
           selected={rule?.item}
           onPick={(item) => {
             setTool(undefined);
-            preview(forItem(item, dynamic));
+            preview({ ...forItem(item, dynamic), picked: true });
           }}
         />
       )}
@@ -241,7 +248,14 @@ export function PageFeed({
                 placeholder={example}
                 disabled={disabled}
                 value={draft[field] ?? ""}
-                onChange={(event) => setEdited({ ...draft, [field]: event.target.value })}
+                onChange={(event) => {
+                  onOffer?.(undefined);
+                  setEdited({
+                    ...draft,
+                    picked: field === "item" ? false : draft.picked,
+                    [field]: event.target.value,
+                  });
+                }}
                 onKeyDown={(event) => {
                   if (event.key === "Enter" && !event.nativeEvent.isComposing) {
                     event.preventDefault();

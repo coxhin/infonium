@@ -5,6 +5,7 @@ from pydantic import BaseModel
 
 from infonium.folder import FolderName, folder_table, subscription_placement_table
 from infonium.library import OwnerTransaction
+from infonium.subscriptions.feed import NOT_IN_XML
 from infonium.subscriptions.page_feed import PageRule
 from infonium.subscriptions.subscription import FeedAddress, Subscription, subscription_table
 
@@ -53,5 +54,10 @@ def export_opml(transaction: OwnerTransaction) -> bytes:
             entry.set("xmlUrl", feed.feed)
         if feed.site:
             entry.set("htmlUrl", feed.site)
+    # Earlier versions could store XML control characters in page titles.
+    # Keep the whole export readable even with a legacy value in a folder.
+    for outline in body.iter("outline"):
+        for key, value in outline.attrib.items():
+            outline.set(key, NOT_IN_XML.sub(" ", value))
     xml: bytes = ET.tostring(root, encoding="UTF-8", xml_declaration=True)
     return xml

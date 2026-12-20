@@ -42,9 +42,9 @@ from infonium.subscriptions.discovery import (
     named_by_address,
 )
 from infonium.subscriptions.feed import Posting, UnreadableFeed
-from infonium.subscriptions.page_feed import PageRule
+from infonium.subscriptions.page_feed import PageRule, legacy_page
 from infonium.subscriptions.pageview import PageGroup
-from infonium.subscriptions.program import preview_page
+from infonium.subscriptions.program import preview_page, read_page
 from infonium.subscriptions.subscription import (
     Subscriptions,
     Way,
@@ -629,18 +629,32 @@ class Looker:
         )
 
     def followable(self, owner: str, address: str, ends: float, given_up: Event) -> FollowableLook:
-        discovered = self.discovered(
-            address,
-            self.rsshub,
-            routes=routes_asked_by(owner),
-            limit=remaining(ends),
-            given_up=given_up,
-        )
+        # Use the same page and rule as a later subscription, even if RSSHub
+        # would refuse to load the site. Keep the route for the confirmation.
+        route = address
+        page = legacy_page(route)
+        if page is None:
+            discovered = self.discovered(
+                address,
+                self.rsshub,
+                routes=routes_asked_by(owner),
+                limit=remaining(ends),
+                given_up=given_up,
+            )
+            route = discovered.address
+            page = legacy_page(route)
+        if page is not None:
+            site, rule = page
+            fetched = read_page(site, rule, limit=remaining(ends), given_up=given_up)
+            discovered = Discovered(address=route, fetched=fetched)
         feed = discovered.fetched.feed
         entries = first_of_each_key(feed)[:LATEST_ENTRIES]
-        subscription_id = item_identity(owner, discovered.address)
         with self.store.read_transaction(owner) as transaction:
-            held = bool(Subscriptions(transaction).sought(subscription_id))
+            subscriptions = Subscriptions(transaction)
+            if page is not None:
+                held = subscriptions.page_at(page[0])
+            else:
+                held = next(iter(subscriptions.sought(item_identity(owner, route))), None)
         return FollowableLook(
             following=following_of(address, discovered, entries),
             name=feed.title,
@@ -652,5 +666,5 @@ class Looker:
             ],
             way=Way.READS,
             folder=None,
-            subscribed=subscription_id if held else None,
+            subscribed=held.id if held else None,
         )
