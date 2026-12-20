@@ -9,6 +9,7 @@ license-files = ["LICENSE"]
 dependencies = [
     "ada-url>=4.1.1",
     "argon2-cffi>=25.1.0",
+    "cssselect>=1.6.0",
     "fastapi>=0.163.0",
     # Exactly: reading a feed drives two of its parsers' own methods, which another version may change.
     "feedparser==6.0.14",

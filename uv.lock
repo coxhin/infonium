@@ -825,6 +825,7 @@ source = { editable = "." }
 dependencies = [
     { name = "ada-url" },
     { name = "argon2-cffi" },
+    { name = "cssselect" },
     { name = "fastapi" },
     { name = "feedparser" },
     { name = "filelock" },
@@ -868,6 +869,7 @@ dev = [
 requires-dist = [
     { name = "ada-url", specifier = ">=4.1.1" },
     { name = "argon2-cffi", specifier = ">=25.1.0" },
+    { name = "cssselect", specifier = ">=1.6.0" },
     { name = "fastapi", specifier = ">=0.163.0" },
     { name = "feedparser", specifier = "==6.0.14" },
     { name = "filelock", specifier = ">=4.2.10" },

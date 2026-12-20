@@ -3,6 +3,8 @@ import os
 import re
 import sys
 import traceback
+from collections.abc import Iterator
+from contextlib import contextmanager
 from enum import StrEnum
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -306,6 +308,19 @@ def answered_apart[Answer](
             raise UnreadableFeed(refusal(operation, unanswered)) from failure
 
 
+@contextmanager
+def available(slots: BoundedSemaphore, given_up: Event | None) -> Iterator[None]:
+    # Keep the server's worker threads available to ordinary reading requests.
+    if not slots.acquire(timeout=0.25):
+        raise UnreadableFeed("too many pages are being checked; try again shortly")
+    try:
+        if given_up is not None and given_up.is_set():
+            raise UnreadableFeed("page preview cancelled")
+        yield
+    finally:
+        slots.release()
+
+
 def preview_page(
     address: str,
     rule: PageRule | None = None,
@@ -325,13 +340,9 @@ def preview_page(
     if render:
         if browser is None:
             raise UnreadableFeed("a browser is needed to read this page")
-        with BROWSER_SLOTS:
-            if given_up is not None and given_up.is_set():
-                raise UnreadableFeed("page preview cancelled")
+        with available(BROWSER_SLOTS, given_up):
             site, rendered = pageview.dynamic_page(site, browser)
-    with PAGE_SLOTS:
-        if given_up is not None and given_up.is_set():
-            raise UnreadableFeed("page preview cancelled")
+    with available(PAGE_SLOTS, given_up):
         operation = Page(address=site, rule=rule, rendered=rendered, preview=preview)
         match answered_apart(operation, PAGE_ANSWER, None, given_up=given_up):
             case Previewed(page=page):
