@@ -7,7 +7,7 @@ import unicodedata
 import xml.sax
 from collections.abc import Iterable
 from contextlib import suppress
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from email.message import Message
 from email.utils import parsedate_to_datetime
 from enum import StrEnum
@@ -46,6 +46,7 @@ from infonium.document import (
     declared_media_type,
 )
 from infonium.htmlpage import SHOWN_TEXT
+from infonium.publication import ISO_DAY, written_day
 
 # The most characters kept of a posting's key, of a title, and of an address. A feed is another
 # site's text: what goes beyond is cut, replaced or left out, as read_feed says.
@@ -247,7 +248,7 @@ class Posting(BaseModel):
     key: PostingKey
     title: Title
     address: WebAddress
-    published: AwareDatetime | None
+    published: AwareDatetime | date | None
     description: Annotated[str, StringConstraints(max_length=ANNOUNCED_CHARACTERS)] = ""
 
 
@@ -278,13 +279,13 @@ class GivenText(BaseModel):
 class Listing(BaseModel):
     # One posting as a feed lists it, whatever the feed's format: its id, the addresses it may
     # be read at in the order they are preferred, its recordings before its pages, its title,
-    # the texts that summarise it, and the times it was published and last updated, as written.
+    # the texts that summarise it, and the publication time as written.
     id: str
     recordings: list[str]
     pages: list[str]
     title: GivenText | None
     summaries: list[GivenText]
-    times: list[str]
+    published: str
 
 
 def text_or_nothing(value: object) -> object:
@@ -334,7 +335,6 @@ class ParsedEntry(BaseModel):
     summary_detail: ParsedDetail = None
     content: ParsedTexts = []
     published: ParsedString = ""
-    updated: ParsedString = ""
 
 
 class ParsedChannel(BaseModel):
@@ -374,7 +374,6 @@ class JsonFeedItem(BaseModel):
     content_text: str | None = None
     content_html: str | None = None
     date_published: str | None = None
-    date_modified: str | None = None
     attachments: Annotated[list[JsonFeedAttachment], BeforeValidator(mappings_of)] = []
 
 
@@ -510,6 +509,9 @@ def rfc822_zoned(written: str) -> str:
 
 
 def iso_moment(written: str) -> list[datetime]:
+    # fromisoformat also accepts a week alone and invents its Monday.
+    if not ISO_DAY.match(written):
+        return []
     try:
         moment = datetime.fromisoformat(written)
     except (ValueError, OverflowError):
@@ -528,8 +530,11 @@ def rfc822_moment(written: str) -> list[datetime]:
     return [moment.replace(tzinfo=UTC)] if NO_ZONE.search(text) else []
 
 
-def moment_of(written: str) -> datetime | None:
+def moment_of(written: str) -> datetime | date | None:
     # A time that no reader can read, or that lies beyond the years Python counts, is none.
+    written = written.strip()
+    if day := written_day(written):
+        return day
     return next(iter(iso_moment(written) or rfc822_moment(written)), None)
 
 
@@ -557,12 +562,11 @@ def description_of(listing: Listing) -> str:
 def posting_of(listing: Listing, address: str, is_recording: bool) -> Posting:
     given = NOT_IN_XML.sub(WORD_GAP, listing.id).strip() or address
     key = given if len(given) <= KEY_CHARACTERS else hashlib.sha256(given.encode()).hexdigest()
-    moments = (moment for moment in map(moment_of, listing.times) if moment is not None)
     return Posting(
         key=key,
         title=title_of(listing, address),
         address=address,
-        published=next(moments, None),
+        published=moment_of(listing.published) if listing.published else None,
         description=description_of(listing) if is_recording else "",
     )
 
@@ -617,7 +621,7 @@ def listing_of_entry(entry: ParsedEntry) -> Listing:
         pages=[*pages, linked],
         title=given_text(entry.title_detail) if entry.title_detail is not None else None,
         summaries=[given_text(text) for text in [entry.summary_detail, *entry.content] if text],
-        times=[entry.published, entry.updated],
+        published=entry.published,
     )
 
 
@@ -751,7 +755,7 @@ def listing_of_item(item: JsonFeedItem) -> Listing:
         pages=[item.url or "", item.external_url or ""],
         title=GivenText(value=item.title, kind=TextKind.PLAIN) if item.title else None,
         summaries=[GivenText(value=value, kind=kind) for value, kind in summaries if value],
-        times=[written for written in [item.date_published, item.date_modified] if written],
+        published=item.date_published or "",
     )
 
 

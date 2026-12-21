@@ -1,5 +1,6 @@
 import hashlib
 import re
+from datetime import date
 from http import HTTPStatus
 from typing import Annotated
 from urllib.parse import parse_qsl, unquote
@@ -10,6 +11,7 @@ from pydantic import BaseModel, ConfigDict, StrictBool, StringConstraints, Valid
 
 from infonium.announcement import ANNOUNCED_CHARACTERS
 from infonium.document import error_status
+from infonium.publication import beside_title, date_text, marked_update
 from infonium.subscriptions import pageview
 from infonium.subscriptions.discovery import MOST_REQUESTS, PAGE_LIMIT_BYTES, PAGE_LIMIT_SECONDS
 from infonium.subscriptions.feed import (
@@ -160,6 +162,15 @@ class Fields:
             return item
         return next(iter(select(item)), None)
 
+    def publication(self, item: etree._Element) -> date | None:
+        if "date" in self.fields:
+            node = self.find(item, "date", None)
+            return (
+                moment_of(date_text(node)) if node is not None and not marked_update(node) else None
+            )
+        found = {day for text in beside_title(item) if (day := moment_of(text))}
+        return next(iter(found)) if len(found) == 1 else None
+
     def posting(self, item: etree._Element, base: str, address: str) -> Posting | None:
         heading = self.find(item, "title", None)
         link = self.find(item, "link", None)
@@ -169,7 +180,6 @@ class Fields:
         if article is None or link_key(article[1]) == link_key(address):
             return None
         title, target = article
-        date = self.find(item, "date", first(item, ("time",)))
         summary = self.find(item, "summary", first(item, ("p",)))
         return Posting(
             title=cut(title, TITLE_CHARACTERS),
@@ -178,9 +188,7 @@ class Fields:
             if len(target) <= KEY_CHARACTERS
             else hashlib.sha256(target.encode()).hexdigest(),
             description=cut(text_of(summary), ANNOUNCED_CHARACTERS),
-            published=moment_of(date.get("datetime") or text_of(date))
-            if date is not None
-            else None,
+            published=self.publication(item),
         )
 
 

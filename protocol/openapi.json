@@ -2049,6 +2049,10 @@
                 "type": "string"
               },
               {
+                "format": "date",
+                "type": "string"
+              },
+              {
                 "type": "null"
               }
             ],
@@ -2869,6 +2873,10 @@
                 "type": "string"
               },
               {
+                "format": "date",
+                "type": "string"
+              },
+              {
                 "type": "null"
               }
             ],
@@ -3559,6 +3567,10 @@
             "anyOf": [
               {
                 "format": "date-time",
+                "type": "string"
+              },
+              {
+                "format": "date",
                 "type": "string"
               },
               {
@@ -12016,6 +12028,16 @@
               "title": "Subscription Id",
               "type": "string"
             }
+          },
+          {
+            "in": "query",
+            "name": "dates",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Dates",
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
@@ -12023,11 +12045,33 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "items": {
-                    "type": "string"
-                  },
-                  "title": "Response Unseen Items Api Subscriptions  Subscription Id  Unseen Get",
-                  "type": "array"
+                  "anyOf": [
+                    {
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    {
+                      "additionalProperties": {
+                        "anyOf": [
+                          {
+                            "format": "date-time",
+                            "type": "string"
+                          },
+                          {
+                            "format": "date",
+                            "type": "string"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "type": "object"
+                    }
+                  ],
+                  "title": "Response Unseen Items Api Subscriptions  Subscription Id  Unseen Get"
                 }
               }
             },

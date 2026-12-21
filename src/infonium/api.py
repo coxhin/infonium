@@ -4,7 +4,7 @@ import logging
 import math
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
 from contextlib import asynccontextmanager
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from enum import StrEnum
 from functools import cache, partial
 from http import HTTPMethod, HTTPStatus
@@ -1111,7 +1111,7 @@ class PostingView(BaseModel):
     number: PostingNumber
     title: str
     address: str
-    published: AwareDatetime | None
+    published: AwareDatetime | date | None
     admission: Annotated[Unadmitted | Awaited | AdmittedItem | Deleted, Field(discriminator="kind")]
 
 
@@ -2950,12 +2950,17 @@ def unsubscribe(subscription_id: str, owner: Owner) -> None:
 
 
 @subscriptions.get("/api/subscriptions/{subscription_id}/unseen", responses=NOT_IN_LIBRARY)
-def unseen_items(subscription_id: str, owner: Owner) -> list[str]:
+def unseen_items(
+    subscription_id: str, owner: Owner, dates: bool = False
+) -> list[str] | dict[str, AwareDatetime | date | None]:
     # The items the subscription's count of unseen counts, by their ids: those its postings stand
     # for that a subscription brought, whichever it was, that are read and that the reader has
     # not seen. Its new items alone are listed from these.
     with library_store().read_transaction(owner) as transaction:
-        return Subscriptions(transaction).unseen_items(subscription_id)
+        listed = Subscriptions(transaction)
+        return (
+            listed.unseen_dates(subscription_id) if dates else listed.unseen_items(subscription_id)
+        )
 
 
 @subscriptions.get("/api/subscriptions/{subscription_id}/postings", responses=NOT_IN_LIBRARY)

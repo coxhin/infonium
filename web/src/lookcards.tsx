@@ -8,7 +8,7 @@ import type {
   RecordingLook,
 } from "./client";
 import { SECONDS_IN_MINUTE, clockTime } from "./clocktime";
-import { DAY_OF_ANOTHER_YEAR, DAY_OF_THIS_YEAR, Moment, toldDay, useNow } from "./when";
+import { Moment, toldDay, useNow } from "./when";
 import { FORMAT_LANGUAGES, useWords, type Say, type Words } from "./words";
 import "./lookcards.css";
 
@@ -78,15 +78,6 @@ function lengthText(seconds: number, say: Say): string {
   return minutes < 1 ? clockTime(seconds) : say(MINUTES_LONG)(minutes);
 }
 
-// The day a page says it was published, a day without a time, as the reader's calendar has it.
-function publishedText(published: string, now: Date, say: Say): string {
-  const [year = 0, month = 1, day = 1] = published.split("-").map(Number);
-  const date = new Date(year, month - 1, day);
-  return year === now.getFullYear()
-    ? say(DAY_OF_THIS_YEAR).format(date)
-    : say(DAY_OF_ANOTHER_YEAR).format(date);
-}
-
 function Kind({ children }: { children: string }) {
   return <span className="look-kind">{children}</span>;
 }
@@ -134,7 +125,7 @@ export function ArticlePreview({ look }: { look: ArticleLook }) {
       <Parts
         parts={[
           look.site ?? undefined,
-          look.published === null ? undefined : publishedText(look.published, now, say),
+          look.published === null ? undefined : toldDay(look.published, now, say),
           look.words === null || look.words === 0
             ? undefined
             : say(WORDS_HELD)(say(COUNTS).format(look.words)),
@@ -171,10 +162,9 @@ export function FilePreview({ look }: { look: PdfLook | RecordingLook }) {
   );
 }
 
-// The day of a feed's latest entry that says when it was published, as the feed's line says it;
-// none where no entry says.
+// The latest entry may have no date. A date further down belongs to a different posting.
 function latestOf(entries: LatestEntry[], now: Date, say: Say): ReactNode | undefined {
-  const published = entries.find((entry) => entry.published !== null)?.published;
+  const published = entries[0]?.published;
   return published == null ? undefined : (
     <>
       {say(LATEST_ON)}

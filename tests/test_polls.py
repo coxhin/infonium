@@ -179,6 +179,11 @@ def listed_after(
     # the feed listing the postings given: each key not listed yet is listed once, as the feed
     # first lists it, the first the feed lists given the highest number, and the newest of them
     # as many as are admitted awaited from the time of the poll.
+    # The first appearance with a date can fill a gap without relisting the posting.
+    first = {entry.key: entry for entry in reversed(appearances)}
+    for posting in listed:
+        if posting.published is None and posting.key in first:
+            posting.published = first[posting.key].published
     known = {posting.key for posting in listed}
     new: list[Appearance] = []
     for appearance in appearances:

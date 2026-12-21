@@ -1031,12 +1031,16 @@ export function unsubscribe(subscriptionId: string): Promise<void> {
 
 // The items the subscription's count of new items counts, by their ids: those its postings stand
 // for that a subscription brought, whichever it was, read and not yet seen.
-export function unseenItems(subscriptionId: string): Promise<string[]> {
-  return settled(
+export async function unseenItems(subscriptionId: string): Promise<ReadonlyMap<string, string | null>> {
+  const items = await settled(
     api.GET("/api/subscriptions/{subscription_id}/unseen", {
-      params: { path: { subscription_id: subscriptionId } },
+      params: { path: { subscription_id: subscriptionId }, query: { dates: true } },
     }),
   );
+  // An earlier service gives just the ids.
+  return Array.isArray(items)
+    ? new Map(items.map((id) => [id, null]))
+    : new Map(Object.entries(items));
 }
 
 // The postings the subscription lists, the newest first: those older than the posting of the

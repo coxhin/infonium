@@ -97,6 +97,7 @@ HELD_TABLES = (
     "document",
     "revision",
     "media_type",
+    "publication",
     "seen",
     "reading_mark",
     "trash",

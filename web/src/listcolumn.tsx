@@ -182,7 +182,7 @@ function useFreshOnly(selection: Selection): { freshOnly: boolean; listAll: () =
   return { freshOnly: subscriptionId !== undefined && asked === subscriptionId, listAll };
 }
 
-const NO_ITEMS: ReadonlySet<string> = new Set();
+const NO_ITEMS: ReadonlyMap<string, string | null> = new Map();
 
 // The items a subscription's count of new items counts, read while its new items alone are listed:
 // as they are first listed, and again as the list of subscriptions sees that count or a check of
@@ -191,10 +191,9 @@ function useUnseen(
   subscriptionId: string | undefined,
   listed: Subscription | undefined,
   resting: boolean,
-): Watched<ReadonlySet<string>> {
+): Watched<ReadonlyMap<string, string | null>> {
   const load = useCallback(
-    async () =>
-      subscriptionId === undefined ? NO_ITEMS : new Set(await unseenItems(subscriptionId)),
+    async () => subscriptionId === undefined ? NO_ITEMS : unseenItems(subscriptionId),
     [subscriptionId],
   );
   const watched = useWatched(load, subscriptionId ?? "", () => false, {
@@ -368,13 +367,13 @@ export function ListColumn({
     paneListed,
     resting,
   );
-  const unseenIds = unseen.loaded.state === "ready" ? unseen.loaded.value : NO_ITEMS;
+  const unseenDates = unseen.loaded.state === "ready" ? unseen.loaded.value : NO_ITEMS;
   const freshEntries = useMemo(
     () =>
       pane !== undefined && freshOnly && entries.state === "ready"
-        ? entries.value.filter((entry) => unseenIds.has(entry.id) && isNew(entry, seen))
+        ? entries.value.filter((entry) => unseenDates.has(entry.id) && isNew(entry, seen))
         : [],
-    [pane?.subscriptionId, freshOnly, entries, unseenIds, seen],
+    [pane?.subscriptionId, freshOnly, entries, unseenDates, seen],
   );
   const freshLoaded: Loaded<ItemEntry[]> =
     unseen.loaded.state === "ready"
@@ -453,6 +452,8 @@ export function ListColumn({
                     <ItemList
                       entries={freshLoaded}
                       listed={freshEntries}
+                      publications={unseenDates}
+                      now={now}
                       listKey={`${listKey}|new`}
                       emptyText={say(NO_FRESH)}
                       interrupted={interrupted || unseen.interrupted}

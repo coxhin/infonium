@@ -4,11 +4,11 @@ import time
 from collections.abc import Callable, Iterator
 from concurrent.futures import Future, ThreadPoolExecutor
 from contextlib import contextmanager
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from functools import cached_property, partial
 from pathlib import Path, PurePosixPath
 from tempfile import TemporaryDirectory
-from threading import Lock
+from threading import Event, Lock, Thread
 from urllib.parse import urldefrag, urlsplit
 
 import filetype
@@ -84,6 +84,7 @@ from infonium.library import (
     reading_started,
 )
 from infonium.pdf_recognition import Recognition, possible_collection
+from infonium.publication_backfill import backfill_publications
 from infonium.reasons import kept_reason
 from infonium.speakers.attribution import with_speakers
 from infonium.speakers.engine import heard_turns
@@ -164,6 +165,7 @@ class Readout(BaseModel):
     extracted: Extracted
     file: Path
     media_type: MediaType
+    published: date | None = None
 
 
 class SpokenReadout(Readout):
@@ -329,6 +331,7 @@ def copy_readout(copy: PageCopy, directory: Path) -> Readout:
             webpage.extracted_text(copy.text, copy.served), copy.served, directory
         ),
         file=copy.file,
+        published=copy.text.published,
         media_type=HTML_MEDIA_TYPE,
     )
 
@@ -483,6 +486,10 @@ class Intake:
         self.flashes = flashes
         self.recognition = recognition
         self.pool = ThreadPoolExecutor(max_workers=readers, thread_name_prefix="reader")
+        self.stopped = Event()
+        self.dates = Thread(
+            target=backfill_publications, args=(store, self.stopped), name="publication"
+        )
         # A change to an item's reading, to the waiting copy of its upload, and to the files kept
         # of sources as they arrived, is made by one thread at a time. So an item that is being
         # read is not taken for reading a second time, a copy is not taken away from under a
@@ -628,8 +635,12 @@ class Intake:
         self.store.clear_uploads({reading.item_id for reading in underway})
         for reading in underway:
             self.read_in_background(reading.owner, reading.item_id)
+        self.dates.start()
 
     def close(self) -> None:
+        self.stopped.set()
+        if self.dates.is_alive():
+            self.dates.join()
         self.pool.shutdown(wait=False, cancel_futures=True)
         self.recognition.close()
 
@@ -695,6 +706,10 @@ class Intake:
                     )
                     settled = reading_settled(current.reading, title, document.id)
                     new_document = library.keep_document(document, datetime.now(UTC))
+                    if readout.media_type == HTML_MEDIA_TYPE and not isinstance(
+                        current.origin, Upload
+                    ):
+                        library.note_publication(document.id, readout.published)
                     if new_document:
                         self.store.keep_snapshot(snapshot)
                     else:

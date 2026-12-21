@@ -3,7 +3,7 @@
 # item's id or the ids of its documents, every revision's:
 #
 # - item: the item itself; document: each revision's document; revision: each revision's number;
-#   media_type: each document's media type;
+#   media_type, publication: each document's media type and a page's publication day;
 # - seen, reading_mark, trash: when it was seen, its mark, and its time in the trash;
 # - item_placement: its folder;
 # - digest: each document's digests; translation, translated_block: each document's
@@ -63,6 +63,7 @@ from infonium.library import (
     item_table,
     media_type_table,
     metadata,
+    publication_table,
     revision_table,
     seen_table,
 )
@@ -103,6 +104,7 @@ logger = logging.getLogger(__name__)
 DOCUMENT_TABLES = (
     digest_table,
     media_type_table,
+    publication_table,
     translated_block_table,
     translation_table,
     given_name_table,

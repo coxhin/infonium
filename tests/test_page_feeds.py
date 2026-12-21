@@ -1,5 +1,5 @@
 from collections.abc import Callable
-from datetime import UTC, datetime, timedelta
+from datetime import date, timedelta
 from pathlib import Path
 from threading import Event
 from xml.etree import ElementTree
@@ -85,7 +85,7 @@ def test_page_list_and_custom_rule_agree_after_redirect(feed_sites: FeedSites) -
     one, two = feed.postings
     assert one.address == "https://cdn.test/papers/a"
     assert one.title == "第一篇" and two.title == "第二篇"
-    assert one.published == datetime(2026, 10, 12, tzinfo=UTC)
+    assert one.published == date(2026, 10, 12)
     assert one.description == "A short summary"
 
 
@@ -179,7 +179,7 @@ def test_old_route_keeps_history_and_can_change_rules(
     poll_by_hand(app, subscription_id)
     assert polled(app, subscription_id, at)["poll"]["found"] == 1
     new, kept = every_posting(app, subscription_id)
-    assert kept == seen
+    assert kept == {**seen, "published": "2026-10-12"}
     with app.store.read_transaction(new_owner()) as transaction:
         assert Subscriptions(transaction).page_at(BLOG) is None
     same = poller.subscribe(LOCAL_OWNER, SubscriptionDraft(address=BLOG, page=RULE))
@@ -253,7 +253,7 @@ def test_migrating_a_route_normalises_only_the_comparison(
         at = feeds.clock.advance(timedelta(seconds=1))
         poll_by_hand(app, sid)
         assert polled(app, sid, at)["poll"]["found"] == 0
-        assert every_posting(app, sid) == before
+        assert every_posting(app, sid) == [{**p, "published": "2026-10-12"} for p in before]
         assert viewed(app, sid)["unseen"] == 0
 
 

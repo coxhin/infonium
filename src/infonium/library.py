@@ -2,7 +2,7 @@ import shutil
 import sqlite3
 from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from enum import StrEnum
 from hashlib import file_digest, sha256
 from pathlib import Path
@@ -174,6 +174,20 @@ media_type_table = sqlalchemy.Table(
     sqlalchemy.Column("owner", sqlalchemy.String, nullable=False),
     sqlalchemy.Column("media_type", sqlalchemy.String, nullable=False),
     sqlalchemy.Column("format", sqlalchemy.Integer, nullable=False),
+)
+# A page checked for a publication day has a row even if it gave none. Like its
+# media type this is read in lists without fetching the whole document.
+publication_table = sqlalchemy.Table(
+    "publication",
+    metadata,
+    sqlalchemy.Column(
+        "document_id",
+        sqlalchemy.String,
+        sqlalchemy.ForeignKey(document_table.c.id, ondelete="CASCADE"),
+        primary_key=True,
+    ),
+    sqlalchemy.Column("owner", sqlalchemy.String, nullable=False),
+    sqlalchemy.Column("day", sqlalchemy.Date),
 )
 # The digest table as a library kept it before digests had styles, under the name it is given
 # while it waits. It is no table of a library made now.
@@ -811,6 +825,19 @@ class Library:
             .on_conflict_do_nothing(index_elements=[revision_table.c.document_id])
         )
         return bool(kept.rowcount)
+
+    def note_publication(self, document_id: str, day: date | None) -> None:
+        # The same text can arrive again with publication metadata it lacked.
+        # Keep the first date found, even if a later copy omits or changes it.
+        self.connection.execute(
+            sqlite.insert(publication_table)
+            .values(document_id=document_id, owner=self.owner, day=day)
+            .on_conflict_do_update(
+                index_elements=[publication_table.c.document_id],
+                set_={"day": day},
+                where=(publication_table.c.owner == self.owner) & publication_table.c.day.is_(None),
+            )
+        )
 
     def give_pictures(self, document: Document) -> set[str]:
         # A reading that gives a document kept already gives each figure of the kept one that

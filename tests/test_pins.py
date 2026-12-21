@@ -18,7 +18,7 @@ from hypothesis import strategies as st
 from infonium import api
 from infonium.deletion import release_table
 from infonium.flashes import asked_flash_table
-from infonium.library import LIBRARY_FILE, LOCAL_OWNER
+from infonium.library import LIBRARY_FILE, LOCAL_OWNER, publication_table
 from infonium.marks import reading_mark_table, trash_table
 from infonium.note import deleted_citation_table, note_passage_table, note_pin_table, note_table
 from infonium.pdf_collection import assessment_table, work_digest_table
@@ -457,6 +457,7 @@ def test_a_library_kept_before_pins_opened_twice_is_as_it_was_opened_once(
     assert set(once) - set(tables) == {
         note_pin_table.name,
         resumption_table.name,
+        publication_table.name,
         reading_mark_table.name,
         trash_table.name,
         deleted_citation_table.name,

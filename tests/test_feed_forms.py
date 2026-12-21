@@ -2,7 +2,7 @@ import codecs
 import gzip
 import json
 import string
-from datetime import datetime, timedelta, timezone
+from datetime import datetime
 from enum import StrEnum
 from typing import Any
 from xml.sax.saxutils import escape
@@ -247,7 +247,8 @@ OLD_FORMS = {
                 posting_at(
                     "https://listings.test/abs/1",
                     "On the timetables of night trains",
-                    datetime(2026, 11, 20, 8, tzinfo=timezone(timedelta(hours=9))),
+                    # A generic dc:date does not distinguish publication from revision.
+                    None,
                 ),
                 posting_at("https://listings.test/abs/2", "Sleepers & their berths"),
             ],

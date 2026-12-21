@@ -8691,7 +8691,9 @@ export interface operations {
     };
     unseen_items_api_subscriptions__subscription_id__unseen_get: {
         parameters: {
-            query?: never;
+            query?: {
+                dates?: boolean;
+            };
             header?: never;
             path: {
                 subscription_id: string;
@@ -8706,7 +8708,9 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": string[];
+                    "application/json": string[] | {
+                        [key: string]: string | null;
+                    };
                 };
             };
             /** @description Unauthorized */

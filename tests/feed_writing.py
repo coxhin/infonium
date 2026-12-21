@@ -2,7 +2,7 @@ import hashlib
 import json
 import unicodedata
 from contextlib import suppress
-from datetime import UTC, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, timedelta, timezone
 from enum import StrEnum
 from itertools import pairwise
 from random import Random
@@ -106,7 +106,7 @@ class WrittenTime(BaseModel):
     # A time as a feed writes it, and the time it says; none where it says none that can be
     # read.
     text: str
-    meant: AwareDatetime | None
+    meant: AwareDatetime | date | None
 
 
 def markup_of(text: Marked | None) -> str | None:
@@ -153,7 +153,7 @@ class ExpectedPosting(BaseModel):
     address: str
     called: str
     called_characters: int
-    published: AwareDatetime | None
+    published: AwareDatetime | date | None
 
 
 # Texts in any script: words of letters, marks, digits, punctuation and symbols, among them
@@ -425,7 +425,7 @@ def iso_times_without_zone(draw: st.DrawFn) -> WrittenTime:
     moment = draw(moments).replace(microsecond=0)
     if draw(st.booleans()):
         day = moment.replace(hour=0, minute=0, second=0, tzinfo=UTC)
-        return WrittenTime(text=day.strftime("%Y-%m-%d"), meant=day)
+        return WrittenTime(text=day.strftime("%Y-%m-%d"), meant=day.date())
     return WrittenTime(text=moment.strftime("%Y-%m-%dT%H:%M:%S"), meant=moment.replace(tzinfo=UTC))
 
 
@@ -485,12 +485,9 @@ def is_addressed(posting: SaidPosting) -> bool:
 
 @st.composite
 def said_postings(draw: st.DrawFn) -> SaidPosting:
-    # A posting whose time published cannot be read is given no time updated that can, so
-    # that which of the two is its time is not in doubt.
+    # An update, even a readable one, never supplies a missing publication time.
     published = draw(st.none() | written_times)
-    updated = draw(
-        st.none() | (unreadable_times if published and published.meant is None else written_times)
-    )
+    updated = draw(st.none() | written_times)
     return SaidPosting(
         id=draw(ids),
         title=draw(titles),
@@ -817,8 +814,7 @@ def expected_postings(feed: SaidFeed, form: FeedForm, address: str) -> list[Expe
             continue
         key = key_of(posting.id if posting.id is not None else resolved)
         called, characters = calling(posting, form, resolved)
-        times = (posting.published, posting.updated)
-        published = next((time.meant for time in times if time and time.meant), None)
+        published = posting.published.meant if posting.published else None
         expected.setdefault(
             key,
             ExpectedPosting(
@@ -867,10 +863,10 @@ def is_cut_from(read: str, plain: str, characters: int) -> bool:
     return read in cut_titles(plain, [unparted_end(plain, characters - len(CUT_SHORT))])
 
 
-def same_time(read: datetime | None, meant: datetime | None) -> bool:
+def same_time(read: date | None, meant: date | None) -> bool:
     # Two times are the same when they are none both, or the same moment in the same zone.
-    if read is None or meant is None:
-        return read is meant
+    if not isinstance(read, datetime) or not isinstance(meant, datetime):
+        return read == meant
     return read == meant and read.utcoffset() == meant.utcoffset()
 
 

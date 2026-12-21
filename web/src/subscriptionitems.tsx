@@ -12,7 +12,7 @@ import { NO_POSTINGS, OlderPostings, POSTINGS, PostingRow } from "./postinglist"
 import type { ListView } from "./remembered";
 import { followed } from "./sidebarselection";
 import type { OlderReading } from "./subscriptionstate";
-import { toldDay, useNow } from "./when";
+import { publicationProps, useNow } from "./when";
 import { useWords, type Words } from "./words";
 import "./subscriptionitems.css";
 
@@ -119,25 +119,6 @@ export function SubscriptionItems({
   );
   const rowFlashes = useRowFlashes(items, view, resting);
 
-  // When each entry came out, as its row tells it: the same from one drawing to the next while what
-  // it tells stays the same, so that a row is drawn again only where its own values change.
-  const toldDays = postings.map((posting) =>
-    posting.published === null ? undefined : toldDay(posting.published, now, say),
-  );
-  const toldKey = toldDays.join("|");
-  const published = useMemo(
-    () =>
-      new Map(
-        postings.flatMap((posting, at) => {
-          const told = toldDays[at];
-          return posting.published === null || told === undefined
-            ? []
-            : [[posting.number, { at: posting.published, told }] as const];
-        }),
-      ),
-    [postings, toldKey],
-  );
-
   if (postings.length === 0) {
     return <p className="status">{say(NO_POSTINGS)}</p>;
   }
@@ -202,7 +183,7 @@ export function SubscriptionItems({
               describedId={`${describedPrefix}${posting.number}`}
               menuOpen={menu?.entry.id === item.id}
               onMenu={openMenu}
-              published={published.get(posting.number)}
+              {...publicationProps(posting.published, now, say)}
               posting={posting.number}
               flash={rowFlashes.flashes.get(item.id)}
               onFlash={rowFlashes.askOne}

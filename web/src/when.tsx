@@ -120,9 +120,19 @@ export function toldAhead(at: string, now: Date, say: Say): string {
   return toldMoment(new Date(Math.max(Date.parse(at), now.getTime())), now, say);
 }
 
+// A calendar day carries no time or zone. Parsing it as UTC would move it to
+// yesterday for readers west of Greenwich and invent a time on hover.
+function calendarDay(at: string): Date | undefined {
+  return /^\d{4}-\d{2}-\d{2}$/.test(at) ? new Date(at + "T12:00:00") : undefined;
+}
+
 // The day a thing came out, with its time of day only while that is recent: 3 小时前,
 // 昨天 14:05, 11月20日, 2025年3月1日; in English 3 hours ago, yesterday 14:05, 20 Nov, 1 Mar 2025.
 export function toldDay(at: string, now: Date, say: Say): string {
+  const day = calendarDay(at);
+  if (day !== undefined) {
+    return dayText(day, now, say);
+  }
   const date = new Date(Math.min(Date.parse(at), now.getTime()));
   const apart = apartText(date, now, say);
   if (apart !== undefined) {
@@ -132,8 +142,15 @@ export function toldDay(at: string, now: Date, say: Say): string {
   return near === undefined ? dayText(date, now, say) : `${near} ${say(CLOCK).format(date)}`;
 }
 
+// Give memoised item rows the two strings separately so an unchanged date
+// does not redraw a row every time the list checks the clock.
+export function publicationProps(at: string | null | undefined, now: Date | undefined, say: Say) {
+  return at == null || now === undefined ? {} : { published: at, publishedText: toldDay(at, now, say) };
+}
+
 export function exactTime(at: string, say: Say): string {
-  return say(EXACT).format(new Date(at));
+  const day = calendarDay(at);
+  return day === undefined ? say(EXACT).format(new Date(at)) : say(DAY_OF_ANOTHER_YEAR).format(day);
 }
 
 // The present, as the component is drawn; it is drawn again every half minute at least, so that

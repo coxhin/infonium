@@ -155,7 +155,7 @@ class LatestEntry(BaseModel):
     # was published, where the feed says.
     title: str
     address: str
-    published: datetime | None
+    published: datetime | date | None
 
 
 class PageEntry(LatestEntry):
@@ -275,15 +275,6 @@ def lead_of(text: webpage.PageText) -> str:
     return lead[:LEAD_CHARACTERS].rstrip() + CUT_SHORT
 
 
-def published_on(written: str | None) -> date | None:
-    if written is None:
-        return None
-    try:
-        return date.fromisoformat(written)
-    except ValueError:
-        return None
-
-
 def names_one_recording(address: str) -> bool:
     parts = urlsplit(address)
     host = (parts.hostname or "").casefold()
@@ -304,7 +295,7 @@ def article_of(address: str, served: str, content: bytes, whole: bool) -> Articl
         host=shown_host(served),
         title=text.title,
         site=text.site,
-        published=published_on(text.published),
+        published=text.published,
         lead=lead_of(text),
         words=word_count(text.blocks) if whole else None,
     )

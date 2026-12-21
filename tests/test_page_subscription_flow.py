@@ -95,6 +95,7 @@ def test_page_looks_and_rule_changes_belong_to_the_reader(magazine: App) -> None
     look = preview.json()
     assert look["subscribed"] is None and look["count"] == 2
     assert look["entries"][0]["summary"] == "The first report."
+    assert [entry["published"] for entry in look["entries"]] == ["2026-01-01", None]
     assert "untrustedScript" not in preview.text and listed(magazine) == []
     draft = {"address": PAGE, "page": look["rule"], "way": "lists", "admit": 0}
     made = client.post(SUBSCRIPTIONS, json=draft).json()
@@ -247,6 +248,7 @@ def test_page_list_fits_a_phone_in_webkit(magazine: App, built: Path, webkit: Br
         page.locator("form.subscribe .primary").click()
         feed = page.locator(".page-feed")
         feed.locator(".page-sample a", has_text="Morning on the ridge").wait_for()
+        assert feed.locator(".page-sample time").get_attribute("datetime") == "2026-01-01"
         assert page.locator(".page-missing").is_visible()
         assert not page.locator(".subscribe-options [role=alert]").count()
         feed.locator(".page-tools button").first.click()

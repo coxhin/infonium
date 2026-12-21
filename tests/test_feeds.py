@@ -2,7 +2,7 @@ import html
 import json
 import re
 from collections.abc import Callable
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from enum import StrEnum
 from functools import partial
 from xml.sax.saxutils import escape
@@ -913,7 +913,7 @@ def test_a_feed_cut_short_is_a_feed_where_a_title_or_a_posting_was_read_whole(
 
 
 @given(served=served_feeds(addressed_feeds()))
-def test_a_postings_time_is_when_it_was_published_else_updated_in_the_zone_the_feed_gives(
+def test_only_publication_dates_are_kept_with_the_precision_and_zone_the_feed_gives(
     served: ServedFeed,
 ) -> None:
     expected = expected_postings(served.said, served.form, served.address)
@@ -954,7 +954,7 @@ def test_a_time_that_cannot_be_read_is_none_and_leaves_no_posting_out(served: Se
     assert not timed, f"times that cannot be read were read as {timed}"
 
 
-def feed_published(written: str, form: FeedForm, address: str) -> datetime | None:
+def feed_published(written: str, form: FeedForm, address: str) -> date | None:
     # The time read of the one posting of a feed that says it was published at the time written.
     posting = plain_posting(0, said_plainly("A posting"), "https://feeds.test/p/0").model_copy(
         update={"published": WrittenTime(text=written, meant=None)}

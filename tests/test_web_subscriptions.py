@@ -278,3 +278,36 @@ def test_opml_imports_folders_and_exports_the_whole_account(
                 assert app.client.get("/api/folders").json() == []
         finally:
             browser.close()
+
+
+@pytest.mark.chrome
+@pytest.mark.enable_socket
+def test_publication_days_keep_their_calendar_date_in_subscription_lists(
+    subscribing_app: App, feeds: FeedStandin, built: Path, chrome: Path
+) -> None:
+    app = subscribing_app
+    posts = [page_posting(app, name) for name in ("dated", "undated")]
+    app.site.pages["dated"] = app.site.pages["dated"].replace(
+        b"</head>", b'<meta property="article:published_time" content="2020-03-01"></head>'
+    )
+    sid = subscribed(app, served_feed(feeds, "dates", posts), admit=2)["id"]
+    admissions_ended(app, sid)
+    with listening(app_and_service(built), APP_PORT) as base, sync_playwright() as playwright:
+        browser = playwright.chromium.launch(executable_path=chrome, chromium_sandbox=True)
+        try:
+            page = browser.new_page(timezone_id="America/Los_Angeles", viewport=WINDOW)
+            for path, selector in [
+                (f"read/subscriptions/{sid}", ".subscription-items [data-posting]"),
+                (f"subscriptions/{sid}", ".subscription-panel [data-posting]"),
+                (f"read/subscriptions/{sid}/new", ".library .items li[data-item]"),
+            ]:
+                page.goto(f"{base}/#/{path}")
+                rows = page.locator(selector)
+                rows.nth(1).wait_for(timeout=5000)
+                shown = rows.filter(has_text="Posting dated").locator("time")
+                assert shown.get_attribute("datetime") == "2020-03-01"
+                assert shown.inner_text() == "2020年3月1日"
+                assert shown.get_attribute("title") == "2020年3月1日"
+                assert rows.filter(has_text="Posting undated").locator("time").count() == 0
+        finally:
+            browser.close()

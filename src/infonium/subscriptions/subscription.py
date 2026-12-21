@@ -1,6 +1,6 @@
 import re
 from collections.abc import Mapping
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from enum import StrEnum
 from typing import Annotated, Any, Literal, Self
 from urllib.parse import urlsplit
@@ -30,6 +30,7 @@ from infonium.library import (
     media_type_table,
     metadata,
     origin_kind,
+    publication_table,
     reading_kind,
     replacing_insert,
     seen_item,
@@ -56,7 +57,9 @@ MOST_ADMITTED_A_POLL = 10
 ADMITTED_AT_FIRST = 3
 # Stored with every body, as the library's tables do.
 SUBSCRIPTION_FORMAT = 1
-POSTING_FORMAT = 1
+# Form 1 silently used the last update when the publication time was missing.
+# Only a new copy from the feed or a saved article can confirm such a date.
+POSTING_FORMAT = 2
 RESUMPTION_FORMAT = 1
 # The longest a feed whose polls fail waits for its next poll, however many failed in a row.
 LONGEST_WAIT_AFTER_FAILURES = timedelta(days=1)
@@ -523,10 +526,21 @@ def posting_row(
     }
 
 
-def shown_posting(body: str, item: str | None, seen: str | None, noted: str | None) -> ShownPosting:
+def kept_listing(body: str, version: int) -> ListedPosting:
+    listed = ListedPosting.model_validate_json(body)
+    if version < POSTING_FORMAT:
+        listed.posting.published = None
+    return listed
+
+
+def shown_posting(
+    body: str, version: int, item: str | None, seen: str | None, noted: str | None, day: date | None
+) -> ShownPosting:
     # A posting as it is kept, and, of one that was admitted, its item as it is kept with when
     # it was seen and the media type noted of the document it holds.
-    listed = ListedPosting.model_validate_json(body)
+    listed = kept_listing(body, version)
+    if listed.posting.published is None:
+        listed.posting.published = day
     match listed.admission:
         case Admitted() if item is not None:
             admission: Unadmitted | Awaited | HeldItem | Deleted = HeldItem(
@@ -539,6 +553,7 @@ def shown_posting(body: str, item: str | None, seen: str | None, noted: str | No
     return ShownPosting(number=listed.number, posting=listed.posting, admission=admission)
 
 
+PUBLICATION_PATH = field_path((ListedPosting, "posting"), (Posting, "published"))
 poll_kind = sqlalchemy.func.json_extract(
     subscription_table.c.body, field_path((Subscription, "poll"), (PollUnderway, "kind"))
 )
@@ -763,6 +778,27 @@ class Subscriptions:
             ).scalars()
         )
 
+    def unseen_dates(self, subscription_id: str) -> dict[str, date | None]:
+        # Each new item once, in the same subscription as the full list. Where
+        # several postings share an item, use the one displayed first.
+        self.subscription(subscription_id)
+        columns = posting_table.c
+        query = (
+            self.unseen_of(subscription_id, columns.item_id)
+            .add_columns(columns.body, columns.format, publication_table.c.day)
+            .outerjoin(
+                publication_table,
+                (publication_table.c.owner == self.owner)
+                & (publication_table.c.document_id == kept_document_id),
+            )
+            .order_by(columns.number.desc())
+        )
+        dates: dict[str, date | None] = {}
+        for item_id, body, version, day in self.connection.execute(query):
+            if item_id not in dates:
+                dates[item_id] = kept_listing(body, version).posting.published or day
+        return dates
+
     def counted(self, subscription_id: str) -> CountedSubscription:
         found = self.every_counted(subscription_table.c.id == subscription_id)
         if not found:
@@ -775,20 +811,54 @@ class Subscriptions:
             posting_table.c.subscription_id == subscription_id,
         ]
 
+    def confirm_dates(self, subscription_id: str, postings: list[Posting], page: bool) -> None:
+        # A later check may supply a publication date, including after a change
+        # of page rule. No other field, numbering or admission changes with it.
+        dated = {p.key: p for p in postings if p.published is not None}
+        if not dated:
+            return
+        columns = posting_table.c
+        by_link = {link_key(p.address): p for p in dated.values()} if page else {}
+        missing = sqlalchemy.select(columns.number, columns.key, posting_address).where(
+            *self.of_subscription(subscription_id),
+            (columns.format < POSTING_FORMAT)
+            | sqlalchemy.func.json_extract(columns.body, PUBLICATION_PATH).is_(None),
+        )
+        if not page:
+            missing = missing.where(columns.key.in_(dated))
+        for number, key, address in self.connection.execute(missing).all():
+            if page:
+                match = by_link.get(link_key(page_link(address, "") or address))
+            else:
+                match = dated.get(key)
+                if match is not None and match.address != address:
+                    continue
+            if match is not None and match.published is not None:
+                self.connection.execute(
+                    sqlalchemy.update(posting_table)
+                    .where(*self.of_subscription(subscription_id), columns.number == number)
+                    .values(
+                        format=POSTING_FORMAT,
+                        body=sqlalchemy.func.json_set(
+                            columns.body, PUBLICATION_PATH, match.published.isoformat()
+                        ),
+                    )
+                )
+
     def list_feed(
         self, subscription_id: str, feed: Feed, awaited: int, since: datetime, *, page: bool = False
     ) -> int:
         # The feed's postings that the subscription does not list yet are listed, the newest of
         # them, as many as are awaited, waiting to be admitted from the time given; how many
         # they are. One whose address the library holds an item of is listed as that item. A
-        # posting listed already stays as it is, whatever the feed says of it now.
+        # posting listed already keeps its identity and any confirmed publication date.
         listed = self.of_subscription(subscription_id)
         known = set(
             self.connection.execute(sqlalchemy.select(posting_table.c.key).where(*listed)).scalars()
         )
         if page:
             # Older RSSHub entries may have a GUID unrelated to the article URL.
-            # Never rewrite them: their keys, read status and item links survive.
+            # Their keys, read status and item links survive.
             address = sqlalchemy.func.json_extract(
                 posting_table.c.body, field_path((ListedPosting, "posting"), (Posting, "address"))
             )
@@ -801,9 +871,12 @@ class Subscriptions:
                 sqlalchemy.func.coalesce(sqlalchemy.func.max(posting_table.c.number), 0)
             ).where(*listed)
         ).scalar_one()
+        postings = first_of_each_key(feed)
+        if known:
+            self.confirm_dates(subscription_id, postings, page)
         new = [
             posting
-            for posting in first_of_each_key(feed)
+            for posting in postings
             if posting.key not in known and (not page or link_key(posting.address) not in known)
         ]
         if new:
@@ -828,14 +901,14 @@ class Subscriptions:
         return len(new)
 
     def listed_posting(self, subscription_id: str, number: int) -> ListedPosting:
-        body = self.connection.execute(
-            sqlalchemy.select(posting_table.c.body).where(
+        row = self.connection.execute(
+            sqlalchemy.select(posting_table.c.body, posting_table.c.format).where(
                 *self.of_subscription(subscription_id), posting_table.c.number == number
             )
-        ).scalar_one_or_none()
-        if body is None:
+        ).one_or_none()
+        if row is None:
             raise missing_posting(subscription_id, number)
-        return ListedPosting.model_validate_json(body)
+        return kept_listing(*row)
 
     def announcements(self, subscription_id: str, address: str) -> list[Announcement]:
         # What a subscription tells of the recording a posting of its is read at: the posting's
@@ -880,13 +953,15 @@ class Subscriptions:
         # of the addresses it was read from, are its no longer: they say it was deleted, and
         # wait for nothing.
         rows = self.connection.execute(
-            sqlalchemy.select(posting_table.c.subscription_id, posting_table.c.body).where(
+            sqlalchemy.select(
+                posting_table.c.subscription_id, posting_table.c.body, posting_table.c.format
+            ).where(
                 posting_table.c.owner == self.owner,
                 sqlalchemy.or_(posting_table.c.item_id == item_id, posting_address.in_(addresses)),
             )
         ).all()
-        for subscription_id, body in rows:
-            listed = ListedPosting.model_validate_json(body)
+        for subscription_id, body, version in rows:
+            listed = kept_listing(body, version)
             self.keep_admission(subscription_id, listed.model_copy(update={"admission": Deleted()}))
 
     def shown_postings(
@@ -897,9 +972,11 @@ class Subscriptions:
         rows = self.connection.execute(
             sqlalchemy.select(
                 posting_table.c.body,
+                posting_table.c.format,
                 item_table.c.body,
                 seen_table.c.seen,
                 media_type_table.c.media_type,
+                publication_table.c.day,
             )
             .select_from(posting_table)
             .outerjoin(
@@ -912,11 +989,16 @@ class Subscriptions:
                 (media_type_table.c.owner == self.owner)
                 & (media_type_table.c.document_id == kept_document_id),
             )
+            .outerjoin(
+                publication_table,
+                (publication_table.c.owner == self.owner)
+                & (publication_table.c.document_id == kept_document_id),
+            )
             .where(*self.of_subscription(subscription_id), *where)
             .order_by(posting_table.c.number.desc())
             .limit(limit)
         ).all()
-        return [shown_posting(body, item, seen, noted) for body, item, seen, noted in rows]
+        return [shown_posting(*row) for row in rows]
 
     def page(self, subscription_id: str, before: int | None, limit: int) -> list[ShownPosting]:
         # The newest postings, or the newest of those below the number given.

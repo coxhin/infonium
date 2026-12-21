@@ -87,6 +87,7 @@ export const ItemRow = memo(function ItemRow({
   menuOpen,
   onMenu,
   published,
+  publishedText,
   posting,
   flash,
   onFlash,
@@ -102,9 +103,9 @@ export const ItemRow = memo(function ItemRow({
   describedId: string;
   menuOpen: boolean;
   onMenu: (entry: ItemEntry, opening: Opening) => void;
-  // When it came out, and that told as the list tells it, where the list knows it: a
-  // subscription's list, from its feed.
-  published?: { at: string; told: string } | undefined;
+  // What the subscription or the article says, and how the list tells it.
+  published?: string;
+  publishedText?: string;
   // Its entry's number in the subscription's list it stands in.
   posting?: number | undefined;
   // Its flash, in a list's flash view, and what asks for it.
@@ -158,10 +159,10 @@ export const ItemRow = memo(function ItemRow({
             <span className="source" dir="auto" title={source}>
               {source}
             </span>
-            {published !== undefined && (
+            {published !== undefined && publishedText !== undefined && (
               <span className="when">
                 {" · "}
-                <Moment at={published.at} told={published.told} />
+                <Moment at={published} told={publishedText} />
               </span>
             )}
             <span className={attempt.kind === "failed" ? "attempt failed" : "attempt"}>

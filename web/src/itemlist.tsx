@@ -15,6 +15,7 @@ import { usePreferences } from "./preferences";
 import type { ListView } from "./remembered";
 import { followed } from "./sidebarselection";
 import { trashLine } from "./trashing";
+import { publicationProps } from "./when";
 import { useWords, type Say, type Words } from "./words";
 
 // Of an item a subscription brought, while the subscriptions are not read: whether it still
@@ -143,6 +144,7 @@ export function ItemList({
   onEmptied,
   onRetry,
   now,
+  publications,
   view,
   resting,
 }: {
@@ -167,8 +169,9 @@ export function ItemList({
   onEmptied: () => void;
   // Reads the list of items again, after a first reading that the service refused.
   onRetry: () => void;
-  // The present, by which the trash's list tells the days each item has left.
+  // The present for the trash countdown and a subscription's new items.
   now?: Date;
+  publications?: ReadonlyMap<string, string | null>;
   // What the list shows of each item, and whether the reading space is out of sight.
   view: ListView;
   resting: boolean;
@@ -280,6 +283,7 @@ export function ItemList({
               describedId={`${describedPrefix}${entry.id}`}
               menuOpen={menu?.entry.id === entry.id}
               onMenu={openMenu}
+              {...publicationProps(publications?.get(entry.id), now, say)}
               flash={rowFlashes.flashes.get(entry.id)}
               onFlash={rowFlashes.askOne}
             />

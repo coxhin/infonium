@@ -1,4 +1,5 @@
 import string
+from datetime import date
 from enum import StrEnum
 from itertools import takewhile
 
@@ -28,6 +29,7 @@ from infonium.document import (
     tabled,
 )
 from infonium.htmlpage import HEADING_LEVELS, WHITESPACE, prepared_page
+from infonium.publication import page_publication
 
 EXTRACTOR = "webpage/1"
 LEFTOVER_CHARACTERS = frozenset(string.punctuation + string.whitespace)
@@ -320,14 +322,17 @@ class PageText(BaseModel):
     title: str
     blocks: list[Block]
     site: str | None = None
-    published: str | None = None
+    published: date | None = None
     picture: str | None = None
     description: str | None = None
 
 
 def page_text(content: bytes, url: str, *, fast: bool = False) -> PageText:
+    page = prepared_page(content, url)
+    # The text extractor can also guess from a changed date, the URL or the article body.
+    published = page_publication(page)
     extraction = trafilatura.bare_extraction(
-        prepared_page(content, url),
+        page,
         url=url,
         fast=fast,
         include_comments=False,
@@ -343,7 +348,7 @@ def page_text(content: bytes, url: str, *, fast: bool = False) -> PageText:
         title=extraction.title or url,
         blocks=blocks,
         site=extraction.sitename or None,
-        published=extraction.date or None,
+        published=published,
         picture=extraction.image or None,
         description=extraction.description or None,
     )
