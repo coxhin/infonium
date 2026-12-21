@@ -6,7 +6,7 @@ from collections import defaultdict
 from collections.abc import Callable, Generator, Sequence
 from enum import StrEnum
 from functools import partial
-from typing import Any, Final, Literal
+from typing import Any, Final, Literal, Self
 
 import httpx2
 from openai import (
@@ -38,7 +38,6 @@ from openai.types.responses import (
     ResponseTextDoneEvent,
 )
 from openai.types.responses.response import IncompleteDetails
-from openai.types.shared import ReasoningEffort
 from pydantic import BaseModel, ConfigDict, SecretStr, ValidationError
 
 from infonium.document import ToldFailure
@@ -142,8 +141,8 @@ FUNCTION_CALL_ITEM: Final = "function_call"
 FUNCTION_OUTPUT_ITEM: Final = "function_call_output"
 
 
-# How much a model of GLM's endpoint may be asked to reason, as the endpoint names it.
-type GlmReasoning = Literal["none", "minimal", "low", "medium", "high", "xhigh", "max"]
+# The two wire APIs use the same names. Each model offers a subset of them.
+type ReasoningEffort = Literal["none", "minimal", "low", "medium", "high", "xhigh", "max"]
 
 
 class WireApi(StrEnum):
@@ -443,9 +442,19 @@ type Sending[Output: BaseModel] = Callable[
 
 
 class LanguageModel(ABC):
-    def __init__(self, client: OpenAI, name: str) -> None:
+    def __init__(
+        self, client: OpenAI, name: str, reasoning_effort: ReasoningEffort | None = None
+    ) -> None:
         self.client = client
         self.name = name
+        self.reasoning_effort = reasoning_effort
+
+    def with_effort(self, effort: ReasoningEffort | None) -> Self:
+        # The client and its pace are shared. The choice belongs to just this question,
+        # for every round of tool calls, even while another reader asks the same model.
+        if effort == self.reasoning_effort:
+            return self
+        return type(self)(client=self.client, name=self.name, reasoning_effort=effort)
 
     @abstractmethod
     def replying[Output: BaseModel](
@@ -519,10 +528,6 @@ def chat_tool_calls(pieces: dict[int, list[ChoiceDeltaToolCall]]) -> list[ToolCa
 
 
 class ChatCompletionsLanguageModel(LanguageModel):
-    # How much the model is asked to reason before it replies; by default, as much as the
-    # endpoint has it reason.
-    reasoning_effort: ReasoningEffort | Omit = omit
-
     def system_text(self, instructions: str, output: type[BaseModel]) -> str:
         return instructions
 
@@ -617,7 +622,7 @@ class ChatCompletionsLanguageModel(LanguageModel):
                 model=self.name,
                 messages=sent,
                 response_format=form,
-                reasoning_effort=self.reasoning_effort,
+                reasoning_effort=self.reasoning_effort or omit,
                 tools=[
                     pydantic_function_tool(
                         tool.arguments, name=tool.name, description=tool.description
@@ -678,10 +683,6 @@ class ChatCompletionsLanguageModel(LanguageModel):
 class GlmLanguageModel(ChatCompletionsLanguageModel):
     # A model of GLM's endpoint, which speaks the Chat Completions API. The reply is held to
     # its form as it is read, as every reply is. GLM's models always reason.
-    def __init__(self, client: OpenAI, name: str, reasoning_effort: GlmReasoning | Omit) -> None:
-        super().__init__(client=client, name=name)
-        self.reasoning_effort = reasoning_effort
-
     def system_text(self, instructions: str, output: type[BaseModel]) -> str:
         schema = json.dumps(reply_schema(output), ensure_ascii=False)
         return instructions + FORM_TOLD.format(name=output.__name__, schema=schema)
@@ -782,6 +783,9 @@ class ResponsesLanguageModel(LanguageModel):
         with ending.requesting():
             answer = client.responses.with_raw_response.create(
                 model=self.name,
+                reasoning=(
+                    omit if self.reasoning_effort is None else {"effort": self.reasoning_effort}
+                ),
                 instructions=instructions,
                 input=sent,
                 text={
@@ -887,11 +891,8 @@ class GlmEndpoint(BaseModel):
 
     base_url: str
     api_key: SecretStr
-    reasoning_efforts: dict[str, GlmReasoning]
+    reasoning_efforts: dict[str, ReasoningEffort]
     pace: Pace
-
-    def reasoning_effort(self, name: str) -> GlmReasoning | Omit:
-        return self.reasoning_efforts.get(name, omit)
 
 
 def glm_model_over(
@@ -907,7 +908,7 @@ def glm_model_over(
         http_client=http_client,
     )
     return GlmLanguageModel(
-        client=client, name=name, reasoning_effort=endpoint.reasoning_effort(name)
+        client=client, name=name, reasoning_effort=endpoint.reasoning_efforts.get(name)
     )
 
 

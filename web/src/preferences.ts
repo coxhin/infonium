@@ -72,7 +72,7 @@ function answered(preferences: Preferences, refusal: PreferenceRefusal | undefin
 }
 
 // The preferences the change names, as they were.
-function undone(change: PreferencesChange, before: Preferences): PreferencesChange {
+function undone(change: PreferencesChange, before: Preferences): Partial<Preferences> {
   return Object.fromEntries(
     Object.keys(change).map((name) => [name, before[name as keyof Preferences]]),
   );
@@ -85,7 +85,19 @@ function send(change: PreferencesChange, onRefused: (reason: string) => void): v
   }
   changes += 1;
   const number = changes;
-  hold({ ...held, preferences: { ...before, ...change } });
+  const { chat_efforts: choices, ...others } = change;
+  const next = { ...before, ...others };
+  if (choices !== undefined) {
+    next.chat_efforts = { ...before.chat_efforts };
+    for (const [model, effort] of Object.entries(choices)) {
+      if (effort === null) {
+        delete next.chat_efforts[model];
+      } else {
+        next.chat_efforts[model] = effort;
+      }
+    }
+  }
+  hold({ ...held, preferences: next });
   sending = sending.then(() =>
     sendChange(change).then(
       (preferences) => {

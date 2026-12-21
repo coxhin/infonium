@@ -28,9 +28,11 @@ export type Statement = Schemas["Statement"];
 export type Translation = Schemas["TranslationView"];
 export type ModelsOffered = Schemas["ModelsView"];
 export type Preferences = Schemas["Preferences"];
-// A change names only what it changes; the interface never unchooses, which the service takes
-// a null for.
-export type PreferencesChange = Partial<Preferences>;
+export type ReasoningEffort = Schemas["ReasoningEffort"];
+// A null restores the default for just the model named in this change.
+export type PreferencesChange = Partial<Omit<Preferences, "chat_efforts">> & {
+  chat_efforts?: Record<string, ReasoningEffort | null>;
+};
 export type ReadingLanguages = Schemas["LanguagesView"];
 export type TranslatedBlock = Schemas["TranslatedBlock"];
 export type Segment = Schemas["Segment"];

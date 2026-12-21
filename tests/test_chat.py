@@ -167,6 +167,48 @@ def test_the_model_is_given_the_document_as_a_digest_is(app: App, ledger: Ledger
         "the model was not given every block of the item's document"
     )
     assert QUESTION in answer_asked.text(), "the model was not given the question"
+    strict = "Add no outside knowledge and no opinion of your own."
+    assert strict in digest_asked.text() and strict not in answer_asked.text()
+    assert "stay within it" in answer_asked.text()
+    assert "discuss an idea" in answer_asked.text()
+
+
+def test_a_discussion_is_distinct_in_drafts_history_and_follow_ups(
+    app: App, ledger: Ledger
+) -> None:
+    quote = {"block_number": 0, "quote": ledger.blocks[0]}
+    written = json.dumps(
+        {
+            "statements": [
+                {"basis": "source", "citations": [quote], "text": "The ledger records the ferry."},
+                {"basis": "gap", "text": "There is no reason given."},
+                {
+                    "basis": "discussion",
+                    "citations": [quote],
+                    "text": "Fog could explain the delay.",
+                },
+            ]
+        }
+    )
+    cut = written.index("could")
+    app.model.reset(lambda asked: Reply(pieces=[written[:cut], written[cut:]]))
+    path = conversation_path(ledger.item_id)
+    reply = asking(app.client, path, "Why might it have been late?")
+    turn = answered_turn(reply)
+    assert reply.events[0]["discussion"] == [2]
+    assert reply.events[0]["statements"][-1] == "Fog "
+    source, gap, discussion = turn["answer"]["statements"]
+    assert source["basis"] == "source" and source["anchors"]
+    assert gap["basis"] == "gap" and not gap["anchors"]
+    assert discussion == {
+        "basis": "discussion",
+        "anchors": [],
+        "text": "Fog could explain the delay.",
+        "lost_citations": 0,
+    }
+    assert item_turns(app, ledger.item_id) == [turn]
+    answered_turn(asking(app.client, path, "Does the ledger confirm this?"))
+    assert "[discussion] Fog could explain" in app.model.asked()[-1].text()
 
 
 @given(data=st.data())
@@ -333,6 +375,7 @@ def test_what_is_written_is_sent_before_the_model_has_finished(app: App, ledger:
         rest = list(lines)
     assert still_writing and first == {
         "kind": "drafted",
+        "discussion": [],
         "statements": ["The night ferry left at a quarter past"],
     }, f"what the model had written was not sent while it wrote: {first}"
     assert rest and rest[-1]["kind"] == "answered", "the answer did not end whole"

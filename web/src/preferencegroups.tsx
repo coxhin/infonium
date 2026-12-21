@@ -2,7 +2,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { readReadingLanguages, requestReason, type ReadingLanguages } from "./client";
 import { TRY_AGAIN } from "./commonwords";
 import { movedAmong } from "./menu";
-import { MODEL_WORDS, ModelRows, useModelChoice } from "./modelchoice";
+import { ChatEffort, MODEL_WORDS, ModelRows, useModelChoice } from "./modelchoice";
 import { Parts } from "./parts";
 import { changePreferences, readPreferences, usePreferencesHeld, useRefused } from "./preferences";
 import { Group } from "./settinggroup";
@@ -247,6 +247,7 @@ export function PreferenceGroups({
                   explanation={say(MODEL_WORDS.answering.explanation)}
                 />
               </div>
+              <ChatEffort choice={answeringChoice} inSettings />
             </>
           )
         }

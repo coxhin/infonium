@@ -6,10 +6,64 @@
 
 /* The scope is a choice of one of two, above the thread, on a ruled edge: the thread scrolls
    under that edge, so a line cut by it never seems to run beside or between the parts. */
-.chat .scopes {
+.chat-toolbar {
   flex: none;
-  align-self: flex-start;
+  container: chat-controls / inline-size;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.375rem;
   margin: 0.75rem var(--pad) 0.5rem;
+}
+
+.chat-toolbar .scopes {
+  flex: none;
+}
+
+.chat-toolbar:has(.chat-effort) .scopes > button {
+  padding-inline: 0.5rem;
+  font-size: var(--fs-s);
+}
+
+.chat-effort {
+  min-width: 0;
+}
+
+.chat-effort .model-choice {
+  max-width: 100%;
+  padding-inline: 0.375rem;
+}
+
+.effort-name::after {
+  content: " · ";
+}
+
+/* On a narrow phone the English labels would hide the selected level. */
+@container chat-controls (width < 22rem) {
+  .chat-toolbar:lang(en):has(.chat-effort) .scopes > button {
+    padding-inline: 0.25rem;
+  }
+
+  .chat-effort:lang(en) .model-choice {
+    gap: 0.125rem;
+    padding-inline: 0.125rem;
+  }
+
+  .chat-effort:lang(en) .effort-name {
+    display: block;
+    font-size: var(--fs-xs);
+    color: var(--ink-2);
+  }
+
+  .effort-name:lang(en)::after {
+    content: none;
+  }
+}
+
+.chat-effort .failed {
+  overflow-wrap: anywhere;
+  font-size: var(--fs-s);
+  color: var(--failure);
 }
 
 .chat-scope {
@@ -68,6 +122,25 @@
 
 .answer p {
   margin: 0 0 0.625rem;
+  white-space: pre-line;
+}
+
+/* A run of discussion has one label, both as it arrives and when read again. */
+.answer p:has(> .discussion-label) {
+  border-inline-start: 2px solid var(--line-2);
+  padding-inline-start: 0.625rem;
+}
+
+.answer .discussion-label {
+  display: block;
+  margin-bottom: 0.125rem;
+  color: var(--ink-2);
+  font-size: var(--fs-s);
+  font-weight: 600;
+}
+
+.answer p:has(> .discussion-label) + p > .discussion-label {
+  display: none;
 }
 
 /* The sources a library answer cites, each title cut to a line of its own width, ruled off
@@ -285,7 +358,7 @@
    around it takes less: the box is one row, the button that sends beside a field of one line,
    each in the middle of the row's height, and the choice of scope stands closer. */
 @media (max-width: 64rem) {
-  .chat .scopes {
+  .chat-toolbar {
     margin-block: 0.25rem;
   }
 

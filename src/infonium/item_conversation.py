@@ -4,9 +4,11 @@ from datetime import UTC, datetime
 import sqlalchemy
 from pydantic import BaseModel, ConfigDict
 
+from infonium.anchor import Anchor, Citation, anchors_of
 from infonium.chat import (
     Answer,
     CitedSource,
+    DraftClaim,
     Drafted,
     KeptTurns,
     Turn,
@@ -17,9 +19,7 @@ from infonium.chat import (
 )
 from infonium.citing import (
     BLOCKS_EXPLAINED,
-    CITING_RULES,
-    DraftStatement,
-    grounded,
+    PASSAGE_RULES,
     numbered_blocks,
 )
 from infonium.language_model import (
@@ -34,8 +34,7 @@ from infonium.model_connection import Ending
 
 ITEM_BUSY = "a question about this item is being answered already"
 INSTRUCTIONS = """\
-You answer a reader's questions about one document. The reader checks every claim against \
-the source.
+You discuss one document with a reader.
 
 {blocks_explained}\
 The document comes in the first message. The questions asked before follow, each with the \
@@ -76,7 +75,7 @@ class Questioned(BaseModel):
 
 class DraftAnswer(BaseModel):
     # An answer as the model writes it.
-    statements: list[DraftStatement]
+    statements: list[DraftClaim[Citation]]
 
 
 def item_turns(transaction: OwnerTransaction, item_id: str) -> KeptTurns:
@@ -90,7 +89,7 @@ def item_turns(transaction: OwnerTransaction, item_id: str) -> KeptTurns:
 def answer_instructions() -> str:
     return INSTRUCTIONS.format(
         blocks_explained=BLOCKS_EXPLAINED,
-        answer_rules=answer_rules("the document", CITING_RULES),
+        answer_rules=answer_rules("the document", PASSAGE_RULES),
     )
 
 
@@ -107,13 +106,14 @@ def conversation_messages(holding: Holding, turns: list[Turn], question: str) ->
 def answered_turn(
     holding: Holding,
     question: str,
-    model: str,
+    model: LanguageModel,
     completion: StructuredCompletion[DraftAnswer],
     written: datetime,
 ) -> Turn:
-    statements = [
-        grounded(holding.document, statement) for statement in completion.output.statements
-    ]
+    def resolve(citation: Citation) -> list[Anchor]:
+        return anchors_of(holding.document, [citation])
+
+    statements = [statement.checked(resolve) for statement in completion.output.statements]
     cited = [
         CitedSource(
             document=holding.document.id, item=holding.document.item_id, title=holding.title
@@ -122,7 +122,8 @@ def answered_turn(
     return Turn(
         question=question,
         answer=Answer(
-            model=model,
+            model=model.name,
+            reasoning_effort=model.reasoning_effort,
             written=written,
             input_tokens=completion.input_tokens,
             output_tokens=completion.output_tokens,
@@ -149,4 +150,4 @@ def answer_progress(
             case Drafted():
                 yield event
             case Replied(completion=completion):
-                yield answered_turn(holding, question, model.name, completion, datetime.now(UTC))
+                yield answered_turn(holding, question, model, completion, datetime.now(UTC))

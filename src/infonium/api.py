@@ -134,6 +134,7 @@ from infonium.language_model import (
     MODEL_FAILURES,
     GlmEndpoint,
     LanguageModel,
+    ReasoningEffort,
     UnmeteredCompletion,
     UnreachableModel,
     UnstructuredCompletion,
@@ -840,6 +841,20 @@ class PageLookAsked(LookAsked):
     dynamic: StrictBool = False
 
 
+def checked_efforts(
+    choices: dict[str, ReasoningEffort | None],
+) -> dict[str, ReasoningEffort | None]:
+    for name, effort in choices.items():
+        reachable_model(name)
+        if effort is not None and effort not in settings.chat_efforts(name):
+            raise PydanticCustomError(
+                "unsupported_effort",
+                "{model} does not offer {effort} reasoning in chat",
+                {"model": name, "effort": effort},
+            )
+    return choices
+
+
 class PreferencesChange(BaseModel):
     # The preferences a change names, each to the value it gives, the others as they were; one
     # given as null is unchosen, and follows its default again. A preference it does not know
@@ -851,17 +866,22 @@ class PreferencesChange(BaseModel):
     reading_language: Annotated[str, AfterValidator(language_by_name)] | None = None
     translation_model: Annotated[str, AfterValidator(reachable_model)] | None = None
     answering_model: Annotated[str, AfterValidator(reachable_model)] | None = None
+    chat_efforts: (
+        Annotated[dict[str, ReasoningEffort | None], AfterValidator(checked_efforts)] | None
+    ) = None
     translate_on_opening: StrictBool | None = None
     auto_flash: StrictBool | None = None
     auto_pdf_works: StrictBool | None = None
 
 
 def preference_defaults() -> Defaults:
+    usable = [name for name in offered_models() if is_ready(name)]
     return Defaults(
         reading_language=settings.language,
         translation_model=settings.translation_model,
         answering_model=settings.model,
-        usable_models=[name for name in offered_models() if is_ready(name)],
+        usable_models=usable,
+        chat_efforts={name: settings.chat_efforts(name) for name in usable},
     )
 
 
@@ -870,6 +890,8 @@ class ModelView(BaseModel):
     # of GLM's needs GLM's key.
     name: str
     ready: bool
+    chat_efforts: list[ReasoningEffort]
+    default_chat_effort: ReasoningEffort | None
 
 
 class ModelsView(BaseModel):
@@ -1513,7 +1535,10 @@ async def ended_on_leaving(request: Request, end: Callable[[], None]) -> None:
 def chosen_answerer(preferences: OwnerPreferences, model: ChosenModel = None) -> LanguageModel:
     # The model that answers a question, made before a line of the answer is sent, so that
     # one that cannot be reached is refused as the request.
-    return answering_model(answering_with(model, preferences))
+    name = answering_with(model, preferences)
+    answerer = answering_model(name)
+    effort = preferences.chat_efforts.get(name, settings.default_chat_effort(name))
+    return answerer.with_effort(effort)
 
 
 Answerer = Annotated[LanguageModel, Depends(chosen_answerer)]
@@ -2291,7 +2316,15 @@ def item_translation(item_id: str, owner: Owner, preferences: OwnerPreferences) 
 @app.get("/api/models")
 def models_offered() -> ModelsView:
     return ModelsView(
-        models=[ModelView(name=name, ready=is_ready(name)) for name in offered_models()],
+        models=[
+            ModelView(
+                name=name,
+                ready=is_ready(name),
+                chat_efforts=settings.chat_efforts(name),
+                default_chat_effort=settings.default_chat_effort(name),
+            )
+            for name in offered_models()
+        ],
         translation=settings.translation_model,
         answering=settings.model,
     )
@@ -2353,7 +2386,19 @@ def change_preferences(change: PreferencesChange, owner: Owner) -> Preferences:
     # not offered, or a model that cannot be reached, is refused.
     with library_store().write_transaction(owner) as transaction:
         shelf = PreferenceShelf(transaction)
-        chosen = shelf.chosen().model_copy(update=change.model_dump(exclude_unset=True))
+        before = shelf.chosen()
+        updates = change.model_dump(exclude_unset=True)
+        # A change in one window must not overwrite another model's choice. A null for
+        # one model restores its default, a null for the whole preference clears them all.
+        if "chat_efforts" in updates:
+            efforts = {} if change.chat_efforts is None else before.chat_efforts.copy()
+            for name, effort in (change.chat_efforts or {}).items():
+                if effort is None:
+                    efforts.pop(name, None)
+                else:
+                    efforts[name] = effort
+            updates["chat_efforts"] = efforts
+        chosen = before.model_copy(update=updates)
         shelf.keep(chosen)
     return applied(chosen, preference_defaults())
 

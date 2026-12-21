@@ -76,6 +76,7 @@ PREFERENCE_NAMES = frozenset(
         "reading_language",
         "translation_model",
         "answering_model",
+        "chat_efforts",
         "translate_on_opening",
         "auto_flash",
         "auto_pdf_works",
@@ -104,6 +105,7 @@ def defaults() -> dict[str, Any]:
         "reading_language": api.settings.language,
         "translation_model": TRANSLATION_MODEL,
         "answering_model": STANDIN_MODEL,
+        "chat_efforts": {},
         "translate_on_opening": False,
         "auto_flash": False,
         "auto_pdf_works": True,
@@ -311,6 +313,44 @@ def test_the_preferences_are_the_owners_own(app: App) -> None:
     assert (mine["interface_language"], mine["reading_language"]) == ("zh", "English"), (
         f"another owner's change reached the first owner's preferences: {mine}"
     )
+
+
+def test_chat_effort_is_kept_per_model_and_owner(app: App, monkeypatch: pytest.MonkeyPatch) -> None:
+    with_glm_key(monkeypatch)
+    first, second = api.settings.glm_models
+    changed(app, {"chat_efforts": {first: "max"}})
+    changed(app, {"answering_model": second, "chat_efforts": {second: "low"}})
+    assert preferences(app)["chat_efforts"] == {first: "max", second: "low"}
+    with as_owner(new_owner()):
+        assert preferences(app)["chat_efforts"] == {}
+        changed(app, {"chat_efforts": {first: "low"}})
+    monkeypatch.setattr(api.settings, "chat_reasoning_efforts", {first: ["low"]})
+    assert preferences(app)["chat_efforts"] == {second: "low"}
+    monkeypatch.setattr(api.settings, "chat_reasoning_efforts", {})
+    reset = changed(app, {"chat_efforts": {second: None}})
+    assert reset["chat_efforts"] == {first: "max"}
+    assert changed(app, {"chat_efforts": None})["chat_efforts"] == {}
+
+
+@pytest.mark.parametrize(
+    "name, level",
+    [
+        ("glm-5.3", "medium"),
+        ("glm-5.3-flash", "none"),
+        ("glm-5.3", "other"),
+        (STANDIN_MODEL, "high"),
+        (NOT_OFFERED, "low"),
+    ],
+)
+def test_an_effort_not_offered_refuses_the_whole_change(
+    app: App, monkeypatch: pytest.MonkeyPatch, name: str, level: str
+) -> None:
+    with_glm_key(monkeypatch)
+    refused = app.client.patch(
+        PREFERENCES_PATH, json={"chat_efforts": {name: level}, "interface_language": "en"}
+    )
+    assert refused.status_code == HTTPStatus.UNPROCESSABLE_ENTITY
+    assert preferences(app) == defaults()
 
 
 def test_a_library_kept_before_preferences_opens_with_the_defaults_and_takes_a_change(

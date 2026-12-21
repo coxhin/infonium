@@ -866,6 +866,39 @@ def test_a_failure_of_the_model_leaves_the_question_unanswered_and_keeps_nothing
 # A13 and R6: an empty library, and a search that finds nothing.
 
 
+def test_an_inference_cannot_borrow_a_real_library_citation(app: App) -> None:
+    keep_sources(app.store, LOCAL_OWNER, [("Herons", ["Amber herons by the dune."])])
+
+    def discuss(asked: Asked) -> Reply:
+        [source] = outline_of(asked)["sources"]
+        quote = {"document": source["document"], "block_number": 0, "quote": "Amber herons"}
+        return Reply(
+            pieces=[
+                json.dumps(
+                    {
+                        "statements": [
+                            {
+                                "basis": "discussion",
+                                "citations": [quote],
+                                "text": "They might be migrating.",
+                            },
+                        ]
+                    }
+                )
+            ]
+        )
+
+    app.model.reset(scripted([lambda asked: searching("herons"), discuss]))
+    reply = ask(app, "What could they be doing here?")
+    assert searched_queries(reply) == ["herons"]
+    assert "discuss an idea" in app.model.asked()[0].text()
+    turn = answered_turn(reply)
+    [claim] = turn["answer"]["statements"]
+    assert claim["basis"] == "discussion"
+    assert not claim["anchors"] and not claim["lost_citations"] and not turn["answer"]["sources"]
+    assert library_turns(app) == [turn]
+
+
 @pytest.mark.parametrize("empty", [True, False])
 def test_an_empty_library_or_a_search_that_finds_nothing_is_answered(app: App, empty: bool) -> None:
     owner = new_owner()
@@ -923,9 +956,11 @@ def test_a_search_is_told_as_it_is_made_before_the_model_writes_on(app: App) -> 
     assert searched == {"kind": "searched", "query": "herons"}, (
         f"the search was not told first: {searched}"
     )
-    assert drafted == {"kind": "drafted", "statements": ["Herons "]} and gate_open == [False], (
-        f"what the model had written was not sent while it wrote: {drafted}"
-    )
+    assert drafted == {
+        "kind": "drafted",
+        "statements": ["Herons "],
+        "discussion": [],
+    } and gate_open == [False], f"what the model had written was not sent while it wrote: {drafted}"
     assert rest and rest[-1]["kind"] == "answered", "the answer did not end whole"
 
 

@@ -5,8 +5,9 @@
 # unchosen follows its default, so that a change of the setting it defaults to reaches every
 # owner who never chose.
 import sqlalchemy
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
+from infonium.language_model import ReasoningEffort
 from infonium.languages import LANGUAGES_BY_NAME
 from infonium.library import OwnerTransaction, metadata, replacing_insert
 from infonium.words import InterfaceLanguage
@@ -37,6 +38,7 @@ class Chosen(BaseModel):
     reading_language: str | None = None
     translation_model: str | None = None
     answering_model: str | None = None
+    chat_efforts: dict[str, ReasoningEffort] = Field(default_factory=dict)
     translate_on_opening: bool | None = None
     auto_flash: bool | None = None
     auto_pdf_works: bool | None = None
@@ -48,6 +50,7 @@ class Preferences(BaseModel):
     reading_language: str
     translation_model: str
     answering_model: str
+    chat_efforts: dict[str, ReasoningEffort]
     translate_on_opening: bool
     auto_flash: bool
     auto_pdf_works: bool
@@ -60,6 +63,7 @@ class Defaults(BaseModel):
     translation_model: str
     answering_model: str
     usable_models: list[str]
+    chat_efforts: dict[str, list[ReasoningEffort]]
 
 
 def applied_model(chosen: str | None, default: str, usable: list[str]) -> str:
@@ -87,6 +91,11 @@ def applied(chosen: Chosen, defaults: Defaults) -> Preferences:
         answering_model=applied_model(
             chosen.answering_model, defaults.answering_model, defaults.usable_models
         ),
+        chat_efforts={
+            name: effort
+            for name, effort in chosen.chat_efforts.items()
+            if effort in defaults.chat_efforts.get(name, [])
+        },
         translate_on_opening=(
             DEFAULT_TRANSLATE_ON_OPENING
             if chosen.translate_on_opening is None

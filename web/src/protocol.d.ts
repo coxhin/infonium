@@ -1430,15 +1430,29 @@ export interface components {
             model: string;
             /** Output Tokens */
             output_tokens: number;
+            reasoning_effort?: components["schemas"]["ReasoningEffort"] | null;
             /** Sources */
             sources: components["schemas"]["CitedSource"][];
             /** Statements */
-            statements: components["schemas"]["Statement"][];
+            statements: components["schemas"]["AnswerStatement"][];
             /**
              * Written
              * Format: date-time
              */
             written: string;
+        };
+        /** AnswerStatement */
+        AnswerStatement: {
+            /** Anchors */
+            anchors: components["schemas"]["Anchor"][];
+            basis?: components["schemas"]["Basis"] | null;
+            /**
+             * Lost Citations
+             * @default 0
+             */
+            lost_citations: number;
+            /** Text */
+            text: string;
         };
         /** Answered */
         Answered: {
@@ -1491,6 +1505,8 @@ export interface components {
              */
             since: string;
         };
+        /** @enum {string} */
+        Basis: "source" | "gap" | "discussion";
         /** Body_import_upload_api_items_upload_post */
         Body_import_upload_api_items_upload_post: {
             /** File */
@@ -1632,6 +1648,8 @@ export interface components {
         };
         /** Drafted */
         Drafted: {
+            /** Discussion */
+            discussion: number[];
             /**
              * @description discriminator enum property added by openapi-typescript
              * @enum {string}
@@ -2245,6 +2263,9 @@ export interface components {
         Media: "web" | "pdf" | "recording";
         /** ModelView */
         ModelView: {
+            /** Chat Efforts */
+            chat_efforts: components["schemas"]["ReasoningEffort"][];
+            default_chat_effort: components["schemas"]["ReasoningEffort"] | null;
             /** Name */
             name: string;
             /** Ready */
@@ -2708,6 +2729,10 @@ export interface components {
             auto_flash: boolean;
             /** Auto Pdf Works */
             auto_pdf_works: boolean;
+            /** Chat Efforts */
+            chat_efforts: {
+                [key: string]: components["schemas"]["ReasoningEffort"];
+            };
             interface_language: components["schemas"]["InterfaceLanguage"];
             /** Reading Language */
             reading_language: string;
@@ -2724,6 +2749,10 @@ export interface components {
             auto_flash?: boolean | null;
             /** Auto Pdf Works */
             auto_pdf_works?: boolean | null;
+            /** Chat Efforts */
+            chat_efforts?: {
+                [key: string]: components["schemas"]["ReasoningEffort"] | null;
+            } | null;
             interface_language?: components["schemas"]["InterfaceLanguage"] | null;
             /** Reading Language */
             reading_language?: string | null;
@@ -2777,6 +2806,8 @@ export interface components {
              */
             marked: string;
         };
+        /** @enum {string} */
+        ReasoningEffort: "none" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max";
         /** RecipeChoice */
         RecipeChoice: {
             /** Instructions */

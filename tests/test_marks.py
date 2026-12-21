@@ -20,8 +20,7 @@ from infonium.accounts.account import AccountStore
 from infonium.accounts.throttle import Throttle
 from infonium.anchor import Anchor
 from infonium.announcement import Announcement
-from infonium.chat import Answer, CitedSource, Turn
-from infonium.citing import Statement
+from infonium.chat import Answer, AnswerStatement, CitedSource, Turn
 from infonium.deletion import (
     LIBRARY_DELETING,
     SWEEP_INTERVAL,
@@ -495,7 +494,7 @@ def citing_turn(documents: list[tuple[str, str, str, str]]) -> Turn:
             input_tokens=1,
             output_tokens=1,
             statements=[
-                Statement(
+                AnswerStatement(
                     text=f"Said in {title}.",
                     anchors=[
                         Anchor(

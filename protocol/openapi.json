@@ -118,6 +118,16 @@
             "title": "Output Tokens",
             "type": "integer"
           },
+          "reasoning_effort": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReasoningEffort"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "sources": {
             "items": {
               "$ref": "#/components/schemas/CitedSource"
@@ -127,7 +137,7 @@
           },
           "statements": {
             "items": {
-              "$ref": "#/components/schemas/Statement"
+              "$ref": "#/components/schemas/AnswerStatement"
             },
             "title": "Statements",
             "type": "array"
@@ -147,6 +157,43 @@
           "sources"
         ],
         "title": "Answer",
+        "type": "object"
+      },
+      "AnswerStatement": {
+        "properties": {
+          "anchors": {
+            "items": {
+              "$ref": "#/components/schemas/Anchor"
+            },
+            "title": "Anchors",
+            "type": "array"
+          },
+          "basis": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Basis"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "lost_citations": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Lost Citations",
+            "type": "integer"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text",
+          "anchors"
+        ],
+        "title": "AnswerStatement",
         "type": "object"
       },
       "Answered": {
@@ -279,6 +326,14 @@
         ],
         "title": "Awaited",
         "type": "object"
+      },
+      "Basis": {
+        "enum": [
+          "source",
+          "gap",
+          "discussion"
+        ],
+        "type": "string"
       },
       "Body_import_upload_api_items_upload_post": {
         "properties": {
@@ -707,6 +762,13 @@
       },
       "Drafted": {
         "properties": {
+          "discussion": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Discussion",
+            "type": "array"
+          },
           "kind": {
             "const": "drafted",
             "default": "drafted",
@@ -723,7 +785,8 @@
         },
         "required": [
           "kind",
-          "statements"
+          "statements",
+          "discussion"
         ],
         "title": "Drafted",
         "type": "object"
@@ -2414,6 +2477,23 @@
       },
       "ModelView": {
         "properties": {
+          "chat_efforts": {
+            "items": {
+              "$ref": "#/components/schemas/ReasoningEffort"
+            },
+            "title": "Chat Efforts",
+            "type": "array"
+          },
+          "default_chat_effort": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReasoningEffort"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "name": {
             "title": "Name",
             "type": "string"
@@ -2425,7 +2505,9 @@
         },
         "required": [
           "name",
-          "ready"
+          "ready",
+          "chat_efforts",
+          "default_chat_effort"
         ],
         "title": "ModelView",
         "type": "object"
@@ -3514,6 +3596,13 @@
             "title": "Auto Pdf Works",
             "type": "boolean"
           },
+          "chat_efforts": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/ReasoningEffort"
+            },
+            "title": "Chat Efforts",
+            "type": "object"
+          },
           "interface_language": {
             "$ref": "#/components/schemas/InterfaceLanguage"
           },
@@ -3535,6 +3624,7 @@
           "reading_language",
           "translation_model",
           "answering_model",
+          "chat_efforts",
           "translate_on_opening",
           "auto_flash",
           "auto_pdf_works"
@@ -3577,6 +3667,27 @@
               }
             ],
             "title": "Auto Pdf Works"
+          },
+          "chat_efforts": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ReasoningEffort"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Chat Efforts"
           },
           "interface_language": {
             "anyOf": [
@@ -3773,6 +3884,18 @@
         ],
         "title": "ReadingMark",
         "type": "object"
+      },
+      "ReasoningEffort": {
+        "enum": [
+          "none",
+          "minimal",
+          "low",
+          "medium",
+          "high",
+          "xhigh",
+          "max"
+        ],
+        "type": "string"
       },
       "RecipeChoice": {
         "additionalProperties": false,

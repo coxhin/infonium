@@ -15,10 +15,21 @@ from pydantic_core import PydanticCustomError
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from infonium.document import WEB_SCHEMES
-from infonium.language_model import GlmReasoning, WireApi
+from infonium.language_model import ReasoningEffort, WireApi
 from infonium.languages import language_by_name_or_tag
 from infonium.pagepass import WebOrigin
 from infonium.plugin_manifest import ClientId, ClientName, PluginScope
+
+# Only advertise known, distinct levels. Compatible services can supply their own list.
+# https://docs.bigmodel.cn/cn/guide/capabilities/thinking
+# https://developers.openai.com/api/docs/guides/deployment-checklist
+GLM_THREE_LEVEL_MODELS = {"glm-5.3", "glm-5.3-flash", "glm-5.3-flashx", "glm-5.4"}
+GLM_ALIASES: dict[ReasoningEffort, ReasoningEffort] = {
+    "none": "low",
+    "minimal": "low",
+    "medium": "high",
+    "xhigh": "max",
+}
 
 NO_INSTANCE = "no_rsshub_instance"
 NOT_AN_INSTANCE = (
@@ -75,7 +86,12 @@ class Settings(BaseSettings):
     glm_models: list[str] = ["glm-5.3", "glm-5.3-flash"]
     glm_base_url: str = "https://open.bigmodel.cn/api/coding/paas/v4"
     glm_api_key: SecretStr | None = None
-    glm_reasoning_efforts: dict[str, GlmReasoning] = {"glm-5.3": "low", "glm-5.3-flash": "medium"}
+    glm_reasoning_efforts: dict[str, ReasoningEffort] = {
+        "glm-5.3": "low",
+        "glm-5.3-flash": "medium",
+    }
+    # A relay can serve a model under another name, or accept fewer levels.
+    chat_reasoning_efforts: dict[str, list[ReasoningEffort]] = {}
     # The most requests sent to GLM's endpoint in a minute, of all its models together: its
     # limit is the account's. At 8, about 4 requests of glm-5.3-flash, which take about 28 s
     # each, are under way at once; 8 at once were refused (code 1302) on 2026-11-25.
@@ -99,3 +115,34 @@ class Settings(BaseSettings):
     # The key that instance asks every request for, as its ACCESS_KEY: needed where others use
     # this machine, as engines/rsshub/README.md says; none by default.
     rsshub_access_key: SecretStr | None = None
+
+    def chat_efforts(self, name: str) -> list[ReasoningEffort]:
+        if name in self.chat_reasoning_efforts:
+            return list(dict.fromkeys(self.chat_reasoning_efforts[name]))
+        if name in GLM_THREE_LEVEL_MODELS:
+            return ["low", "high", "max"]
+        if name == "glm-5.2":
+            return ["none", "high", "max"]
+        if name in {"gpt-6.1-terra", "gpt-6-luna"}:
+            return ["none", "low", "medium", "high", "xhigh", "max"]
+        if name in {"gpt-6.3-astra", "gpt-6.2-astra", "gpt-6.2-sol"}:
+            if name == "gpt-6.3-astra" and self.wire_api == WireApi.CHAT_COMPLETIONS:
+                return ["low", "medium", "high", "xhigh"]
+            return ["low", "medium", "high", "xhigh", "max"]
+        return []
+
+    def default_chat_effort(self, name: str) -> ReasoningEffort | None:
+        # Keep the configured Coding Plan behaviour on the regular GLM API too, where
+        # aliases such as medium are refused, unless the relay explicitly accepts them.
+        effort = self.glm_reasoning_efforts.get(name) if name in self.glm_models else None
+        choices = self.chat_efforts(name)
+        if effort is None or effort in choices or not choices:
+            return effort
+        if name in GLM_THREE_LEVEL_MODELS:
+            effort = GLM_ALIASES.get(effort, effort)
+        elif name == "glm-5.2":
+            if effort in ("none", "minimal"):
+                effort = "none"
+            else:
+                effort = "max" if effort in ("xhigh", "max") else "high"
+        return effort if effort in choices else None

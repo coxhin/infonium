@@ -525,15 +525,17 @@ const SPENT: Words<(model: string, input: string, output: string) => string> = {
 // What the model and its tokens cost, under a digest or an answer.
 export function Spent({
   spent,
+  effort,
 }: {
   spent: Pick<Digest, "model" | "input_tokens" | "output_tokens">;
+  effort?: string | null;
 }) {
   const say = useWords();
   const format = say(FORMAT_LANGUAGES);
   return (
     <footer className="spent">
       {say(SPENT)(
-        spent.model,
+        effort ? `${spent.model} · ${effort}` : spent.model,
         spent.input_tokens.toLocaleString(format),
         spent.output_tokens.toLocaleString(format),
       )}

@@ -23,8 +23,7 @@ it ("speaker"); the name is no part of the block's text.
 """
 # The rules every statement a model writes about a document keeps. The instructions that
 # include them say which statements carry citations, and how many.
-CITING_RULES = """\
-- State only what the document says. Add no outside knowledge and no opinion of your own.
+PASSAGE_RULES = """\
 - In a recording, a block's speaker says what the block says: where you name who says or holds \
 it, name that speaker, as the block does, and nobody else, whoever the title or the words name. \
 Of a block without a speaker, name a person as saying or holding what it says only where the \
@@ -37,6 +36,10 @@ Do not translate it, correct it, or shorten it with an ellipsis.
 - Keep a quote to one sentence or a part of one, within a single block. Choose the passage \
 where the document makes the point most directly.
 """
+CITING_RULES = (
+    "- State only what the document says. Add no outside knowledge and no opinion of your own.\n"
+    + PASSAGE_RULES
+)
 # What a citation of several documents names besides, for the instructions that give a model
 # several documents.
 SOURCED_CITING_RULE = """\
@@ -140,27 +143,10 @@ class SourcedCitation(BaseModel):
     quote: str
 
 
-class SourcedDraftStatement(BaseModel):
-    # A statement as a model writes it about several documents: its text and the passages,
-    # in whichever documents, it says it rests on. Its citations may be left out as a
-    # DraftStatement's may.
-    text: str
-    citations: list[SourcedCitation] = Field(default_factory=list)
-
-
-def grounded_across(documents: dict[str, Document], draft: SourcedDraftStatement) -> Statement:
-    # Each citation is looked up in the document that the handle it gives names, as the
-    # documents map them; one whose handle names none of them, or whose quote that document
-    # does not hold, gives no anchor, and is lost.
-    return statement_of(
-        draft.text,
-        [
-            anchors_of(
-                documents[citation.document],
-                [Citation(block_number=citation.block_number, quote=citation.quote)],
-            )
-            if citation.document in documents
-            else []
-            for citation in draft.citations
-        ],
+def sourced_anchors(documents: dict[str, Document], citation: SourcedCitation) -> list[Anchor]:
+    document = documents.get(citation.document)
+    if document is None:
+        return []
+    return anchors_of(
+        document, [Citation(block_number=citation.block_number, quote=citation.quote)]
     )

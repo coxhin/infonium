@@ -13,6 +13,7 @@ import {
   type Turn,
 } from "./client";
 import { reasonOf, type Loaded } from "./loading";
+import { preferencesSent } from "./preferences";
 import { wordsNow, type Say, type Words } from "./words";
 
 // What a conversation is about: the open item, or the whole library.
@@ -26,6 +27,7 @@ export type Pending = {
   sent: boolean;
   searches: string[];
   statements: string[];
+  discussion: number[];
 };
 
 export type Forgetting = "idle" | "confirming" | "underway";
@@ -150,8 +152,25 @@ function withTurns(chat: Chat, conversation: Conversation): Chat {
   return { ...chat, conversation: { state: "ready", value: conversation } };
 }
 
+export const DISCUSSION: Words = { zh: "延伸讨论", en: "Discussion" };
+
+// Keep the distinction when a sentence is read aloud or taken out of context into a note.
+export function answerWords(turn: Turn, say: Say) {
+  return turn.answer.statements.map((statement) =>
+    statement.basis === "discussion"
+      ? {
+          ...statement,
+          text: say({
+            zh: `【${DISCUSSION.zh}】${statement.text}`,
+            en: `[${DISCUSSION.en}] ${statement.text}`,
+          }),
+        }
+      : statement,
+  );
+}
+
 function heardOf(turn: Turn): string {
-  return wordsNow(HEARD)(turn.answer.statements.map((statement) => statement.text).join(" "));
+  return wordsNow(HEARD)(answerWords(turn, wordsNow).map((statement) => statement.text).join(" "));
 }
 
 export type Conversations = {
@@ -298,11 +317,17 @@ export function useConversations(model: string | undefined): Conversations {
 
   async function answer(scope: Scope, question: string) {
     try {
-      for await (const event of asked(scope, question, modelNow.current)) {
+      const model = modelNow.current;
+      await preferencesSent();
+      for await (const event of asked(scope, question, model)) {
         switch (event.kind) {
           case "drafted":
             update(scope, (chat) =>
-              withPending(chat, (pending) => ({ ...pending, statements: event.statements })),
+              withPending(chat, (pending) => ({
+                ...pending,
+                statements: event.statements,
+                discussion: event.discussion,
+              })),
             );
             break;
           case "searched":
@@ -362,7 +387,7 @@ export function useConversations(model: string | undefined): Conversations {
       typed: "",
       problem: undefined,
       forgetting: "idle",
-      pending: { question, sent, searches: [], statements: [] },
+      pending: { question, sent, searches: [], statements: [], discussion: [] },
     }));
     if (sent) {
       void answer(scope, question);

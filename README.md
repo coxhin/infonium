@@ -15,7 +15,7 @@ You follow more than you can read: papers, blogs, news, podcasts and talks, much
 2. You open a new source and choose a digest style: 快讯 or Flash (one to three sentences) to decide whether it deserves your time, 论文精读 or Paper close reading (problem, method, results, limits) for a paper, 章节速览 or Sections at a glance (section by section) for a long talk, or instructions of your own.
 3. You check a statement by clicking its citation, which opens the cited sentence in the article, the lines on the PDF page, or the moment in the recording.
 4. You read closely in your language: an article is translated in its own layout, a PDF on its own pages, a recording line by line as it plays, with the original beside it if you want.
-5. You ask about the source or the whole library, and the answers cite passages too. You highlight passages and write notes that link to them.
+5. You [ask about the source or the whole library](docs/reference.md#the-chat), check claims against cited passages and discuss your own ideas. The chat labels its analysis separately. You highlight passages and write notes that link to them.
 
 infonium serves one person and has no login, unless accounts are turned on (`INFONIUM_ACCOUNTS=true`): then each person signs in to an account of their own, made with an invite code from the admin, and sees only their own library ([Accounts](docs/reference.md#accounts)). It listens on its own machine only, so reach it from elsewhere through an SSH tunnel or a VPN. Digests and translations are written in the reading language you choose on the settings page; until you choose one, in the one set in `.env` as `INFONIUM_LANGUAGE`, 简体中文 by default.
 

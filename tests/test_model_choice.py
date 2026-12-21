@@ -11,7 +11,7 @@ from pydantic import SecretStr
 
 from infonium import api, model_connection
 from infonium.digest import DraftDigest
-from infonium.language_model import FORM_TOLD, JSON_OBJECT, reply_schema
+from infonium.language_model import FORM_TOLD, JSON_OBJECT, WireApi, reply_schema
 from infonium.library import LOCAL_OWNER
 from infonium.library_tools import SEARCH_TOOL
 from infonium.rendition import Reply
@@ -38,7 +38,8 @@ from tests.model_standin import (
     Responder,
 )
 from tests.model_standin import Reply as StreamedReply
-from tests.service import OVERVIEW, App, digest_reply
+from tests.service import OVERVIEW, App, as_owner, digest_reply, new_owner
+from tests.test_preferences import changed
 from tests.translation_standin import (
     TITLE,
     asks_passages,
@@ -155,9 +156,19 @@ def test_a_reader_is_offered_the_default_then_the_digest_model_then_glms_unready
 ) -> None:
     assert offered(app) == {
         "models": [
-            {"name": TRANSLATION_MODEL, "ready": True},
-            {"name": STANDIN_MODEL, "ready": True},
-            *({"name": name, "ready": False} for name in api.settings.glm_models),
+            *(
+                {"name": name, "ready": True, "chat_efforts": [], "default_chat_effort": None}
+                for name in (TRANSLATION_MODEL, STANDIN_MODEL)
+            ),
+            *(
+                {
+                    "name": name,
+                    "ready": False,
+                    "chat_efforts": ["low", "high", "max"],
+                    "default_chat_effort": effort,
+                }
+                for name, effort in [(glm_model(), "low"), (glm_flash(), "high")]
+            ),
         ],
         "translation": TRANSLATION_MODEL,
         "answering": STANDIN_MODEL,
@@ -170,6 +181,75 @@ def test_glms_models_are_ready_once_glms_key_is_set(
     with_glm_key(monkeypatch)
     unready = [model["name"] for model in offered(app)["models"] if not model["ready"]]
     assert unready == [], f"models are offered as unready though GLM's key is set: {unready}"
+
+
+@pytest.mark.parametrize("wire", list(WireApi))
+def test_chat_effort_reaches_each_round_but_no_digest(
+    start_app: Callable[..., App], monkeypatch: pytest.MonkeyPatch, wire: WireApi
+) -> None:
+    app = start_app(wire_api=wire)
+    monkeypatch.setattr(api.settings, "model", "gpt-6.1-terra")
+    monkeypatch.setattr(api.settings, "translation_model", "gpt-6-luna")
+    for model in offered(app)["models"][:2]:
+        assert model["chat_efforts"] == ["none", "low", "medium", "high", "xhigh", "max"]
+    # A compatible service can give a model a name and set of levels of its own.
+    monkeypatch.setattr(api.settings, "model", STANDIN_MODEL)
+    monkeypatch.setattr(api.settings, "chat_reasoning_efforts", {STANDIN_MODEL: ["none", "xhigh"]})
+    assert offered(app)["models"][1]["chat_efforts"] == ["none", "xhigh"]
+    document = kept(app, long_paragraphs(3))
+    changed(app, {"chat_efforts": {STANDIN_MODEL: "xhigh"}})
+    searched = StreamedReply(
+        calls=[Call(name=SEARCH_TOOL, arguments=json.dumps({"query": "quay"}))]
+    )
+    app.model.reset(lambda asked: answering(asked) if asked.number else searched)
+    library_turn = asking_with(app, LIBRARY_CONVERSATION, {})
+    assert library_turn["answer"]["reasoning_effort"] == "xhigh"
+    assert len(app.model.asked()) == 2
+    changed(app, {"chat_efforts": {STANDIN_MODEL: "none"}})
+    item_turn = asking_with(app, conversation_path(document.item_id), {})
+    assert item_turn["answer"]["reasoning_effort"] == "none"
+    written = app.client.post(digest_path(document.item_id), json=OVERVIEW)
+    assert written.is_success
+    changed(app, {"chat_efforts": {STANDIN_MODEL: None}})
+    reset = asking_with(app, conversation_path(document.item_id), {})
+    assert reset["answer"]["reasoning_effort"] is None
+    requests = [asked.body for asked in app.model.asked()]
+    if wire == WireApi.RESPONSES:
+        assert [body.get("reasoning") for body in requests] == [
+            {"effort": "xhigh"},
+            {"effort": "xhigh"},
+            {"effort": "none"},
+            None,
+            None,
+        ]
+        assert all("reasoning_effort" not in body for body in requests)
+    else:
+        assert [body.get("reasoning_effort") for body in requests] == [
+            "xhigh",
+            "xhigh",
+            "none",
+            None,
+            None,
+        ]
+        assert all("reasoning" not in body for body in requests)
+    assert all("reasoning" not in body and "reasoning_effort" not in body for body in requests[-2:])
+
+
+def test_glm_chat_effort_is_scoped_to_the_question(
+    app: App, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with_glm_key(monkeypatch)
+    app.model.reset(lambda asked: StreamedReply(pieces=[ANSWER]))
+    changed(app, {"answering_model": glm_model(), "chat_efforts": {glm_flash(): "max"}})
+    asking_with(app, LIBRARY_CONVERSATION, {})
+    asking_with(app, LIBRARY_CONVERSATION, {"model": glm_flash()})
+    with as_owner(new_owner()):
+        asking_with(app, LIBRARY_CONVERSATION, {"model": glm_flash()})
+    assert [asked.body["reasoning_effort"] for asked in app.model.asked()] == ["low", "max", "high"]
+    # A relay accepting only low cannot take the configured default or the saved choice.
+    monkeypatch.setattr(api.settings, "chat_reasoning_efforts", {glm_flash(): ["low"]})
+    asking_with(app, LIBRARY_CONVERSATION, {"model": glm_flash()})
+    assert "reasoning_effort" not in app.model.asked()[-1].body
 
 
 OPERATIONS: dict[str, Callable[[App, str, dict[str, str]], httpx2.Response]] = {

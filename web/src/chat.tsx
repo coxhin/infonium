@@ -19,7 +19,9 @@ import {
   type Citing,
 } from "./citing";
 import {
+  answerWords,
   canAsk,
+  DISCUSSION,
   scopeKey,
   useConversations,
   type Chat,
@@ -29,6 +31,7 @@ import {
   type Scope,
 } from "./conversations";
 import { RisenQuestion, useClosedOutOfSight } from "./menu";
+import { ChatEffort, type ModelChoice } from "./modelchoice";
 import { NOTE_GUTTER, NoteDown, statementTaking } from "./notedown";
 import { plainWords } from "./statementwords";
 import type { Seat } from "./seat";
@@ -45,12 +48,12 @@ const SCOPE_NAMES: Record<ScopeKind, Words> = {
 };
 const INVITATIONS: Record<ScopeKind, Words> = {
   item: {
-    zh: "问一个关于这一篇的问题。回答里的每一句都附上原文的出处。",
-    en: "Ask a question about this item. Each sentence of the answer cites its passage in the source.",
+    zh: "可以查证原文，也可以讨论你的想法。原文内容附出处，延伸讨论会单独标明。",
+    en: "Check a passage or discuss an idea. Claims about the source carry citations. Discussion is marked separately.",
   },
   library: {
-    zh: "问一个关于整个库的问题。回答会检索库里的各篇，并附上出处。",
-    en: "Ask a question about the whole library. The answer searches the items in it and cites its sources.",
+    zh: "可以检索整个库，也可以结合库里的资料讨论。资料内容附出处，延伸讨论会单独标明。",
+    en: "Search your library or discuss ideas across sources. Claims about the sources carry citations. Discussion is marked separately.",
   },
 };
 const PLACEHOLDERS: Record<ScopeKind, Words> = {
@@ -137,6 +140,7 @@ function Answer({
 }) {
   const say = useWords();
   const { answer } = turn;
+  const forNotes = useMemo(() => answerWords(turn, say), [turn, say]);
   const numberOf = useMemo(() => citationNumbers(answer.statements), [answer]);
   const sourceOf = (anchor: Anchor) =>
     answer.sources.find((source) => source.document === anchor.document_id);
@@ -173,6 +177,9 @@ function Answer({
     <div className="answer">
       {answer.statements.map((statement, statementIndex) => (
         <p key={statementIndex} className={NOTE_GUTTER}>
+          {statement.basis === "discussion" && (
+            <span className="discussion-label">{say(DISCUSSION)}</span>
+          )}
           {statement.text}
           <Citations
             anchors={statement.anchors}
@@ -181,9 +188,13 @@ function Answer({
             titleOf={titleOf}
             onPoint={point}
           />
-          <LostCitations statement={statement} citesAll={false} />
+          <LostCitations statement={statement} citesAll={statement.basis === "source"} />
           <NoteDown
-            taking={statementTaking([statement], itemOf, plainWords)}
+            taking={statementTaking(
+              forNotes.slice(statementIndex, statementIndex + 1),
+              itemOf,
+              plainWords,
+            )}
             label={say(NOTE_STATEMENT)}
             shape="mark"
           />
@@ -200,9 +211,9 @@ function Answer({
         </p>
       )}
       <div className="answer-foot">
-        <Spent spent={answer} />
+        <Spent spent={answer} effort={answer.reasoning_effort} />
         <NoteDown
-          taking={statementTaking(answer.statements, itemOf, plainWords)}
+          taking={statementTaking(forNotes, itemOf, plainWords)}
           label={say(NOTE_ANSWER)}
         />
       </div>
@@ -231,7 +242,12 @@ function Draft({ pending }: { pending: Pending }) {
         </p>
       )}
       {pending.statements.map((statement, statementIndex) => (
-        <p key={statementIndex} className={NOTE_GUTTER}>{statement}</p>
+        <p key={statementIndex} className={NOTE_GUTTER}>
+          {pending.discussion.includes(statementIndex) && (
+            <span className="discussion-label">{say(DISCUSSION)}</span>
+          )}
+          {statement}
+        </p>
       ))}
       <p className="writing">{say(writingNote(pending))}</p>
     </div>
@@ -587,7 +603,7 @@ function ChatScope({
 // The chat about the item on show or about the whole library. With no item on show, only the
 // library can be asked, whatever was chosen.
 export function ChatPanel({
-  model,
+  choice,
   itemId,
   seat,
   scope,
@@ -596,8 +612,8 @@ export function ChatPanel({
   citing,
   onOpen,
 }: {
-  // The model a question is asked of when it is sent; none: the service's default.
-  model: string | undefined;
+  // The answering model and its available reasoning levels.
+  choice: ModelChoice;
   itemId: string | undefined;
   seat: Seat | undefined;
   scope: ScopeKind;
@@ -607,7 +623,7 @@ export function ChatPanel({
   onOpen: Opener;
 }) {
   const say = useWords();
-  const conversations = useConversations(model);
+  const conversations = useConversations(choice.chosen);
   const kind: ScopeKind = itemId === undefined ? "library" : scope;
   // The question whether to clear goes in every conversation, also in that of an item no longer
   // open, which would otherwise ask it again as the item is opened.
@@ -615,17 +631,20 @@ export function ChatPanel({
 
   return (
     <div className="chat">
-      <div className="scopes seg" role="group" aria-label={say(SCOPES)}>
-        {(Object.keys(SCOPE_NAMES) as ScopeKind[]).map((name) => (
-          <button
-            key={name}
-            aria-pressed={kind === name}
-            disabled={name === "item" && itemId === undefined}
-            onClick={() => onScope(name)}
-          >
-            {say(SCOPE_NAMES[name])}
-          </button>
-        ))}
+      <div className="chat-toolbar">
+        <div className="scopes seg" role="group" aria-label={say(SCOPES)}>
+          {(Object.keys(SCOPE_NAMES) as ScopeKind[]).map((name) => (
+            <button
+              key={name}
+              aria-pressed={kind === name}
+              disabled={name === "item" && itemId === undefined}
+              onClick={() => onScope(name)}
+            >
+              {say(SCOPE_NAMES[name])}
+            </button>
+          ))}
+        </div>
+        <ChatEffort choice={choice} />
       </div>
       {itemId !== undefined && (
         <ChatScope

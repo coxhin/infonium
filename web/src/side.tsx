@@ -504,7 +504,7 @@ export function SideColumn({
           hidden={tab !== "chat"}
         >
           <ChatPanel
-            model={answeringChoice.chosen}
+            choice={answeringChoice}
             itemId={selected}
             seat={seat}
             scope={chosenScope}

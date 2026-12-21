@@ -7,6 +7,7 @@ from pydantic import BaseModel, ConfigDict, TypeAdapter
 from infonium.chat import (
     Answer,
     CitedSource,
+    DraftClaim,
     Drafted,
     KeptTurns,
     Searched,
@@ -17,10 +18,10 @@ from infonium.chat import (
     followed,
 )
 from infonium.citing import (
-    CITING_RULES,
+    PASSAGE_RULES,
     SOURCED_CITING_RULE,
-    SourcedDraftStatement,
-    grounded_across,
+    SourcedCitation,
+    sourced_anchors,
 )
 from infonium.language_model import (
     MOST_CALLS_PER_ROUND,
@@ -57,8 +58,7 @@ OUTLINE_HEAD = "The outline of the library, as JSON:\n"
 EARLIER_SOURCES = "Sources cited, as JSON: "
 CITED_SOURCES = TypeAdapter(list[OutlineSource])
 INSTRUCTIONS = """\
-You answer a reader's questions about everything the reader's library holds. The reader \
-checks every claim against the sources.
+You discuss the contents of a reader's library with them.
 
 The reader calls the library "the library", "my library" and the like, in the language of \
 the question. In Chinese, 库, 库里, 库中, 我的库, 资料库 and 图书馆 usually name the reader's \
@@ -107,7 +107,7 @@ Write the answer in the language the question is asked in.
 {answer_rules}"""
 # What the library's answers cite besides what an item's do: several sources, by handle.
 LIBRARY_CITING = (
-    CITING_RULES
+    PASSAGE_RULES
     + SOURCED_CITING_RULE
     + """\
 - Cite a passage only from the "text" of a block that a tool gave you, under that block's \
@@ -139,7 +139,7 @@ class LibraryConversation(BaseModel):
 
 class LibraryDraftAnswer(BaseModel):
     # An answer about the library as the model writes it.
-    statements: list[SourcedDraftStatement]
+    statements: list[DraftClaim[SourcedCitation]]
 
 
 def library_turns(transaction: OwnerTransaction) -> KeptTurns:
@@ -184,7 +184,7 @@ def library_messages(turns: list[Turn], outline: Outline, question: str) -> list
 def library_turn(
     shelf: Shelf,
     question: str,
-    model: str,
+    model: LanguageModel,
     completion: StructuredCompletion[LibraryDraftAnswer],
     written: datetime,
 ) -> Turn:
@@ -193,17 +193,20 @@ def library_turn(
         {
             citation.document
             for statement in completion.output.statements
+            if statement.basis == "source"
             for citation in statement.citations
         }
     )
     statements = [
-        grounded_across(documents, statement) for statement in completion.output.statements
+        statement.checked(lambda citation: sourced_anchors(documents, citation))
+        for statement in completion.output.statements
     ]
     anchored = {anchor.document_id for statement in statements for anchor in statement.anchors}
     return Turn(
         question=question,
         answer=Answer(
-            model=model,
+            model=model.name,
+            reasoning_effort=model.reasoning_effort,
             written=written,
             input_tokens=completion.input_tokens,
             output_tokens=completion.output_tokens,
@@ -243,4 +246,4 @@ def library_answer_progress(
             case Drafted():
                 yield event
             case Replied(completion=completion):
-                yield library_turn(shelf, question, model.name, completion, datetime.now(UTC))
+                yield library_turn(shelf, question, model, completion, datetime.now(UTC))

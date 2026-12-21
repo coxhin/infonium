@@ -1,5 +1,5 @@
 import { useEffect, useId, useState, type KeyboardEvent } from "react";
-import { readModels, type ModelsOffered } from "./client";
+import { readModels, type ModelsOffered, type ReasoningEffort } from "./client";
 import { movedAmong, Popup, useToggled } from "./menu";
 import { NOT_CHANGED } from "./commonwords";
 import { changePreferences, usePreferences, useRefused } from "./preferences";
@@ -18,6 +18,21 @@ const PREFERENCES = {
   answering: "answering_model",
 } as const satisfies Record<Purpose, string>;
 const UNREADY = { zh: "（没有填 key）", en: " (no key set)" };
+
+const EFFORT_LABEL: Words = { zh: "对话推理强度", en: "Chat reasoning effort" };
+const EFFORT_HELP: Words = {
+  zh: "每个模型分别保存，只影响之后的提问。强度越高，回答可能越慢，消耗的 token 越多。",
+  en: "Saved for each model. Applies to future questions only. Higher effort can take longer and use more tokens.",
+};
+const EFFORTS: Record<ReasoningEffort, Words> = {
+  none: { zh: "关闭", en: "None" },
+  minimal: { zh: "极低", en: "Minimal" },
+  low: { zh: "低", en: "Low" },
+  medium: { zh: "中", en: "Medium" },
+  high: { zh: "高", en: "High" },
+  xhigh: { zh: "极高", en: "Extra high" },
+  max: { zh: "最高", en: "Maximum" },
+};
 
 // What each choice of the model is called, and what the model chosen does, wherever it is
 // offered.
@@ -87,6 +102,87 @@ export function useModelChoice(purpose: Purpose): ModelChoice {
 export function offersModels(choice: ModelChoice): boolean {
   return (
     choice.offered !== undefined && choice.offered.models.length > 1 && choice.chosen !== undefined
+  );
+}
+
+export function ChatEffort({
+  choice,
+  inSettings = false,
+}: {
+  choice: ModelChoice;
+  inSettings?: boolean;
+}) {
+  const say = useWords();
+  const preferences = usePreferences();
+  const refused = useRefused("chat_efforts");
+  const { control, opening, leave } = useToggled("right");
+  const model = choice.offered?.models.find((entry) => entry.name === choice.chosen);
+  if (!model?.ready || !model.chat_efforts?.length || !preferences) {
+    return null;
+  }
+  const chosen = preferences.chat_efforts?.[model.name] ?? null;
+  const fallback = model.default_chat_effort;
+  const defaultName =
+    fallback === null
+      ? say({ zh: "默认", en: "Default" })
+      : say({ zh: `默认（${EFFORTS[fallback].zh}）`, en: `Default (${EFFORTS[fallback].en})` });
+  const label = say(EFFORT_LABEL);
+  const current = chosen === null ? defaultName : say(EFFORTS[chosen]);
+  const short = chosen ?? fallback;
+  const name = say({ zh: `${label}：${current}`, en: `${label}: ${current}` });
+  return (
+    <div className={inSettings ? "choice-rows" : "chat-effort"}>
+      {inSettings && (
+        <>
+          <p className="menu-heading">{label}</p>
+          <p className="menu-explanation">{say(EFFORT_HELP)}</p>
+        </>
+      )}
+      <button
+        className="model-choice quiet"
+        type="button"
+        aria-label={name}
+        aria-haspopup="menu"
+        title={name}
+        {...control}
+      >
+        <span>
+          {!inSettings && (
+            <span className="effort-name">{say({ zh: "推理", en: "Effort" })}</span>
+          )}
+          {inSettings || short === null ? current : say(EFFORTS[short])}
+        </span>
+        <Chevron />
+      </button>
+      {opening !== undefined && (
+        <Popup opening={opening} role="menu" label={label} onLeave={leave}>
+          <p className="menu-heading">
+            {label} · {model.name}
+          </p>
+          <p className="menu-explanation">{say(EFFORT_HELP)}</p>
+          {[null, ...model.chat_efforts].map((level) => (
+            <button
+              key={level ?? "default"}
+              type="button"
+              role="menuitemradio"
+              aria-checked={chosen === level}
+              onClick={() => {
+                changePreferences({ chat_efforts: { [model.name]: level } });
+                leave(true);
+              }}
+            >
+              {level === null ? defaultName : say(EFFORTS[level])}
+            </button>
+          ))}
+        </Popup>
+      )}
+      {refused !== undefined && (
+        <p className="menu-explanation failed" role="alert">
+          {say(NOT_CHANGED)}
+          {refused}
+        </p>
+      )}
+    </div>
   );
 }
 
