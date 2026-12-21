@@ -143,16 +143,23 @@ def nearby_captures(client: httpx.Client, source: str, read: datetime) -> list[s
     return captures
 
 
-def archive_client() -> httpx.Client:
-    # Reuse the connection to Wayback for this release alone.
-    return httpx.Client(http2=True, timeout=20, follow_redirects=False)
+def archive_client(proxy: str | None) -> httpx.Client:
+    # Only the index and the raw captures use this connection. Leave HTTPX's usual
+    # environment settings in effect when the service names no Wayback proxy.
+    return httpx.Client(proxy=proxy, http2=True, timeout=20, follow_redirects=False)
 
 
 def verified_capture(
-    origin: Origin, document: Document, read: datetime, size: int, address: str | None
+    origin: Origin,
+    document: Document,
+    read: datetime,
+    size: int,
+    address: str | None,
+    *,
+    proxy: str | None,
 ) -> str:
     source = releasable_source(origin, document)
-    with archive_client() as client:
+    with archive_client(proxy) as client:
         captures = [address] if address is not None else nearby_captures(client, source, read)
         for capture in captures:
             try:

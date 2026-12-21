@@ -2093,7 +2093,9 @@ def release_source(
                 if document.archive_url is not None:
                     return Response(status_code=HTTPStatus.NO_CONTENT)
                 raise
-            address = verified_capture(item.origin, document, read, size, address)
+            address = verified_capture(
+                item.origin, document, read, size, address, proxy=settings.wayback_proxy
+            )
     except OSError:
         return refusal(HTTPStatus.CONFLICT, "The local file could not be checked.")
     except ArchiveRefused as error:

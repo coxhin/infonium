@@ -1,3 +1,4 @@
+import socket
 import time
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
@@ -9,13 +10,68 @@ from threading import Event
 
 import httpx
 import pytest
+from pydantic import ValidationError
 
 from infonium import api, wayback
 from infonium.deletion import releases_left
 from infonium.library import LOCAL_OWNER, Library
+from infonium.settings import Settings
 from tests.service import READER, SITE, App, as_owner, new_owner
 
 CDX_FIELDS = ["timestamp", "original", "statuscode", "digest"]
+
+
+@pytest.mark.parametrize(
+    ("proxy", "expected"),
+    [
+        (None, ("general.test", 8080)),
+        ("", ("general.test", 8080)),
+        ("http://127.0.0.1:7890", ("127.0.0.1", 7890)),
+    ],
+)
+def test_wayback_connections_for_search_and_manual_verification(
+    app: App, monkeypatch: pytest.MonkeyPatch, proxy: str | None, expected: tuple[str, int]
+) -> None:
+    path = f"/api/items/{app.read('/reader')}"
+    document = app.client.get(f"{path}/document").json()["id"]
+    capture = f"https://web.archive.org/web/20261211000000/{SITE}/reader"
+    connections: list[tuple[str, int]] = []
+
+    def refused(address: tuple[str, int], *args: object, **kwargs: object) -> socket.socket:
+        connections.append(address)
+        raise ConnectionRefusedError
+
+    monkeypatch.setattr(socket, "create_connection", refused)
+    monkeypatch.setenv("HTTPS_PROXY", "http://general.test:8080")
+    monkeypatch.setenv("NO_PROXY", "")
+    monkeypatch.delenv("no_proxy", raising=False)
+    if proxy is None:
+        monkeypatch.delenv("INFONIUM_WAYBACK_PROXY", raising=False)
+    else:
+        monkeypatch.setenv("INFONIUM_WAYBACK_PROXY", proxy)
+    monkeypatch.setattr(api.settings, "wayback_proxy", Settings().wayback_proxy)
+    for choice in [{"lookup": "closest"}, {"address": capture}]:
+        reply = app.client.post(f"{path}/release", json={"document": document, **choice})
+        assert reply.status_code == 409
+        assert "原件已保留" in reply.json()["detail"]
+        assert app.client.get(f"{path}/source").content == READER
+    # A failed proxy must not cause a direct retry or change how other clients connect.
+    assert connections == [expected, expected]
+    assert pending_releases(app) == 0
+    with pytest.raises(httpx.ConnectError):
+        httpx.get("https://other.test/")
+    assert connections[-1] == ("general.test", 8080)
+
+
+@pytest.mark.parametrize(
+    "proxy", ["127.0.0.1:7890", "socks5://host", "http://host:99999", "http://[a]"]
+)
+def test_invalid_wayback_proxy_is_rejected_at_startup(
+    monkeypatch: pytest.MonkeyPatch, proxy: str
+) -> None:
+    monkeypatch.setenv("INFONIUM_WAYBACK_PROXY", proxy)
+    with pytest.raises(ValidationError, match="wayback_proxy"):
+        Settings()
 
 
 def test_lookup_replays_only_the_exact_source_until_the_bytes_match(
@@ -58,7 +114,7 @@ def test_lookup_replays_only_the_exact_source_until_the_bytes_match(
         return httpx.Response(200, content=READER)
 
     with httpx.Client(transport=httpx.MockTransport(replay)) as client:
-        monkeypatch.setattr(wayback, "archive_client", lambda: nullcontext(client))
+        monkeypatch.setattr(wayback, "archive_client", lambda proxy: nullcontext(client))
         assert app.client.get(f"{path}/release", params={"document": body["document"]}).json()
         assert not requests
         for _ in range(2):
@@ -104,7 +160,7 @@ def test_failed_lookup_keeps_the_original(
         return httpx.Response(200, json=[CDX_FIELDS, *rows])
 
     with httpx.Client(transport=httpx.MockTransport(replay)) as client:
-        monkeypatch.setattr(wayback, "archive_client", lambda: nullcontext(client))
+        monkeypatch.setattr(wayback, "archive_client", lambda proxy: nullcontext(client))
         answer = app.client.post(f"{path}/release", json=body)
         assert answer.status_code == 409
         assert "原件已保留" in answer.json()["detail"]
@@ -125,7 +181,7 @@ def test_lookup_needs_an_explicit_choice_and_an_eligible_current_source(
     document = app.client.get(f"{path}/document").json()["id"]
     private = app.client.get(f"{query}/document").json()["id"]
     with httpx.Client(transport=httpx.MockTransport(unexpected)) as client:
-        monkeypatch.setattr(wayback, "archive_client", lambda: nullcontext(client))
+        monkeypatch.setattr(wayback, "archive_client", lambda proxy: nullcontext(client))
         invalid: list[dict[str, str | None]] = [
             {},
             {"address": None},
@@ -153,7 +209,7 @@ def test_only_verified_archives_release_shared_files(
         return httpx.Response(200, content=content)
 
     with httpx.Client(transport=httpx.MockTransport(replay)) as client:
-        monkeypatch.setattr(wayback, "archive_client", lambda: nullcontext(client))
+        monkeypatch.setattr(wayback, "archive_client", lambda proxy: nullcontext(client))
         original = app.read("/reader")
         other = app.read_page("other", READER)
         file = app.store.snapshot(sha256(READER).hexdigest())
@@ -191,7 +247,7 @@ def test_other_owners_and_earlier_revisions_keep_the_file(
     with httpx.Client(
         transport=httpx.MockTransport(lambda request: httpx.Response(200, content=READER))
     ) as replay:
-        monkeypatch.setattr(wayback, "archive_client", lambda: nullcontext(replay))
+        monkeypatch.setattr(wayback, "archive_client", lambda proxy: nullcontext(replay))
         foreign = new_owner()
         with as_owner(foreign):
             other = app.read_page("revision", READER)
@@ -239,7 +295,7 @@ def test_concurrent_release_keeps_the_first_verified_capture(
         httpx.Client(transport=httpx.MockTransport(replay)) as client,
         ThreadPoolExecutor() as pool,
     ):
-        monkeypatch.setattr(wayback, "archive_client", lambda: nullcontext(client))
+        monkeypatch.setattr(wayback, "archive_client", lambda proxy: nullcontext(client))
         waiting = pool.submit(release, later)
         try:
             assert checking.wait(timeout=10)
@@ -282,7 +338,7 @@ def test_menu_eligibility_and_rereading_during_verification(
         httpx.Client(transport=httpx.MockTransport(replay)) as client,
         ThreadPoolExecutor() as pool,
     ):
-        monkeypatch.setattr(wayback, "archive_client", lambda: nullcontext(client))
+        monkeypatch.setattr(wayback, "archive_client", lambda proxy: nullcontext(client))
         choice = {"lookup": "closest"} if lookup else {"address": capture}
         waiting = pool.submit(app.client.post, release, json={"document": old, **choice})
         try:
@@ -337,7 +393,7 @@ def test_retry_checks_files_left_by_earlier_versions(
     with httpx.Client(
         transport=httpx.MockTransport(lambda request: httpx.Response(200, content=READER))
     ) as client:
-        monkeypatch.setattr(wayback, "archive_client", lambda: nullcontext(client))
+        monkeypatch.setattr(wayback, "archive_client", lambda proxy: nullcontext(client))
         response = app.client.post(
             f"/api/items/{item}/release", json={"document": document.id, "address": capture}
         )
@@ -374,7 +430,7 @@ def test_unlink_failure_leaves_one_recoverable_release(
         return httpx.Response(200, content=READER)
 
     with httpx.Client(transport=httpx.MockTransport(replay)) as client:
-        monkeypatch.setattr(wayback, "archive_client", lambda: nullcontext(client))
+        monkeypatch.setattr(wayback, "archive_client", lambda proxy: nullcontext(client))
         with monkeypatch.context() as blocked:
             blocked.setattr(Path, "unlink", denied)
             for _ in range(2):

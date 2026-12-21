@@ -68,7 +68,7 @@ def test_release_from_a_signed_in_reader_opens_its_verified_archive(
         return httpx.Response(200, content=captured)
 
     replay = httpx.Client(transport=httpx.MockTransport(archive_request))
-    monkeypatch.setattr(wayback, "archive_client", lambda: nullcontext(replay))
+    monkeypatch.setattr(wayback, "archive_client", lambda proxy: nullcontext(replay))
     built = built_into(tmp_path / "web", 9193)
     with listening(app_and_service(built), 9193) as base, sync_playwright() as playwright:
         browser = playwright.chromium.launch(executable_path=chrome, chromium_sandbox=True)
@@ -143,7 +143,7 @@ def test_wayback_sheet_waits_for_confirmation(
         httpx.Client(transport=httpx.MockTransport(unavailable)) as client,
         listening(app_and_service(built), 9193) as base,
     ):
-        monkeypatch.setattr(wayback, "archive_client", lambda: nullcontext(client))
+        monkeypatch.setattr(wayback, "archive_client", lambda proxy: nullcontext(client))
         page = webkit.new_page(
             viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True
         )

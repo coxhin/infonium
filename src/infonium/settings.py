@@ -17,7 +17,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 from infonium.document import WEB_SCHEMES
 from infonium.language_model import ReasoningEffort, WireApi
 from infonium.languages import language_by_name_or_tag
-from infonium.pagepass import WebOrigin
+from infonium.pagepass import WebOrigin, web_origin
 from infonium.plugin_manifest import ClientId, ClientName, PluginScope
 
 # Only advertise known, distinct levels. Compatible services can supply their own list.
@@ -48,6 +48,19 @@ def instance_address(given: str) -> str:
     if not host or not given.casefold().startswith(WEB_SCHEMES):
         raise PydanticCustomError(NO_INSTANCE, NOT_AN_INSTANCE.format(given=given))
     return given
+
+
+def wayback_proxy_address(given: str | None) -> str | None:
+    if not given:
+        return None
+    origin = web_origin(given)
+    # An origin can have the right shape but still name an invalid IP address.
+    # Catch it at startup, before the first reader tries to verify a capture.
+    try:
+        httpx.URL(origin)
+    except httpx.InvalidURL as error:
+        raise ValueError("Invalid Wayback proxy address") from error
+    return origin
 
 
 class PluginClient(BaseModel):
@@ -99,6 +112,7 @@ class Settings(BaseSettings):
     figure_languages: str = "eng"
     pdf_engine: Path = Path("mineru")
     browser: Path = Path("google-chrome")
+    wayback_proxy: Annotated[str | None, AfterValidator(wayback_proxy_address)] = None
     speech_base_url: str = "http://127.0.0.1:8750/v1"
     speech_api_key: SecretStr = SecretStr("unused")
     speech_model: str = "Systran/faster-whisper-large-v3"

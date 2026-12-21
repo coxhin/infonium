@@ -198,6 +198,8 @@ For a linked web page, PDF or direct audio file, choose 验证存档并释放原
 
 The service asks the [Wayback CDX index](https://github.com/internetarchive/wayback/tree/master/wayback-cdx-server) for up to 20 captures close to that time. It tries up to three different captures of the exact source address. It checks the size and SHA-256 of each raw archived file against the saved original and releases this revision only on an exact match. If Wayback is unavailable or no match is found, the local original stays. To check a particular capture directly, choose 手动输入存档地址… (Enter a capture URL…) and paste its dated Wayback link.
 
+If the server has trouble resolving or reaching `web.archive.org`, set `INFONIUM_WAYBACK_PROXY` in its `.env` and restart the service. The proxy connects to Wayback by name for both searches and capture checks, including links entered by hand. The service still verifies Wayback's HTTPS certificate. If the proxy fails, the original stays in the library. Other downloads and the reader's browser keep their own network settings.
+
 Even a small change to a page can prevent a match. A recording can be released only if the archived audio matches the saved playback file byte for byte. Media-site pages and recordings whose archived bytes differ after transcoding keep their local sound. The transcript remains available after release. Other owners and revisions keep their copies until they release them too. The reader retains the full text, pictures and annotations and links to the verified archive.
 
 If the original changes during verification, the service keeps the new file. Verify the new original separately. If the service cannot remove a verified file, the revision already links to the archive. The service retries removal at startup and then hourly. Repeating the request with the same capture also retries removal. Files still in use by a new reading or another revision stay on disk.
@@ -547,6 +549,7 @@ Settings are environment variables, read from `.env` by `make dev`.
 | `INFONIUM_FIGURE_LANGUAGES` | `eng` | Tesseract language packs for labels inside PDF figures, such as `eng+fra`. Install the matching trained data and put `tesseract` on PATH. An empty value skips figure OCR. |
 | `INFONIUM_PDF_ENGINE` | `mineru` | MinerU command that parses PDFs |
 | `INFONIUM_BROWSER` | `google-chrome` | Chrome command, or its path, that renders web pages |
+| `INFONIUM_WAYBACK_PROXY` | none | HTTP or HTTPS proxy for [Wayback searches and verification](#release-a-saved-original) only, e.g. `http://127.0.0.1:7890`. Give the scheme, host and optional port. Unset or empty keeps HTTPX's usual environment proxy settings. |
 | `INFONIUM_SPEECH_BASE_URL` | `http://127.0.0.1:8750/v1` | Endpoint of the speech recogniser; the default is the one that `engines/speech` starts |
 | `INFONIUM_SPEECH_API_KEY` | `unused` | Key for that endpoint; the local recogniser asks for none |
 | `INFONIUM_SPEECH_MODEL` | `Systran/faster-whisper-large-v3` | Model the recogniser transcribes with |
