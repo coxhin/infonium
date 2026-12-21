@@ -1,11 +1,19 @@
 import { useId, useState, type ReactNode } from "react";
-import { canReleaseSource, downloadOfflineBook, releaseSource, type ItemEntry, type MarkKind } from "./client";
-import { MOVE_TO_FOLDER } from "./commonwords";
+import {
+  canReleaseSource,
+  downloadOfflineBook,
+  releaseSource,
+  type ItemEntry,
+  type MarkKind,
+} from "./client";
+import { KEEP, MOVE_TO_FOLDER } from "./commonwords";
+import { Field } from "./field";
 import type { Placer } from "./folders";
 import { useLoaded } from "./loading";
 import { MenuItem, Popup, type Opening } from "./menu";
 import type { WorkAction } from "./pdfworks";
 import { PlaceMenu } from "./placemenu";
+import { usePress } from "./pressing";
 import {
   moveToTrash,
   notDone,
@@ -28,6 +36,10 @@ export const ITEM_ACTIONS: Words<(title: string) => string> = {
   en: (title) => `Actions for “${title}”`,
 };
 const MARKS: Words = { zh: "阅读标记", en: "Reading marks" };
+const ASK_RELEASE: Words = {
+  zh: "验证存档并释放原件…",
+  en: "Verify archive and release original…",
+};
 
 // Gives the item the mark, or clears it where the item has it already; the line at the window's
 // foot says what was done, or why it was not.
@@ -68,6 +80,97 @@ function MenuCheck({
   );
 }
 
+// Keep the question tied to the revision the reader chose, even if the list refreshes.
+type Release = { document: string; manual: boolean };
+
+function ReleaseQuestion({
+  opening,
+  itemId,
+  release: { document, manual },
+  onSwitch,
+  onLeave,
+}: {
+  opening: Opening;
+  itemId: string;
+  release: Release;
+  onSwitch: () => void;
+  onLeave: (refocus: boolean) => void;
+}) {
+  const say = useWords();
+  const { press, ask } = usePress();
+  const [typed, setTyped] = useState("");
+  const waiting = press.state === "asking";
+  const disabled = waiting || (manual && !typed.trim());
+  const close = waiting ? say({ zh: "关闭", en: "Close" }) : undefined;
+  function confirm() {
+    if (disabled) return;
+    ask(
+      () =>
+        releaseSource(
+          itemId,
+          manual ? { document, address: typed.trim() } : { document, lookup: "closest" },
+        ),
+      () => window.location.reload(),
+    );
+  }
+  return (
+    <Popup
+      opening={opening}
+      role="dialog"
+      label={say(ASK_RELEASE)}
+      dismissLabel={close}
+      onLeave={onLeave}
+    >
+      <p>
+        {!manual && say({
+          zh: "将来源网址和读取时间发给 Wayback，只查找已有存档。",
+          en: "Wayback will receive the URL and reading time to find existing captures. ",
+        })}
+        {say({
+          zh: "文件完全一致才会释放本地原件。全文、图片和笔记都会保留。",
+          en: "Only an exact match will release the local original. Text, pictures and notes stay.",
+        })}
+      </p>
+      {manual && (
+        <div className="capture-address">
+          <Field
+            label={say({ zh: "Wayback 存档地址", en: "Wayback capture URL" })}
+            type="url"
+            data-autofocus
+            maxLength={8192}
+            placeholder="https://web.archive.org/web/…"
+            value={typed}
+            readOnly={waiting}
+            onChange={(event) => setTyped(event.target.value)}
+          />
+        </div>
+      )}
+      {press.state === "refused" && (
+        <p className="status failed" role="alert">
+          {press.reason}
+        </p>
+      )}
+      <div className="choices">
+        <button className="danger" aria-disabled={disabled} onClick={confirm}>
+          {waiting
+            ? say({ zh: "正在验证存档…", en: "Checking the archive…" })
+            : manual
+              ? say({ zh: "验证并释放", en: "Verify and release" })
+              : say({ zh: "自动查找并释放", en: "Find and release" })}
+        </button>
+        <button className="quiet" data-autofocus onClick={() => onLeave(true)}>
+          {close ?? say(KEEP)}
+        </button>
+        <button className="bare" aria-disabled={waiting} onClick={() => !waiting && onSwitch()}>
+          {manual
+            ? say({ zh: "改用自动查找", en: "Search automatically" })
+            : say({ zh: "手动输入存档地址…", en: "Enter a capture URL…" })}
+        </button>
+      </div>
+    </Popup>
+  );
+}
+
 // What an item's menu offers to move it between folders: the folders, and why the item does not
 // move by itself where it does not, which the menu says under its 移到分类…, unpressable.
 export type Moving = { placer: Placer; unmovable: string | undefined };
@@ -98,7 +201,9 @@ export function ItemMenu({
   onLeave: (refocus: boolean) => void;
 }) {
   const say = useWords();
-  const [turned, setTurned] = useState<"placing" | "deleting" | "rereading" | "reread-cancelled">();
+  const [turned, setTurned] = useState<
+    "placing" | "deleting" | "rereading" | "reread-cancelled" | Release
+  >();
   const noteId = useId();
 
   function chosen(act: () => void): () => void {
@@ -110,23 +215,26 @@ export function ItemMenu({
 
   const current = entry.reading.kind === "read" ? entry.reading.document : undefined;
   const document = shownDocument ?? current;
-  const candidate = document === current && entry.trash === null && entry.origin.kind !== "upload"
-    ? document : undefined;
+  const candidate =
+    document === current && entry.trash === null && entry.origin.kind !== "upload"
+      ? document
+      : undefined;
   const release = useLoaded(
-    () => candidate ? canReleaseSource(entry.id, candidate) : Promise.resolve(false),
+    () => (candidate ? canReleaseSource(entry.id, candidate) : Promise.resolve(false)),
     candidate ?? "",
   );
 
-  function releaseOriginal(): void {
-    if (!candidate || release.state !== "ready" || !release.value) return;
-    const address = window.prompt(say({
-      zh: "输入已保存此来源的 Wayback 存档地址。验证内容完全一致后，将释放本地原件并保留全文和笔记。",
-      en: "Enter a dated Wayback capture of this source. Once its bytes are verified, the local original will be released. Your text and notes will stay.",
-    }));
-    if (!address?.trim()) return;
-    releaseSource(entry.id, candidate, address.trim())
-      .then(() => window.location.reload())
-      .catch((error: unknown) => sayNotDone(notDone(error)));
+  if (typeof turned === "object" && turned.document === candidate) {
+    return (
+      <ReleaseQuestion
+        key={turned.manual ? "manual" : "lookup"}
+        opening={opening}
+        itemId={entry.id}
+        release={turned}
+        onSwitch={() => setTurned({ ...turned, manual: !turned.manual })}
+        onLeave={onLeave}
+      />
+    );
   }
 
   if (turned === "placing" && moving !== undefined) {
@@ -187,11 +295,11 @@ export function ItemMenu({
   const unmovable = moving?.unmovable;
   return (
     <Popup opening={opening} role="menu" label={say(ITEM_ACTIONS)(title)} onLeave={onLeave}>
-      {release.state === "ready" && release.value && (
-          <MenuItem onChoose={chosen(releaseOriginal)}>
-            {say({ zh: "验证存档并释放原件…", en: "Verify archive and release original…" })}
-          </MenuItem>
-        )}
+      {candidate && release.state === "ready" && release.value && (
+        <MenuItem onChoose={() => setTurned({ document: candidate, manual: false })}>
+          {say(ASK_RELEASE)}
+        </MenuItem>
+      )}
       <div role="group" aria-label={say(MARKS)}>
         {(["later", "archive"] as const).map((mark) => (
           <MenuCheck

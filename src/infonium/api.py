@@ -248,7 +248,7 @@ from infonium.subscriptions.subscription import (
 )
 from infonium.translation import Progress, TranslatedBlock
 from infonium.translator import TranslationNotAsked, TranslationStanding, Translator
-from infonium.wayback import ArchiveRefused, archive_address, releasable_source, verify_capture
+from infonium.wayback import ArchiveRefused, releasable_source, verified_capture
 from infonium.words import InterfaceLanguage, Words
 
 JSON = "application/json"
@@ -2031,8 +2031,16 @@ def download_book(item_id: str, owner: Owner, preferences: OwnerPreferences) -> 
 
 
 class ArchiveCapture(BaseModel):
+    model_config = ConfigDict(extra="forbid")
     document: str
     address: str = Field(max_length=8192)
+
+
+class ArchiveLookup(BaseModel):
+    # A missing or mistyped capture address must never start a search and release.
+    model_config = ConfigDict(extra="forbid")
+    document: str
+    lookup: Literal["closest"]
 
 
 @app.get("/api/items/{item_id}/release", responses=NOT_IN_LIBRARY)
@@ -2050,23 +2058,32 @@ def can_release_source(item_id: str, document: str, owner: Owner) -> bool:
 
 
 @app.post("/api/items/{item_id}/release", status_code=204, responses=NOT_IN_LIBRARY | NOT_HELD)
-def release_source(item_id: str, capture: ArchiveCapture, owner: Owner) -> Response:
+def release_source(
+    item_id: str,
+    capture: ArchiveCapture | ArchiveLookup,
+    owner: Owner,
+    preferences: OwnerPreferences,
+) -> Response:
     store = library_store()
     with store.read_transaction(owner) as transaction:
         library = Library(transaction)
         item = library.item(item_id)
         document = library.holding(item_id).document
+        read = Revisions(transaction).of_document(document.id).read
         release = source_release(owner, document)
         pending = document.archive_url is not None and release_pending(transaction, release)
     if document.id != capture.document:
         return refusal(HTTPStatus.CONFLICT, "The current revision changed.")
     try:
-        raw = archive_address(item.origin, document, capture.address)
-        if document.archive_url is not None and document.archive_url != capture.address:
+        # Retrying a release always uses the recorded capture, even if the index
+        # now lists a different one first.
+        address = capture.address if isinstance(capture, ArchiveCapture) else document.archive_url
+        if document.archive_url is not None and document.archive_url != address:
             return refusal(HTTPStatus.CONFLICT, "The original already has a verified capture.")
         if document.archive_url is not None and document.verified_snapshot == document.snapshot:
             if not pending:
                 return Response(status_code=HTTPStatus.NO_CONTENT)
+            address = document.archive_url
         else:
             # A legacy capture might have been checked against a previous file. Verify
             # any remaining bytes, including a file still in use by another item.
@@ -2076,11 +2093,14 @@ def release_source(item_id: str, capture: ArchiveCapture, owner: Owner) -> Respo
                 if document.archive_url is not None:
                     return Response(status_code=HTTPStatus.NO_CONTENT)
                 raise
-            verify_capture(raw, document.snapshot, size)
+            address = verified_capture(item.origin, document, read, size, address)
     except OSError:
         return refusal(HTTPStatus.CONFLICT, "The local file could not be checked.")
     except ArchiveRefused as error:
-        return refusal(HTTPStatus.CONFLICT, str(error))
+        reason = error.reason
+        return refusal(
+            HTTPStatus.CONFLICT, reason.en if preferences.interface_language == "en" else reason.zh
+        )
     with intake().quiesced():
         with store.write_transaction(owner) as transaction:
             library = Library(transaction)
@@ -2096,12 +2116,10 @@ def release_source(item_id: str, capture: ArchiveCapture, owner: Owner) -> Respo
                 or (document.archive_url is not None and current.archive_url is None)
             ):
                 return refusal(HTTPStatus.CONFLICT, "The current revision changed.")
-            if current.archive_url is not None and current.archive_url != capture.address:
+            if current.archive_url is not None and current.archive_url != address:
                 return refusal(HTTPStatus.CONFLICT, "The original already has a verified capture.")
             if current.archive_url is None or current.verified_snapshot != document.snapshot:
-                library.record_release(
-                    current, capture.address, verified_snapshot=document.snapshot
-                )
+                library.record_release(current, address, verified_snapshot=document.snapshot)
             if not release_pending(transaction, release):
                 write_release(transaction, release)
         try:

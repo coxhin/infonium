@@ -18,3 +18,11 @@
   font-size: var(--fs-xs);
   overflow-wrap: anywhere;
 }
+
+.capture-address {
+  padding-bottom: 0.625rem;
+}
+
+.action-sheet .capture-address {
+  padding-inline: 1rem;
+}

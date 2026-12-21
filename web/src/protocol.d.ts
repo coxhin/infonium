@@ -1470,6 +1470,16 @@ export interface components {
             /** Document */
             document: string;
         };
+        /** ArchiveLookup */
+        ArchiveLookup: {
+            /** Document */
+            document: string;
+            /**
+             * Lookup
+             * @constant
+             */
+            lookup: "closest";
+        };
         /** ArticleLook */
         ArticleLook: {
             /** Address */
@@ -6095,7 +6105,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["ArchiveCapture"];
+                "application/json": components["schemas"]["ArchiveCapture"] | components["schemas"]["ArchiveLookup"];
             };
         };
         responses: {

@@ -1,6 +1,8 @@
 import time
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import nullcontext
+from datetime import UTC, datetime
 from hashlib import sha256
 from pathlib import Path
 from threading import Event
@@ -8,10 +10,136 @@ from threading import Event
 import httpx
 import pytest
 
-from infonium import api
+from infonium import api, wayback
 from infonium.deletion import releases_left
 from infonium.library import LOCAL_OWNER, Library
 from tests.service import READER, SITE, App, as_owner, new_owner
+
+CDX_FIELDS = ["timestamp", "original", "statuscode", "digest"]
+
+
+def test_lookup_replays_only_the_exact_source_until_the_bytes_match(
+    app: App, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = f"/api/items/{app.read('/reader')}"
+    revision = app.client.get(f"{path}/revisions").json()["revisions"][0]
+    read = datetime.fromisoformat(revision["read"]).astimezone(UTC)
+    source = f"{SITE}/reader"
+    body = {"document": revision["document"], "lookup": "closest"}
+    requests: list[str] = []
+
+    def replay(request: httpx.Request) -> httpx.Response:
+        assert request.method == "GET"
+        assert request.url.host == "web.archive.org"
+        requests.append(request.url.path)
+        if request.url.path == "/cdx/search/cdx":
+            assert request.url.params["url"] == source
+            assert request.url.params["closest"] == read.strftime("%Y%m%d%H%M%S")
+            assert request.url.params["sort"] == "closest"
+            assert request.url.params["fl"] == ",".join(CDX_FIELDS)
+            return httpx.Response(
+                200,
+                json=[
+                    CDX_FIELDS,
+                    ["20261211000000", source.replace("https:", "http:"), "200", "first"],
+                    ["20261211000001", source + "/other", "200", "first"],
+                    ["20261211000002", source, "302", "first"],
+                    ["bad", source, "200", "first"],
+                    ["20261211000003", source, "200", "first"],
+                    ["20261211000004", source, "200", "first"],
+                    ["20261211000005", source, "200", "second"],
+                    ["20261211000006", source, "200", "third"],
+                ],
+            )
+        if "20261211000003id_" in request.url.path:
+            return httpx.Response(200, content=b"X" * len(READER))
+        if "20261211000005id_" in request.url.path:
+            return httpx.Response(302, headers={"Location": "https://other.test/"})
+        return httpx.Response(200, content=READER)
+
+    with httpx.Client(transport=httpx.MockTransport(replay)) as client:
+        monkeypatch.setattr(wayback, "archive_client", lambda: nullcontext(client))
+        assert app.client.get(f"{path}/release", params={"document": body["document"]}).json()
+        assert not requests
+        for _ in range(2):
+            assert app.client.post(f"{path}/release", json=body).status_code == 204
+    assert requests == [
+        "/cdx/search/cdx",
+        f"/web/20261211000003id_/{source}",
+        f"/web/20261211000005id_/{source}",
+        f"/web/20261211000006id_/{source}",
+    ]
+    capture = f"https://web.archive.org/web/20261211000006/{source}"
+    assert app.client.get(f"{path}/document").json()["archive_url"] == capture
+    assert app.client.get(f"{path}/source").status_code == 404
+
+
+@pytest.mark.parametrize(
+    "failure", ["none", "timeout", "redirect", "invalid", "large", "different", "busy"]
+)
+def test_failed_lookup_keeps_the_original(
+    app: App, monkeypatch: pytest.MonkeyPatch, failure: str
+) -> None:
+    path = f"/api/items/{app.read('/reader')}"
+    body = {"document": app.client.get(f"{path}/document").json()["id"], "lookup": "closest"}
+    requests: list[str] = []
+
+    def replay(request: httpx.Request) -> httpx.Response:
+        requests.append(request.url.path)
+        if len(requests) > 1:
+            if failure == "busy":
+                return httpx.Response(429)
+            return httpx.Response(200, content=READER + b"extra")
+        if failure == "timeout":
+            raise httpx.ReadTimeout("timeout")
+        if failure == "redirect":
+            return httpx.Response(302, headers={"Location": "https://other.test/"})
+        if failure == "invalid":
+            return httpx.Response(200, content=b"not json")
+        if failure == "large":
+            return httpx.Response(200, content=b" " * 65536 + b"[]")
+        if failure == "none":
+            return httpx.Response(200, json=[])
+        rows = [[f"2026121100000{i}", f"{SITE}/reader", "200", str(i)] for i in range(5)]
+        return httpx.Response(200, json=[CDX_FIELDS, *rows])
+
+    with httpx.Client(transport=httpx.MockTransport(replay)) as client:
+        monkeypatch.setattr(wayback, "archive_client", lambda: nullcontext(client))
+        answer = app.client.post(f"{path}/release", json=body)
+        assert answer.status_code == 409
+        assert "原件已保留" in answer.json()["detail"]
+    assert len(requests) == {"different": 4, "busy": 2}.get(failure, 1)
+    assert app.client.get(f"{path}/source").content == READER
+    assert app.client.get(f"{path}/document").json().get("archive_url") is None
+    assert pending_releases(app) == 0
+
+
+def test_lookup_needs_an_explicit_choice_and_an_eligible_current_source(
+    app: App, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def unexpected(request: httpx.Request) -> httpx.Response:
+        pytest.fail("The source should not be sent to Wayback")
+
+    path = f"/api/items/{app.read('/reader')}"
+    query = f"/api/items/{app.read('/reader?edition=2')}"
+    document = app.client.get(f"{path}/document").json()["id"]
+    private = app.client.get(f"{query}/document").json()["id"]
+    with httpx.Client(transport=httpx.MockTransport(unexpected)) as client:
+        monkeypatch.setattr(wayback, "archive_client", lambda: nullcontext(client))
+        invalid: list[dict[str, str | None]] = [
+            {},
+            {"address": None},
+            {"lookup": "closest", "address": ""},
+        ]
+        for fields in invalid:
+            body = {"document": document, **fields}
+            assert app.client.post(f"{path}/release", json=body).status_code == 422
+        body = {"document": private, "lookup": "closest"}
+        assert app.client.post(f"{path}/release", json=body).status_code == 409
+        assert app.client.post(f"{query}/release", json=body).status_code == 409
+        with as_owner(new_owner()):
+            body = {"document": document, "lookup": "closest"}
+            assert app.client.post(f"{path}/release", json=body).status_code == 404
 
 
 def test_only_verified_archives_release_shared_files(
@@ -25,7 +153,7 @@ def test_only_verified_archives_release_shared_files(
         return httpx.Response(200, content=content)
 
     with httpx.Client(transport=httpx.MockTransport(replay)) as client:
-        monkeypatch.setattr(httpx, "stream", client.stream)
+        monkeypatch.setattr(wayback, "archive_client", lambda: nullcontext(client))
         original = app.read("/reader")
         other = app.read_page("other", READER)
         file = app.store.snapshot(sha256(READER).hexdigest())
@@ -63,7 +191,7 @@ def test_other_owners_and_earlier_revisions_keep_the_file(
     with httpx.Client(
         transport=httpx.MockTransport(lambda request: httpx.Response(200, content=READER))
     ) as replay:
-        monkeypatch.setattr(httpx, "stream", replay.stream)
+        monkeypatch.setattr(wayback, "archive_client", lambda: nullcontext(replay))
         foreign = new_owner()
         with as_owner(foreign):
             other = app.read_page("revision", READER)
@@ -111,7 +239,7 @@ def test_concurrent_release_keeps_the_first_verified_capture(
         httpx.Client(transport=httpx.MockTransport(replay)) as client,
         ThreadPoolExecutor() as pool,
     ):
-        monkeypatch.setattr(httpx, "stream", client.stream)
+        monkeypatch.setattr(wayback, "archive_client", lambda: nullcontext(client))
         waiting = pool.submit(release, later)
         try:
             assert checking.wait(timeout=10)
@@ -122,6 +250,7 @@ def test_concurrent_release_keeps_the_first_verified_capture(
     assert app.client.get(f"{path}/document").json()["archive_url"] == first
 
 
+@pytest.mark.parametrize("lookup", [False, True])
 @pytest.mark.parametrize(
     ("replace_item", "second"),
     [
@@ -131,7 +260,7 @@ def test_concurrent_release_keeps_the_first_verified_capture(
     ],
 )
 def test_menu_eligibility_and_rereading_during_verification(
-    app: App, monkeypatch: pytest.MonkeyPatch, replace_item: bool, second: bytes
+    app: App, monkeypatch: pytest.MonkeyPatch, replace_item: bool, second: bytes, lookup: bool
 ) -> None:
     item = app.read_page("editions", READER)
     path = f"/api/items/{item}"
@@ -143,6 +272,9 @@ def test_menu_eligibility_and_rereading_during_verification(
     def replay(request: httpx.Request) -> httpx.Response:
         checked.set()
         assert resume.wait(timeout=10)
+        if request.url.path == "/cdx/search/cdx":
+            row = ["20261211000000", f"{SITE}/page/editions", "200", "first"]
+            return httpx.Response(200, json=[CDX_FIELDS, row])
         return httpx.Response(200, content=READER)
 
     assert app.client.get(release, params={"document": old}).json() is True
@@ -150,8 +282,9 @@ def test_menu_eligibility_and_rereading_during_verification(
         httpx.Client(transport=httpx.MockTransport(replay)) as client,
         ThreadPoolExecutor() as pool,
     ):
-        monkeypatch.setattr(httpx, "stream", client.stream)
-        waiting = pool.submit(app.client.post, release, json={"document": old, "address": capture})
+        monkeypatch.setattr(wayback, "archive_client", lambda: nullcontext(client))
+        choice = {"lookup": "closest"} if lookup else {"address": capture}
+        waiting = pool.submit(app.client.post, release, json={"document": old, **choice})
         try:
             assert checked.wait(timeout=10)
             if replace_item:
@@ -204,7 +337,7 @@ def test_retry_checks_files_left_by_earlier_versions(
     with httpx.Client(
         transport=httpx.MockTransport(lambda request: httpx.Response(200, content=READER))
     ) as client:
-        monkeypatch.setattr(httpx, "stream", client.stream)
+        monkeypatch.setattr(wayback, "archive_client", lambda: nullcontext(client))
         response = app.client.post(
             f"/api/items/{item}/release", json={"document": document.id, "address": capture}
         )
@@ -241,7 +374,7 @@ def test_unlink_failure_leaves_one_recoverable_release(
         return httpx.Response(200, content=READER)
 
     with httpx.Client(transport=httpx.MockTransport(replay)) as client:
-        monkeypatch.setattr(httpx, "stream", client.stream)
+        monkeypatch.setattr(wayback, "archive_client", lambda: nullcontext(client))
         with monkeypatch.context() as blocked:
             blocked.setattr(Path, "unlink", denied)
             for _ in range(2):

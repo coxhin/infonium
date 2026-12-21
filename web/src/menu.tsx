@@ -210,6 +210,7 @@ export function Popup({
   role,
   label,
   asks = role === "dialog",
+  dismissLabel,
   onLeave,
   children,
 }: {
@@ -217,6 +218,8 @@ export function Popup({
   role: "menu" | "dialog";
   label: string;
   asks?: boolean;
+  // After a request has been sent, leaving the sheet may no longer cancel it.
+  dismissLabel?: string;
   // Back to the opener, or not, where the reader pressed somewhere else.
   onLeave: (refocus: boolean) => void;
   children: ReactNode;
@@ -365,7 +368,7 @@ export function Popup({
                 tabIndex={role === "menu" ? -1 : undefined}
                 onClick={() => onLeave(true)}
               >
-                {say(CANCEL)}
+                {dismissLabel ?? say(CANCEL)}
               </button>
             </div>
           </div>

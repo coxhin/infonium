@@ -708,9 +708,12 @@ export function canReleaseSource(itemId: string, document: string): Promise<bool
   }));
 }
 
-export function releaseSource(itemId: string, document: string, address: string): Promise<void> {
+export function releaseSource(
+  itemId: string,
+  capture: Schemas["ArchiveLookup"] | Schemas["ArchiveCapture"],
+): Promise<void> {
   return done(api.POST("/api/items/{item_id}/release", {
-    params: { path: { item_id: itemId } }, body: { document, address },
+    params: { path: { item_id: itemId } }, body: capture,
   }));
 }
 

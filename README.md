@@ -19,7 +19,7 @@ You follow more than you can read: papers, blogs, news, podcasts and talks, much
 
 infonium serves one person and has no login, unless accounts are turned on (`INFONIUM_ACCOUNTS=true`): then each person signs in to an account of their own, made with an invite code from the admin, and sees only their own library ([Accounts](docs/reference.md#accounts)). It listens on its own machine only, so reach it from elsewhere through an SSH tunnel or a VPN. Digests and translations are written in the reading language you choose on the settings page; until you choose one, in the one set in `.env` as `INFONIUM_LANGUAGE`, 简体中文 by default.
 
-A reader can release a linked original after verifying an existing Wayback capture against the saved file. The revision keeps its full text, pictures, highlights and notes. See [Release a saved original](docs/reference.md#release-a-saved-original).
+At your request, infonium can look for an existing Wayback capture and release a linked original if the files match byte for byte. The revision keeps its full text, pictures, highlights and notes. See [Release a saved original](docs/reference.md#release-a-saved-original).
 
 ## Requirements
 

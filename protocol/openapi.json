@@ -216,6 +216,7 @@
         "type": "object"
       },
       "ArchiveCapture": {
+        "additionalProperties": false,
         "properties": {
           "address": {
             "maxLength": 8192,
@@ -232,6 +233,26 @@
           "address"
         ],
         "title": "ArchiveCapture",
+        "type": "object"
+      },
+      "ArchiveLookup": {
+        "additionalProperties": false,
+        "properties": {
+          "document": {
+            "title": "Document",
+            "type": "string"
+          },
+          "lookup": {
+            "const": "closest",
+            "title": "Lookup",
+            "type": "string"
+          }
+        },
+        "required": [
+          "document",
+          "lookup"
+        ],
+        "title": "ArchiveLookup",
         "type": "object"
       },
       "ArticleLook": {
@@ -8877,7 +8898,15 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/ArchiveCapture"
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/ArchiveCapture"
+                  },
+                  {
+                    "$ref": "#/components/schemas/ArchiveLookup"
+                  }
+                ],
+                "title": "Capture"
               }
             }
           },
