@@ -20,9 +20,9 @@ export function originalReleased(itemId: string, document: string, receipt: Rele
   const saved = receipt.released_bytes > 0;
   sayDone({
     zh: (saved ? `为资料库省下了 ${size.zh}。` : "原件已释放。") +
-      "只要存档可用，随时都能恢复原件。",
+      "哪天想把原件拿回来，点「恢复原件」就好。",
     en: (saved ? `Saved ${size.en} in your library. ` : "Original released. ") +
-      "You can restore the original while the capture is available.",
+      "Want the original back? Choose “Restore original”.",
   });
 }
 

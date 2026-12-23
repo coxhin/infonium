@@ -141,7 +141,7 @@ def test_release_from_a_signed_in_reader_opens_its_verified_archive(
             notice = page.locator(".undo-said")
             saved = str(len(captured)) if kind == "audio" else f"{len(captured) / 1000:.1f} kB"
             expect(notice).to_contain_text(f"为资料库省下了 {saved}")
-            expect(notice).to_contain_text("随时都能恢复原件")
+            expect(notice).to_contain_text("点「恢复原件」就好。")
             expect(draft).to_have_value("My unfinished question")
             assert reader.evaluate("node => node === window.originalReader")
             if kind == "article":
@@ -266,7 +266,7 @@ def test_wayback_sheet_waits_for_confirmation(
         expect(sheet).to_be_hidden()
         notice = page.locator(".undo-said")
         expect(notice).to_contain_text("Saved")
-        expect(notice).to_contain_text("while the capture is available")
+        expect(notice).to_contain_text("Choose “Restore original”.")
         assert notice.evaluate("node => node.scrollWidth <= node.clientWidth")
         assert notice.evaluate("node => node.scrollHeight <= node.clientHeight")
         restore = page.get_by_role("button", name="Restore original", exact=True)
