@@ -213,7 +213,7 @@ export function Reader({
                   onAgain={translation.translateAgain}
                   missing={leftOut.has(number)}
                 />
-                {!earlier && block.kind === "figure" && block.text === "" &&
+                {!earlier && !itemDocument.archive_url && block.kind === "figure" && block.text === "" &&
                   block.places.map((place) =>
                     place.kind === "page" ? (
                       <button

@@ -70,6 +70,16 @@
   padding-right: 0.875rem;
 }
 
+.undo-line[data-state="offered"] .undo-said:only-child {
+  /* Leave room for the restoration hint on phones, even with larger text.
+     Other confirmations may include an arbitrarily long title. */
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
 .undo-line[data-state="failed"] {
   color: var(--tip-failure);
 }

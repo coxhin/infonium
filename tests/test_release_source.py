@@ -224,9 +224,14 @@ def test_only_verified_archives_release_shared_files(
                 assert app.client.post(f"{path}/release", json=body).status_code == 409
                 assert file.read_bytes() == READER
                 content = READER
-            assert app.client.post(f"{path}/release", json=body).status_code == 204
+            receipt = app.client.post(f"{path}/release?receipt=true", json=body)
+            assert receipt.json() == {
+                "archive_url": capture,
+                "released_bytes": 0 if item == original else len(READER),
+            }
             verified = len(requested)
-            assert app.client.post(f"{path}/release", json=body).status_code == 204
+            retry = app.client.post(f"{path}/release?receipt=true", json=body)
+            assert retry.json() == {"archive_url": capture, "released_bytes": 0}
             assert len(requested) == verified
             assert app.client.get(f"{path}/document").json()["archive_url"] == capture
             eligibility = app.client.get(f"{path}/release", params={"document": document["id"]})
@@ -259,7 +264,8 @@ def test_other_owners_and_earlier_revisions_keep_the_file(
         }
         with as_owner(foreign):
             assert app.client.post(f"/api/items/{item}/release", json=body).status_code == 404
-        assert app.client.post(f"/api/items/{item}/release", json=body).status_code == 204
+        receipt = app.client.post(f"/api/items/{item}/release?receipt=true", json=body)
+        assert receipt.json()["released_bytes"] == len(READER)
         with as_owner(foreign):
             assert app.client.get(f"/api/items/{other}/source").content == READER
             app.site.pages["revision"] = READER.replace(b"Reader", b"Changed")
@@ -267,6 +273,89 @@ def test_other_owners_and_earlier_revisions_keep_the_file(
             app.settled(other)
         assert app.client.post(f"/api/items/{item}/release", json=body).status_code == 204
         assert app.store.snapshot(sha256(READER).hexdigest()).read_bytes() == READER
+
+
+def test_only_the_exact_archived_bytes_can_restore_the_original(
+    app: App, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = f"/api/items/{app.read('/reader')}"
+    before = app.client.get(f"{path}/document").json()
+    revision = {"document": before["id"]}
+    capture = f"https://web.archive.org/web/20261211000000/{SITE}/reader"
+    restore = f"{path}/source/restore"
+    file = app.store.snapshot(sha256(READER).hexdigest())
+    requested: list[str] = []
+    reply = httpx.Response(200, content=READER)
+
+    def replay(request: httpx.Request) -> httpx.Response:
+        requested.append(str(request.url))
+        return reply
+
+    with httpx.Client(transport=httpx.MockTransport(replay)) as client:
+        monkeypatch.setattr(wayback, "archive_client", lambda proxy: nullcontext(client))
+        assert app.client.post(restore, json=revision).status_code == 409
+        body = {**revision, "address": capture}
+        assert app.client.post(f"{path}/release", json=body).status_code == 204
+        assert app.client.post(restore, json=body).status_code == 422
+        assert app.client.post(restore, json={"document": "older"}).status_code == 409
+        with as_owner(new_owner()):
+            assert app.client.post(restore, json=revision).status_code == 404
+        assert len(requested) == 1
+        work = app.left_in(app.store.work)
+        for answer in (
+            httpx.Response(302, headers={"Location": "https://other.test/"}),
+            httpx.Response(503),
+            httpx.Response(200, content=b"X" * len(READER)),
+        ):
+            reply = answer
+            assert app.client.post(restore, json=revision).status_code == 409
+            assert not file.exists()
+            assert app.client.get(f"{path}/document").json()["archive_url"] == capture
+            assert app.left_in(app.store.work) == work
+        reply = httpx.Response(200, content=READER)
+        assert app.client.post(restore, json=revision).status_code == 204
+        assert app.client.get(f"{path}/source").content == READER
+        assert app.client.get(f"{path}/document").json() == before
+        assert app.left_in(app.store.work) == work
+        assert requested == [f"https://web.archive.org/web/20261211000000id_/{SITE}/reader"] * 5
+
+
+def test_restore_does_not_overwrite_a_new_reading(
+    app: App, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    item = app.read_page("update", READER)
+    path = f"/api/items/{item}"
+    document = app.client.get(f"{path}/document").json()["id"]
+    capture = f"https://web.archive.org/web/20261211000000/{SITE}/page/update"
+    fetching, resume = Event(), Event()
+
+    def replay(request: httpx.Request) -> httpx.Response:
+        if not app.store.snapshot(sha256(READER).hexdigest()).exists():
+            fetching.set()
+            assert resume.wait(timeout=10)
+        return httpx.Response(200, content=READER)
+
+    with (
+        httpx.Client(transport=httpx.MockTransport(replay)) as client,
+        ThreadPoolExecutor() as pool,
+    ):
+        monkeypatch.setattr(wayback, "archive_client", lambda proxy: nullcontext(client))
+        body = {"document": document, "address": capture}
+        assert app.client.post(f"{path}/release", json=body).status_code == 204
+        pending = pool.submit(
+            app.client.post, f"{path}/source/restore", json={"document": document}
+        )
+        try:
+            assert fetching.wait(timeout=10)
+            changed = READER.replace(b"Reader", b"Changed")
+            app.site.pages["update"] = changed
+            assert app.client.post(f"{path}/reading").status_code == 200
+            app.settled(item)
+        finally:
+            resume.set()
+        assert pending.result(timeout=10).status_code == 409
+    assert app.client.get(f"{path}/source").content == changed
+    assert not app.store.snapshot(sha256(READER).hexdigest()).exists()
 
 
 @pytest.mark.parametrize("same_capture, expected", [(True, 204), (False, 409)])

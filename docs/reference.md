@@ -202,6 +202,10 @@ If the server has trouble resolving or reaching `web.archive.org`, set `INFONIUM
 
 Even a small change to a page can prevent a match. A recording can be released only if the archived audio matches the saved playback file byte for byte. Media-site pages and recordings whose archived bytes differ after transcoding keep their local sound. The transcript remains available after release. Other owners and revisions keep their copies until they release them too. The reader retains the full text, pictures and annotations and links to the verified archive.
 
+The reader stays open at your place in the text. A brief message shows the space saved in your library when its last reference to the file is released. Copies shared across accounts can still occupy space on the server.
+
+To bring the original back to the current revision, choose 恢复原件 (Restore original) beside its Wayback link. This downloads the recorded capture and checks its SHA-256 against the original saved by infonium. Your text and annotations stay in the same revision. If Wayback no longer serves the exact file, the link stays in place and you can try again later.
+
 If the original changes during verification, the service keeps the new file. Verify the new original separately. If the service cannot remove a verified file, the revision already links to the archive. The service retries removal at startup and then hourly. Repeating the request with the same capture also retries removal. Files still in use by a new reading or another revision stay on disk.
 
 Older releases recorded the archive address alone. If a copy of those bytes is still on disk, infonium keeps it until the archive is checked against that copy. Repeating the release request with the same address performs this check.

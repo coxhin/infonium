@@ -1047,6 +1047,22 @@ class Library:
             .values(body=recorded.model_dump_json())
         )
 
+    def keeps_snapshot(self, snapshot: str) -> bool:
+        # Count a file once in this library. Whether another account holds the same
+        # bytes must not change what a reader learns when releasing an original.
+        return self.connection.execute(
+            sqlalchemy.select(
+                sqlalchemy.exists().where(
+                    document_table.c.owner == self.owner,
+                    document_snapshot == snapshot,
+                    document_keeps_file,
+                )
+                | sqlalchemy.exists().where(
+                    item_table.c.owner == self.owner, arrival_snapshot == snapshot
+                )
+            )
+        ).scalar_one()
+
     def kept_source(self, item_id: str) -> KeptSource:
         # The file of the item's source beside the document it holds, or, while it holds none,
         # the one its reading keeps as it arrived.

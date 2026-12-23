@@ -8,7 +8,8 @@ from datetime import UTC, date, datetime, timedelta
 from enum import StrEnum
 from functools import cache, partial
 from http import HTTPMethod, HTTPStatus
-from pathlib import PurePath
+from pathlib import Path, PurePath
+from tempfile import TemporaryDirectory
 from threading import Event
 from typing import Annotated, Any, Final, Literal
 from urllib.parse import urlencode, urlsplit
@@ -162,6 +163,7 @@ from infonium.library import (
     Read,
     Reading,
     SeenItem,
+    StagedSnapshot,
 )
 from infonium.library_conversation import (
     LIBRARY_BUSY,
@@ -248,7 +250,7 @@ from infonium.subscriptions.subscription import (
 )
 from infonium.translation import Progress, TranslatedBlock
 from infonium.translator import TranslationNotAsked, TranslationStanding, Translator
-from infonium.wayback import ArchiveRefused, releasable_source, verified_capture
+from infonium.wayback import ArchiveRefused, releasable_source, restore_capture, verified_capture
 from infonium.words import InterfaceLanguage, Words
 
 JSON = "application/json"
@@ -2057,13 +2059,28 @@ def can_release_source(item_id: str, document: str, owner: Owner) -> bool:
         return True
 
 
-@app.post("/api/items/{item_id}/release", status_code=204, responses=NOT_IN_LIBRARY | NOT_HELD)
+class ReleaseReceipt(BaseModel):
+    archive_url: str
+    released_bytes: int
+
+
+@app.post(
+    "/api/items/{item_id}/release",
+    response_model=ReleaseReceipt,
+    responses=NOT_IN_LIBRARY | NOT_HELD | {204: {"description": "Released without a receipt"}},
+)
 def release_source(
     item_id: str,
     capture: ArchiveCapture | ArchiveLookup,
     owner: Owner,
     preferences: OwnerPreferences,
-) -> Response:
+    receipt: bool = False,
+) -> ReleaseReceipt | Response:
+    def released(address: str, size: int = 0) -> ReleaseReceipt | Response:
+        if receipt:
+            return ReleaseReceipt(archive_url=address, released_bytes=size)
+        return Response(status_code=HTTPStatus.NO_CONTENT)
+
     store = library_store()
     with store.read_transaction(owner) as transaction:
         library = Library(transaction)
@@ -2074,6 +2091,7 @@ def release_source(
         pending = document.archive_url is not None and release_pending(transaction, release)
     if document.id != capture.document:
         return refusal(HTTPStatus.CONFLICT, "The current revision changed.")
+    size = 0
     try:
         # Retrying a release always uses the recorded capture, even if the index
         # now lists a different one first.
@@ -2082,7 +2100,7 @@ def release_source(
             return refusal(HTTPStatus.CONFLICT, "The original already has a verified capture.")
         if document.archive_url is not None and document.verified_snapshot == document.snapshot:
             if not pending:
-                return Response(status_code=HTTPStatus.NO_CONTENT)
+                return released(document.archive_url)
             address = document.archive_url
         else:
             # A legacy capture might have been checked against a previous file. Verify
@@ -2091,7 +2109,7 @@ def release_source(
                 size = store.snapshot(document.snapshot).stat().st_size
             except FileNotFoundError:
                 if document.archive_url is not None:
-                    return Response(status_code=HTTPStatus.NO_CONTENT)
+                    return released(document.archive_url)
                 raise
             address = verified_capture(
                 item.origin, document, read, size, address, proxy=settings.wayback_proxy
@@ -2122,12 +2140,77 @@ def release_source(
                 return refusal(HTTPStatus.CONFLICT, "The original already has a verified capture.")
             if current.archive_url is None or current.verified_snapshot != document.snapshot:
                 library.record_release(current, address, verified_snapshot=document.snapshot)
+            if current.archive_url is not None or (
+                receipt and library.keeps_snapshot(current.snapshot)
+            ):
+                size = 0
             if not release_pending(transaction, release):
                 write_release(transaction, release)
         try:
             deletion().release(release)
         except OSError:
             return refusal(HTTPStatus.CONFLICT, "The verified file is awaiting removal.")
+    return released(address, size)
+
+
+class RestoreSource(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    document: str
+
+
+@app.post(
+    "/api/items/{item_id}/source/restore", status_code=204, responses=NOT_IN_LIBRARY | NOT_HELD
+)
+def restore_source(
+    item_id: str, restore: RestoreSource, owner: Owner, preferences: OwnerPreferences
+) -> Response:
+    english = preferences.interface_language == "en"
+    changed = (
+        "The archived revision is no longer current."
+        if english
+        else "当前版本已变更。请重新打开这篇资料。"
+    )
+    store = library_store()
+    with store.read_transaction(owner) as transaction:
+        library = Library(transaction)
+        item = library.item(item_id)
+        document = library.holding(item_id).document
+    if document.id != restore.document or document.archive_url is None:
+        return refusal(HTTPStatus.CONFLICT, changed)
+    try:
+        # Use only the recorded capture. Keep network I/O outside the transaction
+        # and the intake lock, and never replace the text or create a new revision.
+        with TemporaryDirectory(dir=store.work) as directory:
+            file = Path(directory) / "original"
+            with file.open("wb") as output:
+                restore_capture(
+                    item.origin,
+                    document,
+                    document.archive_url,
+                    output,
+                    proxy=settings.wayback_proxy,
+                )
+            with intake().quiesced(), store.write_transaction(owner) as transaction:
+                library = Library(transaction)
+                current_item = library.item(item_id)
+                current = library.holding(item_id).document
+                if (
+                    current_item.added != item.added
+                    or current_item.origin != item.origin
+                    or current.id != document.id
+                    or current.snapshot != document.snapshot
+                    or current.archive_url != document.archive_url
+                ):
+                    return refusal(HTTPStatus.CONFLICT, changed)
+                store.keep_snapshot(StagedSnapshot(name=document.snapshot, file=file))
+                library.record_release(current, None)
+    except (ArchiveRefused, OSError):
+        return refusal(
+            HTTPStatus.CONFLICT,
+            "Could not restore the exact original. The archive link is still available."
+            if english
+            else "暂时无法恢复原件。存档链接仍保留。请稍后重试。",
+        )
     return Response(status_code=HTTPStatus.NO_CONTENT)
 
 

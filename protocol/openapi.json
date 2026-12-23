@@ -4079,6 +4079,38 @@
         "title": "Registration",
         "type": "object"
       },
+      "ReleaseReceipt": {
+        "properties": {
+          "archive_url": {
+            "title": "Archive Url",
+            "type": "string"
+          },
+          "released_bytes": {
+            "title": "Released Bytes",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "archive_url",
+          "released_bytes"
+        ],
+        "title": "ReleaseReceipt",
+        "type": "object"
+      },
+      "RestoreSource": {
+        "additionalProperties": false,
+        "properties": {
+          "document": {
+            "title": "Document",
+            "type": "string"
+          }
+        },
+        "required": [
+          "document"
+        ],
+        "title": "RestoreSource",
+        "type": "object"
+      },
       "Revision": {
         "properties": {
           "document": {
@@ -8892,6 +8924,16 @@
               "title": "Item Id",
               "type": "string"
             }
+          },
+          {
+            "in": "query",
+            "name": "receipt",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Receipt",
+              "type": "boolean"
+            }
           }
         ],
         "requestBody": {
@@ -8913,8 +8955,18 @@
           "required": true
         },
         "responses": {
-          "204": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReleaseReceipt"
+                }
+              }
+            },
             "description": "Successful Response"
+          },
+          "204": {
+            "description": "Released without a receipt"
           },
           "401": {
             "content": {
@@ -9199,6 +9251,78 @@
           }
         },
         "summary": "Item Source"
+      }
+    },
+    "/api/items/{item_id}/source/restore": {
+      "post": {
+        "operationId": "restore_source_api_items__item_id__source_restore_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "item_id",
+            "required": true,
+            "schema": {
+              "title": "Item Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RestoreSource"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountRefusal"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Restore Source"
       }
     },
     "/api/items/{item_id}/standing": {

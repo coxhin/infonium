@@ -7,6 +7,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import { ArchiveLine, onOriginalChanged } from "./archive";
 import { BLOCK_ATTRIBUTE } from "./blocks";
 import { sourceLink, type ItemDocument, type ItemEntry, type PagePlace, type TimePlace } from "./client";
 import { CitedBy } from "./citedby";
@@ -172,6 +173,23 @@ export function ReadItem({
   const shownPanel = useRef<HTMLDivElement>(null);
   const leftAt = useRef(new Map<ViewName, number>());
   const leftInText = useRef<TextPlace>(undefined);
+  const beforeArchive = useRef<TextPlace>(undefined);
+  // The archive link and, for recordings, the player change the height of the
+  // sticky head. Keep the same line just below it, even with scroll anchoring.
+  useEffect(() => onOriginalChanged((itemId, document) => {
+    if (entry.id !== itemId || itemDocument.id !== document) return;
+    const panel = shownPanel.current;
+    if (shown?.name === "text" && panel !== null) beforeArchive.current = textPlace(panel);
+  }), [entry.id, itemDocument.id, shown?.name]);
+  useLayoutEffect(() => {
+    if (itemDocument.archive_url) {
+      setViewName("text");
+      setMade(new Set(["text"]));
+    }
+    const place = beforeArchive.current;
+    beforeArchive.current = undefined;
+    if (place && shownPanel.current) restoreTextPlace(shownPanel.current, place);
+  }, [itemDocument.archive_url]);
   const [figurePlace, setFigurePlace] = useState<PagePlace>();
   function showView(name: ViewName) {
     setFigurePlace(undefined);
@@ -400,9 +418,12 @@ export function ReadItem({
             {phone && citedBy}
             {head.trashBar}
             {itemDocument.archive_url && (
-              <a href={itemDocument.archive_url} target="_blank" rel="noreferrer">
-                {say({ zh: "在 Wayback 查看已释放的原件", en: "Open the released original in Wayback" })}
-              </a>
+              <ArchiveLine
+                itemId={entry.id}
+                document={itemDocument.id}
+                address={itemDocument.archive_url}
+                earlier={earlier}
+              />
             )}
             <RevisionLines revising={revising} />
           </>
@@ -421,7 +442,7 @@ export function ReadItem({
         <RereadingNote entry={entry} earlier={earlier} />
         {revision.kind === "earlier" && revision.line}
         {views
-          .filter((view) => made.has(view.name))
+          .filter((view) => view === shown || made.has(view.name))
           .map((view) => (
             <div
               key={view.name}

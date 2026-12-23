@@ -8,6 +8,7 @@ import type {
   RecordingLook,
 } from "./client";
 import { SECONDS_IN_MINUTE, clockTime } from "./clocktime";
+import { fileSize } from "./filesize";
 import { Moment, toldDay, useNow } from "./when";
 import { FORMAT_LANGUAGES, useWords, type Say, type Words } from "./words";
 import "./lookcards.css";
@@ -48,30 +49,10 @@ const FOLLOWABLE_BESIDE: Record<Following, Words> = {
   playlist: { zh: "这个播放列表也能订阅", en: "This playlist can be subscribed to too" },
 };
 const PARTS_APART = " · ";
-// Sizes are told in the units a computer's files are, of a thousand bytes and of a million.
-const BYTES_IN_KILOBYTE = 1000;
-const BYTES_IN_MEGABYTE = 1000 ** 2;
-
-function unitFormats(unit: "kilobyte" | "megabyte"): Words<Intl.NumberFormat> {
-  const options: Intl.NumberFormatOptions = { style: "unit", unit, maximumFractionDigits: 1 };
-  return {
-    zh: new Intl.NumberFormat(FORMAT_LANGUAGES.zh, options),
-    en: new Intl.NumberFormat(FORMAT_LANGUAGES.en, options),
-  };
-}
-
-const KILOBYTES = unitFormats("kilobyte");
-const MEGABYTES = unitFormats("megabyte");
 const COUNTS: Words<Intl.NumberFormat> = {
   zh: new Intl.NumberFormat(FORMAT_LANGUAGES.zh),
   en: new Intl.NumberFormat(FORMAT_LANGUAGES.en),
 };
-
-function sizeText(bytes: number, say: Say): string {
-  return bytes < BYTES_IN_MEGABYTE
-    ? say(KILOBYTES).format(bytes / BYTES_IN_KILOBYTE)
-    : say(MEGABYTES).format(bytes / BYTES_IN_MEGABYTE);
-}
 
 function lengthText(seconds: number, say: Say): string {
   const minutes = Math.round(seconds / SECONDS_IN_MINUTE);
@@ -155,7 +136,7 @@ export function FilePreview({ look }: { look: PdfLook | RecordingLook }) {
         parts={[
           recording?.channel ?? undefined,
           recording?.duration == null ? undefined : lengthText(recording.duration, say),
-          look.size === null ? undefined : sizeText(look.size, say),
+          look.size === null ? undefined : say(fileSize(look.size)),
         ]}
       />
     </div>

@@ -25,6 +25,7 @@ import {
   type Subscription,
 } from "./client";
 import { AddPanel } from "./addpanel";
+import { onOriginalChanged } from "./archive";
 import { ArrivedPages } from "./arrival";
 import { EndedNotice } from "./endednotice";
 import { OPENING, SETTINGS_PAGE } from "./commonwords";
@@ -340,9 +341,22 @@ function DocumentPane({
   const underway = entry.reading.attempt.kind === "underway";
   useEffect(() => {
     const onShow = opened !== undefined && shownKey(opened.shown) === key;
-    if (wanted === undefined || (underway && onShow)) {
+    if (wanted === undefined) {
       return undefined;
     }
+    // A release or restore leaves the reader, notes and conversation mounted.
+    // An older document response still on its way must respect that change too.
+    let archive: string | null | undefined;
+    const stop = onOriginalChanged((itemId, document, address) => {
+      if (itemId !== entry.id || document !== shownDocument(wanted)) return;
+      archive = address;
+      setOpened((before) =>
+        before?.itemDocument.id === document
+          ? { ...before, itemDocument: { ...before.itemDocument, archive_url: address } }
+          : before,
+      );
+    });
+    if (underway && onShow) return stop;
     let current = true;
     const holding = entry.reading.document;
     // A PDF's pages are drawn by pdf.js, and a paper often holds formulas, so both are fetched
@@ -360,7 +374,13 @@ function DocumentPane({
       return itemDocument;
     });
     loading.then(
-      (itemDocument) => current && setOpened({ shown: wanted, itemDocument, holding }),
+      (itemDocument) => {
+        if (!current) return;
+        if (archive !== undefined && itemDocument.id === shownDocument(wanted)) {
+          itemDocument = { ...itemDocument, archive_url: archive };
+        }
+        setOpened({ shown: wanted, itemDocument, holding });
+      },
       (error: unknown) =>
         current &&
         setFailed({
@@ -371,8 +391,9 @@ function DocumentPane({
     );
     return () => {
       current = false;
+      stop();
     };
-  }, [key, underway]);
+  }, [entry.id, key, underway]);
   const failure =
     failed === undefined || failed.key !== key
       ? undefined

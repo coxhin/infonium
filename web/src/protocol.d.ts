@@ -733,6 +733,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/items/{item_id}/source/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Restore Source */
+        post: operations["restore_source_api_items__item_id__source_restore_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/items/{item_id}/standing": {
         parameters: {
             query?: never;
@@ -2864,6 +2881,18 @@ export interface components {
             name: string;
             /** Password */
             password: string;
+        };
+        /** ReleaseReceipt */
+        ReleaseReceipt: {
+            /** Archive Url */
+            archive_url: string;
+            /** Released Bytes */
+            released_bytes: number;
+        };
+        /** RestoreSource */
+        RestoreSource: {
+            /** Document */
+            document: string;
         };
         /** Revision */
         Revision: {
@@ -6096,7 +6125,9 @@ export interface operations {
     };
     release_source_api_items__item_id__release_post: {
         parameters: {
-            query?: never;
+            query?: {
+                receipt?: boolean;
+            };
             header?: never;
             path: {
                 item_id: string;
@@ -6110,6 +6141,15 @@ export interface operations {
         };
         responses: {
             /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReleaseReceipt"];
+                };
+            };
+            /** @description Released without a receipt */
             204: {
                 headers: {
                     [name: string]: unknown;
@@ -6332,6 +6372,66 @@ export interface operations {
             };
             /** @description Not Found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Failure"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    restore_source_api_items__item_id__source_restore_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                item_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RestoreSource"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountRefusal"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Failure"];
+                };
+            };
+            /** @description Conflict */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

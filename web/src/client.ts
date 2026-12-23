@@ -708,13 +708,27 @@ export function canReleaseSource(itemId: string, document: string): Promise<bool
   }));
 }
 
+export type ReleaseReceipt = Schemas["ReleaseReceipt"];
+
 export function releaseSource(
   itemId: string,
   capture: Schemas["ArchiveLookup"] | Schemas["ArchiveCapture"],
-): Promise<void> {
-  return done(api.POST("/api/items/{item_id}/release", {
-    params: { path: { item_id: itemId } }, body: capture,
-  }));
+): Promise<ReleaseReceipt> {
+  return settled(
+    api.POST("/api/items/{item_id}/release", {
+      params: { path: { item_id: itemId }, query: { receipt: true } },
+      body: capture,
+    }),
+  );
+}
+
+export function restoreSource(itemId: string, document: string): Promise<void> {
+  return done(
+    api.POST("/api/items/{item_id}/source/restore", {
+      params: { path: { item_id: itemId } },
+      body: { document },
+    }),
+  );
 }
 
 export function readAgain(itemId: string): Promise<ItemEntry> {

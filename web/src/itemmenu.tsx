@@ -1,4 +1,5 @@
 import { useId, useState, type ReactNode } from "react";
+import { originalReleased } from "./archive";
 import {
   canReleaseSource,
   downloadOfflineBook,
@@ -102,7 +103,7 @@ function ReleaseQuestion({
   const waiting = press.state === "asking";
   const disabled = waiting || (manual && !typed.trim());
   const close = waiting ? say({ zh: "关闭", en: "Close" }) : undefined;
-  function confirm() {
+  function confirm(button: HTMLButtonElement) {
     if (disabled) return;
     ask(
       () =>
@@ -110,7 +111,11 @@ function ReleaseQuestion({
           itemId,
           manual ? { document, address: typed.trim() } : { document, lookup: "closest" },
         ),
-      () => window.location.reload(),
+      (receipt) => {
+        // The reader can close this question and open another while Wayback answers.
+        if (button.isConnected) onLeave(true);
+        originalReleased(itemId, document, receipt);
+      },
     );
   }
   return (
@@ -151,7 +156,11 @@ function ReleaseQuestion({
         </p>
       )}
       <div className="choices">
-        <button className="danger" aria-disabled={disabled} onClick={confirm}>
+        <button
+          className="danger"
+          aria-disabled={disabled}
+          onClick={(event) => confirm(event.currentTarget)}
+        >
           {waiting
             ? say({ zh: "正在验证存档…", en: "Checking the archive…" })
             : manual

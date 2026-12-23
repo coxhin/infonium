@@ -3,11 +3,13 @@ import re
 from datetime import UTC, datetime
 from hashlib import sha256
 from ipaddress import ip_address
+from typing import BinaryIO
 from urllib.parse import urlsplit
 
 import httpx
 
 from infonium.document import HTML_MEDIA_TYPE, PDF_MEDIA_TYPE, Document
+from infonium.intake import FETCH_LIMIT_BYTES
 from infonium.library import Link, Origin, Subscribed
 from infonium.media import is_media_page
 from infonium.words import Words
@@ -178,7 +180,25 @@ def verified_capture(
     )
 
 
-def verify_capture(client: httpx.Client, raw: str, digest: str, size: int) -> None:
+def restore_capture(
+    origin: Origin, document: Document, address: str, output: BinaryIO, *, proxy: str | None
+) -> None:
+    raw = archive_address(releasable_source(origin, document), address)
+    with archive_client(proxy) as client:
+        verify_capture(client, raw, document.snapshot, None, destination=output)
+
+
+def verify_capture(
+    client: httpx.Client,
+    raw: str,
+    digest: str,
+    size: int | None,
+    *,
+    destination: BinaryIO | None = None,
+) -> None:
+    # After release only the digest remains. Bound the temporary copy by the
+    # same limit as the original download and publish it only after verification.
+    limit = FETCH_LIMIT_BYTES if size is None else size
     hashed = sha256()
     received = 0
     try:
@@ -191,10 +211,12 @@ def verify_capture(client: httpx.Client, raw: str, digest: str, size: int) -> No
                 raise ArchiveRefused(VERIFY_FAILED)
             for chunk in reply.iter_bytes(chunk_size=65536):
                 received += len(chunk)
-                if received > size:
+                if received > limit:
                     raise CaptureMiss(DIFFERENT)
                 hashed.update(chunk)
+                if destination is not None:
+                    destination.write(chunk)
     except httpx.HTTPError as error:
         raise ArchiveRefused(VERIFY_FAILED) from error
-    if received != size or hashed.hexdigest() != digest:
+    if (size is not None and received != size) or hashed.hexdigest() != digest:
         raise CaptureMiss(DIFFERENT)
